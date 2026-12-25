@@ -1144,8 +1144,8 @@ button.kept-collage:hover {
   overflow: hidden;
   color: var(--quiet);
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 14px;
+  line-height: 1.3;
 }
 
 #photo-list {
@@ -1532,7 +1532,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* In the middle of what the buttons leave free, where people look for the picture. Most changes are quicker than its delay. */
-#mosaic-note {
+:is(#mosaic-note, #folder-note) {
   position: absolute;
   top: calc((100% - var(--room-for-messages, 0px)) / 2);
   left: 50%;
@@ -1574,7 +1574,8 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 
 /* One at a time. These last, so they wait. */
 #stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room):not([hidden])) #everybody-note,
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) #everybody-note,
+#stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
@@ -1590,7 +1591,8 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* The other messages are about something that just happened. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room,
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version {
   display: none;
 }
 
@@ -2305,7 +2307,7 @@ ui-checkbox svg {
 }
 
 /* 0 is in the middle here, where a bar from the left would look half full. */
-#photo-colors-section ui-slider:not(#fade) {
+#photo-colors-section ui-slider:not(#fade, #filter-strength) {
   & ui-slider-indicator {
     background: none;
   }
@@ -3305,9 +3307,9 @@ body[data-keyboard] {
   }
 }
 
-/* With little room, the kinds of background are in one row that scrolls and the sliders come after the choices, so that some of those are in sight. */
+/* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  #background-tab {
+  :is(#background-tab, #filter-groups) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3318,11 +3320,11 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  #background-tab ui-segmented-control-item {
+  :is(#background-tab, #filter-groups) ui-segmented-control-item {
     flex: none;
   }
 
-  #background-tab ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
@@ -3341,8 +3343,12 @@ body[data-keyboard] {
     min-height: 44px;
   }
 
-  .controls:has(#background-tab) {
+  .controls:has(#background-tab, #filter-groups) {
     gap: 10px;
+  }
+
+  #photo-looks canvas {
+    height: 30px;
   }
 
   .swatch-group:has(#suggested-backgrounds) h2 {

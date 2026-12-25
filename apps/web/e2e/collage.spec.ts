@@ -1290,6 +1290,50 @@ test("a dropped folder is read in name order", async ({ page }) => {
   }
 });
 
+test("a drop counts also when something else has just come under the mouse", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    const path = join(folder, "photo.jpg");
+    await writeFile(path, photo!.buffer);
+    const session = await page.context().newCDPSession(page);
+    const send = (type: "dragEnter" | "dragOver" | "drop", y: number) => session.send("Input.dispatchDragEvent", { type, x: 700, y, data: { items: [], files: [path], dragOperationsMask: 1 } });
+    await page.evaluate(() => Object.assign(document.body.appendChild(document.createElement("div")), { id: "below" }).style.cssText = "position: fixed; inset: 400px 0 0; z-index: 9");
+    await send("dragEnter", 200);
+    await send("dragOver", 200);
+    await expect(page.locator("[data-dragging-files]")).toBeAttached();
+    await send("drop", 600);
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a folder says at once that it is being read, and later that it is empty or can't be read", async ({ page }) => {
+  const dropFolder = () => page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["folder"], "trip"));
+    DataTransferItem.prototype.webkitGetAsEntry = () => ({
+      isDirectory: true, isFile: false, name: "trip",
+      createReader: () => ({ readEntries(onRead: (entries: []) => void, onError: () => void) {
+        addEventListener("read", () => onRead([]), { once: true });
+        addEventListener("fail", onError, { once: true });
+      } }),
+    }) as unknown as FileSystemEntry;
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  const [note, status] = [page.locator("#folder-note"), page.locator("#status")];
+  for (const end of ["read", "fail"]) {
+    await dropFolder();
+    for (const place of [note, status]) await expect(place).toHaveText("Reading the folder…");
+    await expect(note).toBeVisible();
+    await page.evaluate((end) => dispatchEvent(new Event(end)), end);
+    if (end === "read") for (const place of [note, status]) await expect(place).toHaveText("There are no photos in the folder");
+  }
+  await expect(note).toBeHidden();
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
+});
+
 test("choosing a folder skips hidden files and folders, and reads the rest in name order", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
@@ -1803,6 +1847,24 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
+});
+
+test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  // As on a busy device. The browser takes the focus from a hidden button by itself.
+  await page.evaluate(() => {
+    const draw = requestAnimationFrame;
+    window.requestAnimationFrame = (run) => setTimeout(() => draw(run), 1000) as unknown as number;
+  });
+  await page.getByRole("button", { name: "Lock place" }).press("Escape");
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.press("Enter"); // The next key counts.
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
 });
 
 test("a small copy of a dragged photo travels with the pointer", async ({ page }) => {

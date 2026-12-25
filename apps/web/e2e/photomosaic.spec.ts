@@ -479,3 +479,21 @@ test("choosing it right after opening is answered before the graphics get ready 
   makeMosaics();
   await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
 });
+
+test("a photomosaic that can't be made isn't called ready, and choosing its photo again tries once more", async ({ page }) => {
+  const isWorker = /photomosaic-worker/;
+  await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));
+  await add(page, specs(12), 12);
+  await layoutButton(page).click();
+  const failed = "The photomosaic couldn’t be made. Choose its photo again to try once more";
+  await expect(page.locator("#status")).toHaveText(failed);
+  await expect(page.locator("#photomosaic-note")).toHaveText(`${failed}.`);
+  const photo = page.locator("#formed-photos input:checked");
+  await photo.click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Photo that the others form");
+  await expect(page.locator("#status")).toHaveText(failed);
+  await page.context().unroute(isWorker);
+  await photo.click();
+  await isReady(page);
+  await expect(page.locator("#photomosaic-note")).toContainText("This gets better with more photos.");
+});
