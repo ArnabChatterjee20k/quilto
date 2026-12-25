@@ -5,6 +5,7 @@ import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeIn
 import type { CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
 export const KEPT_FORMAT = 1;
@@ -33,6 +34,8 @@ export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "mar
   readonly placements: readonly number[];
   /** Missing when no photo is turned. */
   readonly angles?: readonly number[];
+  /** A photomosaic has this in place of shapes and placements, which are empty then. */
+  readonly mosaic?: KeptCells;
 }
 
 /** What is stored of a photo or background image, besides its original. */
@@ -357,7 +360,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, at } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, at, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -367,6 +370,16 @@ function layout(value: unknown): Layout {
     case "feature":
       if (at !== "corner" && at !== "center") throw new Unreadable();
       return { kind, at };
+    case "photomosaic": {
+      const part = (from: unknown) => number(from, 0, 1);
+      return {
+        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
+        lockedAt: Object.fromEntries(Object.entries(fieldsOf(lockedAt) ?? {}).map(([id, place]) => {
+          const { x, y } = fieldsOf(place) ?? {};
+          return [photoId(id), { x: part(x), y: part(y) }];
+        })),
+      };
+    }
     case "scatter": case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
@@ -386,7 +399,7 @@ function arrangement(value: unknown): Arrangement {
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
-  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles } = fieldsOf(value) ?? {};
+  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
   const { width, height } = fieldsOf(canvas) ?? {};
   if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
   const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
@@ -400,7 +413,23 @@ function keptPlaces(value: unknown): KeptPlaces {
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
+    ...(mosaic !== undefined && { mosaic: keptCells(mosaic) }),
   };
+}
+
+function keptCells(value: unknown): KeptCells {
+  const { columns: across, rows: down, cells } = fieldsOf(value) ?? {};
+  const [columns, rows] = [across, down].map((count) => wholeNumber(count, 1, MOST_PHOTOS * 2)) as [number, number];
+  if (!Array.isArray(cells) || cells.length !== columns * rows) throw new Unreadable();
+  return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)) }; // -1 for a photo that is gone.
+}
+
+/** What stays of the places when photos can't be brought back, and `left` are the choices without them. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
+export function placesWithout(places: KeptPlaces | undefined, { photoIds, layout }: CollageChoices, left: CollageChoices): KeptPlaces | undefined {
+  if (photoIds.length === left.photoIds.length) return places;
+  const now = new Map(left.photoIds.map((id, i) => [id, i])); // A locked photo stays at its place in the order, so others can move in front of it.
+  if (!places?.mosaic || layout.kind !== "photomosaic" || !now.has(layout.photoId)) return undefined;
+  return { ...places, mosaic: { ...places.mosaic, cells: places.mosaic.cells.map((photo) => now.get(photoIds[photo]!) ?? -1) } };
 }
 
 /** In the choices themselves, the large photos are a list. */

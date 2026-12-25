@@ -7,16 +7,18 @@ import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 // Only in WebKit, the choices are bytes. When the page is reloaded while a file is written, WebKit can leave the
 // database without an answer until the browser is started anew (#739). The choices are written after every click.
 
-/** What a new version has to understand before it can tell whether it can read the rest. */
+declare const byPackCollage: unique symbol;
+
+/** Only `packCollage` makes one. What a new version has to understand before it can tell whether it can read the rest. */
 export interface PackedCollage {
   readonly format: number;
   readonly changedAt: number;
-  readonly data: Blob | Uint8Array<ArrayBuffer>;
+  readonly data: (Blob | Uint8Array<ArrayBuffer>) & { readonly [byPackCollage]: true };
 }
 
-export function packCollage({ format, changedAt, ...data }: KeptCollage, asBytes = false): PackedCollage {
+export function packCollage({ format, changedAt, ...data }: KeptCollage, isWebKit: boolean): PackedCollage {
   const text = JSON.stringify(data);
-  return { format, changedAt, data: asBytes ? new TextEncoder().encode(text) : new Blob([text]) };
+  return { format, changedAt, data: (isWebKit ? new TextEncoder().encode(text) : new Blob([text])) as PackedCollage["data"] };
 }
 
 /** For `readCollage`. What is broken is left out. Throws when the file can't be read now, which can be over next time. */

@@ -191,6 +191,7 @@ describe("readCollage", () => {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
+      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
@@ -313,7 +314,7 @@ describe("kept files", () => {
   const picture = { name: "é <b>.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2, 3]) };
 
   it("gives back what was packed", async () => {
-    expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackCollage(packCollage(stored, false))).toEqual(stored);
     expect(await unpackCollage(packCollage(stored, true))).toEqual(stored);
     expect(await unpackPicture(packPicture(picture))).toEqual(picture);
     const { small: _, ...image } = picture;
@@ -328,7 +329,7 @@ describe("kept files", () => {
   });
 
   it("puts nothing about the photos outside of files", () => {
-    expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
+    expect(Object.keys(packCollage(stored, false))).toEqual(["format", "changedAt", "data"]);
   });
 
   it("doesn't trip over a file that is cut off or something else", async () => {
@@ -337,7 +338,7 @@ describe("kept files", () => {
     for (const value of [undefined, null, 3, {}, new Blob(["x".repeat(99)])]) expect(await unpackPicture(value)).toBeUndefined();
     for (const value of [undefined, null, 3, {}, { format: 1, data: new Blob(["{"]) }, { format: 1, data: new Blob(["null"]) }])
       expect(readCollage(await unpackCollage(value), new Set(["photo-1"]))).toMatchObject({ kind: "collage", isRepaired: true });
-    expect(readCollage(await unpackCollage({ ...packCollage(stored), format: 99 }), pictures)).toEqual({ kind: "newer" });
+    expect(readCollage(await unpackCollage({ ...packCollage(stored, false), format: 99 }), pictures)).toEqual({ kind: "newer" });
   });
 });
 

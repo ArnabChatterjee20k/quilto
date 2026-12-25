@@ -3,7 +3,7 @@ import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } f
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { isDate, KEPT_FORMAT, pictureIdOf, pictureIdsOf, readCollage } from "./kept-collage.ts";
+import { isDate, KEPT_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -242,6 +242,7 @@ const watched = new Set<string>();
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
 let isWebKit = false;
+const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
 let toldRoom: Promise<number | undefined> | undefined;
 let onPart = (_bytes: ArrayBuffer | undefined) => {};
@@ -395,7 +396,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   copiedWords = read.copiedWords;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
-  const places = missing.length > 0 ? undefined : read.places; // The others close up.
+  const places = placesWithout(read.places, read.choices, choices);
   latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords };
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
@@ -628,7 +629,7 @@ async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
     for (const original of originals) await copy("originals", [original]);
     const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
     // As it is stored, with its places, so it looks the same.
-    const packed = packCollage({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
+    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
     await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));
     return { id: copyId, hasNoRoom: false };
   } catch (error) {
@@ -857,7 +858,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const owner = collageId;
   const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
-  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing, isWebKit)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, pack(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
@@ -1026,7 +1027,7 @@ async function keepFile(): Promise<{ keptId: string }> {
         });
       }
       if (!hasPhoto) throw new UnusableFile("damaged");
-      await write(["collages"], (stores) => stores("collages").put(packCollage({ ...collage, format: KEPT_FORMAT, changedAt }, isWebKit), id));
+      await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt }), id));
     } catch (error) {
       await removeCollage(id);
       throw error instanceof UnusableFile ? error : new UnusableFile("no room"); // Browsers have several names for a full disk.

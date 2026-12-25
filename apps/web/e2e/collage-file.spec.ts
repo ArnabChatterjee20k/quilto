@@ -219,6 +219,58 @@ test("the open collage is kept whole before a file opens, also right after a cha
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
 });
 
+test("a file that is opened while another collage is copied opens, and the copy is in the list", async ({ page }) => {
+  test.slow();
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    // Every original takes two seconds, which only a copy asks for.
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
+      const { arrayBuffer } = Blob.prototype;
+      Blob.prototype.arrayBuffer = async function () {
+        if (this.size === 1) await new Promise((resolve) => setTimeout(resolve, 2000));
+        return arrayBuffer.call(this);
+      };
+    }\n${await answer.text()}` });
+  });
+  await page.reload();
+  await addPhotos(page, 1);
+  await kept(page);
+  const file = await saveFile(page);
+  await deleteAll(page);
+  await addPhotos(page, 3, "mine");
+  await kept(page);
+  await page.getByRole("button", { name: "New collage" }).click();
+  await page.getByRole("button", { name: /^Make a copy of/ }).click();
+  await expect(page.locator("#kept-collages li")).toContainText("Copying…");
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 30_000 });
+  await kept(page);
+  await page.getByRole("button", { name: "New collage" }).click();
+  await expect(page.locator("#kept-collages li")).toHaveCount(3);
+});
+
+test("in WebKit, a collage from a file is kept as bytes like any other", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
+  await page.reload();
+  await addPhotos(page, 2);
+  await kept(page);
+  const file = await saveFile(page);
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  expect(await page.evaluate(() => new Promise((resolve) => {
+    const opening = indexedDB.open("quilto");
+    opening.onsuccess = () => {
+      const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+      asked.onsuccess = () => {
+        opening.result.close();
+        resolve(asked.result.map(({ data }: { data: unknown }) => data instanceof Uint8Array));
+      };
+    };
+  }))).toEqual([true]);
+});
+
 test("photos whose files were moved are named, and come back as small copies", async ({ page }, testInfo) => {
   test.slow();
   await page.addInitScript(() => {

@@ -5,6 +5,8 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
+import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
+import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
@@ -14,10 +16,27 @@ interface TurnedPlacements {
   readonly angles: Float32Array;
 }
 
-/** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos. */
+/** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos, and only a photomosaic repeats them. */
 export function placeLayout(photos: readonly Photo[], collage: Collage): TilePlacements {
+  if (collage.layout.kind === "photomosaic" && photos.length > 0) {
+    const area = areaForPhotos(collage);
+    const grid = photomosaicGrid(photos.length, area);
+    const cells = Int32Array.from({ length: grid.columns * grid.rows }, (_, cell) => cell % photos.length);
+    return placePhotomosaic(photos.map(({ id }) => id), cells, grid, area, lengthOrZero(collage.gap));
+  }
   const { placements, angles = new Float32Array(photos.length) } = place(photos, collage);
   return { photoIds: photos.map((photo) => photo.id), placements, angles };
+}
+
+/** The canvas without its margin and the strip for a title. */
+export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
+  const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
+  const margin = usableMargin(asked, canvasWidth, canvasHeight);
+  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
+  return {
+    x: margin, y: titleRoom?.side === "top" ? margin + titleHeight : margin,
+    width: canvasWidth - margin * 2, height: canvasHeight - margin * 2 - titleHeight,
+  };
 }
 
 /** Computes every photo's rectangle, before it is turned. Pure: the same input always gives the same result. */
@@ -30,25 +49,19 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const canvasWidth = usableCanvasSide(collage.canvas.width);
-  const canvasHeight = usableCanvasSide(collage.canvas.height);
-  const margin = usableMargin(collage.margin, canvasWidth, canvasHeight);
-  const width = canvasWidth - margin * 2;
-  const { titleRoom } = collage;
-  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
-  const top = titleRoom?.side === "top" ? margin + titleHeight : margin;
-  const height = canvasHeight - margin * 2 - titleHeight;
+  const { x: margin, y: top, width, height } = areaForPhotos(collage);
   const requestedGap = lengthOrZero(collage.gap);
 
-  const { layout } = collage;
+  const { layout, titleRoom } = collage;
+  if (layout.kind === "photomosaic") return placeLayout(photos, collage);
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
     return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
   }
   if (layout.kind !== "grid") {
-    const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
+    const shape = arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
     if (layout.kind === "scatter") {
       const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
-      return titleHeight > 0 && titleRoom!.keepsCornersOut ? withoutCornersIn(titleRoom!.side, titleRoom!.side === "top" ? top : top + height, within) : within(0);
+      return titleRoom?.keepsCornersOut && titleRoom.height > 0 ? withoutCornersIn(titleRoom.side, titleRoom.side === "top" ? top : top + height, within) : within(0);
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
@@ -107,7 +120,7 @@ function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bo
   return most;
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" | "photomosaic" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
