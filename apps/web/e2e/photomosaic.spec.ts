@@ -163,7 +163,7 @@ for (const isLate of [false, true]) {
       await expect.poll(async () => (await halves(page))[0]).toBeLessThan(120);
       await findFaces();
     }
-    await expect.poll(async () => (await halves(page))[0]).toBeGreaterThan(150);
+    await expect.poll(async () => (await halves(page))[0]).toBeGreaterThan(180); // With other tints alone it gets to 151.
     await expect(page.locator("#export")).toBeEnabled();
     const person = await collagePicture(page);
     await page.locator("#formed-photos").getByRole("radio").nth(3).check();
