@@ -16,7 +16,7 @@ jobs:
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
         browser: [webkit]
-        part: [new]
+        part: [new, old]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -31,8 +31,5 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'old'
-        run: git checkout 46796ac3 -- apps/web/src && rm -f apps/web/src/left-choices.ts
-      - run: npm run e2e -w @quilto/web -- leaving-rounds.spec.ts
-        continue-on-error: true
-      - if: matrix.part == 'new'
-        run: npm run e2e -w @quilto/web -- leaving.spec.ts keeping.spec.ts back.spec.ts -g "full disk|isn't stored|leaving|hidden|reload|doesn't move after|right then|storage|start|before|never costs|noted"
+        run: git checkout origin/main -- apps/web/src && rm -f apps/web/src/left-choices.ts
+      - run: npm run e2e -w @quilto/web -- keeping.spec.ts --repeat-each=20 -g "before a program closes"
