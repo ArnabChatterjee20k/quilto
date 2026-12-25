@@ -1486,16 +1486,25 @@ test.describe("on a phone that can share files", () => {
   });
 
   test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
+    test.slow(); // It loads the page twice.
     await typeText(page, "МОРЕ");
     await page.waitForTimeout(1200); // A change is written half a second later.
     await expect(page.locator("#keeping")).toHaveText("Kept on this device");
-    await page.reload();
+    let letIn = () => {};
+    const isHeld = new Promise<void>((resolve) => (letIn = resolve));
+    await page.route(/montserrat-latin-(?!ext)/, async (route) => { // The page can ask for it at any time.
+      await isHeld;
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "domcontentloaded" }); // The rest of the page would wait for that file.
     await expect(page.locator("#collage")).toBeVisible();
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
-    const latin = page.waitForResponse(/montserrat-latin-(?!ext)/);
     await page.locator("#panel-choice [value=text]").tap(); // Its buttons show each font.
-    await latin;
+    const hasLatin = () => page.evaluate(() => [...document.fonts].some(({ family, unicodeRange, status }) => family.includes("quilto-montserrat") && /^U\+0+-0*FF\b/i.test(unicodeRange) && status === "loaded"));
+    expect(await hasLatin()).toBe(false);
+    letIn();
+    await expect.poll(hasLatin).toBe(true);
     await page.waitForTimeout(500);
     await expect(page.locator(result)).toContainText("ready to share");
   });
