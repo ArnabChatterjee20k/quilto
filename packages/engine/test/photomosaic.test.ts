@@ -319,6 +319,18 @@ expect(differenceIn(matchPhotomosaic({ ...more, clearCells: new Set(middle) })))
       }
     });
 
+    it("matches all anew when mending would take longer, because very many new photos suit the picture better", () => {
+      const poster = { columns: 100, rows: 75 };
+      const match = matchOf(poster, 1500);
+      const photos = match.photos.map((value, i) => (i >= 1000 * VALUES ? value : i % 3 === 0 ? 1 : 0)); // The first 1,000 are red.
+      const before = matchPhotomosaic({ ...match, photos: photos.slice(0, 1000 * VALUES) });
+      const anew = matchPhotomosaic({ ...match, photos });
+      expect(matchPhotomosaic({ ...match, photos, before })).toEqual(anew);
+      // Fewer are still quicker to add, and the others stay.
+      const some = matchPhotomosaic({ ...match, photos: photos.slice(0, 1050 * VALUES), before });
+      expect(some.filter((photo, cell) => photo === before[cell]).length).toBeGreaterThan(some.length / 2);
+    });
+
     it("gives a new photo a cell, not that of a locked one, and leaves the others", () => {
       const before = matchPhotomosaic(madeOf(0, 299));
       const chosen = matchPhotomosaic({ ...all, before });

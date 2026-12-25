@@ -2466,6 +2466,28 @@ test("previews are drawn again without drawing the collage each time, and wait w
   await previewsDrawn(page);
 });
 
+test("pressing where nothing changes doesn't draw the collage", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await previewsDrawn(page);
+  await page.waitForTimeout(3000); // Faces are searched for, and photos get sharp.
+  await page.evaluate(() => {
+    const { renderer } = window;
+    const drawn = Object.assign(window, { drawn: { collage: 0 } }).drawn;
+    const { draw } = renderer;
+    renderer.draw = () => (drawn.collage++, draw());
+  });
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: { collage: number } }).drawn.collage);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(2000); // A second without input counts as quiet.
+  expect(await drawn()).toBe(0);
+  await page.locator("#collage").hover();
+  await page.mouse.wheel(0, 30);
+  await expect.poll(drawn).toBeGreaterThan(0);
+});
+
 test("only the collage is drawn while a slider is held, and previews and the background's small picture follow after", async ({ page }) => {
   test.slow();
   await page.goto("/?stats");
@@ -3289,6 +3311,49 @@ test("the large photo is back in the place and size it had last, also when the s
   await nextFrame(page);
   await expect(layout("Large photos")).toBeChecked();
   expect(await chosen()).toEqual(middle);
+});
+
+test("each step of the slider for the large photos makes them larger, by keyboard and by hand, and says how large they are", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: [200, 400, 300][i % 3]!, color: i ? "#c0c0c0" : "#ff0000" }))));
+  await importFinished(page, "30 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const size = page.getByRole("slider", { name: "Size of the large photos" });
+  const shownSize = page.locator("#large-size ui-slider-value");
+  await expect.poll(() => size.getAttribute("min")).not.toBe("-100");
+  const part = async () => (await whereColorsAre(page, ["#ff0000"]))[0]!.part;
+  await size.press("Home");
+  await nextFrame(page);
+  const [first, last] = [Number(await size.getAttribute("min")), Number(await size.getAttribute("max"))];
+  expect(last - first).toBeGreaterThan(2);
+  expect(last - first).toBeLessThan(25);
+  const seen: { shown: string; part: number }[] = [];
+  for (let step = first; step <= last; step++) {
+    await expect(size).toHaveValue(`${step}`);
+    seen.push({ shown: (await shownSize.textContent())!, part: await part() });
+    await size.press("ArrowRight");
+    await nextFrame(page);
+  }
+  for (const [i, { shown, part }] of seen.entries()) {
+    expect(shown).toMatch(first + i === 0 ? /^Usual$/ : first + i < 0 ? /^-\d+$/ : /^\+\d+$/);
+    if (i > 0) expect(part, `from ${seen[i - 1]!.shown} to ${shown}`).toBeGreaterThan(seen[i - 1]!.part * 1.02);
+  }
+  expect(new Set(seen.map(({ shown }) => shown)).size).toBe(seen.length);
+
+  // By hand it goes to the same sizes, in even steps.
+  const track = (await page.locator("#large-size ui-slider-track").boundingBox())!;
+  await page.mouse.move(track.x + track.width, track.y + track.height / 2);
+  await page.mouse.down();
+  for (const i of [seen.length - 2, 1]) {
+    await page.mouse.move(track.x + (track.width * (i + 0.3)) / (seen.length - 1), track.y + track.height / 2, { steps: 4 });
+    await expect(shownSize).toHaveText(seen[i]!.shown);
+    await nextFrame(page);
+    expect(await part()).toBeCloseTo(seen[i]!.part, 3);
+  }
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(shownSize).toHaveText(seen.at(-1)!.shown);
 });
 
 test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
