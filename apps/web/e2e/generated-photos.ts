@@ -30,6 +30,23 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
   const files: PhotoFile[] = [];
   for (const spec of specs) {
     const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, scene, faces = face ? [face] : [] }) => {
+      /** Three times the mean of the pixels around is close to a real blur. */
+      const blurPixels = ({ data, width, height }: ImageData, radius: number) => {
+        for (let round = 0; round < 3; round++)
+          for (const [step, length, lines, nextLine] of [[4, width, height, width * 4], [width * 4, height, width, 4]] as const) {
+            const line = new Float32Array(length);
+            for (let at = 0; at < lines; at++)
+              for (let channel = 0; channel < 3; channel++) {
+                const start = at * nextLine + channel;
+                for (let i = 0; i < length; i++) line[i] = data[start + i * step]!;
+                for (let i = 0; i < length; i++) {
+                  let sum = 0;
+                  for (let away = -radius; away <= radius; away++) sum += line[Math.min(length - 1, Math.max(0, i + away))]!;
+                  data[start + i * step] = sum / (2 * radius + 1);
+                }
+              }
+          }
+      };
       const canvas = new OffscreenCanvas(width, height);
       const context = canvas.getContext("2d")!;
       context.fillStyle = color;
@@ -38,15 +55,12 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
       context.fillRect(0, 0, width, height / 2);
       for (const face of faces) {
         const [x, y, size] = [face[0] * width, face[1] * height, face[2] * width];
-        // Safari can't blur what it draws. There the face is drawn often, each time a bit further away.
-        const canBlur = Boolean(context.filter);
-        const layer = canBlur ? canvas : new OffscreenCanvas(width, height);
-        const drawing = layer.getContext("2d")!;
+        const canBlur = Boolean(context.filter); // Not in Safari.
         const oval = (dx: number, dy: number, across: number, down: number, fill: string) => {
-          drawing.fillStyle = fill;
-          drawing.beginPath();
-          drawing.ellipse(x + dx * size, y + dy * size, across * size, down * size, 0, 0, 7);
-          drawing.fill();
+          context.fillStyle = fill;
+          context.beginPath();
+          context.ellipse(x + dx * size, y + dy * size, across * size, down * size, 0, 0, 7);
+          context.fill();
         };
         if (canBlur) context.filter = `blur(${size * 0.03}px)`;
         const [skin, hair] = ["#8a5a3c", "#2a1c14"];
@@ -62,16 +76,10 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
         oval(0, 0.58, 0.32, 0.09, "#9a4038");
         if (canBlur) context.filter = "none";
         else {
-          const COPIES = 40;
-          const picture = new OffscreenCanvas(width, height);
-          const blurred = picture.getContext("2d")!;
-          blurred.globalCompositeOperation = "lighter"; // Adds up, also where the face is see-through.
-          blurred.globalAlpha = 1 / COPIES;
-          for (let i = 0; i < COPIES; i++) {
-            const away = 0.06 * size * Math.sqrt((i + 0.5) / COPIES);
-            blurred.drawImage(layer, away * Math.cos(i * 2.4), away * Math.sin(i * 2.4));
-          }
-          context.drawImage(picture, 0, 0);
+          const [left, top] = [Math.max(0, Math.floor(x - size * 1.5)), Math.max(0, Math.floor(y - size * 2))];
+          const part = context.getImageData(left, top, Math.min(width - left, Math.ceil(size * 3)), Math.min(height - top, Math.ceil(size * 4.5)));
+          blurPixels(part, Math.max(1, Math.round(size * 0.03)));
+          context.putImageData(part, left, top);
         }
       }
       if (scene) {
