@@ -63,7 +63,8 @@ export interface PhotomosaicMatch extends PhotomosaicGrid {
   readonly seed: number;
   /**
    * The photo that each cell had before some were added or removed, with -1 for those that are gone. Then only what has to change does:
-   * new photos take the place of copies that they suit better, or of photos that are gone. All is matched anew only if copies would be too close otherwise.
+   * new photos take the place of copies that they suit better, up to as often as any is used, or of photos that are gone. All is matched anew only
+   * if copies would be too close otherwise. Without new or missing photos nothing changes.
    */
   readonly before?: Int32Array;
 }
@@ -250,11 +251,13 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
   const added = [...uses.keys()].filter((photo) => uses[photo] === 0);
   let emptyCount = chosen.filter((photo) => photo < 0).length;
   if (added.length === 0 && emptyCount === 0) return chosen;
+  const costs = Float64Array.from(chosen, (photo, cell) => (photo < 0 ? 0 : distance(cells, cell, looks, photo)));
   const put = (photo: number, cell: number) => {
     if (chosen[cell]! >= 0) uses[chosen[cell]!]!--;
     else emptyCount--;
     uses[photo]!++;
     chosen[cell] = photo;
+    costs[cell] = distance(cells, cell, looks, photo);
   };
   for (const photo of added) {
     let [best, least] = [-1, Infinity];
@@ -262,7 +265,7 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
     for (let cell = 0; cell < chosen.length; cell++) {
       const there = chosen[cell]!;
       if (mustFill ? there >= 0 : uses[there]! < 2 || lockedCells.has(cell)) continue;
-      const worse = distance(cells, cell, looks, photo) - (mustFill ? 0 : distance(cells, cell, looks, there));
+      const worse = distance(cells, cell, looks, photo, least + costs[cell]!) - costs[cell]!;
       if (worse >= least) continue;
       const cost = worse + touchingCost(chosen, photo, cell, cell);
       if (cost < least) [best, least] = [cell, cost];
@@ -284,6 +287,26 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
     if (best < 0) return undefined;
     put(best, cell);
   }
+
+  // More cells for the new photos, as often as any may be used, so that they are seen as much as those from before. Only where they come closer to the picture.
+  const closer: { readonly photo: number; readonly cell: number; readonly by: number }[] = [];
+  for (const photo of added) {
+    for (let cell = 0; cell < chosen.length; cell++) {
+      if (uses[chosen[cell]!]! < 2 || lockedCells.has(cell)) continue;
+      const by = costs[cell]! - distance(cells, cell, looks, photo, costs[cell]);
+      if (by > 0) closer.push({ photo, cell, by });
+    }
+  }
+  closer.sort((one, other) => other.by - one.by);
+  const isTaken = new Uint8Array(chosen.length); // By a new photo that suits it better.
+  for (const { photo, cell, by } of closer) {
+    const there = chosen[cell]!;
+    if (isTaken[cell] || uses[photo]! >= mostUses || uses[there]! < 2 || copiesNear(chosen, columns, apart, photo, cell, cell, 1) > 0) continue;
+    if (touchingCost(chosen, photo, cell, cell) - touchingCost(chosen, there, cell, cell) >= by) continue;
+    put(photo, cell);
+    isTaken[cell] = 1;
+  }
+
   // After many photos came in small groups, the first ones would be nearly everywhere.
   if (added.length > 0 && uses.some((count) => count > mostUses * 2)) return undefined;
   return chosen.some((photo, cell) => copiesNear(chosen, columns, apart, photo, cell, cell, 1) > 0) ? undefined : chosen;
@@ -362,10 +385,10 @@ function labOf(colors: Float32Array): Float32Array {
   return lab;
 }
 
-/** How far a photo is from a cell: squared, summed over the parts. */
-function distance(cells: Float32Array, cell: number, looks: Float32Array, photo: number): number {
+/** How far a photo is from a cell: squared, summed over the parts. From `most` on it only says that it is that far, which is faster. */
+function distance(cells: Float32Array, cell: number, looks: Float32Array, photo: number, most = Infinity): number {
   let sum = 0;
-  for (let i = 0, a = cell * VALUES, b = photo * VALUES; i < VALUES; i++) {
+  for (let i = 0, a = cell * VALUES, b = photo * VALUES; i < VALUES && sum < most; i++) {
     const difference = cells[a + i]! - looks[b + i]!;
     sum += difference * difference;
   }
