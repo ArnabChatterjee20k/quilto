@@ -18,6 +18,26 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
+test("a closed Adjust says which sliders were moved, but not again what a look sets", async ({ page }) => {
+  const adjust = page.locator("#photo-adjustments > summary");
+  await adjust.press("Enter");
+  await expect(slider(page, "Fade")).toBeHidden();
+  await look(page, "Warm").click();
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Warm");
+  await expect(adjust).toHaveText("Adjust");
+  await look(page, "Original").click();
+  await adjust.press("Enter");
+  for (const [name, said] of [["Fade", "Fade 1"], ["Contrast", "Contrast 1, Fade 1"], ["Warmth", "3 changed"]] as const) {
+    await slider(page, name).press("ArrowRight");
+    await expect(adjust.locator("span")).toHaveText(said);
+  }
+  await adjust.press("Enter");
+  await expect(adjust.locator("span")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(adjust.locator("span")).toHaveText("Contrast 1, Fade 1");
+  await expect(slider(page, "Fade")).toBeHidden();
+});
+
 test("a look changes all photos and can be changed further, each in one undo step", async ({ page }) => {
   test.slow();
   const summary = page.locator("#photo-colors-summary");
@@ -299,7 +319,11 @@ test("opening the section gets the graphics ready for the first change of the co
   expect(await programs()).toBe(before + 1);
 });
 
-const open = (page: Page) => page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+/** With the sliders. */
+async function open(page: Page): Promise<void> {
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
+}
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
 const slider = (page: Page, name: string) => page.locator("#photo-colors-section").getByRole("slider", { name });
 
