@@ -2,8 +2,9 @@ import {
   gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, type Background, type Color as Straight,
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
 } from "@quilto/engine";
+import { createRenderer } from "../../src/index.ts";
 import {
-  BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, WHITE,
+  BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
   type Color, type Stage,
 } from "./stage.ts";
 
@@ -605,5 +606,63 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectPixel(stage, show(stage, blurred, 60, 60), 30, 30, BLUE);
     await givePicture(stage, image());
     expectSame(show(stage, blurred, 60, 60), before);
+  },
+
+  async "preparing backgrounds and their blur draws once in each turn, changes nothing on screen, and leaves nothing to build or free"() {
+    const blurred: Background = { ...IMAGE, blur: 0.4 };
+    const image = () => photo(60, 60, (x) => x < 30 ? RED : GREEN);
+    const unprepared = openStage(60, 60);
+    show(unprepared, blurred, 60, 60);
+    await givePicture(unprepared, image());
+    const expected = show(unprepared, blurred, 60, 60);
+    const stage = openStage(60, 60);
+    const plain = show(stage, { kind: "solid", color: [0, 0, 1, 1], grain: 0 }, 60, 60);
+    const kinds = ["Framebuffer", "Renderbuffer", "Texture"];
+    const calls = countCalls(stage.gl, ["linkProgram", "deleteSync", "fenceSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
+    const asked = turnsOf(stage.gl);
+    const prepare = async () => {
+      await stage.renderer.prepareBackgrounds();
+      await stage.renderer.prepareBlur();
+    };
+    await prepare();
+    expectEqual(asked().join(), Array(6).fill("background").join(), "drawn before each wait");
+    await prepare();
+    expectEqual(asked().length, 6, "turns, also when asked again");
+    expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
+    for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
+    expectSame(show(stage, { kind: "solid", color: [0, 0, 1, 1], grain: 0 }, 60, 60), plain);
+    const linked = calls.linkProgram;
+    show(stage, blurred, 60, 60);
+    await givePicture(stage, image());
+    expectSame(show(stage, blurred, 60, 60), expected);
+    // Also with the picture there.
+    await prepare();
+    expectSame(show(stage, blurred, 60, 60), expected);
+    expectEqual(calls.linkProgram, linked, "programs built by then");
+    await loseAndRestore(stage, prepare);
+    await prepare();
+    expectEqual(asked().length, 12, "turns after the context returned");
+  },
+
+  async "a renderer that starts without photos draws them all the same"() {
+    const build = (startsWithoutPhotos: boolean) => {
+      const element = document.createElement("canvas");
+      const linked = countCalls(element.getContext("webgl2", { antialias: false, depth: false, stencil: false })!, ["linkProgram"]);
+      const renderer = createRenderer(element, { startsWithoutPhotos, onRestored() {} });
+      return { element, linked: linked.linkProgram, renderer };
+    };
+    const [usual, without] = [build(false), build(true)];
+    expectEqual(without.linked, usual.linked! - 1, "programs at the start");
+    const pictures: string[] = [];
+    for (const { element, renderer } of [usual, without]) {
+      renderer.resize(40, 40, 1);
+      renderer.setThumbnail("a", await photo(4, 4, () => RED));
+      renderer.setCollage(collageOf(40, 40), ["a"], grid(1, 1, 20, 20));
+      renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      renderer.draw();
+      pictures.push(element.toDataURL());
+      renderer.dispose();
+    }
+    expectEqual(pictures[1], pictures[0], "the picture");
   },
 };
