@@ -146,7 +146,7 @@ export type KeepingState =
   /**
    * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
-   * `hasRoomLater` when files of removed photos are only deleted once the page closes.
+   * `hasRoomLater` when files of removed photos still take up room, and no longer do once the page is loaded again.
    */
   | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /**
@@ -227,6 +227,9 @@ let waitingPicture: Blob | undefined;
 const removeAt = new Map<string, number>();
 let hasNoRoom = false;
 let lookForRoomAt = 0;
+/** Chromium goes on counting a file that was deleted as long as the page is there. This is how much it would count otherwise. */
+let usageLater: number | undefined;
+let hasDeletedRoom = false;
 /** Ends when this tab lets go of its collage. */
 let holding: Promise<unknown> = Promise.resolve();
 let letGoOfCollage = () => {};
@@ -858,7 +861,9 @@ async function doNext(): Promise<boolean> {
   if (hasNoRoom && nextId !== undefined) {
     if (Date.now() >= lookForRoomAt) {
       lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
-      hasNoRoom = !(await hasRoomFor(known.get(nextId)!.file!.size));
+      const { size } = known.get(nextId)!.file!;
+      hasNoRoom = !(await hasRoomFor(size));
+      hasDeletedRoom = hasNoRoom && (await hasRoomLaterFor(size));
     }
     lookIn = hasNoRoom ? lookForRoomAt - Date.now() : 0;
   }
@@ -938,6 +943,7 @@ async function keepOriginal(id: string): Promise<void> {
   const hasRoom = await hasRoomFor(file.size);
   if (owner !== collageId) return; // The page started another collage.
   if (!hasRoom) {
+    hasDeletedRoom = await hasRoomLaterFor(file.size);
     hasNoRoom = true;
     lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
     return;
@@ -946,6 +952,7 @@ async function keepOriginal(id: string): Promise<void> {
     // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
     const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
     await keep("originals", [[[collageId, id], original]]);
+    if (usageLater !== undefined) usageLater += file.size;
     if (owner === collageId) storedOriginals.add(id);
   } catch (error) {
     if (error instanceof NotReadBack) {
@@ -975,7 +982,14 @@ async function hasRoomFor(bytes: number): Promise<boolean> {
   }
   if (!navigator.storage?.estimate) return true; // Nothing to ask here. Without room, the storage refuses the file.
   const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-  return quota - usage - bytes >= Math.min(MOST_ROOM_LEFT, quota / 10);
+  return fits(bytes, usage, quota);
+}
+
+const fits = (bytes: number, usage: number, quota: number) => quota - usage - bytes >= Math.min(MOST_ROOM_LEFT, quota / 10);
+
+/** Once the page is loaded again. */
+async function hasRoomLaterFor(bytes: number): Promise<boolean> {
+  return usageLater !== undefined && fits(bytes, usageLater, (await navigator.storage.estimate()).quota ?? 0);
 }
 
 /** It can have left the collage while it was written. */
@@ -984,8 +998,16 @@ function removeLaterIfUnneeded(ids: readonly string[]): void {
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {
-  const ids = [...removeAt].filter(([, at]) => at <= until).map(([id]) => id);
-  if (ids.length === 0) return false;
+  const isDue = ([, at]: [string, number]) => at <= until;
+  if (![...removeAt].some(isDue)) return false;
+  // Not when the page may be gone in a moment. A program around the page asks the disk, which counts nothing that is gone.
+  const usage = asksForRoom || until === Infinity ? undefined : (usageLater ?? (await navigator.storage?.estimate?.().catch(() => undefined))?.usage);
+  const ids = [...removeAt].filter(isDue).map(([id]) => id); // Undo can have brought one back by now.
+  const bytes = ids.reduce((sum, id) => sum + (storedOriginals.has(id) ? (known.get(id)?.file?.size ?? 0) : 0), 0);
+  if (usage !== undefined && bytes > 0) {
+    usageLater = usage - bytes;
+    hasDeletedRoom = true; // Until it is known how much room there is now.
+  }
   await remove(ids);
   lookForRoomAt = Math.min(lookForRoomAt, Date.now() + COUNTED_AFTER_MS);
   return true;
@@ -1021,7 +1043,7 @@ function tellState(): void {
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
   const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
-  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && [...removeAt.values()].includes(Infinity), ...small };
+  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && (hasDeletedRoom || [...removeAt.keys()].some((id) => storedOriginals.has(id))), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
     tell({ state });

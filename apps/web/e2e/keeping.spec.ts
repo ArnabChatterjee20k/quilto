@@ -3461,6 +3461,39 @@ test("without room, it is said that photos removed from an earlier visit make so
   await expect.poll(() => storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
 });
 
+test("without room, it is said that photos added and removed in this visit make some once the page is loaded again", async ({ page }) => {
+  test.slow();
+  // As in Chromium, which goes on counting a file that was deleted for as long as the page is there.
+  await withShortMinute(page, `let everKept = 0;
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) { if (this.name === "originals") everKept += value.size; return put.call(this, value, key); };
+    StorageManager.prototype.estimate = async () => {
+      const database = await new Promise((resolve) => { const request = indexedDB.open("quilto"); request.onsuccess = () => resolve(request.result); });
+      const files = await new Promise((resolve) => { const request = database.transaction("originals").objectStore("originals").getAll(); request.onsuccess = () => resolve(request.result); });
+      database.close();
+      return { usage: Math.max(everKept, files.reduce((sum, { size }) => sum + size, 0)), quota: 4e6 };
+    };`);
+  await page.reload();
+  const large = async (count: number, name?: string) => (await photos(page, count, name)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(1e6 - photo.buffer.length)]) }));
+  await choose(page, await large(3));
+  await kept(page);
+  for (let i = 0; i < 2; i++) await removeFirstPhoto(page);
+  const added = await large(2, "later");
+  await choose(page, added);
+  const note = page.locator("#kept-note");
+  const freed = "Photos you removed still take up room. Load the page again to free it, then add the same files again.";
+  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos.");
+  await expect(note).toContainText(freed);
+  await expect.poll(async () => (await storedIds(page)).originals, { timeout: 15_000 }).toBe(1);
+  await page.waitForTimeout(2000);
+  await expect(note).toContainText(freed);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 3);
+  await choose(page, added);
+  await expect.poll(() => storedIds(page), { timeout: 15_000 }).toMatchObject({ collages: 1, originals: 3 });
+});
+
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page, 2000);
