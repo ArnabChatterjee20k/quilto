@@ -29,8 +29,13 @@ export function isLostOnBackground({ color, backing }: CollageText, words: reado
 }
 
 /** Which part of a frame has no photo behind it, from 0 to 1. */
-export function partBesidePhotos(frame: TextFrame, placements: Picture["placements"], angles: Picture["angles"]): number {
-  return pointsOn(frame).filter(({ x, y }) => !isOnPhoto(x, y, placements, angles)).length / (ACROSS * DOWN);
+export function partBesidePhotos(frame: TextFrame, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): number {
+  return partWhere(frame, ({ x, y }) => !isOnPhoto(x, y, placements, angles));
+}
+
+/** Which part of a frame is on places like this, from 0 to 1. */
+export function partWhere(frame: TextFrame, isThere: (point: Point) => boolean): number {
+  return pointsOn(frame).filter(isThere).length / (ACROSS * DOWN);
 }
 
 function pointsOn(frame: TextFrame): readonly Point[] {
@@ -57,7 +62,7 @@ export function lookWhereItLands(last: Pick<CollageText, "color" | "backing">, i
 }
 
 /** The corners that an outline cuts off count as the photo's. */
-function isOnPhoto(x: number, y: number, placements: Picture["placements"], angles: Picture["angles"]): boolean {
+export function isOnPhoto(x: number, y: number, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): boolean {
   for (let i = 0; i * 4 < placements.length; i++) {
     const [left, top, width, height] = [placements[i * 4]!, placements[i * 4 + 1]!, placements[i * 4 + 2]!, placements[i * 4 + 3]!];
     if (isIn({ x: left + width / 2, y: top + height / 2, width, height, angle: angles?.[i] ?? 0 }, x, y)) return true;
@@ -65,7 +70,7 @@ function isOnPhoto(x: number, y: number, placements: Picture["placements"], angl
   return false;
 }
 
-function isIn(frame: TextFrame, x: number, y: number): boolean {
+export function isIn(frame: TextFrame, x: number, y: number): boolean {
   const from = turned(x - frame.x, y - frame.y, -frame.angle);
   return Math.abs(from.x) <= frame.width / 2 && Math.abs(from.y) <= frame.height / 2;
 }

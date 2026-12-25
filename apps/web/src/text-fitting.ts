@@ -1,6 +1,5 @@
-import type { CanvasSize, CollageSticker, CollageText } from "@quilto/engine";
-import { changeSticker, changeText, textLimits } from "@quilto/engine";
-import { stickerFrame } from "./sticker-drawing.ts";
+import type { CanvasSize, CollageText } from "@quilto/engine";
+import { textLimits } from "@quilto/engine";
 import { EDGE_MARGIN, placeOnCanvas, SMALLEST_TEXT } from "./text-dragging.ts";
 import { textFit, textFrame } from "./text-drawing.ts";
 
@@ -91,16 +90,6 @@ export function withSize(before: CollageText, size: number, canvas: CanvasSize):
 export function onCanvas(before: CollageText, text: CollageText, canvas: CanvasSize): CollageText {
   if (text.titleAt) return text;
   return { ...text, ...placeOnCanvas(textFrame(before, canvas), canvas, textFrame(text, canvas), canvas) };
-}
-
-/** The texts for another canvas. A text takes more of the height of a flatter one. The same list if none has to move. */
-export function onOtherCanvas(texts: readonly CollageText[], before: CanvasSize, canvas: CanvasSize): readonly CollageText[] {
-  return texts.reduce((all, text) => changeText(all, text.id, placeOnCanvas(textFrame(text, before), before, textFrame(text, canvas), canvas)), texts);
-}
-
-/** The same for stickers. */
-export function stickersOnOtherCanvas(stickers: readonly CollageSticker[], before: CanvasSize, canvas: CanvasSize): readonly CollageSticker[] {
-  return stickers.reduce((all, sticker) => changeSticker(all, sticker.id, placeOnCanvas(stickerFrame(sticker, before), before, stickerFrame(sticker, canvas), canvas)), stickers);
 }
 
 /** The text with a frame just as wide as its lines, so that the handles are at the letters. Nothing moves. */

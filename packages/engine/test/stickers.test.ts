@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { shapesFile } from "../drawings/build.ts";
-import { addSticker, changeSticker, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
+import { addSticker, captionLimits, changeSticker, moveSticker, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
 import type { CollageSticker, Color } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
 
@@ -68,4 +68,37 @@ test("stored stickers are read back, and a damaged one doesn't take the others w
   expect(problems.join(" ")).not.toMatch(/secret|xxx|toString/);
   for (const value of [undefined, null, "stickers", { length: 3 }]) expect(parseStickers(value).stickers).toEqual([]);
   expect(parseStickers(Array.from({ length: 150 }, (_, i) => ({ ...heart, id: `${i}` }))).stickers).toHaveLength(stickerLimits.stickers);
+});
+
+const bubble: CollageSticker = { ...heart, id: "bubble", drawing: "bubble", words: { text: "Hip hip", font: "caveat" } };
+
+test("words stand only on a drawing with room for them, in one line that can be read", () => {
+  expect(changeSticker([bubble], "bubble", { words: { text: "  Hello \n Mia ", font: "caveat" } })[0]!.words).toEqual({ text: "Hello Mia", font: "caveat" });
+  expect(changeSticker([bubble], "bubble", { words: { text: "a".repeat(200), font: "caveat" } })[0]!.words!.text).toHaveLength(captionLimits.length);
+  for (const words of [{ text: " \u200b ", font: "caveat" }, undefined] as const) expect(changeSticker([bubble], "bubble", { words })[0]).not.toHaveProperty("words");
+  expect(changeSticker([bubble], "bubble", { size: 0.5 })[0]!.words).toEqual(bubble.words);
+  expect(changeSticker([heart], "a", { words: bubble.words })).toEqual([heart]);
+  for (const { name, room, box: [x, y, width, height] } of Object.values(stickerDrawings)) {
+    if (!room) continue;
+    const [left, top, wide, high] = room.area;
+    expect(left > x && top > y && left + wide < x + width && top + high < y + height, name).toBe(true);
+  }
+});
+
+test("stored words are read back, and damaged ones leave the sticker out", () => {
+  expect(parseStickers(JSON.parse(JSON.stringify([bubble])))).toEqual({ stickers: [bubble], problems: [] });
+  for (const words of [null, "Hi", { text: 5, font: "caveat" }, { text: "Hi", font: "arial" }, { text: "a".repeat(100), font: "caveat" }]) {
+    const { stickers, problems } = parseStickers([{ ...bubble, words }, heart]);
+    expect(stickers).toEqual([heart]);
+    expect(problems).toHaveLength(1);
+  }
+  expect(parseStickers([{ ...heart, words: bubble.words }]).stickers).toEqual([heart]);
+});
+
+test("one goes over or under all others", () => {
+  const all = ["a", "b", "c"].map((id) => ({ ...heart, id }));
+  const ids = (stickers: readonly CollageSticker[]) => stickers.map(({ id }) => id).join("");
+  expect(ids(moveSticker(all, "b", "front"))).toBe("acb");
+  expect(ids(moveSticker(all, "b", "back"))).toBe("bac");
+  for (const [id, to] of [["c", "front"], ["a", "back"], ["gone", "front"]] as const) expect(moveSticker(all, id, to)).toBe(all);
 });

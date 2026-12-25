@@ -65,7 +65,7 @@ export function createTextPanel(
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
   const loadForButtons = (retries: boolean) => {
-    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+    if (section.open) loadShownFonts(retries);
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   section.addEventListener("toggle", () => {
@@ -73,16 +73,7 @@ export function createTextPanel(
     loadForButtons(true); // Last, or its files would be asked for twice.
   });
   addEventListener("online", () => loadForButtons(true));
-  for (const name of textFonts) {
-    const item = document.createElement("ui-segmented-control-item");
-    item.value = name;
-    item.textContent = "Aa";
-    item.ariaLabel = item.title = fontShapes[name].name;
-    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
-    item.style.fontWeight = `${fontShapes[name].weight}`;
-    item.style.fontSize = `${fontShapes[name].size * 22}px`;
-    font.append(item);
-  }
+  showFontsIn(font);
 
   function startTyping(): void {
     showPanel("text");
@@ -357,8 +348,27 @@ export function createTextPanel(
   };
 }
 
+/** The fonts to choose from, each shown in its own letters. */
+export function showFontsIn(control: SegmentedControl): void {
+  for (const name of textFonts) {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = name;
+    item.textContent = "Aa";
+    item.ariaLabel = item.title = fontShapes[name].name;
+    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
+    item.style.fontWeight = `${fontShapes[name].weight}`;
+    item.style.fontSize = `${fontShapes[name].size * 22}px`;
+    control.append(item);
+  }
+}
+
+/** Until then, and if it fails, the buttons show the device's fonts. */
+export function loadShownFonts(retries: boolean): void {
+  void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+}
+
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption"].includes(label);
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

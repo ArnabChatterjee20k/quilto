@@ -4,8 +4,8 @@ import { drawings } from "./stickers.ts";
 
 /** The file that the app reads. */
 export function shapesFile(): string {
-  const lines = Object.entries(drawings).map(([id, { name, group, color, box, parts }]) =>
-    `  ${JSON.stringify(id)}: { name: ${JSON.stringify(name)}, group: ${JSON.stringify(group)}, color: ${JSON.stringify(color)}, box: [${box.join(", ")}], parts: [\n${parts.map((part) => `    ${JSON.stringify({ ...part, path: rounded(part.path) })},\n`).join("")}  ] },\n`);
+  const lines = Object.entries(drawings).map(([id, { name, group, color, box, parts, ...more }]) =>
+    `  ${JSON.stringify(id)}: { name: ${JSON.stringify(name)}, group: ${JSON.stringify(group)}, color: ${JSON.stringify(color)}, box: [${box.join(", ")}],${"room" in more ? ` room: ${JSON.stringify(more.room)},` : ""} parts: [\n${parts.map((part) => `    ${JSON.stringify({ ...part, path: rounded(part.path) })},\n`).join("")}  ] },\n`);
   return `// Made by npm run build:stickers. Change packages/engine/drawings/stickers.ts instead.\nexport const shapes = {\n${lines.join("")}} as const;\n`;
 }
 

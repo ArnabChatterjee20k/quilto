@@ -150,6 +150,130 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   expect(await count(page, RED)).toBeGreaterThan(200);
 });
 
+test("words on a ribbon are typed there, and move, grow, turn and come back with it", async ({ page }) => {
+  const WHITE = [255, 255, 255];
+  await add(page, "Ribbon");
+  await page.getByRole("checkbox", { name: "White edge" }).click(); // So all white is letters.
+  await expect.poll(() => count(page, WHITE)).toBe(0); // The placeholder lets the ribbon through.
+  const start = await ring(page);
+  await page.mouse.click(start.x, start.y);
+  await expect(page.locator("#sticker-words")).toBeFocused();
+  await page.keyboard.type("Hip hip  hooray! ");
+  await expect.poll(() => count(page, WHITE)).toBeGreaterThan(40);
+  const letters = await count(page, WHITE);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#sticker-words")).toHaveValue("Hip hip hooray!");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add words");
+
+  await drag(page, start, { x: start.x - 120, y: start.y - 70 });
+  const moved = await ring(page);
+  expect((await whereIs(page, WHITE)).x).toBeCloseTo(moved.x, -1);
+  expect((await whereIs(page, WHITE)).y).toBeLessThan(moved.y);
+  const corner = { x: moved.x + moved.width / 2, y: moved.y + moved.height / 2 };
+  await drag(page, corner, { x: corner.x + moved.width / 2, y: corner.y + moved.height / 2 });
+  expect(await count(page, WHITE)).toBeGreaterThan(letters * 1.7);
+
+  // Never mirrored: the same letters are in the same place, because the ribbon's room is in its middle.
+  const plain = await whereIs(page, WHITE);
+  await page.getByRole("button", { name: "Mirror" }).click();
+  expect(await whereIs(page, WHITE)).toEqual(plain);
+  await page.locator("#sticker-font").getByRole("radio", { name: "Caveat" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await expect.poll(async () => (await whereIs(page, WHITE)).width).not.toBe(plain.width);
+  await page.locator("#sticker-colors").getByRole("radio", { name: "Yellow" }).check();
+  await expect.poll(() => count(page, WHITE)).toBe(0); // They get dark by themselves.
+  expect(await count(page, [27, 27, 28])).toBeGreaterThan(40);
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#sticker-summary")).toHaveText("Ribbon", { timeout: 15_000 });
+  await page.locator("#sticker-section > summary").click();
+  await page.getByRole("button", { name: "Ribbon: Hip hip hooray!" }).click();
+  await expect(page.locator("#sticker-font").getByRole("radio", { name: "Caveat" })).toBeChecked();
+  await page.locator("#sticker-words").fill("");
+  await page.locator("#sticker-words").press("Escape");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Edit words");
+  await expect(page.locator("#text-toolbar")).toContainText("Write on it");
+  await page.locator("#undo").click();
+  await expect(page.locator("#sticker-words")).toHaveValue("Hip hip hooray!");
+});
+
+test("typing words and taking them back leaves no step, and a drawing without room has no field", async ({ page }) => {
+  await add(page, "Heart");
+  const heart = await ring(page);
+  await page.mouse.click(heart.x, heart.y);
+  await expect(page.locator("#sticker-words")).toBeHidden();
+  await expect(page.locator("#text-toolbar")).toContainText("Edit sticker");
+  await add(page, "Speech bubble");
+  await page.locator("#collage").press("Enter");
+  await expect(page.locator("#sticker-words")).toBeFocused();
+  await page.keyboard.type("a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+});
+
+test("a sticker goes to the front and to the back", async ({ page }) => {
+  await add(page, "Heart");
+  await expect(page.locator("#sticker-to-front")).toBeHidden();
+  const heart = await ring(page);
+  await add(page, "Star");
+  await drag(page, await ring(page), heart);
+  const covered = await count(page, RED);
+  await expect(page.locator("#sticker-to-front")).toBeDisabled();
+  await page.getByRole("button", { name: "To back" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Sticker to the back");
+  await expect.poll(() => count(page, RED)).toBeGreaterThan(covered + 100);
+  await page.getByRole("button", { name: "To front" }).click();
+  await expect.poll(() => count(page, RED)).toBe(covered);
+});
+
+test("in other sizes a sticker beside the title stays beside it, and the first size gives back the first places", async ({ page }) => {
+  const size = async (name: string) => {
+    await page.locator("#size-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await page.getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  await size("Photo 3:2");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Mia");
+  await page.keyboard.press("Escape");
+  const title = await ring(page);
+  await page.keyboard.press("Escape");
+  await add(page, "Heart");
+  for (let i = 0; i < 40 && (await ring(page)).height > title.height; i++) await page.getByLabel("Sticker size").press("ArrowLeft");
+  await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
+  await add(page, "Ribbon");
+  await drag(page, await ring(page), { x: (await edge(page)).x + 200, y: (await edge(page)).y + (await edge(page)).height - 20 });
+  await page.keyboard.press("Escape");
+  const placesOf = async () => {
+    const collage = await edge(page);
+    const places = [];
+    for (const [section, buttons] of [["#text-section", "#text-list button"], ["#sticker-section", "#sticker-list button"]] as const) {
+      if ((await page.locator(section).getAttribute("open")) === null) await page.locator(`${section} > summary`).click();
+      for (const button of await page.locator(buttons).all()) {
+        await button.click();
+        const { x, y, height } = await ring(page);
+        places.push({ x: (x - collage.x) / collage.width, y: y - collage.y, height, bottom: y + height / 2 - collage.y - collage.height });
+        await page.keyboard.press("Escape");
+      }
+    }
+    return places as [Place, Place, Place];
+  };
+  interface Place { x: number; y: number; height: number; bottom: number }
+  const first = await placesOf();
+  for (const name of ["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"]) {
+    await size(name);
+    const [title, heart] = await placesOf();
+    expect(Math.abs(heart.y - title.y), name).toBeLessThan((heart.height + title.height) / 2);
+  }
+  await size("Photo 3:2");
+  expect(await placesOf()).toEqual(first);
+});
+
 test("the saved picture has the sticker in the same place", async ({ page }) => {
   await add(page, "Heart");
   await drag(page, await ring(page), { x: (await edge(page)).x + 100, y: (await edge(page)).y + 120 });
@@ -215,6 +339,26 @@ test.describe("on a phone", () => {
     await expect(page.locator("#layout")).toBeVisible();
   });
 
+  test("above the keyboard there is only the collage and the field for the words", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.locator("#sticker-group").getByText("Words").tap();
+    await page.getByRole("button", { name: "Add speech bubble" }).tap();
+    const start = await ring(page);
+    await page.touchscreen.tap(start.x, start.y);
+    await expect(page.locator("#sticker-words")).toBeFocused();
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, "height", { value: innerHeight - 300, configurable: true });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    await expect(page.locator("#stop-writing")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#sticker-drawings")).toBeHidden();
+    await page.keyboard.type("Best day");
+    await page.locator("#stop-writing").tap();
+    await expect(page.locator("#stop-writing")).toBeHidden();
+    await expect(page.locator("#sticker-words")).toHaveValue("Best day");
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add words");
+  });
+
   test("the names of the groups are beside each other on the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.locator("#panel-choice").getByText("Stickers").tap();
@@ -227,7 +371,9 @@ test.describe("on a phone", () => {
 async function add(page: Page, name: string): Promise<void> {
   const section = page.locator("#sticker-section");
   if ((await section.getAttribute("open")) === null) await section.locator("summary").click();
-  await page.getByRole("button", { name: `Add ${name.toLowerCase()}`, exact: true }).click();
+  const button = page.getByRole("button", { name: `Add ${name.toLowerCase()}`, exact: true });
+  if (!(await button.isVisible())) await page.locator("#sticker-group").getByText(name === "Heart" || name === "Star" ? "Hearts" : "Words").click();
+  await button.click();
   await expect(page.locator("#text-ring")).toBeVisible();
 }
 
@@ -249,5 +395,22 @@ async function count(page: Page, color: readonly number[], canvas = "#texts"): P
     let count = 0;
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && color.every((channel, c) => Math.abs(data[i + c]! - channel) < 3)) count++;
     return count;
+  }, color);
+}
+
+/** The box around all pixels with nearly this color, in CSS pixels of the window. */
+async function whereIs(page: Page, color: readonly number[]) {
+  await nextFrame(page);
+  return page.locator("#texts").evaluate((element: HTMLCanvasElement, color) => {
+    const { width, height } = element;
+    const { data } = element.getContext("2d")!.getImageData(0, 0, width, height);
+    let [left, right, top, bottom] = [width, 0, height, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 255 || !color.every((channel, c) => Math.abs(data[i + c]! - channel) < 3)) continue;
+      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+      [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+    }
+    const box = element.getBoundingClientRect();
+    return { x: box.x + (left + right) / 2, y: box.y + (top + bottom) / 2, width: right - left };
   }, color);
 }

@@ -280,7 +280,7 @@ export function createPresetStrip(
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
       const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
       const { stickers } = choices;
-      const drawnFor = JSON.stringify([collage, title, stickers, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
+      const drawnFor = JSON.stringify([collage, title, stickers, devicePixelRatio, (title.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);

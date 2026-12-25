@@ -867,6 +867,14 @@
           <p id="stickers-full" class="note" hidden>There is no room for more: 100 stickers are on this collage.</p>
           <div id="sticker-drawings" role="group" aria-label="Stickers to add"></div>
           <div id="sticker-controls" role="group" aria-label="Selected sticker" hidden>
+            <div id="sticker-writing" hidden>
+              <label for="sticker-words">Words on it</label>
+              <div id="sticker-typing">
+                <input type="text" id="sticker-words" dir="auto" autocomplete="off" enterkeyhint="done" placeholder="Your words">
+                <button type="button" id="stop-writing" class="primary">Done</button>
+              </div>
+              <ui-segmented-control id="sticker-font" class="tiles" aria-label="Font of the words" hidden></ui-segmented-control>
+            </div>
             <div class="swatch-group">
               <h2>Color</h2>
               <div id="sticker-colors" class="swatches" role="radiogroup" aria-label="Sticker colors">
@@ -876,6 +884,10 @@
             <div class="row">
               <label><ui-checkbox id="sticker-edge"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>White edge</label>
               <button type="button" id="mirror-sticker" aria-pressed="false">Mirror</button>
+            </div>
+            <div class="row">
+              <button type="button" id="sticker-to-front">To front</button>
+              <button type="button" id="sticker-to-back">To back</button>
             </div>
             <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>

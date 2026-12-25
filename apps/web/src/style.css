@@ -2330,21 +2330,24 @@ ui-color-picker-input input {
   outline: 1.5px solid var(--accent);
 }
 
-#caption-part {
+#caption-part,
+#sticker-writing {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
 #text-typing,
-#caption-typing {
+#caption-typing,
+#sticker-typing {
   display: flex;
   align-items: stretch;
   gap: 8px;
 }
 
 #text-words,
-#caption-words {
+#caption-words,
+#sticker-words {
   flex: 1;
   min-width: 0;
   padding: 10px 12px;
@@ -2363,15 +2366,16 @@ ui-color-picker-input input {
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
-body:not([data-keyboard]) #stop-typing {
+body:not([data-keyboard]) :is(#stop-typing, #stop-writing) {
   display: none;
 }
 
-#text-font {
+#text-font,
+#sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-#text-font ui-segmented-control-item {
+:is(#text-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
@@ -2453,11 +2457,14 @@ body[data-keyboard] {
 
   & > :is(header, #panel-choice, #presets),
   & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
-  & aside > details:not(#text-section),
-  & #text-section > summary,
-  & #text-section .controls > :not(#text-controls, #caption-part),
+  & aside > p,
+  & aside > details:not(:focus-within),
+  & :is(#text-section, #sticker-section) > summary,
+  & :is(#text-section, #sticker-section) .controls > :not(#text-controls, #caption-part, #sticker-controls),
   & #caption-part > :not(#caption-typing, #caption-hidden),
-  & #text-controls > :not(#text-typing) {
+  & #text-controls > :not(#text-typing),
+  & #sticker-controls > :not(#sticker-writing),
+  & #sticker-writing > :not(#sticker-typing) {
     display: none;
   }
 
