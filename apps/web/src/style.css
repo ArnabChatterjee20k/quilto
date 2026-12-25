@@ -2122,10 +2122,11 @@ ui-checkbox svg {
   }
 }
 
-/* Room for all. */
+/* Room for all. With large text they take more rows. */
 @media (480px <= width < 600px) and (height > 520px) {
   #layout {
-    --share: calc((100cqi - 24px) / 5);
+    --share: calc((100% - 24px) / 5);
+    display: flex;
     padding-right: 20px;
     mask-image: none;
   }
@@ -2459,6 +2460,11 @@ ui-color-picker-swatch-item button[data-selected] {
   padding-bottom: 14px;
 }
 
+/* It always comes last. Alone in its row, it takes all of it. */
+#background-grain:nth-child(odd of :not([hidden])) {
+  grid-column: 1 / -1;
+}
+
 ui-color-picker details[open] {
   display: grid;
   gap: 14px;
@@ -2745,7 +2751,7 @@ ui-color-picker-input input {
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
-body:not([data-keyboard]) :is(#stop-typing, #stop-writing) {
+body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
   display: none;
 }
 
@@ -2837,7 +2843,7 @@ body[data-keyboard] {
   height: var(--visible-height);
 
   & > :is(header, #panel-choice, #presets),
-  & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
+  & :is(#photo-toolbar, #text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > p,
   & aside > details:not(:focus-within),
   & :is(#text-section, #sticker-section) > summary,
@@ -2857,6 +2863,23 @@ body[data-keyboard] {
 
   & .controls {
     padding: 8px;
+  }
+
+  /* The photo has a place of the same size for any shape, so that nothing moves from one to the next. */
+  & #caption-typing {
+    display: grid;
+    grid-template: 1fr auto / auto minmax(0, 1fr);
+  }
+
+  & #caption-photo {
+    grid-row: span 2;
+    width: clamp(96px, calc(var(--visible-height) * 0.28), 144px);
+    height: clamp(96px, calc(var(--visible-height) * 0.28), 144px);
+    object-fit: contain;
+  }
+
+  & #caption-words {
+    align-self: end;
   }
 
   /* Held sideways, there is no room for one above the other. */
@@ -2948,7 +2971,7 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden]))) #collage-facts {
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
     display: none;
   }
 
@@ -3382,6 +3405,11 @@ body[data-keyboard] {
     margin: 0 auto;
   }
 
+  /* It can stay for long, so it is above the buttons. */
+  body:not([data-all-photos]) #kept-note {
+    bottom: 64px;
+  }
+
   #show-all-photos span,
   #zoom-level {
     display: none;
@@ -3462,7 +3490,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  .message:not([hidden]) ~ #zoom {
+  .message:not([hidden], #kept-note) ~ #zoom {
     display: none;
   }
 }
