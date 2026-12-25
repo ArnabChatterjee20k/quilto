@@ -5,7 +5,7 @@ import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts"
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
-import { drawShrunk } from "./picture-shrinking.ts";
+import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -247,7 +247,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
   const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
   const drawWhole = (on: OffscreenCanvasRenderingContext2D) => {
-    on.imageSmoothingQuality = "high";
+    on.imageSmoothingQuality = smoothingFor(timesSmaller);
     drawShrunk(bitmap, timesSmaller, (source, scale) => on.drawImage(source, ...scaled(crop, scale), x, y, width, height));
   };
   const isPlain = !amounts && !tint && fillsWholePixels;
@@ -269,7 +269,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     free({ canvas: cutOut });
     return void drawWhole(context);
   }
-  shape.imageSmoothingQuality = "high";
+  shape.imageSmoothingQuality = smoothingFor(timesSmaller);
   shape.translate(x + width / 2 - left, y + height / 2 - top);
   shape.transform(cos, sin, -sin, cos, 0, 0);
   const reachX = width / 2 + 1, reachY = height / 2 + 1;
@@ -278,15 +278,36 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     if (!fillsWholePixels) shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
     // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
     // would get stronger from a second drawing.
-    shape.save();
-    shape.beginPath();
-    // Slanted, the photo's own edge is smoothed already and would fade twice.
-    const inset = cos === 0 || sin === 0 ? 0 : 1;
-    shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
-    shape.clip();
-    shape.globalCompositeOperation = "copy";
-    shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
-    shape.restore();
+    const drawInside = (clip: () => void, how: GlobalCompositeOperation) => {
+      shape.save();
+      shape.beginPath();
+      clip();
+      shape.globalCompositeOperation = how;
+      shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
+      shape.restore();
+    };
+    if (cos !== 0 && sin !== 0) {
+      // Slanted, the photo's own edge is smoothed already and would fade twice.
+      drawInside(() => {
+        shape.rect(-width / 2 + 1, -height / 2 + 1, width - 2, height - 2);
+        shape.clip();
+      }, "copy");
+      return;
+    }
+    // WebKit also smooths an edge that ends inside of a pixel, so those pixels are drawn over the larger one instead.
+    const transform = shape.getTransform();
+    const [across, down] = cos === 0 ? [height, width] : [width, height];
+    const [firstX, firstY] = [Math.ceil(transform.e - across / 2 - 0.01), Math.ceil(transform.f - down / 2 - 0.01)];
+    const [endX, endY] = [Math.floor(transform.e + across / 2 + 0.01), Math.floor(transform.f + down / 2 + 0.01)];
+    const clipToWholePixels = (isOutside: boolean) => () => {
+      shape.resetTransform();
+      if (isOutside) shape.rect(0, 0, cutOut.width, cutOut.height);
+      shape.rect(firstX, firstY, Math.max(0, endX - firstX), Math.max(0, endY - firstY));
+      shape.clip("evenodd");
+      shape.setTransform(transform);
+    };
+    drawInside(clipToWholePixels(false), "copy");
+    if (!fillsWholePixels) drawInside(clipToWholePixels(true), "source-atop");
   });
   // At the file's size, as the screen does it after shrinking the photo.
   if (tint) {

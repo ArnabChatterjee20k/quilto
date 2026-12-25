@@ -9,6 +9,9 @@ export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
 }
 
+/** After the page was about to go. If it is still there then, somebody stays. */
+const STAYS_AFTER_MS = 1000;
+
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
   /** Makes these thumbnails next, instead of the ones that were still waiting. Photos already being decoded are finished. */
@@ -38,20 +41,32 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   const idleWorkers: Worker[] = [];
   /** What the workers are doing now. */
   const requestsUnderway = new Set<PhotoRequest>();
-  /** Those that were underway when the page went. A browser that keeps it for Back can fail to open their files. */
+  /**
+   * Those that were underway when the page went. WebKit stops reading their files then, a moment before `pagehide`, and can
+   * still keep the page for Back.
+   */
   const cutOff = new Set<PhotoRequest>();
   let isAway = false;
   let onBack: (() => void)[] = [];
-  addEventListener("pagehide", () => {
+  let staysTimer: ReturnType<typeof setTimeout> | undefined;
+  function noteAway(): void {
+    clearTimeout(staysTimer);
     isAway = true;
     for (const request of requestsUnderway) cutOff.add(request);
-  });
-  addEventListener("pageshow", () => {
+  }
+  function goOn(): void {
+    clearTimeout(staysTimer);
     isAway = false;
     const again = onBack;
     onBack = [];
     for (const decode of again) decode();
-  });
+  }
+  function noteMayGo(): void {
+    noteAway();
+    staysTimer = setTimeout(goOn, STAYS_AFTER_MS);
+  }
+  addEventListener("pagehide", noteAway);
+  addEventListener("pageshow", goOn);
 
   function decodeWaiting(): void {
     while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
@@ -78,8 +93,10 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
     const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
     requestsUnderway.add(request);
+    addEventListener("beforeunload", noteMayGo); // Only now, because Firefox may keep no page for Back that has one.
     const finish = (decoded: DecodedPhoto) => {
       requestsUnderway.delete(request);
+      if (requestsUnderway.size === 0) removeEventListener("beforeunload", noteMayGo);
       if (cutOff.delete(request) && !decoded.bitmap) {
         const again = () => decodeNow(request, onDecoded);
         if (isAway) onBack.push(again);

@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.stubGlobal("Worker", FakeWorker);
   leavingPage = new EventTarget();
   vi.stubGlobal("addEventListener", leavingPage.addEventListener.bind(leavingPage));
+  vi.stubGlobal("removeEventListener", leavingPage.removeEventListener.bind(leavingPage));
   vi.stubGlobal("navigator", { hardwareConcurrency: 4 }); // Three workers.
 });
 const names = () => decoding.map(({ name }) => name);
@@ -87,4 +88,36 @@ test("a photo that couldn't be opened because the page went is opened once more 
   decoding[0]!.fail();
   expect(decoded).toEqual([["a", false], ["d", true], ["b", true], ["c", false]]);
   expect(names()).toEqual([]);
+});
+
+test("files that stop right before the page goes are opened again after Back, or when somebody stays", () => {
+  vi.useFakeTimers();
+  try {
+    const decoder = createPhotoDecoder();
+    const decoded: [string, boolean][] = [];
+    const decode = (photoId: string) => decoder.makeThumbnails([thumbnail(photoId)], ({ bitmap }) => decoded.push([photoId, bitmap !== null]));
+    decode("a");
+    leavingPage.dispatchEvent(new Event("beforeunload"));
+    decoding[0]!.fail();
+    leavingPage.dispatchEvent(new Event("pagehide"));
+    vi.advanceTimersByTime(5000);
+    expect(names()).toEqual([]);
+    leavingPage.dispatchEvent(new Event("pageshow"));
+    expect(names()).toEqual(["a"]);
+    decoding[0]!.answer();
+
+    decode("b");
+    leavingPage.dispatchEvent(new Event("beforeunload"));
+    decoding[0]!.fail();
+    expect(names()).toEqual([]);
+    vi.advanceTimersByTime(5000);
+    expect(names()).toEqual(["b"]);
+    decoding[0]!.answer();
+    leavingPage.dispatchEvent(new Event("beforeunload")); // Nothing is underway.
+    decode("c");
+    decoding[0]!.fail();
+    expect(decoded).toEqual([["a", true], ["b", true], ["c", false]]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -33,6 +33,9 @@ jobs:
       - run: cargo test --locked --features tauri/custom-protocol
       - run: cargo build --locked --features tauri/custom-protocol
       - run: xvfb-run --auto-servernum node ../test/window.ts debug
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: window-check, path: apps/desktop/test-results, if-no-files-found: ignore, retention-days: 14 }
   installers:
     if: github.event_name != 'pull_request'
     strategy:
