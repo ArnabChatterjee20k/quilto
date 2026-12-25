@@ -95,12 +95,6 @@ export interface Renderer {
   /** CSS size and device pixel ratio of the canvas element. */
   resize(width: number, height: number, pixelRatio: number): void;
   /**
-   * Gets ready for the first drawing of such a collage, without holding anything up. `own` are adjustments of single photos. The graphics compile for it when it
-   * is first drawn, and the browser waits for that when the canvas gets its size and when the picture goes on the screen.
-   * Throws when the shaders don't build. Only useful until the first `draw`, which otherwise does all of it.
-   */
-  prepareDrawing(collage: Pick<Collage, "photoStyle" | "adjustments">, own?: readonly PhotoAdjustments[]): Promise<void>;
-  /**
    * Gets ready for changed colors of the photos without holding anything up. The graphics compile that part when it is
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
    */
@@ -228,8 +222,10 @@ export function createRenderer(
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
 
-  /** Each is built when it is first drawn. */
-  const resources = new Map<PhotoProgram, Resources>();
+  const plainResources = createResources(gl, "plain");
+  warmUp(gl, plainResources);
+  /** Each is built when it is first drawn. Plain photos are always first. */
+  let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
   /** Linked ahead of time by `prepare`, until something is drawn with them. */
   const startedPrograms = new Map<PhotoProgram, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
@@ -575,26 +571,6 @@ export function createRenderer(
     const isStillNeeded = () => startedPrograms.get(kind) === started && !disposed && !gl!.isContextLost();
     while (parallel && isStillNeeded() && !gl!.getProgramParameter(started.program, parallel.COMPLETION_STATUS_KHR)) await pause();
     if (!isStillNeeded()) return;
-    warmUpOffScreen(() => warmUp(gl!, resourcesFor(kind)));
-    await finished();
-  }
-
-  async function prepareBackground(): Promise<void> {
-    if (disposed || gl!.isContextLost()) return;
-    const drawing = backgroundDrawing;
-    const parallel = gl!.getExtension("KHR_parallel_shader_compile");
-    const isStillNeeded = () => backgroundDrawing === drawing && !disposed && !gl!.isContextLost();
-    while (parallel && isStillNeeded() && !gl!.getProgramParameter(drawing.program, parallel.COMPLETION_STATUS_KHR)) await pause();
-    if (!isStillNeeded()) return;
-    const size = { width: WARM_UP_SIZE, height: WARM_UP_SIZE };
-    warmUpOffScreen(() => {
-      drawing.draw({ kind: "transparent" }, size, { scale: 1, offsetX: 0, offsetY: 0 }, WARM_UP_SIZE, 1);
-      drawing.fade(0.5);
-    });
-    await finished();
-  }
-
-  function warmUpOffScreen(drawSomething: () => void): void {
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
     gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
@@ -602,10 +578,11 @@ export function createRenderer(
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
     gl!.disable(gl!.SCISSOR_TEST);
-    drawSomething();
+    warmUp(gl!, resourcesFor(kind));
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.deleteFramebuffer(framebuffer);
     gl!.deleteRenderbuffer(pixels);
+    await finished();
   }
 
   /** Waits until the graphics have done everything so far, without holding up the page. False when the context was lost. */
@@ -625,7 +602,7 @@ export function createRenderer(
     const hasStyle = shadow !== undefined || frame !== undefined;
     if (!hasStyle && levelToDraw !== undefined) return undefined;
     // Without the photos themselves there is nothing to adjust.
-    const used = resourcesFor(programFor(hasStyle, adjustments !== undefined && levelToDraw === undefined));
+    const used = resourcesFor(adjustments && levelToDraw === undefined ? "adjusted" : hasStyle ? "styled" : "plain");
     const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer } = used;
     if (stylingBuffer || whole) {
       if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, hasStyle));
@@ -714,7 +691,7 @@ export function createRenderer(
   }
 
   function onContextRestored(): void {
-    resources.clear();
+    resources = new Map([["plain", createResources(gl!, "plain")]]);
     areCopiesPrepared = false;
     startedPrograms.clear();
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
@@ -867,11 +844,6 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    async prepareDrawing({ photoStyle, adjustments }, own = []) {
-      const { shadow, frame } = visiblePhotoStyle(photoStyle);
-      const hasAdjustments = [undefined, ...own].some((one) => adjustmentAmounts(adjustments, one) !== undefined);
-      await Promise.all([prepareBackground(), prepare(programFor(shadow !== undefined || frame !== undefined, hasAdjustments))]);
-    },
     prepareAdjustments: () => prepare("adjusted"),
     prepareStyles: () => prepare("styled"),
 
@@ -1046,8 +1018,6 @@ type StartedProgram = ReturnType<typeof startProgram>;
  * which makes it slower than one without them would be.
  */
 type PhotoProgram = "plain" | "styled" | "adjusted";
-
-const programFor = (hasStyle: boolean, hasAdjustments: boolean): PhotoProgram => (hasAdjustments ? "adjusted" : hasStyle ? "styled" : "plain");
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
   startProgram(gl, vertexShader(kind !== "plain", kind === "adjusted"), fragmentShader(kind !== "plain", kind === "adjusted"));

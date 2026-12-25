@@ -179,8 +179,6 @@ const requestQuietFrame = (): void => {
 for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
 const renderer = startRenderer();
 watchGraphics();
-/** The graphics compile while the last collage is read. */
-const canDraw = prepareDrawing();
 const noteSmallCopy = createSmallCopiesNote(announce);
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
@@ -668,12 +666,7 @@ const showCollages = createCollageList({
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-/** Thumbnails that come before the collage is shown. */
-let early: [string, ImageBitmap | null][] | undefined = [];
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, (id, bitmap) => {
-  if (early) early.push([id, bitmap]);
-  else library.takeThumbnail(id, bitmap);
-}, showCollages, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
   keepingNotes.showState(state);
   showKeptWithoutGraphics();
   askBeforeLosing();
@@ -693,20 +686,13 @@ async function bringBack(): Promise<void> {
       hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   });
-  // Drawn sooner, the page would stand still until the graphics are ready.
-  if (opened.choices && !(await canDraw && await prepareDrawing(opened.choices))) {
-    clearTimeout(timer);
-    throw new Error("Nothing can be drawn."); // Photos can't be added either then, so the last collage stays as it is.
-  }
   clearTimeout(timer);
   element("opening").hidden = true;
   document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
-    takeEarlyThumbnails();
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    takeEarlyThumbnails();
     return setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
@@ -726,12 +712,6 @@ async function bringBack(): Promise<void> {
     if (!hasAnnouncedComingBack) sayPhotosAreComing();
     requestFrame();
   }, SAY_COMING_BACK_AFTER_MS);
-}
-
-function takeEarlyThumbnails(): void {
-  const thumbnails = early ?? [];
-  early = undefined;
-  for (const [id, bitmap] of thumbnails) library.takeThumbnail(id, bitmap);
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
@@ -797,24 +777,6 @@ function showKeptWithoutGraphics(): void {
     : "Your collage is kept, and trying again usually helps.";
 }
 
-/** False when nothing can be drawn at all. */
-async function prepareDrawing(choices = startingChoices): Promise<boolean> {
-  try {
-    await renderer.prepareDrawing(collageFrom(choices, choices.photoIds.length), Object.values(choices.ownAdjustments));
-    return true;
-  } catch (error) {
-    console.error(error);
-    sayNoGraphics();
-    return false;
-  }
-}
-
-/** In the desktop app, another browser or its settings are no help. */
-function sayNoGraphics(): void {
-  for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
-  element("no-graphics").hidden = false;
-}
-
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
@@ -833,7 +795,9 @@ function startRenderer(): Renderer {
     });
   } catch (error) {
     // Nothing after this runs, so the last collage stays as it is.
-    sayNoGraphics();
+    // In the desktop app, another browser or its settings are no help.
+    for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
+    element("no-graphics").hidden = false;
     throw error;
   }
 }
