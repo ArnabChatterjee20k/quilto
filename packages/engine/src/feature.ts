@@ -130,9 +130,10 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   const { shape } = shapes;
   const { inPlaces, fitted } = photosInPlaces(photos);
   if (size === 0) return fitted(usualOf(inPlaces, layout, shapes));
-  const { slices, usual } = sizesOf(inPlaces, layout, shapes);
+  const { slices, usual, isEven } = sizesOf(inPlaces, layout, shapes);
   const mostSteps = size < 0 ? usual : slices.length - 1 - usual;
-  const steps = Math.round(Math.min(1, Math.abs(size) / Math.max(1, reachOf(mostSteps))) * mostSteps);
+  let steps = Math.round(Math.min(1, Math.abs(size) / Math.max(1, reachOf(mostSteps))) * mostSteps);
+  while (!isEven[usual + Math.sign(size) * steps]) steps--;
   const chosen = slices[usual + Math.sign(size) * steps]!;
   if (inPlaces === photos) return chosen;
   const atUsual = fitted(slices[usual]!);
@@ -163,8 +164,9 @@ export function* largeSizesIn(photos: readonly Photo[], layout: FeatureLayout, s
     search.goOn();
     yield;
   }
-  const { slices, usual } = search.found;
-  return { min: usual === 0 ? 0 : -reachOf(usual), max: reachOf(slices.length - 1 - usual) };
+  const { slices, usual, isEven } = search.found;
+  const endAfter = (steps: number, mostSteps: number) => steps === 0 ? 0 : Math.round((steps / mostSteps) * reachOf(mostSteps));
+  return { min: 0 - endAfter(usual - isEven.indexOf(true), usual), max: endAfter(isEven.lastIndexOf(true) - usual, slices.length - 1 - usual) };
 }
 
 /** How far the slider goes for this many sizes on one side of the usual one, so that every fifth of it changes something. */
@@ -215,8 +217,8 @@ const GROWTH = 1.18;
 const LEAST_GROWTH = 1.05;
 /** A large photo that gets smaller by less than this is not seen to. */
 const NEARLY_SAME = 0.99;
-/** At any size, no other photo has less than this part of their average length, or one row of them would be tiny. */
-const LEAST_EVEN = 0.55;
+/** Among spread ones, no other photo has less than this part of their average length, or a whole row of them would be tiny. Few others are not in rows. */
+const LEAST_EVEN = 0.5;
 /** Where the jump is larger than this, arrangements in between are looked for, this far on the way. */
 const JUMP = 1.25;
 const IN_BETWEEN = [0.5, 0.3, 0.7];
@@ -230,6 +232,8 @@ interface FoundSizes {
   readonly slices: readonly Slice[];
   /** Which of them is the usual one. */
   readonly usual: number;
+  /** Where no other photo is tiny. The rest are not shown, but the ones that are keep their places on the slider, and kept collages their sizes. */
+  readonly isEven: readonly boolean[];
 }
 
 /** The sizes of a collage, found one arrangement at a time. */
@@ -304,7 +308,7 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
   const slice = arrangedAt(undefined) ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
   yield slice;
   const usual = { slice, ...lookOf(slice, count, shape) };
-  const isClear = ({ contrast, evenness, touching }: Look) => contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && evenness >= Math.min(LEAST_EVEN, usual.evenness) && (!isSpread(layout, count) || touching <= usual.touching);
+  const isClear = ({ contrast, touching }: Look) => contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && (!isSpread(layout, count) || touching <= usual.touching);
   /** The difference can be seen, and no large photo gets smaller when the others get larger. */
   const isStep = (one: Look, other: Look): boolean => {
     const [small, large] = one.part < other.part ? [one, other] : [other, one];
@@ -329,7 +333,7 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
     sizes = [...sizes, size].sort((one, other) => one.part - other.part);
     return true;
   };
-  for (const [end, isOnTheWay] of [[least, usual.part > least * LEAST_GROWTH], [most, usual.part * LEAST_GROWTH < most]] as const) {
+  for (const [end, isOnTheWay] of [[least, usual.part > least], [most, usual.part < most]] as const) {
     if (!isOnTheWay) continue;
     const steps = Math.ceil(Math.abs(Math.log(end / usual.part)) / Math.log(growth));
     // Many leave no gaps between the sizes, so after two in vain there is no more room.
@@ -346,7 +350,7 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
       tryAt(part * (next / part) ** onTheWay);
       yield;
     }
-  return { slices: sizes.map(({ slice }) => slice), usual: sizes.indexOf(usual) };
+  return { slices: sizes.map(({ slice }) => slice), usual: sizes.indexOf(usual), isEven: sizes.map(({ evenness }) => !isSpread(layout, count) || others <= count * MOST_AMONG_FEW || evenness >= Math.min(LEAST_EVEN, usual.evenness)) };
 }
 
 function lookOf(slice: Slice, count: number, shape: number): Look {
@@ -516,16 +520,16 @@ function spreadOut(photos: readonly Photo[], count: number, { shape, untitledSha
   };
   const isAsGood = (slice: Slice, before: Slice, shapeBefore: number): boolean => {
     const [now, then] = [lookOf(slice, count, shape), lookOf(before, count, shapeBefore)];
-    return now.touching <= then.touching && now.contrast >= Math.min(CLEARLY_LARGER, then.contrast * 0.95) && now.evenness >= Math.min(LEAST_EVEN, then.evenness)
+    return now.touching <= then.touching && now.contrast >= Math.min(CLEARLY_LARGER, then.contrast * 0.95)
       && mostLost(slice, photos, count, shape) <= Math.max(MOST_LOST, mostLost(before, photos, count, shapeBefore));
   };
   const findUsual = (): Spread | undefined => {
     const untitled = usualFor(untitledShape);
     if (shape === untitledShape || !untitled) return untitled;
-    const { part } = lookOf(untitled.slice, count, untitledShape);
+    const { part, evenness } = lookOf(untitled.slice, count, untitledShape);
     for (const times of NEAR_USUAL) {
       const { slice } = fit(untitled.slice, part * times, shape);
-      if (isAsGood(slice, untitled.slice, untitledShape)) return { ...untitled, slice };
+      if (isAsGood(slice, untitled.slice, untitledShape) && (amongFew || lookOf(slice, count, shape).evenness >= Math.min(LEAST_EVEN, evenness))) return { ...untitled, slice };
     }
     return usualFor(shape, untitled);
   };

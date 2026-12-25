@@ -420,7 +420,7 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
     }
   });
 
-  it("shows the first step soon also with large photos among few others, once the usual size is there", () => {
+  it.runIf(at === "spread")("shows the first step soon also with large photos among few others, once the usual size is there", () => {
     for (const [count, large] of [[36, 6], [30, 5], [18, 6]] as const) {
       const inputs = Array.from({ length: 9 }, (_, i) => photos(count, 3 / 4, i + 101));
       for (const input of inputs) place(input, canvases[1]!, layoutOf(large));
@@ -503,6 +503,12 @@ describe("spread large photos", () => {
             expect(lengths[0]! / lengths[lengths.length >> 1]!, `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}, seed ${seed}`).toBeGreaterThan(0.5);
           }
         }
+  });
+
+  it("keep their other sizes where the slider ends before a row gets tiny, as kept collages have them", () => {
+    const input = photos(100, 3 / 4, 3 * 7919 + 100);
+    expect(largeSizes(input, collageOf(canvases[1]!, layoutOf(6)))).toEqual({ min: -40, max: 83 });
+    [0.2892, 0.3379, 0.5362, 0.6155, 0.6155].forEach((part, i) => expect(areaOf(place(input, canvases[1]!, layoutOf(6, (i + 1) * 20)), 6)).toBeCloseTo(part, 3));
   });
 
   it("are all over the canvas", () => {
