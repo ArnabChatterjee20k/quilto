@@ -432,6 +432,40 @@ test("a start with a file names it at once, and a program is asked for the place
   expect(await page.evaluate(() => (window as unknown as { wasSavingWhenAsked: boolean }).wasSavingWhenAsked)).toBe(false);
 });
 
+test("a file with many photos opens in a browser that keeps them on the disk", async ({ page, browser, baseURL, launchOptions }, testInfo) => {
+  // Chromium crashed while it kept photos that it was still putting together, and only with a profile on the disk.
+  const COUNT = 200;
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "photo.jpg", width: 1600, height: 1200, color: "#2050d0", noisy: true }]));
+  await kept(page);
+  const one = await readFile(await saveFile(page));
+  const picturesStart = 12 + one.readUInt32LE(8);
+  const { collage, pictures } = JSON.parse(one.subarray(12, picturesStart).toString()) as { collage: { choices: object; places?: object }; pictures: { id: string }[] };
+  const ids = Array.from({ length: COUNT }, (_, i) => `photo-${i + 1}`);
+  const text = Buffer.from(JSON.stringify({
+    collage: { ...collage, places: undefined, photoNames: ids, choices: { ...collage.choices, photoIds: ids } },
+    pictures: ids.map((id) => ({ ...pictures[0], id })),
+  }));
+  const start = Buffer.concat([one.subarray(0, 12), text]);
+  start.writeUInt32LE(text.length, 8);
+  const context = await browser.browserType().launchPersistentContext(testInfo.outputPath("profile"), launchOptions);
+  try {
+    const onDisk = await context.newPage();
+    await onDisk.addInitScript(({ start, picture, count }) => {
+      if (sessionStorage.getItem("wasGiven")) return;
+      sessionStorage.setItem("wasGiven", "yes");
+      const bytesOf = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+      window.takeCollageFile = async () => {
+        const file = new Blob([bytesOf(start), ...Array<Blob>(count).fill(new Blob([bytesOf(picture)]))]);
+        return { name: "Many.quilto", size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() };
+      };
+    }, { start: start.toString("base64"), picture: one.subarray(picturesStart).toString("base64"), count: COUNT });
+    await onDisk.goto(baseURL!);
+    await expect(onDisk.locator("#photo-count")).toHaveText(`${COUNT} photos`, { timeout: 60_000 });
+  } finally {
+    await context.close();
+  }
+});
+
 test("in WebKit, a collage from a file is kept as bytes like any other", async ({ page }) => {
   test.slow();
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));

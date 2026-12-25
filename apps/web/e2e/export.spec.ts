@@ -467,6 +467,8 @@ test("Export says which photo is too small for its place in print, and shows it"
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
     await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("button", { name: "Save as a file…" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();

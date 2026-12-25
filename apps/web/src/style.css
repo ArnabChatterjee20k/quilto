@@ -648,7 +648,7 @@ button.kept-collage:hover {
   }
 }
 
-@media (height < 420px) {
+@media (height < 500px) {
   #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
@@ -670,6 +670,19 @@ button.kept-collage:hover {
 
 .choices .primary {
   padding: 0 26px;
+}
+
+/* All three stay in sight above a message. */
+@media (height < 500px) {
+  #stage:has(.message:not([hidden])) .choices {
+    gap: 8px;
+
+    & button {
+      min-height: 44px;
+      padding: 0 16px;
+      font-size: 15px;
+    }
+  }
 }
 
 #sample-photos {
