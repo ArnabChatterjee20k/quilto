@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [firefox, webkit]
-        part: [pictures]
+        part: [measure, pictures]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -28,11 +28,20 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run check:pictures -w @quilto/web -- measure || true
-        if: matrix.part == 'pictures'
+      - if: matrix.part == 'measure'
+        run: npm run check:pictures -w @quilto/web -- measure || true
+      - if: matrix.part == 'measure'
+        working-directory: apps/web
+        run: |
+          npx vite build --logLevel error --outDir dist-now
+          git fetch --depth 1 origin a35d21b6057a63485a9d2b14cc58ba150ae2110c
+          git checkout a35d21b6057a63485a9d2b14cc58ba150ae2110c -- src
+          npx vite build --logLevel error --outDir dist-before
+          node e2e/import-times.mjs
       - if: matrix.part == 'pictures-before'
         run: git fetch --depth 1 origin a35d21b6057a63485a9d2b14cc58ba150ae2110c && git checkout a35d21b6057a63485a9d2b14cc58ba150ae2110c -- apps/web/src && sed -i.bak 's/^import { drawShrunk.*//' apps/web/test/browser/page.ts && sed -i.bak '/^\/\/ MEASURE/,/^\/\/ END/d' apps/web/test/browser/page.ts
-      - run: npm run check:pictures -w @quilto/web
+      - if: matrix.part == 'pictures'
+        run: npm run check:pictures -w @quilto/web
       - if: false
         run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
       - if: false
