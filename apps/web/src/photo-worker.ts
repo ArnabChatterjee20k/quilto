@@ -92,14 +92,14 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<[DecodedPh
 /** Never larger than it is. */
 function resizedTo({ width, height }: PhotoShape, longerSide: number) {
   const scale = Math.min(1, longerSide / Math.max(width, height));
-  return { resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: "high" } as const;
+  return { resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: "medium" } as const;
 }
 
 function shrink(picture: ImageBitmap, longerSide: number): OffscreenCanvas {
   const { resizeWidth, resizeHeight } = resizedTo(picture, longerSide);
   const canvas = new OffscreenCanvas(resizeWidth, resizeHeight);
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
-  context.imageSmoothingQuality = "high";
+  context.imageSmoothingQuality = "medium";
   drawShrunk(picture, picture.width / canvas.width, (source, scale) =>
     context.drawImage(source, 0, 0, picture.width * scale, picture.height * scale, 0, 0, canvas.width, canvas.height), true);
   return canvas;

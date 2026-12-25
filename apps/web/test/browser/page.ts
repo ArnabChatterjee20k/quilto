@@ -177,7 +177,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   const originals = await Promise.all(all.map(({ file }) => create(file)));
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
-    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
+    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "medium" });
     renderer.setThumbnail(`${i}`, small, original);
   }
   renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);

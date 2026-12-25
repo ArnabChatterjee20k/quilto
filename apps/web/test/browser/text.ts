@@ -165,7 +165,7 @@ export const textChecks: Record<string, () => Promise<void>> = {
       const pixels = await new Promise<Uint8ClampedArray>((resolve) => { worker.onmessage = ({ data }) => resolve(data); worker.postMessage({ texts: [text], canvas: CANVAS }); });
       const page = await drawn([text]);
       const [a, b] = [inkOf(pixels), inkOf(page)];
-      out.push(`${text.font} ${text.backing.kind} turned ${text.angle}: worker and page differ in ${different(pixels, page, 1)} by over 1, ${different(pixels, page, 40)} by over 40, ${different(pixels, page, 120)} by over 120; ink ${Object.values(a)} and ${Object.values(b)}; scales: ${await (async () => { const [small, large] = [page, await drawn([text], 2)]; const source = new OffscreenCanvas(2400, 1600); source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(large), 2400), 0, 0); const c = new OffscreenCanvas(1200, 800).getContext("2d", { willReadFrequently: true })!; c.imageSmoothingQuality = "high"; c.drawImage(source, 0, 0, 1200, 800); return different(c.getImageData(0, 0, 1200, 800).data, small, 90); })()}`);
+      out.push(`${text.font} ${text.backing.kind} turned ${text.angle}: worker and page differ in ${different(pixels, page, 1)} by over 1, ${different(pixels, page, 40)} by over 40, ${different(pixels, page, 120)} by over 120; ink ${Object.values(a)} and ${Object.values(b)}; scales: ${await (async () => { const [small, large] = [page, await drawn([text], 2)]; const source = new OffscreenCanvas(2400, 1600); source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(large), 2400), 0, 0); const c = new OffscreenCanvas(1200, 800).getContext("2d", { willReadFrequently: true })!; c.imageSmoothingQuality = "medium"; c.drawImage(source, 0, 0, 1200, 800); return different(c.getImageData(0, 0, 1200, 800).data, small, 90); })()}`);
     }
     worker.terminate();
     for (const angle of [0, 90, 180, 270]) {
@@ -216,7 +216,7 @@ export const textChecks: Record<string, () => Promise<void>> = {
       const source = new OffscreenCanvas(width, CANVAS.height * large);
       source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(larger), width), 0, 0);
       const context = new OffscreenCanvas(CANVAS.width * small, CANVAS.height * small).getContext("2d", { willReadFrequently: true })!;
-      context.imageSmoothingQuality = "high";
+      context.imageSmoothingQuality = "medium";
       context.drawImage(source, 0, 0, context.canvas.width, context.canvas.height);
       const count = different(context.getImageData(0, 0, context.canvas.width, context.canvas.height).data, smaller, 90);
       expect(count < 1000, `at ${small} and ${large}, ${count} pixels differ`);
@@ -235,7 +235,7 @@ export const textChecks: Record<string, () => Promise<void>> = {
       const file = new OffscreenCanvas(width, rows).getContext("2d", { willReadFrequently: true })!;
       drawTexts(file, [text], canvas, { scale: inFile, offsetX: 0, offsetY: rows / 2 - middle });
       const shrunk = new OffscreenCanvas(screen.canvas.width, screen.canvas.height).getContext("2d", { willReadFrequently: true })!;
-      shrunk.imageSmoothingQuality = "high";
+      shrunk.imageSmoothingQuality = "medium";
       shrunk.drawImage(file.canvas, 0, 0, screen.canvas.width, screen.canvas.height);
       const [a, b] = [screen, shrunk].map((context) => context.getImageData(0, 0, screen.canvas.width, screen.canvas.height).data) as [Uint8ClampedArray, Uint8ClampedArray];
       expect(a.some((value, i) => i % 4 === 3 && value > 30 && value < 60), "there is no soft shadow");

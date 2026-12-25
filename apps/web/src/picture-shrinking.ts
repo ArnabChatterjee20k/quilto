@@ -1,5 +1,6 @@
 /** Chromium shrinks in the same way with both. WebKit's "high" leaves out some of the pixels, and its "medium" is the average of them all. */
-export const smoothingFor = (timesSmaller: number): ImageSmoothingQuality => (timesSmaller > 1 ? "medium" : "high");
+export const SHRINKING = "medium";
+export const smoothingFor = (timesSmaller: number): ImageSmoothingQuality => (timesSmaller > 1 ? SHRINKING : "high");
 
 /** Firefox doesn't know "high" smoothing, and skips pixels when it draws a picture much smaller. */
 const skipsPixels = () => !("imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype);

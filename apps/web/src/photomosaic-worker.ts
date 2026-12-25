@@ -82,7 +82,7 @@ async function copyOf({ photoId, file, size }: PhotomosaicRequest["formed"]): Pr
   const scale = Math.min(1, FORMED_SIZE / Math.max(size.width, size.height));
   const [width, height] = [size.width, size.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
   const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
-  context.imageSmoothingQuality = "high";
+  context.imageSmoothingQuality = "medium";
   context.drawImage(original, 0, 0, width, height);
   original.close();
   const copy = { width, height, pixels: context.getImageData(0, 0, width, height).data };
