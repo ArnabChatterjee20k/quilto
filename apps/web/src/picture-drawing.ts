@@ -181,26 +181,36 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     if (!fillsWholePixels) shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
     // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
     // would get stronger from a second drawing.
-    shape.save();
-    shape.beginPath();
-    // The photo's own edge is smoothed already when it is slanted, and in WebKit also when it ends inside of a pixel. It
-    // would fade twice.
-    if (cos === 0 || sin === 0) {
-      const transform = shape.getTransform();
-      const [across, down] = cos === 0 ? [height, width] : [width, height];
-      const [middleX, middleY] = [transform.e, transform.f];
-      const [firstX, firstY] = [Math.ceil(middleX - across / 2 - 0.01), Math.ceil(middleY - down / 2 - 0.01)];
-      shape.resetTransform();
-      shape.rect(firstX, firstY, Math.max(0, Math.floor(middleX + across / 2 + 0.01) - firstX), Math.max(0, Math.floor(middleY + down / 2 + 0.01) - firstY));
-      shape.clip();
-      shape.setTransform(transform);
-    } else {
-      shape.rect(-width / 2 + 1, -height / 2 + 1, width - 2, height - 2);
-      shape.clip();
+    const drawInside = (clip: () => void, how: GlobalCompositeOperation) => {
+      shape.save();
+      shape.beginPath();
+      clip();
+      shape.globalCompositeOperation = how;
+      shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
+      shape.restore();
+    };
+    if (cos !== 0 && sin !== 0) {
+      // Slanted, the photo's own edge is smoothed already and would fade twice.
+      drawInside(() => {
+        shape.rect(-width / 2 + 1, -height / 2 + 1, width - 2, height - 2);
+        shape.clip();
+      }, "copy");
+      return;
     }
-    shape.globalCompositeOperation = "copy";
-    shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
-    shape.restore();
+    // WebKit also smooths an edge that ends inside of a pixel, so those pixels are drawn over the larger one instead.
+    const transform = shape.getTransform();
+    const [across, down] = cos === 0 ? [height, width] : [width, height];
+    const [firstX, firstY] = [Math.ceil(transform.e - across / 2 - 0.01), Math.ceil(transform.f - down / 2 - 0.01)];
+    const [endX, endY] = [Math.floor(transform.e + across / 2 + 0.01), Math.floor(transform.f + down / 2 + 0.01)];
+    const clipToWholePixels = (isOutside: boolean) => () => {
+      shape.resetTransform();
+      if (isOutside) shape.rect(0, 0, cutOut.width, cutOut.height);
+      shape.rect(firstX, firstY, Math.max(0, endX - firstX), Math.max(0, endY - firstY));
+      shape.clip("evenodd");
+      shape.setTransform(transform);
+    };
+    drawInside(clipToWholePixels(false), "copy");
+    if (!fillsWholePixels) drawInside(clipToWholePixels(true), "source-over");
   });
   // At the file's size, as the screen does it after shrinking the photo.
   if (tint) {
