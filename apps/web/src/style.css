@@ -1144,6 +1144,7 @@ button.kept-collage:hover {
 }
 
 #photo-list[data-page-enlarged] {
+  overscroll-behavior: auto; /* Else the page couldn't be moved on it. */
   touch-action: auto;
 }
 

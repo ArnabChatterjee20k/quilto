@@ -159,6 +159,7 @@ export function createAllPhotos(
   function placePhotos(keptId = usesKeys ? currentId : undefined): boolean {
     isDue = false;
     const kept = photos.length > 0 ? steadyPhoto(keptId) : undefined;
+    const keptIndex = indexOf(kept?.id);
     const photosBefore = allInOrder;
     const goneFrom = photosBefore.findIndex(({ id }) => id === currentId);
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
@@ -188,8 +189,9 @@ export function createAllPhotos(
     const before = list;
     list = placed(photos.length);
     const areOtherPlaces = before.columns !== list.columns || before.rowHeight !== list.rowHeight;
-    if (areOtherPlaces && kept && scrollTo === undefined) scrollTo = scrollToKeep(kept, keptId, before);
-    else steady = undefined;
+    if (scrollTo !== undefined || !kept) steady = undefined;
+    else if (areOtherPlaces || placedIn !== scroller.clientHeight) scrollTo = scrollToKeep(kept, keptId, before);
+    else if (kept !== steady || indexOf(kept.id) !== keptIndex) steady = undefined; // The list was scrolled, or is in another order.
     if (areOtherPlaces && onlyIds) {
       const [first] = shownBetween({ ...before, count: allInOrder.length - 1 }, scrollOfAll + placedIn / 2, 0);
       scrollOfAll = scrollToShow(placed(allInOrder.length), first, heightInWindow(before, first, scrollOfAll), scroller.clientHeight);
@@ -381,23 +383,28 @@ export function createAllPhotos(
   /** The one that is asked for if it is in sight, or else one in the middle. */
   function steadyPhoto(keptId: string | undefined): NonNullable<typeof steady> {
     const { scrollTop } = scroller;
-    if (steady?.scrollTop === scrollTop && indexOf(steady.id) >= 0) return steady;
+    if (steady && indexOf(steady.id) >= 0 && Math.abs(scrollTop - Math.min(steady.scrollTop, scroller.scrollHeight - scroller.clientHeight)) < 1) return steady; // A higher window can have moved the end.
     const kept = indexOf(keptId);
     const index = isInWindow(list, kept, scrollTop, placedIn) ? kept : Math.min(photos.length - 1, shownBetween(list, scrollTop + placedIn / 2, 0)[0] + (list.columns >> 1));
     return { id: photos[index]!.id, height: heightInWindow(list, index, scrollTop), scrollTop };
   }
 
-  /** At the start and at the end the list stays there, unless `keptId` would be out of sight. */
+  /**
+   * At the start and at the end the list stays there, unless `keptId` would be out of sight. Turning a phone can change the
+   * height first and the width later. Then the photo is remembered, and the list only moves if it would be out of sight.
+   */
   function scrollToKeep(kept: NonNullable<typeof steady>, keptId: string | undefined, before: PhotoList): number | undefined {
     const [index, windowHeight] = [indexOf(kept.id), scroller.clientHeight];
     if (index < 0) return undefined;
-    const isAtEnd = kept.scrollTop >= before.height - placedIn - 1;
+    const isAtEnd = kept.scrollTop >= before.height - Math.max(placedIn, windowHeight) - 1;
     const edge = kept.scrollTop < 1 ? 0 : isAtEnd ? Math.max(0, list.height - windowHeight) : undefined;
     if (edge !== undefined && kept !== steady && (kept.id !== keptId || isInWindow(list, index, edge, windowHeight))) {
       steady = undefined;
       return edge;
     }
     steady = { ...kept, height: kept.height * windowHeight / placedIn };
+    const isWhereItWas = before.columns === list.columns && before.rowHeight === list.rowHeight;
+    if (isWhereItWas && isInWindow(list, index, kept.scrollTop, windowHeight)) return undefined;
     return scrollToShow(list, index, steady.height, windowHeight);
   }
 

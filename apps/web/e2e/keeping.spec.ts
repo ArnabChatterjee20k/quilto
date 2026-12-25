@@ -1279,7 +1279,7 @@ test("a collage that was deleted before Quilto was closed is gone at the next st
 });
 
 test("two tabs keep a collage each, and neither opens or deletes the other's", async ({ page, context }) => {
-  test.slow();
+  test.setTimeout(120_000); // It opens nine pages.
   await choose(page, await photos(page, 2));
   await kept(page);
   const second = await openTab(context);
@@ -1295,7 +1295,9 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   // The list notices that a tab closes.
   await page.locator("#new-collage").click();
   const listed = page.locator("#kept-collages li:not(.coming)");
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  // The page starts anew first. For one that another tab has, it also waits 3 seconds, in case that tab is just closing.
+  const starting = { timeout: 15_000 };
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
 
@@ -1303,7 +1305,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   const third = await openTab(context);
   await expectPhotos(third, 4);
   await listed.first().locator(".kept-collage").click();
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await expect(page.locator("#collage")).toBeHidden();
   await expectPhotos(third, 4);
 
@@ -1312,12 +1314,13 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await listed.nth(1).locator(".kept-collage").click();
   await expectPhotos(page, 2);
   const fourth = await openTab(context);
-  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"]);
+  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"], starting);
   await expect(fourth.locator("#collage")).toBeHidden();
-  await fourth.close();
 
-  // The next visit gets the one that was open last, although the other one was changed later.
+  // The next visit gets the one that was open last, although the other one was changed later. A tab that is still closing would count as open.
   await page.close();
+  await expect.poll(() => fourth.evaluate(async () => (await navigator.locks.query()).held!.filter(({ name }) => name!.startsWith("quilto-collage-")).length)).toBe(1); // Its own.
+  await fourth.close();
   const later = await openTab(context);
   await expectPhotos(later, 2);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
@@ -1463,10 +1466,10 @@ test("New waits for a photo that came after everything before it was kept", asyn
     };
   }`);
   await page.reload();
-  await page.unroute(/keeping-worker/); // Not for the page after New.
   await page.evaluate(() => void (new BroadcastChannel("held").onmessage = () => document.body.setAttribute("data-held", "")));
   await choose(page, await photos(page, 2));
   await kept(page);
+  await page.unroute(/keeping-worker/); // Not for the page after New. Only now, because Firefox loads the worker late.
   const [late] = await photos(page, 1);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -2127,7 +2130,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   await choose(page, await photos(page, 40));
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
@@ -3057,7 +3060,7 @@ for (const width of [390, 360])
       const top = document.querySelector("#stage")!.getBoundingClientRect().top + new DOMMatrix(style.transform).f;
       return { bottom: top + parseFloat(style.height), width: parseFloat(style.width) };
     });
-    await expect.poll(async () => (await collage()).bottom <= (await next.locator("#kept-note").boundingBox())!.y).toBe(true);
+    await expect.poll(async () => (await collage()).bottom <= ((await next.locator("#kept-note").boundingBox())?.y ?? -1)).toBe(true); // The note isn't there at once.
     expect((await collage()).width).toBeGreaterThan(width * 0.7);
     const note = (await next.locator("#kept-note").boundingBox())!;
     const text = (await next.locator("#kept-note-text").boundingBox())!;

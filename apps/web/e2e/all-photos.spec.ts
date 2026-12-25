@@ -1627,11 +1627,24 @@ test.describe("two fingers on a phone", () => {
     const size = () => page.locator("#photo-size").getAttribute("title");
     const shown = () => page.evaluate(() => [visualViewport!.pageLeft, visualViewport!.pageTop]);
 
-    const before = await shown();
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 300, y: 500 }] });
-    for (let i = 1; i <= 10; i++) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 300 - i * 20, y: 500 }] });
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect.poll(async () => (await shown())[0]).toBeGreaterThan(before[0]! + 20);
+    /** By as many pixels of the page. */
+    const swipe = async (dx: number, dy: number) => {
+      await page.waitForTimeout(500);
+      const at = (i: number) => [{ x: 195 + (i / 10 - 0.5) * 3 * dx, y: 500 + (i / 10 - 0.5) * 3 * dy }];
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let i = 1; i <= 10; i++) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    for (let i = 0; i < 3; i++) for (const dx of [-80, 80]) {
+      const before = (await shown())[0]!;
+      await swipe(dx, 0);
+      await expect.poll(async () => ((await shown())[0]! - before) * -Math.sign(dx), { timeout: 5000 }).toBeGreaterThan(20);
+    }
+    // Also up and down, once the list is at its end.
+    await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    const before = (await shown())[1]!;
+    await swipe(0, -80);
+    await expect.poll(async () => (await shown())[1], { timeout: 5000 }).toBeGreaterThan(before + 20);
 
     await pinch(500, 150, 90);
     await expect.poll(scale).toBeLessThan(2.5);
@@ -1670,6 +1683,54 @@ test.describe("two fingers on a phone", () => {
       expect(shown, `at ${height}`).toContain(wanted);
     }
   });
+});
+
+for (const isSmall of [false, true]) test(`the photo in the middle stays with ${isSmall ? "small" : "large"} photos when the width and the height change one after the other`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await addPhotos(page, 180);
+  await page.getByRole("button", { name: "All photos" }).click();
+  if (isSmall) await page.locator("#photo-size").click();
+  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+  for (const steps of [[[844, 844], [844, 390]], [[390, 390], [844, 390]], [[844, 600], [600, 500], [844, 390]]] as const) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await twoFrames();
+    await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+    await twoFrames();
+    const before = photoNumber(await nameInMiddle(page));
+    for (const [width, height] of [...steps, [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await twoFrames();
+    }
+    expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), `there and back by ${steps.join(" and ")}`).toBeLessThan(7);
+    for (const [width, height] of steps) {
+      await page.setViewportSize({ width, height });
+      await twoFrames();
+    }
+    expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), steps.join(" and ")).toBeLessThan(7);
+  }
+
+  // After another size and scrolling, also when the photos are placed again before the turn.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 4));
+  await twoFrames();
+  for (let i = 0; i < 2; i++) await page.locator("#photo-size").click();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const before = photoNumber(await nameInMiddle(page));
+  for (const [width, height] of [[391, 844], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await twoFrames();
+  }
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), "after another size").toBeLessThan(7);
+
+  // At the start, it stays there.
+  await list(page).evaluate((element) => element.scrollTo(0, 0));
+  for (const [width, height] of [[844, 844], [844, 390], [390, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await twoFrames();
+    expect(await scrolled(page), `${width} x ${height}`).toBe(0);
+  }
 });
 
 /** Two fingers above each other, from one distance to the middle to another. */

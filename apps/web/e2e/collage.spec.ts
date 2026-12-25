@@ -3195,6 +3195,23 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect.poll(large).toBe(3);
   });
 
+test("the sizes of the large photos are found right after choosing their place, before anybody can drag the slider", async ({ page }) => {
+  await page.clock.install();
+  await choose(page, await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: "#c0c0c0" }))));
+  await importFinished(page, "40 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const slider = page.locator("#large-size");
+  const ends = () => slider.evaluate((slider: HTMLElementTagNameMap["ui-slider"]) => `${slider.min} to ${slider.max}`);
+  await slider.scrollIntoViewIfNeeded();
+  await expect.poll(ends).not.toBe("-100 to 100");
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await slider.evaluate((slider: HTMLElementTagNameMap["ui-slider"]) => Object.assign(slider, { min: -99, max: 99 }));
+  await page.getByRole("radio", { name: "In the middle" }).click();
+  await page.clock.runFor(100);
+  expect(await ends()).not.toBe("-99 to 99");
+});
+
 test("the large photos spread over the collage and get larger and smaller, also after another layout, undo and a reload", async ({ page }) => {
   test.slow();
   const favourites = ["#ff0000", "#00c000", "#0000ff"];

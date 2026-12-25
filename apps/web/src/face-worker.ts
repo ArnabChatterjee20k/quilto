@@ -1,6 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import { FaceFinder } from "../../../crates/faces/web/face-finder.ts";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
+import { SHRINKING } from "./picture-shrinking.ts";
 import facesUrl from "../../../crates/faces/web/quilto_faces.wasm?url";
 
 export interface FaceRequest {
@@ -28,7 +29,7 @@ async function findFaces(picture: Blob): Promise<FaceBox[]> {
     const scale = Math.min(1, FACE_PICTURE_SIZE / Math.max(bitmap.width, bitmap.height));
     const [width, height] = [Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale))];
     const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
-    context.imageSmoothingQuality = "high";
+    context.imageSmoothingQuality = SHRINKING;
     context.drawImage(bitmap, 0, 0, width, height);
     const found = (await finder).find(context.getImageData(0, 0, width, height).data, width, height);
     return found.sort((one, other) => other.width * other.height - one.width * one.height)
