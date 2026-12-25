@@ -836,16 +836,20 @@ checks["yy ways"] = async () => {
   for (const [name, free] of [["a print", false], ["a shadow", true]] as const) {
     const { collage, placements, angles } = await (free ? freeformPicture : pictureOf)({ cornerRadius: 40, gap: 13.3, photoStyle: styles[name]!, ...(free ? {} : { layout: { kind: "grid", columns: 3 } }) } as Partial<Collage>) as SimplePicture;
     const H = 1600, scale = 2;
-    const run = async (way: string, onPage: boolean): Promise<Uint8ClampedArray> => {
-      const canvas = onPage ? Object.assign(document.createElement("canvas"), { width: 2048, height: H }) : new OffscreenCanvas(2048, H);
+    const run = async (way: string): Promise<Uint8ClampedArray> => {
+      const W = way === "whole" || way === "wide" ? 2400 : way === "small" ? 1024 : 2048;
+      const canvas = new OffscreenCanvas(W, H);
       const renderer = createRenderer(canvas, { onRestored() {} }); const gl = (canvas as OffscreenCanvas).getContext("webgl2")!;
-      renderer.resize(2048, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+      if (way === "clamp") { const scissor = gl.scissor.bind(gl); gl.scissor = (x, y, w, h) => { const [l, b] = [Math.max(0, x), Math.max(0, y)]; scissor(l, b, Math.max(0, Math.min(W, x + w) - l), Math.max(0, Math.min(H, y + h) - b)); }; }
+      if (way === "no scissor") { const enable = gl.enable.bind(gl); gl.enable = (what) => { if (what !== gl.SCISSOR_TEST) enable(what); }; }
+      if (way === "whole twice") { const draw = gl.drawArraysInstanced.bind(gl); gl.drawArraysInstanced = (...all) => { gl.colorMask(false, false, false, false); draw(...all); gl.colorMask(true, true, true, true); draw(...all); }; }
+      renderer.resize(W, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
       const c = new OffscreenCanvas(2400, H).getContext("2d", { willReadFrequently: true })!;
-      for (const ox of [0, 2048]) {
+      for (const ox of way === "whole" ? [0] : way === "small" ? [0, 1024, 2048] : [0, 2048]) {
         for (let k = 0; k < (way === "twice" ? 2 : 1); k++) {
           if (way === "again") renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
           renderer.setView({ scale, offsetX: -ox, offsetY: 0 }); renderer.drawUnderPhotos(0);
-          if (way === "finish") gl.finish();
+          if (way === "error") out.push(`error ${gl.getError()}`);
           if (way === "task") await new Promise((resolve) => setTimeout(resolve, 30));
           if (way === "frame") await new Promise((resolve) => requestAnimationFrame(resolve));
         }
@@ -855,10 +859,9 @@ checks["yy ways"] = async () => {
       return c.getImageData(0, 0, 2400, H).data;
     };
     const all: Record<string, Uint8ClampedArray[]> = {};
-    for (let n = 0; n < 6; n++) for (const way of ["once", "twice", "finish", "task", "again", "page"]) (all[way] ??= []).push(await run(way, way === "page"));
+    for (let n = 0; n < 2; n++) for (const way of ["whole", "once", "twice", "clamp", "no scissor", "whole twice", "wide", "small"]) (all[way] ??= []).push(await run(way));
     // What most of them show is right: a part that is missing is missing in some only.
-    const flat = Object.values(all).flat(); const right = new Uint8ClampedArray(flat[0]!.length);
-    for (let i = 0; i < right.length; i++) { const v = flat.map((one) => one[i]!).sort((a, b) => a - b); right[i] = v[v.length >> 1]!; }
+    const right = all.whole![0]!;
     for (const [way, tries] of Object.entries(all)) out.push(`${name}, ${way}: ${tries.map((one) => { let [n, l, r] = [0, 1e9, -1]; for (let i = 0; i < one.length; i += 4) if (Math.abs(one[i]! - right[i]!) > 8 || Math.abs(one[i + 1]! - right[i + 1]!) > 8) { n++; const x = (i / 4) % 2400; l = Math.min(l, x); r = Math.max(r, x); } return n ? `${n} (${l}-${r})` : "0"; }).join(", ")}`);
   }
   throw new Error(out.join("\n     "));
