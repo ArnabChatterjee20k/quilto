@@ -27,6 +27,12 @@ async function pickFirst(page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+/** Of three in a row. */
+async function pickLast(page: Page): Promise<void> {
+  await pickFirst(page);
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowRight");
+}
+
 const notes = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("left-choices-")).length);
 
 test("the last of several quick changes is there after a reload at once", async ({ page }) => {
@@ -89,6 +95,39 @@ test("a collage whose last photo is removed right before a reload is gone", asyn
   await choose(page, 3);
   await kept(page, 3);
   expect(await read(page, `ask(all.objectStore("collages").count())`)).toBe(1);
+});
+
+test("a photo that is added after one was removed right before leaving never gets the place of that one", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await pickLast(page);
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    location.reload();
+  })]);
+  await expectPhotos(page, 2);
+  const ids = `ask(all.objectStore("originals").getAllKeys()).then((keys) => keys.map(([, id]) => id))`;
+  await expect.poll(() => read(page, ids)).toEqual(["photo-0", "photo-1", "photo-2"]);
+  await choose(page, 1);
+  await expectPhotos(page, 3);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect.poll(async () => (await read(page, ids) as string[]).includes("photo-3")).toBe(true);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  expect(await read(page, ids)).toEqual(["photo-0", "photo-1", "photo-3"]);
+  // Nor does a later one get the number of one whose files are gone.
+  await pickLast(page);
+  await page.keyboard.press("Delete");
+  await expectPhotos(page, 2);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await kept(page, 2);
+  await choose(page, 1);
+  await kept(page, 3);
+  expect(await read(page, ids)).toEqual(["photo-0", "photo-1", "photo-4"]);
 });
 
 test("a photo that is replaced right before leaving stays when the new one isn't stored", async ({ page }) => {

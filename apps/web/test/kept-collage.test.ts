@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { numbersUsedBy, KEPT_FORMAT, NEWEST_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -35,10 +35,17 @@ const read = (value: unknown, ids: ReadonlySet<string> = pictures) => {
 describe("readCollage", () => {
   it("gives back everything that was stored", () => {
     const { nameOf, ...rest } = read(structuredClone(stored));
-    expect(rest).toEqual({ kind: "collage", choices, changedAt: 5, isRepaired: false });
+    expect(rest).toEqual({ kind: "collage", choices, changedAt: 5, isRepaired: false, numbersUsed: 0 });
     expect([...nameOf]).toEqual([["photo-3", "a.jpg"], ["photo-0", "b.jpg"], ["photo-12", "<b>c</b>.jpg"]]);
     for (const layout of [{ kind: "grid", columns: "auto" }, { kind: "masonry", columns: 4 }, { kind: "justified", rows: 2 }] as const)
       expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
+  });
+
+  it("knows how many ids were given, and only takes a number for that", () => {
+    expect(read({ ...stored, numbersUsed: 14 }).numbersUsed).toBe(14);
+    for (const numbersUsed of [-1, 1.5, 1e15, NaN, "14", null]) expect(read({ ...stored, numbersUsed })).toMatchObject({ numbersUsed: 0, isRepaired: false });
+    expect(numbersUsedBy(["photo-3", "image-12", "photo-5"])).toBe(13);
+    expect(numbersUsedBy([])).toBe(0);
   });
 
   it("knows what a copy was called, and only takes words for that", () => {

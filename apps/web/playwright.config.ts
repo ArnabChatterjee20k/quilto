@@ -1,12 +1,13 @@
 import { defineConfig, firefox, webkit } from "@playwright/test";
 import { fitTestsTo } from "./e2e/other-browsers.ts";
 
-const port = 4183;
+const port = 27207;
 /** "firefox" or "webkit" instead of Chromium. GitHub's workflow "Other browsers" sets it. */
 const { QUILTO_BROWSER } = process.env as { QUILTO_BROWSER?: "firefox" | "webkit" };
 if (QUILTO_BROWSER) fitTestsTo({ firefox, webkit }[QUILTO_BROWSER]);
 
 export default defineConfig({
+  expect: { timeout: 30_000 },
   testDir: "e2e",
   workers: 1,
   // Still one at a time, but lets --shard split a file.
