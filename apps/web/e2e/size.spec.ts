@@ -156,6 +156,17 @@ test("two cells from a table fill both sides, and never become one number", asyn
   await pasteIn(width, "300 mm\n8 1/2 in"); // One cell above the other.
   await expect(summary).toHaveText("30 × 21.59 cm");
 
+  await page.getByRole("radio", { name: "Pixels" }).click();
+  await pasteIn(width, "1,080\t1,350"); // As an English table shows them.
+  await expect(summary).toHaveText("1080 × 1350 px");
+  await width.fill("1,200");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(summary).toHaveText("1200 × 1350 px");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+
   for (const [field, text] of [[width, "30\t400\t5"], [width, "210\tkg"], [height, "210\t297"], [height, "210\n297"]] as const) {
     await pasteIn(field, text);
     await page.locator("#size-section > summary").focus();
@@ -249,6 +260,19 @@ test("a number that waits never gets into another size, also not before the page
   }
 });
 
+test("a side that was typed and taken back before the page draws doesn't stay in its field", async ({ page }) => {
+  await page.getByRole("radio", { name: "Post 4:5" }).click();
+  await expectSides(page, "1080", "1350");
+  await page.getByRole("textbox", { name: "Height", exact: true }).fill("1106");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#size-section > summary")!.focus();
+    document.querySelector<HTMLElement>("#undo")!.click();
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.locator("#size-summary")).toHaveText("Post 4:5");
+  await expectSides(page, "1080", "1350");
+});
+
 test("a newly chosen size doesn't write over text that is half typed", async ({ page }) => {
   await expectSides(page, "2400", "1600");
   const chooseAndType = (value: string, text: string) => page.evaluate(([value, text]) => {
@@ -309,6 +333,18 @@ test("a number that is typed while the page is still drawing the one before coun
   await drawFrame();
   await expectSides(page, "16", "5");
   await expect(page.locator("#size-summary")).toHaveText("16 × 5 cm");
+});
+
+test("a comma means thousands in pixels only, whatever unit is chosen after typing", async ({ page }) => {
+  await page.getByRole("radio", { name: "Square" }).click();
+  const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "Pixels" }).click();
+  await width.fill("1,200");
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await expect(width).toHaveValue("10.16");
+  await width.fill("20,320");
+  await page.getByRole("radio", { name: "Pixels" }).click();
+  await expect(width).toHaveValue("2400");
 });
 
 test("looking at a size in another unit doesn't change it", async ({ page }) => {
