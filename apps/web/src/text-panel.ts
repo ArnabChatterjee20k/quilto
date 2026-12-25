@@ -350,8 +350,8 @@ export function createTextPanel(
 }
 
 /** The fonts to choose from, each shown in its own letters. */
-export function showFontsIn(control: SegmentedControl): void {
-  for (const name of textFonts) {
+export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[] = textFonts): void {
+  for (const name of fonts) {
     const item = document.createElement("ui-segmented-control-item");
     item.value = name;
     item.textContent = "Aa";

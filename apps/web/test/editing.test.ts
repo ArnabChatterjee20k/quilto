@@ -56,6 +56,7 @@ test("typing a caption needs no new layout, but it is something to see and to ke
   const before = startingChoices;
   const after = { ...before, captions: { a: { words: "Mia" } } };
   expect(differsOnlyInTexts(after, before)).toBe(true);
+  expect(differsOnlyInTexts({ ...after, captionLook: { place: "under" } }, after)).toBe(true);
   expect(differsOnlyInTexts({ ...after, gap: 3 }, before)).toBe(false);
   expect(differsOnlyInTexts({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
   expect(looksTheSame(before, after)).toBe(false);
