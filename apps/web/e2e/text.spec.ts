@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
 let pageErrors: Error[];
 
@@ -716,7 +717,8 @@ test.describe("on a phone", () => {
     const [, words, done] = (await Promise.all(shown)) as { x: number; y: number; width: number }[];
     expect(done!.y).toBe(words!.y); // Beside each other over the whole width, so that the collage has more room.
     expect(done!.x + done!.width - words!.x).toBeGreaterThan(340);
-    await page.locator("#stop-typing").tap();
+    await pressWithFinger(page, page.locator("#stop-typing"));
+    await expect(page.locator("#stop-typing")).toBeHidden();
     await openKeyboard(page, 0);
     await expect(page.locator("header")).toBeVisible();
     await expect(page.locator("#text-toolbar")).toBeInViewport({ ratio: 1 });
@@ -1571,13 +1573,4 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
   await send("touchEnd", 4);
   await send("touchStart", 100, tapAt);
   await send("touchEnd", 60);
-}
-
-/** Browsers for tests have no keyboard on the screen, so this only says that one covers the bottom. */
-async function openKeyboard(page: Page, height: number): Promise<void> {
-  await page.evaluate((height) => {
-    Object.defineProperty(visualViewport!, "height", { value: innerHeight - height, configurable: true });
-    visualViewport!.dispatchEvent(new Event("resize"));
-  }, height);
-  await nextFrame(page);
 }
