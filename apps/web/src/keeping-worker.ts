@@ -738,13 +738,13 @@ function* waitingOriginals(): Generator<string, undefined> {
 async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const writing = waitingChoices!;
   const owner = collageId;
-  const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
+  const leave = leaving.length === 0 && self.name.endsWith("only reads") ? undefined : (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
   if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
-    leave(stores);
+    leave?.(stores);
   });
   if (haveLeft) forget(leaving);
   if (waitingChoices === writing) waitingChoices = undefined;
@@ -937,6 +937,7 @@ async function lookFor(name: StoreName, key: IDBValidKey, value: Blob | PackedCo
 function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined {
   if (written instanceof Blob) return found instanceof Blob && found.size === written.size ? found : undefined;
   const { changedAt, data } = (found ?? {}) as Partial<PackedCollage>;
+  if ((data as unknown) instanceof Uint8Array) return changedAt === written.changedAt ? new Blob([data as unknown as Uint8Array<ArrayBuffer>]) : undefined;
   return changedAt === written.changedAt && data instanceof Blob && data.size === written.data.size ? data : undefined;
 }
 

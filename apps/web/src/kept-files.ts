@@ -12,13 +12,13 @@ export interface PackedCollage {
 }
 
 export function packCollage({ format, changedAt, ...data }: KeptCollage): PackedCollage {
-  return { format, changedAt, data: new Blob([JSON.stringify(data)]) };
+  return { format, changedAt, data: (self.name.startsWith("bytes") ? new TextEncoder().encode(JSON.stringify(data)) : new Blob([JSON.stringify(data)])) as Blob };
 }
 
 /** For `readCollage`. What is broken is left out. Throws when the file can't be read now, which can be over next time. */
 export async function unpackCollage(value: unknown): Promise<unknown> {
   const { format, changedAt, data } = (value ?? {}) as Partial<Record<keyof PackedCollage, unknown>>;
-  const text = data instanceof Blob ? await data.text() : "";
+  const text = data instanceof Uint8Array ? new TextDecoder().decode(data) : data instanceof Blob ? await data.text() : "";
   try {
     return { ...(JSON.parse(text) as object), format, changedAt };
   } catch {
