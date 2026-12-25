@@ -958,7 +958,7 @@ test.describe("on a touch screen", () => {
     await expect(message).toContainText("The earlier collage was not saved.");
     // The message that is there already changes too: its advice would now take back another step.
     await press("Redo");
-    await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
+    await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos can’t be read now.`);
     await page.clock.runFor(13_000); // The earlier collage's message would be gone.
     await expect(message).toBeVisible();
     await press("Undo");
