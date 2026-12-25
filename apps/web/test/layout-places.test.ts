@@ -13,7 +13,7 @@ import { createLayoutPlaces } from "../src/layout-places.ts";
 const library = [1800, 1800, 900, 1600, 900].map((width, i): Photo => ({ id: `photo-${i}`, width, height: 1200 }));
 const ids = library.map(({ id }) => id);
 const choices: CollageChoices = { ...startingChoices, photoIds: ids, layout: { kind: "mosaic", seed: 9 } };
-/** What Mosaic really made of these photos at commit d129a0a. Its rules for few photos have changed since. */
+/** What Patchwork really made of these photos at commit d129a0a. Its rules for few photos have changed since. */
 const olderPlaces: KeptPlaces = {
   canvas: { width: 2400, height: 1600 }, layout: { kind: "mosaic", seed: 9 }, gap: "auto", margin: 56, shapes: [1.5, 1.5, 0.75, 1600 / 1200, 0.75],
   placements: [

@@ -43,7 +43,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");

@@ -377,7 +377,7 @@ test("a new visit says where the collage was kept, and new photos get along with
 test("a change just before leaving is kept, and leaving doesn't ask", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await kept(page);
   let asked = 0;
   page.on("dialog", (dialog) => {
@@ -385,7 +385,7 @@ test("a change just before leaving is kept, and leaving doesn't ask", async ({ p
     void dialog.accept();
   });
   await page.reload();
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).toBeChecked();
   expect(asked).toBe(0);
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.reload();
@@ -407,10 +407,10 @@ test("a click is kept although the worker ends before it hears that the page goe
   await choose(page, await photos(page, 3));
   await kept(page);
   await page.evaluate(() => Object.assign(window, { waitsLong: true })); // What waits for half a second never comes.
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.waitForTimeout(1000);
   await page.reload();
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).toBeChecked();
 });
 
 test("in WebKit the choices are bytes, the page ends the worker when it goes, and loads again when Back shows it", async ({ page }) => {
@@ -424,7 +424,7 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   });
   await page.reload();
   await choose(page, await photos(page, 3));
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await kept(page);
   const areBytes = () => page.evaluate(() => new Promise((resolve) => {
     const opening = indexedDB.open("quilto");
@@ -442,7 +442,7 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   expect(await page.evaluate(() => "hasEnded" in window)).toBe(true);
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))))]);
   await expectPhotos(page, 3);
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).toBeChecked();
 
   await page.locator("#new-collage").click();
   await copyButton(page).click();
@@ -646,12 +646,12 @@ test("two collages are both there after going back and forth and after a reload"
   await expect(page.locator("#kept-collages-hint")).toBeHidden();
 
   await choose(page, await photos(page, 3, "second"));
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("#new-collage").click();
   await expect(listed).toContainText(["3 photos", "2 photos"]); // The last changed first.
   await listed.nth(1).locator(".kept-collage").click();
   await expectPhotos(page, 2);
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).not.toBeChecked();
   await expect(page.locator("#kept-note")).toBeHidden();
   await expect(page.locator("#undo")).toBeDisabled();
   await exportPicture(page); // With the originals.
@@ -661,7 +661,7 @@ test("two collages are both there after going back and forth and after a reload"
   await expect(listed).toContainText(["3 photos", "2 photos"]); // Only looking at one changes nothing.
   await listed.first().locator(".kept-collage").click();
   await expectPhotos(page, 3);
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).toBeChecked();
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
 });
 
@@ -1092,7 +1092,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
 
 for (const [how, touch] of [
   ["came to the front", (page: Page) => page.evaluate(() => dispatchEvent(new Event("focus")))],
-  ["was changed", (page: Page) => page.getByRole("radio", { name: "Mosaic", exact: true }).click()],
+  ["was changed", (page: Page) => page.getByRole("radio", { name: "Patchwork", exact: true }).click()],
 ] as const)
   test(`the next visit opens the tab that ${how} last, also when that one gets no sign that it is closed`, async ({ page, context }) => {
     test.slow();
@@ -2785,12 +2785,12 @@ test("a damaged small copy is made again from the original", async ({ page }) =>
 
 test("a damaged collage opens with what can be read", async ({ page }) => {
   await choose(page, await photos(page, 3));
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await kept(page);
   await changeCollage(page, `Object.assign(choices, { background: { kind: "mesh", points: 7 }, size: 4, photoIds: "all" });`);
   await page.reload();
   await expectPhotos(page, 3);
-  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Patchwork", exact: true })).toBeChecked();
   await expect(page.locator("#kept-note")).toContainText("Some settings couldn’t be read");
   await page.reload();
   await expectPhotos(page, 3);
@@ -3062,7 +3062,7 @@ for (const [what, method, broken] of [["reads that find nothing", "get", `get.ca
     await page.getByRole("radio", { name: "Grid" }).click();
     await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await setBroken(false);
-    await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+    await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 
     await setBroken(true);
@@ -3317,7 +3317,7 @@ test("after Freeform, presets have their own layouts again, also after a reload,
   await layout("Large photos").click();
   await expect(keepLayout).not.toBeChecked();
   await preset("Sunshine").click();
-  await expect(summary).toContainText("Mosaic");
+  await expect(summary).toContainText("Patchwork");
 
   await keepLayout.click();
   await layout("Freeform").click();

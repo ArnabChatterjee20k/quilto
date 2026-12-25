@@ -64,7 +64,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await importFinished(page, "12 photos");
   await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
-  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
+  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Patchwork", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
     await page.getByRole("radio", { name, exact: true }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
@@ -1412,7 +1412,7 @@ test("the rows and columns sliders show the number drawn", async ({ page }) => {
   await columns.press("End");
   await expect(page.locator("#count ui-slider-value")).toHaveText("5");
   await expectPhotoColors(page, colors.slice(0, 11), { layout: { kind: "grid", columns: 5 } });
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await expect(columns).toBeHidden();
 });
 
@@ -1534,7 +1534,7 @@ test("in Columns, exactly the two swapped photos trade places, and stay so", asy
   const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
   await expectPhotoColors(page, swapped, inColumns, sizes);
 
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.getByRole("radio", { name: "Columns" }).click();
   await expectPhotoColors(page, swapped, inColumns, sizes);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
@@ -2000,7 +2000,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await page.getByRole("radio", { name: "Square" }).click();
   await expect(page.locator("#preset-name")).toHaveText("Gallery");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
   await expect(page.locator("#size-summary")).toHaveText("Square");
   await expect(page.locator("#preset-name")).toHaveText("Sunshine");
   const { layout, gap, margin, corners, background } = lookOf(collagePresets.find(({ id }) => id === "sunshine")!, { ids: ["", "", "", ""], colors: [] });
@@ -2022,7 +2022,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await page.getByRole("slider", { name: "Space between photos" }).press("ArrowRight");
   await expect(page.locator("#preset-strip [data-checked]")).toHaveCount(0);
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
 });
 
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
@@ -2194,11 +2194,11 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await choose(page, Array(12).fill(photo));
   await importFinished(page, "12 photos");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
   await choose(page, Array(84).fill(photo));
   await importFinished(page, "96 photos");
   await expect(preset(page, "Sunshine")).toBeChecked();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 7");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 7");
   await previewsDrawn(page);
   const { x, y, width, height } = await wholeCanvas(page);
   const screenshot = await page.screenshot({ clip: { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width) - 1, height: Math.floor(height) - 1 } });
@@ -2352,17 +2352,17 @@ test("Keep layout and Keep background hold for presets, their previews and Shuff
   await drawn();
   expect(await previewColor(page, "Sunshine", 0.01, 0.01)).toBe("#ffffff");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
   await expect(page.locator("#background-summary")).toHaveText("White");
 
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await preset(page, "Blush").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
   await expect(page.locator("#photo-style-summary")).toHaveText("Corners 26");
   await expect(page.locator("#background-summary")).not.toHaveText("White");
   for (let i = 0; i < 5; i++) await page.getByRole("button", { name: "Shuffle" }).click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
 
   // The previews show the kept layout, so they follow it, but not at every step of a drag.
   const before = await drawn();
@@ -2765,7 +2765,7 @@ test("on a phone the layouts are in a row that shows there are more, and the cho
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Mosaic", "Large photos", "Scatter", "Honeycomb", "Circles", "Photomosaic"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Honeycomb", "Circles", "Photomosaic"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });
@@ -5612,7 +5612,7 @@ test("moving a photo in Freeform doesn't move others to their faces, but another
       await new Promise((resolve) => setTimeout(resolve, 200));
       seen.push((window as unknown as { withFaces: number }).withFaces);
     }
-    [...document.querySelectorAll<HTMLElement>("ui-segmented-control-item")].find(({ textContent }) => textContent!.trim() === "Mosaic")!.click();
+    [...document.querySelectorAll<HTMLElement>("ui-segmented-control-item")].find(({ textContent }) => textContent!.trim() === "Patchwork")!.click();
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     seen.push((window as unknown as { withFaces: number }).withFaces);
     return seen;

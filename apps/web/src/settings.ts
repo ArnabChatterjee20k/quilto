@@ -23,7 +23,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   grid: { name: "Grid", counts: "Columns", withCount: (columns) => ({ kind: "grid", columns }) },
   justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
-  mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
+  mosaic: { name: "Patchwork", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
