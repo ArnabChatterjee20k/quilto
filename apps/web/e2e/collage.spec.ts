@@ -4696,7 +4696,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await expect(angle).toHaveValue("-90°");
   await expect(page.getByRole("slider", { name: "Angle" })).toHaveAttribute("aria-valuetext", "-90°");
   await expect(page.getByRole("slider", { name: "Photo height" })).toHaveAttribute("aria-valuetext", "2%");
-  for (const [typed, shown] of [["450", "90°"], ["-1090", "-10°"]] as const) {
+  for (const [typed, shown] of [["450", "90°"], ["326.7", "-33.3°"], ["33.3", "33.3°"], ["-1090", "-10°"]] as const) {
     await angle.fill(typed);
     await page.keyboard.press("Enter");
     await expect(angle).toHaveValue(shown);
@@ -4711,7 +4711,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await angle.fill("-12,5"); // The comma is all that many phones offer.
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-12.5°");
-  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
+  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
     await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
     await page.keyboard.press("Control+z");
   }
