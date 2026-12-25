@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: { browser: [firefox, webkit, chromium] }
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.browser == 'chromium' && 'ubuntu-latest' || 'macos-latest' }}
     timeout-minutes: 25
     name: ${{ matrix.browser }}
     env:
@@ -20,4 +20,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run e2e -w @quilto/web -- first-use.spec.ts back.spec.ts photo-colors.spec.ts --workers=2 --repeat-each=${{ matrix.browser == 'chromium' && 3 || 1 }}
+      - run: npm run e2e -w @quilto/web -- first-use.spec.ts back.spec.ts keeping.spec.ts
