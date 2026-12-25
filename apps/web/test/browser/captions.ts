@@ -142,6 +142,22 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const turned = await place(0, 0, { angles: Float32Array.from([20]), faces: [[{ left: 330, right: 800, top: 0, bottom: 800 }]] });
     expect(right(turned) < 340 && turned.angle === 20, `in a turned photo it ends at ${right(turned)}`);
   },
+  "captions: beside a small person at the bottom they stand in a corner, not above the head": async () => {
+    const [usual] = await placed(captioned());
+    const place = async (from: number, to: number, top: number, bottom: number, more: number[] = []) =>
+      (await placed(captioned({ faces: [[{ left: from, right: to, top, bottom }]], placements: Float32Array.from([...big, ...more]) })))[0]!;
+    for (const [from, to] of [[330, 470], [380, 520], [280, 420]] as const) {
+      const corner = await place(from, to, 560, 700);
+      expect(corner.y === usual!.y && (corner.x + corner.width / 2 <= from || corner.x - corner.width / 2 >= to), `with a person from ${from} to ${to} it is at ${corner.x},${corner.y}`);
+    }
+    const justAbove = await place(380, 420, usual!.y, 700);
+    expect(justAbove.x === 400 && justAbove.y < usual!.y, "a little higher in the middle isn't better than a corner");
+    const [height, lid] = [usual!.height, 400];
+    const underLid = await place(330, 470, 300, 700, [100, lid, 600, 300]);
+    expect(underLid.y + height / 2 <= 300 || underLid.x !== 400, "it is on the face");
+    const equallyHigh = await place(330, 470, lid, 700, [100, lid, 600, 300]);
+    expect(equallyHigh.x === 400 && lowerEdge(equallyHigh) <= lid, "with everything below covered it isn't in the middle");
+  },
   "captions: in Snapshots nearly all can be read whole": async () => {
     const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];
     const { layout, photoStyle, margin } = collagePresets.find(({ id }) => id === "snapshots")!;
