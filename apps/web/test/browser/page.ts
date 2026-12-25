@@ -827,6 +827,26 @@ checks["shrinks a photo at most twice for the many tiles of a photomosaic"] = as
   expect(count <= 2, `it was shrunk ${count} times`);
 };
 
+checks["yy ways"] = async () => {
+  const out: string[] = [];
+  for (const [name, make] of [["print", () => pictureOf({ photoStyle: styles["a print"]!, cornerRadius: 40, gap: 13.3, layout: { kind: "grid", columns: 3 } })],
+    ["adjusted", async () => ({ ...await freeformPicture({ cornerRadius: 0, gap: 0, adjustments: { brightness: -40, contrast: 90, saturation: 100, warmth: -50, fade: 0 }, photoStyle: styles["a sharp shadow and a border"]! }), adjustments: ownAdjustments })],
+    ["shadow", () => freeformPicture({ photoStyle: styles["a shadow"]!, cornerRadius: 40, gap: 13.3 })]] as const) {
+    const picture = { ...await make(), crops: chosenCrops } as SimplePicture;
+    for (const [scale, rows] of [[2, 700], [2, 1600], [5, 700]] as const) {
+      const { width } = pictureSize(picture.collage, scale);
+      const shown = scale === 2 ? premultiplied(await preview(picture, scale)) : undefined;
+      for (const way of ["once", "twice", "moved", "first", "tiny", "tiny moved"]) for (let n = 0; n < 2; n++) {
+        (globalThis as { way?: string }).way = way; const from = performance.now();
+        const saved = await drawn(picture, scale, width * rows); const took = performance.now() - from;
+        if (!shown) { out.push(`${name} at 5, ${way}: ${took.toFixed(0)} ms`); continue; }
+        const { count, most, at } = compareAround(premultiplied(saved), shown, width, 8);
+        out.push(`${name}, rows ${rows}, ${way}: ${count} off, most ${most} at ${at % width},${Math.floor(at / width)}, ${took.toFixed(0)} ms`);
+      }
+    }
+  }
+  throw new Error(out.join("\n     "));
+};
 window.drawWithoutGraphics = async (isStyled) => {
   const picture = await (isStyled ? styledPicture() : onlyBackground(backgrounds.mesh!));
   await drawn(picture, 0.5);

@@ -68,8 +68,16 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async draw(context, { x, y, level }, toX, toY) {
       renderer.setView({ scale, offsetX: -x, offsetY: -y });
+      const way = (globalThis as { way?: string }).way ?? "once";
+      if (way === "tiny" || way === "tiny moved") {
+        if (way === "tiny" || x > 0) {
+          const { scissor } = gl;
+          gl.scissor = () => scissor.call(gl, 0, 0, 1, 1);
+          renderer.drawUnderPhotos(level);
+          Reflect.deleteProperty(gl, "scissor");
+        }
+      } else if (way === "twice" || (way === "moved" && x > 0) || (way === "first" && x === 0)) renderer.drawUnderPhotos(level);
       renderer.drawUnderPhotos(level);
-      if (LEAVES_OUT_SHADOWS) renderer.drawUnderPhotos(level);
       context.drawImage(canvas, toX, toY);
     },
     async checkDrawn() {
