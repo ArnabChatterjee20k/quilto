@@ -267,6 +267,38 @@ test("a person low in an upright photo can be recognized without Shuffle, also w
   expect((await halves(page))[0]).toBeGreaterThan(180);
 });
 
+for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
+  test(`an upright photo that is cut to a strip offers to turn the collage, and nothing else does, at ${width} x ${height}`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height });
+    await add(page, [upright, { name: "square.jpg", width: 500, height: 500, color: "#8090a0" }, ...specs(30, 1)], 32);
+    if (width < 480) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    await layoutButton(page).click();
+    const offer = page.locator("#cut-by-shape");
+    await formed(page, "photo-1.jpg").check(); // As wide as the collage.
+    await isMade(page);
+    await expect(offer).toBeHidden();
+    await formed(page, "square.jpg").check(); // Turning would show no more of it.
+    await isMade(page);
+    await expect(offer).toBeHidden();
+
+    await formed(page, "upright.jpg").check();
+    await isMade(page);
+    await expect(offer).toHaveText(/^About \d0% is cut off\. Turn the collage$/);
+    await expect(offer).toBeInViewport({ ratio: 1 });
+    expect((await offer.boundingBox())!.height, "one line").toBeLessThan(50);
+    await expect(page.locator("#size-summary")).toHaveText("Photo 3:2"); // Never by itself.
+    await offer.getByRole("button", { name: "Turn the collage" }).press("Enter");
+    await isMade(page);
+    await expect(offer).toBeHidden();
+    await expect(formed(page, "upright.jpg")).toBeFocused();
+    await expect(page.locator("#size-summary")).toHaveText("Photo 2:3");
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
+    await page.keyboard.press("Control+z");
+    await expect(offer).toBeVisible();
+    await expect(page.locator("#size-summary")).toHaveText("Photo 3:2");
+  });
+
 for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] as const)
   test(`over the collage it says that the photomosaic is being made, at ${width} x ${height}`, async ({ page }) => {
     test.slow();

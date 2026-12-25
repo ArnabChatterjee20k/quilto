@@ -372,6 +372,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  shapeOf: (id) => photosNow().find((photo) => photo.id === id),
   known(layout) {
     const photos = photosNow();
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;

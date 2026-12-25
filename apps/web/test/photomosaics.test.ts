@@ -6,7 +6,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, placesWithout, readCollage } from "../src/kept-collage.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
-import { createPhotomosaics, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
+import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "../src/photomosaic-worker.ts";
 
 const library = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 1200, height: 900 }));
@@ -414,5 +414,21 @@ describe("the photo that is proposed", () => {
     expect(photoToForm(ids, () => undefined, (id) => samples[id])).toBe("clear");
     expect(photoToForm(["flat"], () => undefined, () => undefined)).toBe("flat");
     expect(photoToForm([], () => undefined, () => undefined)).toBeUndefined();
+  });
+});
+
+describe("a photo that is cut by the shape of the collage", () => {
+  const cut = (width: number, height: number, changed: Partial<CollageChoices> = {}) => cutByShape({ width, height }, { ...choices, margin: 0, ...changed }, 40);
+  it("counts when more than a third is gone and turning the collage shows clearly more", () => {
+    expect(cut(400, 600)).toBeCloseTo(5 / 9); // On 3:2.
+    expect(cut(900, 1200)).toBeCloseTo(1 / 2);
+    expect(cut(600, 400, { size: "Story 9:16" })).toBeCloseTo(1 - 9 / 16 / 1.5);
+    expect(cut(600, 400, { size: { width: 30, height: 60, unit: "cm" } })).toBeCloseTo(2 / 3);
+  });
+  it("doesn't count when it is little, or turning helps little or not at all", () => {
+    for (const [width, height] of [[600, 400], [1000, 1000], [1040, 1000], [3000, 1000]] as const) expect(cut(width, height), `${width} x ${height}`).toBeUndefined();
+    expect(cut(1000, 1000, { size: "Banner 2:1" })).toBeUndefined();
+    expect(cut(1000, 1040, { size: "Banner 2:1" }), "nearly square").toBeUndefined();
+    expect(cut(400, 1200, { size: "Square" })).toBeUndefined();
   });
 });

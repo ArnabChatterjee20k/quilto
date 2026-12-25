@@ -1,6 +1,6 @@
 import { areaForPhotos, cellColors, cellTint, coverCrop, FLOATS_PER_TINT, isSame, maxUndoSteps, photomosaicGrid, placePhotomosaic } from "@quilto/engine";
 import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, PhotomosaicLayout, Rgb, Thumbnail, TilePlacements } from "@quilto/engine";
-import { collageFrom, photomosaicIn } from "./collage-choices.ts";
+import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
@@ -69,6 +69,22 @@ const NEXT_WAITS = 2000;
 const SHAPE_STEP = Math.log(1.03);
 /** The hair and the chin make a face too. As a part of its width and height, on each side. */
 const AROUND_FACE = 0.3;
+
+/** A photo that loses more of itself to the shape of the collage is hard to recognize. */
+const MUCH_CUT = 1 / 3;
+/** Turning the collage has to show at least so much more of it. */
+const MUCH_MORE = 0.1;
+
+/** The part of the formed photo that is cut off only because the collage isn't turned. Undefined when that is little, or turning doesn't help. */
+export function cutByShape({ width, height }: Pick<Photo, "width" | "height">, choices: CollageChoices, photoCount: number): number | undefined {
+  const cutIn = (size: CollageChoices["size"]) => {
+    const area = areaForPhotos(collageFrom({ ...choices, size }, photoCount));
+    const off = width / height / (area.width / area.height);
+    return 1 - Math.min(off, 1 / off);
+  };
+  const cut = cutIn(choices.size);
+  return cut > MUCH_CUT && cutIn(turnedSize(choices.size)) <= cut - MUCH_MORE ? cut : undefined;
+}
 
 /** `cropOf` gives which part of the formed photo shows. The small ones all count with their usual part, so finding a face or cropping one doesn't move the others. `alikeTo` counts as far as it is known when a mosaic is made: knowing more later moves nothing. Neither does a face that is found later, until the person chooses the photo again. */
 export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: string) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], onMade: () => void): Photomosaics {
