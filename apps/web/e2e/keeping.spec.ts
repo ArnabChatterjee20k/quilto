@@ -29,7 +29,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await section(page, "Size");
   await page.getByRole("radio", { name: "Post 4:5" }).click();
   await section(page, "Photo style");
-  await setSlider(page, "Rounded corners", 12);
+  await setSlider(page, "Round corners", 12);
   await section(page, "Background");
   await page.getByRole("radio", { name: "Image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080", topColor: "#f0c080" }]))[0]!);
@@ -1956,7 +1956,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   await choose(page, await photos(page, 40));
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
-    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
+    .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
@@ -2448,7 +2448,7 @@ test("a collage from older layout rules looks the same in every visit, until its
   expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
 
   await section(page, "Photo style");
-  await setSlider(page, "Rounded corners", 1);
+  await setSlider(page, "Round corners", 1);
   await kept(page);
   const rounded = await screenshotOf(page);
   expect(await differentPart(page, old, rounded)).toBeLessThan(0.05);
@@ -2881,6 +2881,33 @@ for (const width of [390, 360])
     expect(text.width).toBeGreaterThan(note.width * 0.85);
     await next.locator("#dismiss-kept-note").click();
     await expect.poll(async () => (await collage()).width).toBeGreaterThan(width - 40);
+  });
+
+for (const [width, height] of [[390, 844], [844, 390]] as const)
+  test(`on a phone of ${width} × ${height}, the collage doesn't move after its first frame when a message comes with it`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    await choose(page, await photos(page, 12));
+    await kept(page);
+    await page.close();
+    const next = await context.newPage();
+    await next.setViewportSize({ width, height });
+    await next.addInitScript(() => {
+      const places: string[] = [];
+      Object.assign(window, { places });
+      const look = () => {
+        const { transform, width, height } = document.querySelector<HTMLElement>("#collage-edge")?.style ?? {};
+        if (transform && !document.body.hasAttribute("data-empty")) places.push(`${transform} ${width} ${height}`);
+        requestAnimationFrame(() => setTimeout(look)); // After the page has drawn.
+      };
+      look();
+    });
+    await next.goto("/");
+    await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
+    await expect(next.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await next.waitForTimeout(500);
+    const places = await next.evaluate(() => (window as unknown as { places: string[] }).places);
+    expect(places.length).toBeGreaterThan(3);
+    expect([...new Set(places)]).toHaveLength(1);
   });
 
 test("a damaged small copy is made again from the original", async ({ page }) => {

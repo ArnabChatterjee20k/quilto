@@ -1484,8 +1484,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
 #stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #photo-round),
-#stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
+#stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
+}
+
+/* It keeps its room meanwhile, so that the collage doesn't move when it comes. */
+#stage[data-photos-coming-back] #kept-note {
+  visibility: hidden;
 }
 
 /* The other messages are about something that just happened. */
@@ -2105,6 +2110,7 @@ ui-checkbox svg {
 
 #size-hint {
   margin: 0;
+  scroll-margin-bottom: 16px;
   color: var(--quiet);
 }
 
@@ -2156,6 +2162,7 @@ ui-checkbox svg {
   height: 48px;
   border-radius: 6px;
   object-fit: cover;
+  object-position: var(--part);
 }
 
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */

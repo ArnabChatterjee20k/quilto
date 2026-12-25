@@ -1,3 +1,4 @@
+import { isSame } from "@quilto/engine";
 import type { Collage, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
@@ -22,6 +23,8 @@ export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
   cropOf(photoId: string): PhotoCrop | undefined;
   nameOf(photoId: string): string;
+  /** For `known` in a photomosaic that the person chooses now. */
+  known(layout: PhotomosaicLayout): number;
   /** The one to begin with when none is picked. */
   propose(): string | undefined;
 }
@@ -49,10 +52,12 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
   /** What the pictures show, so they are drawn once. */
   let drawnFor = "";
 
-  changesInDrags(likeness, "Likeness", (value) => {
+  changesInDrags(likeness, "Strength of the picture", (value) => {
     const mosaic = photomosaicIn(editing.choices);
     return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
   });
+
+  const chosenNow = (layout: PhotomosaicLayout): PhotomosaicLayout => ({ ...layout, known: photos.known(layout) });
 
   let shownWidth = 0;
   // When it comes into sight, and when the window changes. Not when only its height changes, because the person can have scrolled meanwhile.
@@ -93,9 +98,12 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     label.title = photos.nameOf(id);
     mark.textContent = "Picked";
     label.append(input, picture, mark);
-    input.addEventListener("change", () => {
+    // Also when it is chosen already: by now more can be known about the photos.
+    input.addEventListener("click", () => {
       const mosaic = photomosaicIn(editing.choices);
-      if (mosaic) editing.change("Photo that the others form", { layout: { ...mosaic, photoId: id } });
+      if (!mosaic) return;
+      const now = chosenNow({ ...mosaic, photoId: id });
+      if (!isSame({ known: 0, ...mosaic, photoId: formedPhotoId(editing.choices.photoIds, mosaic) }, now)) editing.change("Photo that the others form", { layout: now });
     });
     return { id, input, picture, mark };
   }
@@ -123,10 +131,10 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     layoutToStart() {
       const { photoIds } = editing.choices;
       const former = last && photoIds.includes(last.photoId) ? last.photoId : undefined;
-      return {
+      return chosenNow({
         likeness: STARTING_LIKENESS, gap: 0, corners: 0, seed: 1, lockedAt: {}, ...last, kind: "photomosaic",
         photoId: pickedId ?? former ?? photos.propose() ?? "",
-      };
+      });
     },
     show(...now) {
       const [choices, photoIds, isMade] = (shown = now);

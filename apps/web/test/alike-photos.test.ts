@@ -98,8 +98,16 @@ test("the ends of a series count as alike, but not whole chains", () => {
 test("photos that look like very many others don't bring theirs", () => {
   const page = pageWith(...Array.from({ length: 200 }, (_, i) => i + 1));
   page.alike.goOn();
-  answer(page.ids.map((_, i) => Array.from({ length: Math.min(i, 10) }, (_, k) => i - k - 1)), true);
-  expect(page.alike.to("100")!.size).toBe(20);
+  answer(page.ids.map((_, i) => Array.from({ length: Math.min(i, 12) }, (_, k) => i - k - 1)), true);
+  expect(page.alike.to("100")!.size).toBe(24);
   // Two photos always agree on it. Otherwise pairs would be counted by half.
   for (const id of page.ids) for (const other of page.alike.to(id)!) expect(page.alike.to(other)!.has(id), `${id} ${other}`).toBe(true);
+});
+
+test("in a series of 15, pairs that weren't recognized count too", () => {
+  const page = pageWith(...Array.from({ length: 15 }, (_, i) => i + 1));
+  page.alike.goOn();
+  // Every photo misses its next one and the one after that.
+  answer(page.ids.map((_, i) => Array.from({ length: i }, (_, other) => other).filter((other) => i - other > 2)), true);
+  for (const id of page.ids) expect(page.alike.to(id)!.size, id).toBe(14);
 });

@@ -143,6 +143,37 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   await expect(summary).toHaveText("Photo 3:2");
 });
 
+test("after several Ctrl+Z and Escape, both fields still say the size of the collage", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "A4", exact: true }).click();
+  await chooseOwn(page);
+  await width.click();
+  for (const number of ["40", "30"]) {
+    await page.keyboard.type(number);
+    await page.keyboard.press("Enter");
+  }
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+
+  await width.click();
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("45");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "30", "29.7");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+  await width.click();
+  await page.keyboard.press("Escape");
+  await expectSides(page, "21", "29.7");
+  await page.evaluate(() => navigator.clipboard.writeText("60\t40"));
+  await page.keyboard.press("Control+v");
+  await expect(page.locator("#size-summary")).toHaveText("60 × 40 cm");
+  await expectSides(page, "60", "40");
+});
+
 test("two cells from a table fill both sides, and never become one number", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const summary = page.locator("#size-summary");
@@ -363,6 +394,38 @@ test("a comma means thousands in pixels only, whatever unit is chosen after typi
   await expect(width).toHaveValue("2400");
 });
 
+test("numbers that were just typed get the unit that is chosen after them, and a size that was there is converted", async ({ page }) => {
+  const [summary, hint, undo] = [page.locator("#size-summary"), page.locator("#size-hint"), page.getByRole("button", { name: "Undo" })];
+  const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  await chooseOwn(page);
+  await page.getByRole("textbox", { name: "Width", exact: true }).click();
+  await page.keyboard.type("45");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 and the height 100 px now. For 45 × 30 cm, choose cm.");
+  await unit("Centimeters");
+  await expect(summary).toHaveText("45 × 30 cm");
+  await expectSides(page, "45", "30");
+  await expect(hint).toBeEmpty();
+  await unit("Inches"); // Neither was meant.
+  await expect(summary).toHaveText("45 × 30 in");
+  for (const before of ["45 × 30 cm", "100 × 100 px", "2400 × 1600 px"]) {
+    await undo.click();
+    await expect(summary).toHaveText(before);
+  }
+
+  // The number is still in the field, and only this one was typed.
+  await page.getByRole("textbox", { name: "Width", exact: true }).fill("45");
+  await unit("Centimeters");
+  await expect(summary).toHaveText("45 × 13.55 cm");
+  // Something else was done since.
+  await page.getByRole("button", { name: "Turn" }).click();
+  await unit("Inches");
+  await expect(summary).toHaveText("13.55 × 45 cm");
+  await expectSides(page, "5.33", "17.72");
+});
+
 test("looking at a size in another unit doesn't change it", async ({ page }) => {
   const [summary, hint] = [page.locator("#size-summary"), page.locator("#size-hint")];
   const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
@@ -370,6 +433,8 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await unit("Centimeters");
   await type(page, "Width", "300");
   await type(page, "Height", "200");
+  await page.getByRole("button", { name: "Turn" }).click(); // So it is a size in use, not numbers for the next unit.
+  await page.getByRole("button", { name: "Turn" }).click();
   await unit("Pixels");
   await expectSides(page, "12165", "8110"); // More than can be typed.
   await page.getByRole("textbox", { name: "Width", exact: true }).press("Enter");
@@ -378,7 +443,7 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await expectSides(page, "118.11", "78.74");
   await unit("Centimeters");
   await expectSides(page, "300", "200");
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Size");
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Turn collage");
 
   await unit("Pixels");
   await page.getByRole("button", { name: "Turn" }).click();
@@ -475,6 +540,26 @@ for (const width of [390, 320])
     await button.click();
     await page.getByRole("radio", { name: "Your own" }).click();
     await expect(page.locator("#size-sides")).toBeInViewport({ ratio: 1 });
+  });
+
+for (const [width, height] of [[390, 844], [844, 390]] as const)
+  test(`on a phone of ${width} × ${height}, the unit is in sight before a number is typed, and why a number doesn't fit after it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.locator("#show-size").click();
+    await page.getByRole("radio", { name: "Your own" }).click();
+    const [unit, sides, hint] = ["#size-unit", "#size-sides", "#size-hint"].map((id) => page.locator(id)) as [Locator, Locator, Locator];
+    await expect(unit).toBeInViewport({ ratio: 1 });
+    await expect(sides).toBeInViewport({ ratio: 1 });
+    await page.getByRole("textbox", { name: "Width" }).click();
+    await page.keyboard.type("45");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Width" })).toHaveValue("45"); // It waits for the height.
+    await page.keyboard.type("30");
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 and the height 100 px now. For 45 × 30 cm, choose cm.");
+    for (const part of [unit, sides, hint]) await expect(part).toBeInViewport({ ratio: 1 });
+    const [above, below] = [(await sides.boundingBox())!, (await hint.boundingBox())!];
+    expect(below.y - above.y - above.height).toBeLessThan(24);
   });
 
 test("on a phone, the Tab key gets to every section of the settings in the order in which they are seen", async ({ page }) => {

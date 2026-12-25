@@ -313,7 +313,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   adjustWith(spacing, "Pattern spacing", (value) => ({ spacing: value }));
   adjustWith(shapeSize, "Pattern size", (value) => ({ size: value / 100 }));
   adjustWith(blur, "Background blur", (value) => ({ blur: value / 100 }));
-  adjustWith(grain, "Background grain", (value) => ({ grain: value / 100 }));
+  adjustWith(grain, "Film grain", (value) => ({ grain: value / 100 }));
   angle.format = (value: number) => `${value}°`;
   for (const control of [spread, shapeSize, blur, grain]) control.format = (value: number) => `${value}%`;
 
