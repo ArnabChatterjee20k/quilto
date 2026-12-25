@@ -23,13 +23,13 @@ export function adjustingWorkersFor({ width, height }: PictureSize): number {
   return width * height < FEWEST_PIXELS || cores === 1 ? 0 : cores;
 }
 
-/** Changes colors in this many workers, which start with the first photo that needs it. The pixels are the same without any. */
-export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
+/** Changes colors in this many workers with this script, which start with the first photo that needs it. The pixels are the same without any, also when there is no script. */
+export function createPhotoAdjusting(workerCount: number, workerUrl: string | undefined): PhotoAdjusting {
   let workers: AdjustingWorker[] | undefined;
   return {
     async adjust(context, left, top, amounts) {
       const { width, height } = context.canvas;
-      workers ??= Array.from({ length: workerCount }, startWorker);
+      workers ??= workerUrl === undefined ? [] : Array.from({ length: workerCount }, () => startWorker(workerUrl));
       let nextRow = 0;
       const adjustRows = async (worker?: AdjustingWorker) => {
         while (nextRow < height) {
@@ -60,8 +60,8 @@ interface AdjustingWorker {
   stop(): void;
 }
 
-function startWorker(): AdjustingWorker {
-  const worker = noteFailures(new Worker(new URL("./adjusting-worker.ts", import.meta.url), { type: "module" }));
+function startWorker(url: string): AdjustingWorker {
+  const worker = noteFailures(new Worker(url, { type: "module" }));
   const waiting: ((pixels: Uint8ClampedArray<ArrayBuffer> | undefined) => void)[] = [];
   let hasFailed = false;
   worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) => waiting.shift()!(data); // In the order they were asked for.

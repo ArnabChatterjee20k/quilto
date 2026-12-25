@@ -9,6 +9,7 @@ import { solid } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
@@ -1055,7 +1056,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect(page.locator("#saving")).toBeHidden();
   await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   await expect.poll(() => storedPictures(page)).toBe(0);
-  expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
   expect(downloads).toBe(0);
   await page.unrouteAll();
   await exportPicture(page, "PNG", "Quick share");
@@ -1064,7 +1065,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
-  await beforePictureWorker(page, `{
+  const asBefore = await beforePictureWorker(page, `{
     const { Worker } = self;
     self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); } };
   }`);
@@ -1085,7 +1086,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(workersAlive).toBe(0);
-  await page.unrouteAll();
+  await asBefore();
   await exportPicture(page, "JPEG", "Large print");
 });
 
@@ -1154,7 +1155,7 @@ test("running out of room says so and leaves nothing behind", async ({ page }) =
 });
 
 test("a worker that fails says so", async ({ page }) => {
-  await page.route(/picture-worker/, (route) => route.abort());
+  await beforePictureWorker(page, "throw new Error('no worker');");
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
@@ -1162,7 +1163,7 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
-  await beforePictureWorker(page, `{
+  const asBefore = await beforePictureWorker(page, `{
     const { getContext } = OffscreenCanvas.prototype;
     OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
       const context = getContext.call(this, kind, ...rest);
@@ -1175,7 +1176,7 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
   expect(await storedPictures(page)).toBe(0);
-  await page.unroute(/picture-worker/);
+  await asBefore();
   const download = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
@@ -1326,7 +1327,7 @@ test("several exports keep no worker, and their files go after a minute", async 
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
   expect(await storedPictures(page)).toBe(5);
-  expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
   await page.clock.runFor(60_000);
   await expect.poll(() => storedPictures(page)).toBe(0);
 });
@@ -2031,14 +2032,7 @@ async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): P
   return readFile(await download.path());
 }
 
-/** Runs `script` at the start of every worker that saves a picture. */
-async function beforePictureWorker(page: Page, script: string): Promise<void> {
-  await page.route(/picture-worker/, async (route) => {
-    const response = await route.fetch();
-    // WebKit would use this one again after `unroute`.
-    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `${script}\n${await response.text()}` });
-  });
-}
+const beforePictureWorker = (page: Page, script: string) => beforeWorker(page, "picture-worker", script);
 
 /**
  * Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started.
@@ -2059,7 +2053,7 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
     await route.fulfill({ body: "" }).catch(() => {}); // The save can have been canceled.
   });
   await beforePictureWorker(page, `{
-    const go = fetch("/hold-this-save");
+    const go = fetch(self.origin + "/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
     ${fails === "unreadable" ? "Blob.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}

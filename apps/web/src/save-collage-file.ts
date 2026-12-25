@@ -1,6 +1,7 @@
 import { COLLAGE_ENDING, COLLAGE_TYPE } from "./collage-file.ts";
 import type { CopyNews, CopyRequest } from "./collage-file-worker.ts";
 import { noteFailures } from "./new-version.ts";
+import { collageFileWorker } from "./parts.ts";
 import { newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { problemOf } from "./picture-problem.ts";
@@ -120,8 +121,10 @@ async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (par
 }
 
 /** Settles when `signal` is aborted, too. */
-function copyToPrivateFiles(request: CopyRequest, signal: AbortSignal, onProgress: (part: number) => void): Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }> {
-  const worker = noteFailures(new Worker(new URL("./collage-file-worker.ts", import.meta.url), { type: "module" }));
+async function copyToPrivateFiles(request: CopyRequest, signal: AbortSignal, onProgress: (part: number) => void): Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }> {
+  const url = await Promise.race([collageFileWorker.load(), untilAborted(signal)]);
+  if (!url || signal.aborted) return { isOnDisk: false };
+  const worker = noteFailures(new Worker(url, { type: "module", name: "collage-file-worker" }));
   return new Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }>((resolve) => {
     signal.addEventListener("abort", () => resolve({ isOnDisk: false }), { once: true });
     worker.onerror = ({ message }) => resolve({ problem: { kind: "unknown", reason: message || "The worker for the file didn’t start" } });

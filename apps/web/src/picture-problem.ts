@@ -4,6 +4,8 @@ export type PictureProblem =
   | { readonly kind: "no room" }
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
+  /** A file of Quilto itself couldn't be loaded. */
+  | { readonly kind: "missing part" }
   | { readonly kind: "graphics stopped" }
   /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size. */
   | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean };
@@ -17,6 +19,9 @@ export class UnreadablePhotos extends Error {
   }
 }
 
+/** A file of Quilto can't be loaded. */
+export class MissingPart extends Error {}
+
 /** The font of a text can't be loaded. */
 export class MissingFont extends Error {}
 
@@ -26,6 +31,7 @@ export class GraphicsStopped extends Error {}
 export function problemOf(error: unknown): PictureProblem {
   if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
   if (error instanceof MissingFont) return { kind: "no font" };
+  if (error instanceof MissingPart) return { kind: "missing part" };
   if (error instanceof GraphicsStopped) return { kind: "graphics stopped" };
   if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
   if (error instanceof DOMException && error.name === "NoModificationAllowedError") return { kind: "folder not writable" };

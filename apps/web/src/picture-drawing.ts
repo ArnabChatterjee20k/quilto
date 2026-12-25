@@ -30,7 +30,7 @@ const BREAK_MS = 50;
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
-  openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
+  openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
@@ -58,7 +58,7 @@ export async function drawPicture(
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   }, openTiles, memory.mostBackgroundPixels);
-  const adjusting = createPhotoAdjusting(adjustingWorkers);
+  const adjusting = createPhotoAdjusting(adjustingWorkers, adjustingWorkerUrl);
   const { levels } = background;
   const captions = placeCaptions(picture);
   const largest = toDecode.reduce((most, photo) => Math.max(most, pixelsOf(photo)), 0);

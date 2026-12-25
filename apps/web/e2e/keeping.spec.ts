@@ -4,10 +4,14 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+
+/** For a worker. */
+const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0", "#20b0b0"];
 
@@ -1616,7 +1620,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expectPhotos(page, 2);
-  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
+  await beforeWorker(page, "picture-worker", NEVER_ANSWERS);
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
@@ -3217,7 +3221,7 @@ test("another tab that opens while a picture is being finished doesn't remove it
 test("leaving asks while a picture is being saved", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);
-  await page.route(/picture-worker/, () => {}); // Never starts.
+  await beforeWorker(page, "picture-worker", NEVER_ANSWERS);
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   const asked = page.waitForEvent("dialog");

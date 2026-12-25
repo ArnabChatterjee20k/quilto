@@ -1,9 +1,10 @@
 import { drawTilesFor } from "./page-tiles.ts";
+import { adjustingWorker, encoder, fontPart, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
 import { pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
-import { problemOf } from "./picture-problem.ts";
+import { MissingFont, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
@@ -51,8 +52,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
   const fileName = newPictureName();
-  // Nobody looks for a new version yet when it fails, because another try can still work.
-  const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
+  let worker: Worker | undefined;
   let stopTiles = () => {};
   let progress: number | undefined;
   const { width, height } = pictureSize(picture.collage, choices.scale);
@@ -62,7 +62,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   });
   const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? unknown(problem.reason) : problem);
   const stopWorker = () => {
-    worker.terminate();
+    worker?.terminate();
     stopTiles();
   };
   const result = new Promise<FinishedPicture | PictureProblem>((resolve) => {
@@ -71,27 +71,37 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       stopWorker();
       resolve(outcome);
     };
-    worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
+    const start = async () => {
+      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+      const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
+        throw new MissingFont("A font can't be read", { cause });
+      });
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, adjustingWorker.load().catch(() => undefined), areFilesHeld]);
       if (stopping.signal.aborted) return;
-      if ("progress" in data) onProgress((progress = data.progress));
-      else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
-      else if ("file" in data) {
-        stopWorker();
-        void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
-      } else finish(problemHere(data.problem));
+      // Nobody looks for a new version yet when it fails, because another try can still work.
+      worker = new Worker(url, { type: "module", name: "picture-worker" });
+      worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
+        if (stopping.signal.aborted) return;
+        if ("progress" in data) onProgress((progress = data.progress));
+        else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
+        else if ("file" in data) {
+          stopWorker();
+          void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
+        } else finish(problemHere(data.problem));
+      };
+      worker.onerror = ({ message }) => { // It crashed or did not start.
+        finish(unknown(message || "The worker stopped"));
+        stopping.abort();
+        void removePicture(fileName);
+      };
+      worker.postMessage({ picture, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl } satisfies PictureRequest);
     };
-    worker.onerror = ({ message }) => { // It crashed or did not start.
-      finish(unknown(message || "The worker stopped"));
-      stopping.abort();
-      void removePicture(fileName);
-    };
+    void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
   const take = async (inMemory: Blob | undefined): Promise<FinishedPicture> => {
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
-  void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,
     cancel() {
