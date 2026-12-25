@@ -667,8 +667,13 @@ export function createAllPhotos(
     ignoreSecondTap();
     close();
   });
-  /** The other buttons of the bar move when they have done their work. */
-  for (const [id, act] of Object.entries({ "remove-ticked": () => remove([...ticked]), "keep-ticked": keepTicked, "tick-all": tickAll, "show-ticked": showAllOrTicked, "untick-photos": tickNone })) {
+  // This one stays under the finger, so a second press means something.
+  element("show-ticked").addEventListener("click", () => {
+    showAllOrTicked();
+    scroller.focus({ preventScroll: true });
+  });
+  /** Something else is in their place when they have done their work. */
+  for (const [id, act] of Object.entries({ "remove-ticked": () => remove([...ticked]), "keep-ticked": keepTicked, "tick-all": tickAll, "untick-photos": tickNone })) {
     element(id).addEventListener("click", () => {
       ignoreSecondTap();
       act();
