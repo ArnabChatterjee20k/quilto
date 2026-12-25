@@ -154,7 +154,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
-    && first.texts === second.texts && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
+    && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
@@ -188,10 +188,10 @@ export function differsOnlyInBackground(one: CollageChoices, other: CollageChoic
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
 }
 
-/** Texts and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
+/** Texts, stickers and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
 export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
-  const { texts, captions, captionLook } = other;
-  return (one.texts !== texts || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, captions, captionLook }, other);
+  const { texts, stickers, captions, captionLook } = other;
+  return (one.texts !== texts || one.stickers !== stickers || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, stickers, captions, captionLook }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */

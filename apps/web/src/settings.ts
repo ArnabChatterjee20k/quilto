@@ -9,6 +9,7 @@ import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
+import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
@@ -63,7 +64,7 @@ const PART_MS = 10;
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
   createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
@@ -93,7 +94,7 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, Number(largeSize.value)) }));
-  const sizeSettings = createSizeSettings(editing, joinDrags);
+  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));

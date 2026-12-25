@@ -3,7 +3,7 @@ import type { TextFont } from "@quilto/engine";
 import { captionsGoUnder } from "./collage-choices.ts";
 import type { CaptionLook } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { fontButton } from "./text-panel.ts";
+import { showFontsIn } from "./text-panel.ts";
 
 /** What the panel needs to know about the captions as they are drawn. */
 export interface DrawnCaptions {
@@ -22,7 +22,7 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
   const panel = element("caption-look");
   const [place, font] = ["caption-place", "caption-font"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
   // One in handwriting comes right after the usual one.
-  font.append(...["montserrat" as const, "caveat" as const, ...textFonts.filter((name) => name !== "montserrat" && name !== "caveat")].map(fontButton));
+  showFontsIn(font, ["montserrat", "caveat", ...textFonts.filter((name) => name !== "montserrat" && name !== "caveat")]);
 
   const change = (label: string, look: CaptionLook) => editing.change(label, { captionLook: { ...editing.choices.captionLook, ...look } });
   place.addEventListener("valuechange", ({ detail }) => change("Move captions", { place: detail.value as NonNullable<CaptionLook["place"]> }));

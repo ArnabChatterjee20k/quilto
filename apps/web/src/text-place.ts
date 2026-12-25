@@ -1,4 +1,4 @@
-import type { CanvasSize } from "@quilto/engine";
+import type { CanvasSize, Point } from "@quilto/engine";
 
 /** In canvas pixels. */
 export interface Area {
@@ -10,6 +10,7 @@ export interface Area {
 
 /** What a new text should not cover, the first being the worst. */
 export interface TakenAreas {
+  /** And stickers. */
   readonly texts: readonly Area[];
   readonly faces: readonly Area[];
   /** Only a photo that is clearly larger than the others. */
@@ -19,6 +20,8 @@ export interface TakenAreas {
 /** The middle of the lower third, where a text covers the least of most photos. */
 const USUAL_PLACE = 5 / 6;
 const STEPS = 60;
+/** From the middle to each side. */
+const STICKER_STEPS = 8;
 /** A photo counts as the large one when it is this many times as large as the next one. */
 const CLEARLY_LARGER = 2;
 
@@ -36,6 +39,26 @@ export function placeForText(width: number, height: number, canvas: CanvasSize, 
   });
   const best = scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0);
   return places[best]! / canvas.height;
+}
+
+/**
+ * The middle of a new sticker, near the middle of what the person sees of the collage. It keeps off faces and what else
+ * lies on the photos, also so that stickers that are added quickly don't hide each other.
+ */
+export function placeForSticker(width: number, height: number, seen: Area, { texts, faces }: Pick<TakenAreas, "texts" | "faces">, edge: number): Point {
+  const middle = { x: (seen.left + seen.right) / 2, y: (seen.top + seen.bottom) / 2 };
+  const along = (from: number, to: number, size: number) => {
+    const room = Math.max(0, (to - from - size) / 2 - edge);
+    return Array.from({ length: STICKER_STEPS * 2 + 1 }, (_, i) => (from + to) / 2 + (room * (i - STICKER_STEPS)) / STICKER_STEPS);
+  };
+  const across = along(seen.left, seen.right, width);
+  const places = [middle, ...along(seen.top, seen.bottom, height).flatMap((y) => across.map((x) => ({ x, y })))];
+  const scores = places.map(({ x, y }) => {
+    const sticker = areaOf(x, y, width + edge * 2, height + edge * 2, 0);
+    const covered = (area: Area) => Math.ceil((sharedArea(sticker, area) / (width * height)) * 20 - 1e-6);
+    return [texts.reduce((sum, area) => sum + covered(area), 0), faces.filter((face) => covered(face) > 0).length, Math.hypot(x - middle.x, y - middle.y)];
+  });
+  return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
 }
 
 /** The photo that is clearly larger than all others. `placements` are as in the engine's `Placements`. */
