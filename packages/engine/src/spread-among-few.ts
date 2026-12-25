@@ -109,7 +109,7 @@ function rowsOf(fields: readonly (readonly Field[])[], inRows: boolean, mayTouch
   return (first, size) => {
     let rows = found.get(`${first} ${size}`);
     if (!rows) {
-      rows = fields.slice(first, first + size).reduce<Row[]>((rows, ways) => fittest(rows.flatMap((row) => ways.flatMap((way) => beside(row, way, mayTouch) ?? [])), kept.rows), [{ ...NOTHING, atRight: undefined, atTop: [] }])
+      rows = fields.slice(first, first + size).reduce<Row[]>((rows, ways) => fittest(pairsOf(rows, ways, touchingBeside, mayTouch), beside, kept.rows), [{ ...NOTHING, atRight: undefined, atTop: [] }])
         .map((row) => asWideAsAll(row, inRows));
       found.set(`${first} ${size}`, rows);
     }
@@ -130,27 +130,40 @@ function bestOf(inRows: RowsOf, inColumns: RowsOf, count: number, shape: number,
       for (const size of sizes) {
         const rows = rowsFrom(first, size);
         first += size;
-        wholes = fittest(wholes.flatMap((whole) => rows.flatMap((row) => below(whole, row, mayTouch) ?? [])), kept.wholes);
+        wholes = fittest(pairsOf(wholes, rows, touchingBelow, mayTouch), below, kept.wholes);
       }
-      best.push(...wholes.map((whole) => ({ whole, cost: costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING, inRows: rowsFrom === inRows }))
+      best.push(...wholes.map((whole) => ({ whole, cost: totalCost(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING, inRows: rowsFrom === inRows }))
         .sort((one, other) => one.cost - other.cost).slice(0, kept.alike));
     }
   }
   return best.sort((one, other) => one.cost - other.cost).slice(0, kept.arrangements).map(({ whole, inRows }) => joined(whole.slices(), !inRows));
 }
 
+const totalCost = ({ cost, large, largest, small }: Together): number => costOf(cost, large, largest, small);
+
 /** With what it costs that a large photo doesn't stand out, or that the large ones are not alike. */
-function costOf({ cost, large, largest, small }: Together): number {
+function costOf(cost: number, large: number, largest: number, small: number): number {
   return cost + Math.max(0, Math.log((STANDS_OUT * small) / large)) * 16 + Math.max(0, Math.log(largest / large / ALIKE)) ** 2;
 }
 
-/** Those that cost least, and a few of every length and with every kind of edge. */
-function fittest<Kind extends Row | Whole>(all: readonly Kind[], most: number): Kind[] {
-  const sorted = all.map((each) => ({ each, cost: costOf(each) })).sort((one, other) => one.cost - other.cost);
+const byCost = <Each>(all: readonly Each[], costOf: (each: Each) => number): { readonly each: Each; readonly cost: number }[] =>
+  all.map((each) => ({ each, cost: costOf(each) })).sort((one, other) => one.cost - other.cost);
+
+/** Two that can be put together. Most are not worth it, so that is done only for those that are kept. */
+interface Pair<One, Other> {
+  readonly one: One;
+  readonly other: Other;
+  readonly touching: number;
+}
+
+/** The pairs that cost least, and a few of every length and with every kind of edge. */
+function fittest<One extends Row | Whole, Other extends Together>(pairs: readonly Pair<One, Other>[], together: (pair: Pair<One, Other>) => One, most: number): One[] {
+  const sorted = byCost(pairs, ({ one, other, touching }) => costOf(one.cost + other.cost + touching * TOUCHING, Math.min(one.large, other.large), Math.max(one.largest, other.largest), Math.max(one.small, other.small)));
   const seen = new Map<number, number>();
-  const chosen: Kind[] = [];
-  for (const { each } of sorted) {
+  const chosen: One[] = [];
+  for (const { each: pair } of sorted) {
     if (chosen.length === most) break;
+    const each = together(pair);
     const kind = Math.round(Math.log(each.length) * 8) * 65536 + (each.edges % 65536);
     const alike = seen.get(kind) ?? 0;
     if (alike === 2) continue;
@@ -160,26 +173,38 @@ function fittest<Kind extends Row | Whole>(all: readonly Kind[], most: number): 
   return chosen;
 }
 
+/** Each of these with each of the others, but not where large photos touch that may not. */
+function pairsOf<One, Other>(ones: readonly One[], others: readonly Other[], touchingIn: (one: One, other: Other) => number, mayTouch: boolean): Pair<One, Other>[] {
+  const pairs: Pair<One, Other>[] = [];
+  for (const one of ones) for (const other of others) {
+    const touching = touchingIn(one, other);
+    if (touching === 0 || mayTouch) pairs.push({ one, other, touching });
+  }
+  return pairs;
+}
+
 /** Less than that is moved out of the way later. */
 const touch = (one: Span | undefined, other: Span | undefined): boolean => one !== undefined && other !== undefined && Math.min(one[1], other[1]) - Math.max(one[0], other[0]) > MOST_NUDGED * Math.min(one[1] - one[0], other[1] - other[0]);
 
 const moved = ([from, to]: Span, by: number): Span => [from + by, to + by];
 
-function beside(row: Row, field: Field, mayTouch: boolean): Row | undefined {
+const touchingBeside = (row: Row, field: Field): number => Number(touch(row.atRight, field.atLeft));
+
+function beside({ one: row, other: field, touching }: Pair<Row, Field>): Row {
   const { length } = row;
   const { atTop, atBottom, atRight } = field;
-  const isTouching = touch(row.atRight, field.atLeft);
-  if (isTouching && !mayTouch) return undefined;
   return {
-    large: Math.min(row.large, field.large), largest: Math.max(row.largest, field.largest), small: Math.max(row.small, field.small),
-    cost: row.cost + field.cost + (isTouching ? TOUCHING : 0),
-    length: length + field.width, atRight,
+    ...bothOf(row, field, touching), length: length + field.width, atRight,
     atTop: atTop ? [...row.atTop, moved(atTop, length)] : row.atTop,
     atBottom: atBottom ? [...row.atBottom, moved(atBottom, length)] : row.atBottom,
     edges: row.edges * 8 + Number(atTop !== undefined) + Number(atBottom !== undefined) * 2 + Number(atRight !== undefined) * 4,
-    slices: () => [...row.slices(), ...field.slices()],
   };
 }
+
+const bothOf = (one: Together, other: Together, touching: number): Together => ({
+  large: Math.min(one.large, other.large), largest: Math.max(one.largest, other.largest), small: Math.max(one.small, other.small),
+  cost: one.cost + other.cost + touching * TOUCHING, slices: () => [...one.slices(), ...other.slices()],
+});
 
 /** The same row 1 wide. Its length is then its height. */
 function asWideAsAll(row: Row, inRows: boolean): Row {
@@ -191,17 +216,16 @@ function asWideAsAll(row: Row, inRows: boolean): Row {
   };
 }
 
-function below(whole: Whole, row: Row, mayTouch: boolean): Whole | undefined {
+function touchingBelow(whole: Whole, row: Row): number {
   let touching = 0;
   for (const above of whole.atBottom) for (const span of row.atTop) if (touch(above, span)) touching++;
-  if (touching > 0 && !mayTouch) return undefined;
-  return {
-    large: Math.min(whole.large, row.large), largest: Math.max(whole.largest, row.largest), small: Math.max(whole.small, row.small),
-    cost: whole.cost + row.cost + touching * TOUCHING, length: whole.length + row.length, atBottom: row.atBottom,
-    edges: row.atBottom.reduce((sum, [from, to]) => sum * 9 + 1 + Math.floor((from + to) * 4), 0),
-    slices: () => [...whole.slices(), ...row.slices()],
-  };
+  return touching;
 }
+
+const below = ({ one: whole, other: row, touching }: Pair<Whole, Row>): Whole => ({
+  ...bothOf(whole, row, touching), length: whole.length + row.length, atBottom: row.atBottom,
+  edges: row.atBottom.reduce((sum, [from, to]) => sum * 9 + 1 + Math.floor((from + to) * 4), 0),
+});
 
 const joined = (parts: readonly { readonly slice: Slice; readonly length: number }[], across: boolean): Slice =>
   parts.length === 1 ? parts[0]!.slice : cut(across, parts.map(({ slice }) => slice), parts.map(({ length }) => length));
@@ -210,6 +234,8 @@ const joined = (parts: readonly { readonly slice: Slice; readonly length: number
 interface AnyField extends Field {
   /** How many times the area of the others it has, on average. */
   readonly times: number;
+  /** The same for those of about the same width with the large photo at the same edges. */
+  readonly kind: number;
 }
 
 /** The large photo with the others from `start` to `end`. They keep their order, and it can be anywhere among them. In columns, the fields lie on their side. */
@@ -222,7 +248,7 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
     for (const squeezed of others.length <= FEW_WAYS ? SQUEEZED : [1]) {
       const own = ids.map((id) => ratios[id]! * (id === large ? 1 : squeezed));
       const found = new Map<string, readonly Way[]>();
-      for (const { slice, ratio, parts } of [...waysToCut(own, 0, own.length, true, found), ...waysToCut(own, 0, own.length, false, found)]) {
+      for (const { slice: sliceOf, ratio, parts } of [...waysToCut(own, 0, own.length, true, found), ...waysToCut(own, 0, own.length, false, found)]) {
         const area = parts[at]!;
         let least = 1, most = 0;
         parts.forEach((part, i) => {
@@ -231,15 +257,19 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
           most = Math.max(most, part);
         });
         if (area < most) continue;
+        const slice = sliceOf();
         const { x, y, width, height } = boxIn(slice, at, 0, 0, ratio, 1)!;
         const times = (area * others.length) / (1 - area), cost = Math.log(most / least) ** 2 * 0.08 + (squeezed === 1 ? 0 : SQUEEZING);
         /** All fields are 1 high, whichever way they lie. */
-        const fieldWith = (width: number, [left, right]: Span, [top, bottom]: Span): AnyField => ({
-          width, large: area * width, largest: area * width, small: most * width, times, cost,
-          atLeft: left < 1e-6 ? [top, bottom] : undefined, atRight: right > width - 1e-6 ? [top, bottom] : undefined,
-          atTop: top < 1e-6 ? [left, right] : undefined, atBottom: bottom > 1 - 1e-6 ? [left, right] : undefined,
-          slices: () => [{ slice: withIds(slice, ids), length: width }],
-        });
+        const fieldWith = (width: number, across: Span, down: Span): AnyField => {
+          const isAtLeft = across[0] < 1e-6, isAtRight = across[1] > width - 1e-6, isAtTop = down[0] < 1e-6, isAtBottom = down[1] > 1 - 1e-6;
+          return {
+            width, large: area * width, largest: area * width, small: most * width, times, cost,
+            kind: Math.round(Math.log(width) * 5) * 16 + Number(isAtLeft) * 8 + Number(isAtRight) * 4 + Number(isAtTop) * 2 + Number(isAtBottom),
+            atLeft: isAtLeft ? down : undefined, atRight: isAtRight ? down : undefined, atTop: isAtTop ? across : undefined, atBottom: isAtBottom ? across : undefined,
+            slices: () => [{ slice: withIds(slice, ids), length: width }],
+          };
+        };
         inRows.push(fieldWith(ratio, [x, x + width], [y, y + height]));
         inColumns.push(fieldWith(1 / ratio, [y / ratio, (y + height) / ratio], [x / ratio, (x + width) / ratio]));
       }
@@ -250,11 +280,16 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
 
 /** Those that cost least, and one of every width and with every kind of edge. */
 function fittestFields(all: readonly AnyField[], times: number, most: number): Field[] {
-  const seen = new Set<string>();
-  return all.map((field): Field => ({ ...field, cost: Math.log(field.times / times) ** 2 * 0.5 + field.cost })).sort((one, other) => costOf(one) - costOf(other)).filter(({ width, atLeft, atRight, atTop, atBottom }) => {
-    const kind = [Math.round(Math.log(width) * 5), !atLeft, !atRight, !atTop, !atBottom].join();
-    return !seen.has(kind) && seen.add(kind);
-  }).slice(0, most);
+  const costs = all.map((field) => ({ field, cost: Math.log(field.times / times) ** 2 * 0.5 + field.cost }));
+  const seen = new Set<number>();
+  const chosen: Field[] = [];
+  for (const { each: { field, cost } } of byCost(costs, ({ field, cost }) => costOf(cost, field.large, field.largest, field.small))) {
+    if (chosen.length === most) break;
+    if (seen.has(field.kind)) continue;
+    seen.add(field.kind);
+    chosen.push({ ...field, cost });
+  }
+  return chosen;
 }
 
 /** With the photos' own numbers. */

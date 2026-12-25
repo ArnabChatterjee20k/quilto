@@ -1451,6 +1451,21 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   translate: -50%;
 }
 
+/* In the middle of what the buttons leave free, where people look for the picture. Most changes are quicker than its delay. */
+#mosaic-note {
+  position: absolute;
+  top: calc((100% - var(--room-for-messages, 0px)) / 2);
+  left: 50%;
+  translate: -50% -50%;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--floating);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: appear 0.2s 0.3s backwards;
+}
+
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
 .message,
 #zoom {
@@ -1998,10 +2013,11 @@ ui-checkbox svg {
   fill: #a9a7a3;
 }
 
-/* On phones one row that scrolls, so that what belongs to the chosen layout is in sight. Half of the next one shows that there are more. */
+/* On phones two low rows that scroll together: most layouts are in sight, and the last column is cut, which shows that there are more. */
 @media (width < 600px), (height <= 520px) {
   #layout {
-    display: flex;
+    grid-template-columns: repeat(5, calc((100% + 30px) / 3.5));
+    gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
     overflow-x: auto;
@@ -2011,10 +2027,10 @@ ui-checkbox svg {
   }
 
   #layout ui-segmented-control-item {
-    flex: 0 0 calc((100% + 24px) / 3.5);
     box-sizing: border-box;
-    gap: 3px;
-    padding: 6px 0 5px;
+    gap: 1px;
+    padding: 4px 0 3px;
+    font-size: 12px;
     white-space: nowrap;
   }
 
@@ -2022,21 +2038,30 @@ ui-checkbox svg {
     outline-offset: -2px;
   }
 
-  #layout svg {
-    width: 36px;
-    height: 28px;
+  #layout :is(svg, canvas) {
+    width: 31px;
+    height: 24px;
   }
 }
 
+@media (385px <= width < 480px) and (height > 520px) {
+  #layout {
+    grid-template-columns: repeat(5, calc((100% + 24px) / 4.5));
+  }
+}
+
+/* Room for all. */
 @media (480px <= width < 600px) and (height > 520px) {
-  #layout ui-segmented-control-item {
-    flex-basis: calc((100% + 16px) / 4.5);
+  #layout {
+    grid-template-columns: repeat(5, 1fr);
+    padding-right: 20px;
+    mask-image: none;
   }
 }
 
 @media (480px <= width < 620px) and (height <= 520px) {
-  #layout ui-segmented-control-item {
-    flex-basis: calc((100% + 32px) / 2.5);
+  #layout {
+    grid-template-columns: repeat(5, calc((100% + 36px) / 2.5));
   }
 }
 
