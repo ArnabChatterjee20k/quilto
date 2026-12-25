@@ -37,6 +37,7 @@ import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
+import { hasLittleMemory } from "./saving-memory.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
@@ -227,7 +228,7 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, smal
   if (known !== "now" || faces?.length === 0) return;
   timesFacesCame++;
   cropsChanged = true; // Its thumbnail comes right after this.
-}, window.smallCopies && readSmallCopy);
+}, window.smallCopies && readSmallCopy, hasLittleMemory());
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
@@ -529,7 +530,7 @@ const captionField = createCaptionField(editing, {
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
-}, createCaptionPhoto(renderer, createPhotoDecoder(), (photoId) => {
+}, createCaptionPhoto(renderer, createPhotoDecoder(undefined, undefined, hasLittleMemory()), (photoId) => {
   const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];
   if (!photo || index === undefined) return undefined;
   const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;

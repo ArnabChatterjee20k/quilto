@@ -1,6 +1,7 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
+import type { CanvasSize } from "@quilto/engine";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
@@ -10,6 +11,7 @@ import { hasNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
+import { withoutNames } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { collageFileName, pictureName } from "./picture-name.ts";
 import { textNote, printNote, purposeOf } from "./print-note.ts";
@@ -83,6 +85,8 @@ interface PictureReady {
   readonly sharing: SharingSoFar;
   /** Otherwise a text is in the device's font, because ours could not be loaded. */
   readonly hasFonts: boolean;
+  /** Its size, when that is a smaller one than the person chose. */
+  readonly smallerSize: string | undefined;
 }
 
 /** It could be shared, but the collage changed since. */
@@ -150,6 +154,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const shareButton = element("share-saved");
   const saveInsteadButton = element("save-instead");
   const remakeButton = element<HTMLButtonElement>("remake-picture");
+  const copyReasonButton = element<HTMLButtonElement>("copy-reason");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
   const blurButton = element<HTMLButtonElement>("blur-background");
   let blurThatHides: number | undefined;
@@ -165,6 +170,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let choices = { forSharing: false, isCollageFile: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
   /** The collage looks different than when the last save began. */
   let hasChanged = false;
+  /** Of the files in it. */
+  let savedNames: readonly string[] = [];
+  /** The first try to save it ended for an unknown reason. */
+  let isTryingAgain = false;
   /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. With `isDoubted`, the person pressed Share again since. */
   let unanswered: { readonly file: File; ignoredUntil: number; isDoubted?: true } | undefined;
   /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
@@ -351,6 +360,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     void save();
     if (current) cancelButton.focus(); // This button is hidden now.
   });
+  copyReasonButton.addEventListener("click", async () => {
+    const reason = shownOutcome && reasonIn(shownOutcome);
+    if (!reason) return;
+    const isCopied = await navigator.clipboard.writeText(withoutNames(`${reason}\n${navigator.userAgent}`, savedNames)).then(() => true, () => false);
+    copyReasonButton.textContent = isCopied ? "Copied" : "Not copied";
+    announce(copyReasonButton.textContent);
+  });
   cancelButton.addEventListener("click", () => {
     current?.cancel();
     stop();
@@ -371,7 +387,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const { forSharing } = choices;
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
-    const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
+    const originals = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])];
+    savedNames = originals.map(({ file }) => file.name);
+    const incomplete = originals.filter(({ file }) => isStandIn(file));
     if (incomplete.length > 0) {
       dialog.open = false;
       savedIds = new Set(photoIds);
@@ -379,23 +397,42 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }
-    const factor = pictureScales[choices.scale](picture.collage.canvas);
+    const { canvas } = picture.collage;
     const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
     const stopsBefore = collage.graphicsStops;
-    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(choices.scale, factor)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), showPart);
+    const { format } = choices;
+    const saveAt = (scale: PictureScale) => {
+      const factor = pictureScales[scale](canvas);
+      return savePicture(picture, { format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), pictureName(collage.size, scale, factor, picture.texts, new Date()), showPart, noteTryingAgain);
+    };
+    let drawnScale = choices.scale;
+    let thisSaving = saveAt(drawnScale);
     const writing = new AbortController();
     begin(() => {
       writing.abort();
       thisSaving.cancel();
     });
-    const drawn = await thisSaving.result; // Never settles when it is canceled.
+    let drawn = await thisSaving.result; // Never settles when it is canceled.
+    const reasons: string[] = [];
+    while (drawn.kind === "unknown" && drawn.hasStarted && collage.graphicsStops === stopsBefore) {
+      reasons.push(drawn.reason);
+      const smaller = nextSmaller(drawnScale, canvas);
+      if (!smaller) break;
+      drawnScale = smaller;
+      noteTryingAgain();
+      thisSaving = saveAt(smaller);
+      drawn = await thisSaving.result;
+    }
     if (drawn.kind !== "finished") {
       const isOutdated = await needsNewVersion(drawn);
       if (writing.signal.aborted) return;
       stop();
+      if (drawn.kind === "unknown" && reasons.length > 0) drawn = { ...drawn, reason: reasons.join("\n") };
       showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
+    const { width, height } = pictureSize(picture.collage, pictureScales[drawnScale](canvas));
+    const smallerSize = drawnScale === choices.scale ? undefined : `${width} × ${height}`;
     const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
     if (writing.signal.aborted) return drawn.release();
     const problem = place === "canceled" || (place && place.kind !== "saved") ? place : undefined;
@@ -407,12 +444,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
     else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
-    else showResult({ kind: "ready", picture: drawn, isSmallest: factor <= pictureScales["quick-share"](picture.collage.canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts });
+    else showResult({ kind: "ready", picture: drawn, isSmallest: pictureScales[drawnScale](canvas) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize });
   }
 
   function begin(cancel: () => void): void {
     setCurrent({ cancel });
-    hasChanged = false;
+    hasChanged = isTryingAgain = false;
     showPart(0);
     dismissResult();
     savedIds = new Set(photoIds);
@@ -422,6 +459,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dialog.open = false;
     showButtons();
     announce(`${verb()} your collage`);
+  }
+
+  /** The bar starts again, and this says why. */
+  function noteTryingAgain(): void {
+    isTryingAgain = true;
+    showPart(0);
+    showWhichCollage();
+    announce(element("saving-text").textContent!);
   }
 
   function showPart(part: number): void {
@@ -509,7 +554,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (shareableOf(shownOutcome) !== picture) picture.release();
   }
 
-  const verb = () => (choices.forSharing ? "Preparing" : "Saving");
+  const verb = () => (isTryingAgain ? "Retrying" : choices.forSharing ? "Preparing" : "Saving");
 
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
@@ -547,6 +592,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
+    copyReasonButton.hidden = !reasonIn(outcome) || !navigator.clipboard;
+    copyReasonButton.textContent = "Copy details";
     names.hidden = unreadable.length < 2;
     names.open = false;
     names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
@@ -554,7 +601,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       item.textContent = name;
       return item;
     }));
-    result.toggleAttribute("data-asks", sharing === "unanswered"); // More words and buttons than the others.
+    result.toggleAttribute("data-asks", sharing === "unanswered" || !copyReasonButton.hidden || ("smallerSize" in outcome && outcome.smallerSize !== undefined)); // More words and buttons than the others.
     result.hidden = false;
     if ((focused === shareButton || focused === saveInsteadButton) && !isShown(focused as HTMLElement)) [shareButton, saveInsteadButton, element("dismiss-saving-result")].find(isShown)!.focus();
     announce(text);
@@ -566,11 +613,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `Nothing was saved. ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
   }
 
-  function newsOf({ isSmallest, folder, sharing, hasFonts }: PictureReady): string {
+  function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize }: PictureReady): string {
     if (sharing === "unanswered") return folder !== undefined ? `It is in ${folder}. If it wasn’t shared, share it again.` : "If it wasn’t shared, share it again or save it.";
     if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : `Sharing didn’t work. Save it${isSmallest ? " instead" : ", or try a smaller size"}.`;
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
-    return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
+    const smaller = smallerSize === undefined ? "" : `, but smaller than you chose: ${smallerSize} pixels. This device couldn’t make the larger one.`;
+    return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
   }
 
   function fileNewsOf({ where, sharing, names }: CollageFileSaved): string {
@@ -590,7 +638,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   function dismissLater(outcome: Outcome): void {
     clearTimeout(resultTimer);
     const isDone = outcome.kind === "collage file" ? isOfEarlierCollage || outcome.names.length === 0
-      : "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || outcome.kind === "outdated" || outcome.hasFonts);
+      : "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || outcome.kind === "outdated" || (outcome.hasFonts && outcome.smallerSize === undefined));
     if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden && outcome.kind !== "collage file" ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
   }
 
@@ -643,6 +691,18 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
+/** The largest of the other sizes that has fewer pixels. */
+function nextSmaller(than: PictureScale, canvas: CanvasSize): PictureScale | undefined {
+  const factorOf = (scale: PictureScale) => pictureScales[scale](canvas);
+  return (Object.keys(pictureScales) as PictureScale[]).filter((scale) => factorOf(scale) < factorOf(than)).sort((a, b) => factorOf(b) - factorOf(a))[0];
+}
+
+/** For a report. */
+function reasonIn(outcome: Outcome): string | undefined {
+  const problem = outcome.kind === "emptied chosen file" ? outcome.problem : outcome;
+  return problem !== "canceled" && problem.kind === "unknown" ? problem.reason : undefined;
+}
+
 /** Asks the website, so only after a problem that can come from a missing file. */
 const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
 
@@ -661,6 +721,6 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
     case "new version": return "There is a new version of Quilto. Load the page again, then export.";
-    case "unknown": return `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
+    case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
 }
