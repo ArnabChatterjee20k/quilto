@@ -1373,13 +1373,21 @@ test("a text that nobody has moved goes out of the way of one that is put below 
 
   // Also while the one below the photos grows, and it comes back with the lines gone.
   await page.locator("#undo").click();
-  await page.locator("#add-text").click();
-  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
-  await page.locator("#text-words").focus();
-  await page.keyboard.type("7 pm");
-  await nextFrame(page);
-  await page.keyboard.type("\nGarden house\nBring an umbrella\nand a cake");
-  await nextFrame(page);
+  const linesBelow = ["7 pm", "\nGarden house\nBring an umbrella\nand a cake"];
+  const typeBelow = async () => {
+    await page.locator("#add-text").click();
+    await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+    await page.locator("#text-words").focus();
+    for (const some of linesBelow) {
+      await page.keyboard.type(some);
+      await nextFrame(page);
+    }
+  };
+  await typeBelow();
+  for (const _ of linesBelow.join("")) await page.keyboard.press("Backspace"); // Without Undo, so nothing else brings it back.
+  await letGo();
+  expect(await ringOf(page, "With Lena and Jonas")).toEqual(other);
+  await typeBelow();
   await letGo();
   const [grown, away] = [await ringOf(page, "7 pm"), await ringOf(page, "With Lena and Jonas")];
   expect(covers(grown, away)).toBe(false);

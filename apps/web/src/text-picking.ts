@@ -85,6 +85,8 @@ export interface TextPicking extends PhotoCommands {
   asChosen(text: CollageText): CollageText;
   /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. It gets a box when that is on photos, unless the person chose its look. */
   apart(text: CollageText, before: CollageText): CollageText;
+  /** Removes the other texts. What went out of their way comes back if that was in the same step. */
+  keepOnly(label: string, stays: (text: CollageText) => boolean): void;
   readonly pickedSticker: CollageSticker | undefined;
   /** A text covers a part of the picked sticker. */
   readonly isStickerUnderText: boolean;
@@ -729,6 +731,7 @@ export function createTextPicking(
     changeSticker: changePickedSticker,
     moveTitle,
     pick,
+    keepOnly: (label, stays) => changeTexts(label, editing.choices.texts.filter(stays)),
     change: changeInPlace,
     apart,
     remove,
