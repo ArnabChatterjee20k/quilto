@@ -10,7 +10,7 @@ import { bitmapOf } from "./photo-sample.ts";
 import { createFileChecks } from "./silent-files.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
-import type { DecodedPhoto, PhotoRequest } from "./photo-worker.ts";
+import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
@@ -163,14 +163,17 @@ export function createPhotoLibrary(
   function decode(imported: Iterable<string>): void {
     const arrived = new Set(arrivals.map(({ photoId }) => photoId));
     const next = [...imported].filter((id) => !arrived.has(id) && !broughtBack.has(id));
-    const answered: PhotoRequest[] = [];
-    for (const photoId of [...next, ...toDecodeAgain]) {
-      const { file } = library.get(photoId)!;
-      const answer = checks.check(file);
-      if (answer === "silent") noteSilent(photoId);
-      else if (answer !== undefined) answered.push({ photoId, file });
-    }
-    decoder.makeThumbnails(answered, receive);
+    const waiting = [...next, ...toDecodeAgain];
+    const fileOf = (id: string) => library.get(id)!.file;
+    const answers = new Map(inAskingOrder(waiting).map((id) => [id, checks.check(fileOf(id))]));
+    // Known only once all were asked that can be.
+    for (const id of waiting) if (answers.get(id) === "silent" || (answers.get(id) === undefined && checks.isHeldUp(fileOf(id)))) noteSilent(id);
+    decoder.makeThumbnails(waiting.filter((id) => typeof answers.get(id) === "boolean").map((photoId) => ({ photoId, file: fileOf(photoId) })), receive);
+  }
+
+  /** Behind many silent files, the newest are most likely to be from another place. */
+  function inAskingOrder(photoIds: Iterable<string>): string[] {
+    return checks.areManySilent ? [...photoIds].reverse() : [...photoIds];
   }
 
   function noteSilent(photoId: string): void {
@@ -184,7 +187,7 @@ export function createPhotoLibrary(
     isNotingAnswers = true;
     setTimeout(() => {
       isNotingAnswers = false;
-      const back = [...silent].filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
+      const back = inAskingOrder(silent).filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
       for (const id of back) {
         silent.delete(id);
         library.get(id)!.unreadable = false;
@@ -301,7 +304,8 @@ export function createPhotoLibrary(
   };
 
   function askForShapes(): void {
-    for (const [photoId, file] of unanswered) {
+    for (const photoId of inAskingOrder(unanswered.keys())) {
+      const file = unanswered.get(photoId)!;
       const answer = checks.check(file);
       if (answer === undefined) continue;
       unanswered.delete(photoId);

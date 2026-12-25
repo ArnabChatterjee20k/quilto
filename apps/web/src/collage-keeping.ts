@@ -118,6 +118,8 @@ export interface CollageKeeping {
 export interface PackedCollageFile {
   readonly file: Blob;
   readonly incomplete: readonly string[];
+  /** False when some of these may be readable, but too many others didn't answer to find out. */
+  readonly areAllAsked: boolean;
   /** Call it when the file is where the person wanted it. */
   noteSaved(): void;
 }

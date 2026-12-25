@@ -82,7 +82,7 @@ export type KeepingNews =
   | { readonly collageId: string }
   | { readonly needsRoom: true }
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
+  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly areAllAsked: boolean; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
   /** With an id, a collage that was opened from this file before, or was saved to it, is still kept and hasn't changed since. */
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
@@ -157,11 +157,12 @@ export type KeepingState =
   /** `canBeOpened` as soon as the next visit would find it, with at least one of its photos. */
   | { readonly kind: "keeping"; readonly hasNewPictures: boolean; readonly canBeOpened: boolean }
   /**
-   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
+   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. `heldUp` of
+   * them could not even be asked for theirs, because too many other files don't answer. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly heldUp: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /**
    * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
    * `quittingHelps` when quitting the browser usually makes the storage answer again.
@@ -998,18 +999,26 @@ async function writeFaces(): Promise<void> {
 function* waitingOriginals(): Generator<string, undefined> {
   if (isClosing) return;
   for (const isAgain of [false, true])
-    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && isExpected(id)) yield id;
+    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && canStillAnswer(id)) yield id;
 }
 
 /** Whether its original can be read, as far as anybody knows. */
-function isExpected(id: string): boolean {
+function canStillAnswer(id: string): boolean {
   const file = known.get(id)?.file;
   return file !== undefined && !lost.has(id) && !checks.isSilent(file);
 }
 
+/** Too many others are silent to ask it. */
+const isHeldUp = (id: string) => canStillAnswer(id) && checks.isHeldUp(known.get(id)!.file!);
+
+function newestWaiting(): string[] {
+  const waiting = new Set(waitingOriginals());
+  return [...known.keys()].reverse().filter((id) => waiting.has(id));
+}
+
 /** One that has answered. While all are awaited there is none, and `work` runs again when one answers. */
 function readableOriginal(): string | undefined {
-  for (const id of waitingOriginals()) {
+  for (const id of checks.areManySilent ? newestWaiting() : waitingOriginals()) {
     const isReadable = checks.check(known.get(id)!.file!);
     if (isReadable === true) return id;
     if (isReadable === false) lost.add(id);
@@ -1144,14 +1153,14 @@ function deletePictures(stores: Stores, owner: string, ids: readonly string[]): 
   }
 }
 
-const hasNewPictures = () => [...needed].some((id) => (!storedPictures.has(id) && !silent.has(id)) || (isExpected(id) && !storedOriginals.has(id) && !hasNoRoom));
+const hasNewPictures = () => [...needed].some((id) => (!storedPictures.has(id) && !silent.has(id)) || (canStillAnswer(id) && !isHeldUp(id) && !storedOriginals.has(id) && !hasNoRoom));
 const isWaitingToWrite = () => waitingChoices !== undefined || hasNewPictures();
 
 function tellState(): void {
   const smallOnes = [...needed].filter((id) => known.has(id) && !storedOriginals.has(id));
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
-  const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
+  const small = { partlyKept: smallOnes.length - leftSmall.length, heldUp: smallOnes.filter(isHeldUp).length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
   const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures(), canBeOpened: waitingChoices === undefined && [...needed].some((id) => id.startsWith("photo-") && storedPictures.has(id)) } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && [...removeAt.values()].includes(Infinity), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
@@ -1164,35 +1173,42 @@ function tellState(): void {
 
 // Files
 
-async function packForFile(): Promise<{ file: Blob; incomplete: string[]; collageId: string; changedAt: number } | undefined> {
+async function packForFile(): Promise<{ file: Blob; incomplete: string[]; areAllAsked: boolean; collageId: string; changedAt: number } | undefined> {
   const collage = latest;
   if (!collage || collage.choices.photoIds.length === 0) return undefined;
   const owner = collageId;
+  const fromStorage = new Set<unknown>();
   const found: { id: string; picture: KeptPicture | undefined; original: File | undefined }[] = [];
   for (const id of pictureIdsOf(collage.choices)) {
     // The kept one first, because the person can move or change the file it came from.
     const kept = storedOriginals.has(id) ? await stored<unknown>("originals", (originals) => originals.get([owner, id])).catch(() => undefined) : undefined;
+    fromStorage.add(kept);
     const { picture, file } = known.get(id) ?? {};
     const original = [kept, file].find((each): each is File => each instanceof File && isWhole(each.size, picture?.fileSize));
     found.push({ id, picture, original: original && original.size > 0 && original.size <= MOST_ORIGINAL_BYTES ? original : undefined });
   }
-  const readable = await readableOnes(found.flatMap(({ original }) => original ?? []));
+  const isStored = (file: File) => fromStorage.has(file);
+  const originals = found.flatMap(({ original }) => original ?? []);
+  const fromBrowser = await readableOnes(originals.filter(isStored), true);
+  const fromDevice = await readableOnes(originals.filter((file) => !isStored(file)), false);
+  const readable = new Set([...fromBrowser.readable, ...fromDevice.readable]);
   const incomplete: string[] = [];
   const pictures = found.map(({ id, picture, original }) => {
     const isReadable = original !== undefined && readable.has(original);
     if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
     return { id, picture: picture && packPicture(picture), original: isReadable ? original : undefined };
   });
-  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, collageId: owner, changedAt: collage.changedAt };
+  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, areAllAsked: fromDevice.areAllAsked, collageId: owner, changedAt: collage.changedAt };
 }
 
 /** Asks each now, because one that could be read before can be gone. */
-async function readableOnes(files: readonly File[]): Promise<ReadonlySet<File>> {
+async function readableOnes(files: readonly File[], areStored: boolean): Promise<{ readonly readable: ReadonlySet<File>; readonly areAllAsked: boolean }> {
   let onNews = () => {};
-  const checksNow = createFileChecks(() => onNews(), files.some((file) => checks.isSilent(file))); // The person waited for those already.
+  const checksNow = createFileChecks(() => onNews(), { hurries: files.some((file) => checks.isSilent(file)), areStored }); // The person waited for those already.
   for (;;) {
     const answers = files.map((file) => checksNow.check(file));
-    if (!answers.includes(undefined)) return new Set(files.filter((_, i) => answers[i] === true));
+    const isDone = files.every((file, i) => answers[i] !== undefined || checksNow.isHeldUp(file));
+    if (isDone) return { readable: new Set(files.filter((_, i) => answers[i] === true)), areAllAsked: !answers.includes(undefined) };
     await new Promise<void>((resolve) => (onNews = resolve));
   }
 }
