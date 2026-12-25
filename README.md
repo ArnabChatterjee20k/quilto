@@ -49,7 +49,7 @@ The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer
 
 ## Where your photos stay
 
-The browser keeps your collages, so they are there again next time: the photos, small copies of them, your settings, and where in each photo the faces are, so nobody's head is cut off. That is a box around each face and nothing else, not who it is. All of it stays on your device, and in the browser it is deleted along with the photo. In the apps, small copies stay after you delete a collage, at most 100 MB, so that the same photos open faster. “Remove them” on the start page or at the end of the settings deletes them.
+The browser keeps your collages, so they are there again next time: the photos, small copies of them, your settings, and where in each photo the faces are, so nobody's head is cut off. That is a box around each face and nothing else, not who it is. All of it stays on your device, and in the browser it is deleted along with the photo. In the apps, thumbnails of your photos stay after you delete a collage, along with where the faces in them are, at most 100 MB, so that the same photos open faster. “Remove the thumbnails” on the start page or at the end of the settings deletes them.
 
 “New” starts another collage and lists the earlier ones, where you can open or delete them.
 

@@ -26,6 +26,15 @@ export interface KeptCollage {
   readonly copiedWords?: string | undefined;
   /** Which `changedAt` the last collage file has. Missing when there is none. */
   readonly inFileAt?: number | undefined;
+  /** See `numbersUsedBy`. Also of photos that are gone: what is left of one must never pass for another (#940). */
+  readonly numbersUsed?: number;
+}
+
+/** Ids such as "photo-7" and "image-7" count up. New ones start here. */
+export function numbersUsedBy(ids: Iterable<string>): number {
+  let used = 0;
+  for (const id of ids) used = Math.max(used, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+  return used;
 }
 
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
@@ -63,6 +72,8 @@ export type ReadCollage =
     readonly places?: KeptPlaces | undefined;
     readonly copiedWords?: string | undefined;
     readonly inFileAt?: number | undefined;
+    /** 0 when that isn't known. */
+    readonly numbersUsed: number;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -70,6 +81,8 @@ export type ReadCollage =
   };
 
 const MOST_PHOTOS = 100_000;
+/** Ids have up to 15 digits. */
+const MOST_NUMBERS = 1e15;
 /** More than can be found in a picture of 256 pixels. */
 const MOST_FACES = 2000;
 const LONGEST_NAME = 1000;
@@ -220,6 +233,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     places,
     copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
     inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
+    numbersUsed: Number.isSafeInteger(from?.numbersUsed) && (from!.numbersUsed as number) < MOST_NUMBERS ? Math.max(0, from!.numbersUsed as number) : 0,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,

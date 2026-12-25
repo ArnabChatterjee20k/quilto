@@ -3,7 +3,7 @@ import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, Coll
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
-import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
+import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
@@ -156,6 +156,9 @@ export function sheetOf(size: ChosenSize): CanvasSize | undefined {
   const cm = size.unit === "in" ? CM_PER_INCH : 1;
   return { width: size.width * cm, height: size.height * cm };
 }
+
+export const inOwnNumbers = (size: ChosenSize): OwnSize => (typeof size === "string" ? inUnit(canvasOf(size), sheetOf(size), sheetOf(size) ? "cm" : "px") : size);
+export const turnedSize = (size: ChosenSize): ChosenSize => (typeof size === "string" && turnedName(size)) || turned(inOwnNumbers(size));
 
 export function sizeName(size: ChosenSize): string {
   return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;

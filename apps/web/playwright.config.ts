@@ -8,8 +8,9 @@ if (QUILTO_BROWSER) fitTestsTo({ firefox, webkit }[QUILTO_BROWSER]);
 
 export default defineConfig({
   testDir: "e2e",
+  // CI runs two at a time, except the tests with the tag @alone, which measure how long something takes.
   workers: 1,
-  // Still one at a time, but lets --shard split a file.
+  // Lets --shard and several workers split a file.
   fullyParallel: true,
   // On a Mac of GitHub, Firefox draws without a graphics card and needs a few times as long.
   timeout: QUILTO_BROWSER ? 60_000 : 20_000,

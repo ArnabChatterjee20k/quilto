@@ -64,3 +64,29 @@ it("from every preset, some other one changes the frames, corners or shadows, on
         for (const [i, one] of styled.entries()) expect(styled.some((other) => looksDifferent(one, other)), `${collagePresets[i]!.name}, ${count} photos, ${layout.kind}`).toBe(true);
       }
 });
+
+it("a background only counts where it shows", () => {
+  const filled = { margin: 0, gap: 0 };
+  for (const count of [1, 6]) {
+    expect(differs(filled, { ...filled, background: black }, count), `${count} photos`).toBe(false);
+    expect(differs({ ...filled, corners: 5 }, { ...filled, corners: 5, background: black }, count), "corners that are hardly round").toBe(false);
+    expect(differs({ ...filled, corners: 90 }, { ...filled, corners: 90, background: black }, count), "round corners").toBe(true);
+  }
+  expect(differs({ margin: 0, gap: 3 }, { margin: 0, gap: 3, background: black }, 6), "thin lines").toBe(true);
+  for (const kind of ["honeycomb", "circles"] as const) expect(differs({ ...filled, layout: { kind } }, { ...filled, layout: { kind }, background: black }, 7), kind).toBe(true);
+  const [before, after] = [placed(filled), placed({ ...filled, background: black })];
+  expect(looksDifferent(before, after, (id) => id === "0"), "behind a see-through photo").toBe(true);
+});
+
+it("a background shows beside photos that are on top of each other or partly outside", () => {
+  const at = (background: typeof black | typeof white, placements: number[], angles = [0, 0]) => {
+    const { collage, tiles } = placed({ background, margin: 0, gap: 0 }, 2);
+    const { width, height } = collage.canvas;
+    return { collage, tiles: { ...tiles, placements: Float32Array.from(placements, (part, i) => part * (i % 2 ? height : width)), angles: Float32Array.from(angles) } };
+  };
+  const shows = (placements: number[], angles?: number[]) => looksDifferent(at(white, placements, angles), at(black, placements, angles));
+  expect(shows([0, 0, 0.8, 1, 0.1, 0, 0.8, 1]), "one on the other").toBe(true);
+  expect(shows([-0.5, 0, 1, 1, 0, 0, 0.5, 1]), "partly outside").toBe(true);
+  expect(shows([0, 0, 1, 1, 0, 0, 1, 1], [10, 0])).toBe(false);
+  expect(shows([0, 0, 1, 1, 0, 0, 0.1, 0.1], [10, 0]), "turned").toBe(true);
+});

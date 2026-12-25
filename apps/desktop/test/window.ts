@@ -470,6 +470,11 @@ try {
   expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
   const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
   expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
+  // Here the page has to fail like this, once. It is only heard when the listening began before that.
+  await inPage(() => {
+    const expected = window.messages!.findIndex((message) => message.endsWith(" s error: Error: WebGL2 is unavailable"));
+    if (expected >= 0) window.messages!.splice(expected, 1);
+  });
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
   messages.push(error instanceof Error ? `${error.stack}\n${error.cause ?? ""}` : "");
