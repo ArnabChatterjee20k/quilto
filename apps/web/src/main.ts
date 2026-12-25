@@ -579,7 +579,9 @@ const exporting = createExporting({
     return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
   },
   get smallCopyCount() {
-    return editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id))).length;
+    const { background, photoIds } = editing.choices;
+    const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
+    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;

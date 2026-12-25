@@ -40,6 +40,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     const collage = collageFrom({ ...startingChoices, corners: 30 }, photos.length);
     const saved = await openSaved(page, await exportPicture(page, type, scaleName));
     expect([saved.width, saved.height, saved.dpi]).toEqual([2400 * scale, 1600 * scale, 300]);
+    expect(saved.hasColorProfile).toBe(true);
 
     const cells = cellsOf(collage).map((cell) => cell.map((length) => length * scale) as [number, number, number, number]);
     const expected: [number, number, string][] = [[2, 2, "#ffffff"], [saved.width - 2, saved.height - 2, "#ffffff"]];
@@ -917,10 +918,8 @@ test.describe("on a touch screen", () => {
     await expect(saving).toContainText("Saving your collage.");
     await press("Undo");
     await expect(saving).toContainText("Saving the earlier collage.");
-    await expect(async () => {
-      finish(); // The worker may not be listening yet.
-      await expect(message).toContainText("The earlier collage was not saved.", { timeout: 300 });
-    }).toPass();
+    finish();
+    await expect(message).toContainText("The earlier collage was not saved.");
     // The message that is there already changes too: its advice would now take back another step.
     await press("Redo");
     await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
@@ -940,10 +939,8 @@ test.describe("on a touch screen", () => {
     await choose(page, await generatePhotos(page, photos));
     await startExport(page, "PNG", "Quick share");
     await page.locator("#undo").click();
-    await expect(async () => {
-      finish();
-      await expect(page.locator("#saving-result")).toBeVisible({ timeout: 300 });
-    }).toPass();
+    finish();
+    await expect(page.locator("#saving-result")).toBeVisible();
     await page.clock.runFor(12_000);
     await expect(page.locator("#saving-result")).toBeHidden();
   });
@@ -982,10 +979,8 @@ test.describe("on a touch screen", () => {
       // The next save is about the new collage again.
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
-      await expect(async () => {
-        finish(); // This worker may not be listening yet.
-        await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads", { timeout: 300 });
-      }).toPass();
+      finish();
+      await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads");
     });
 });
 
@@ -1319,7 +1314,8 @@ test.describe("on a phone that can share files", () => {
       const [file, ...others] = await shared(page);
       expect(others).toEqual([]);
       expect([file!.name, file!.type]).toEqual([expect.stringMatching(type === "PNG" ? /^Quilto .+\.png$/ : /^Quilto .+\.jpg$/), type === "PNG" ? "image/png" : "image/jpeg"]);
-      expect((await openSaved(page, Buffer.from(file!.base64, "base64"))).width).toBe(1620);
+      const opened = await openSaved(page, Buffer.from(file!.base64, "base64"));
+      expect([opened.width, opened.hasColorProfile]).toEqual([1620, true]);
       expect(downloads).toEqual([]);
     });
 
@@ -1745,14 +1741,26 @@ async function beforePictureWorker(page: Page, script: string): Promise<void> {
   });
 }
 
-/** Keeps the worker from decoding photos until the returned function is called. */
+/** Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started. */
 async function holdSaving(page: Page, fails = false): Promise<() => void> {
+  const holds: { readonly untilGone: Promise<void>; readonly letGo: () => void }[] = [];
+  const holdOf = (save: number) => (holds[save] ??= createHold());
+  const createHold = () => {
+    let letGo = () => {};
+    const untilGone = new Promise<void>((resolve) => (letGo = resolve));
+    return { untilGone, letGo };
+  };
+  let [saves, goes] = [0, 0];
+  await page.route("**/hold-this-save", async (route) => {
+    await holdOf(saves++).untilGone;
+    await route.fulfill({ body: "" }).catch(() => {}); // The save can have been canceled.
+  });
   await beforePictureWorker(page, `{
-    const go = new Promise((resolve) => new BroadcastChannel("saving").addEventListener("message", resolve));
+    const go = fetch("/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new Error())" : "create(...args)"});
   }`);
-  return () => void page.evaluate(() => new BroadcastChannel("saving").postMessage("go"));
+  return () => holdOf(goes++).letGo();
 }
 
 function storedPictures(page: Page): Promise<number> {
@@ -1783,6 +1791,8 @@ async function openSaved(page: Page, file: Buffer) {
   const { width, height } = await look([]);
   return {
     width, height,
+    /** Some print shops look for nothing else to know the colors. */
+    hasColorProfile: file.includes(density > 0 ? "iCCP" : "ICC_PROFILE\0"),
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
     colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
     async wrongColors(expected: readonly (readonly [number, number, string])[], leastOpacity = 255) {

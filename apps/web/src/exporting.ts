@@ -27,7 +27,7 @@ import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
-  /** The picture as it is now, or nothing while photos are still being added. */
+  /** The picture as it is now, or nothing while photos are still being added or a photomosaic is being made. */
   picture(): Picture | undefined;
   readonly size: ChosenSize;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
@@ -265,6 +265,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
   showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
 
+  const sayWhatItWaitsFor = () => announce(button.title || "Photos are still being added");
+  // Before the trigger opens the dialog. Until the next frame after a change, the button can still be pressed.
+  button.addEventListener("click", (event) => {
+    if (collage.picture()) return;
+    event.stopImmediatePropagation();
+    sayWhatItWaitsFor();
+  }, { capture: true });
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
@@ -336,10 +343,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   async function save(): Promise<void> {
     const { forSharing } = choices;
     const picture = collage.picture();
-    if (!picture) {
-      announce("Photos are still being added");
-      return;
-    }
+    if (!picture) return sayWhatItWaitsFor();
     const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
     if (incomplete.length > 0) {
       dialog.open = false;
@@ -397,7 +401,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   async function saveAsFile(): Promise<void> {
     const picture = collage.picture();
-    if (!picture) return announce("Photos are still being added");
+    if (!picture) return sayWhatItWaitsFor();
     if (isChoosingPlace) return;
     isChoosingPlace = true;
     const name = collageFileName(picture.texts, new Date()) + COLLAGE_ENDING;

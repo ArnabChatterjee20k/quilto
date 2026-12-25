@@ -95,10 +95,10 @@
         <div id="all-photos-bar">
           <h2 id="all-photos-title">All photos</h2>
           <ui-segmented-control id="photo-order" class="tabs" aria-label="Order" default-value="collage">
-            <ui-segmented-control-item value="collage">As in the collage</ui-segmented-control-item>
+            <ui-segmented-control-item value="collage" aria-label="As in the collage"><span class="label"><span class="more">As in the </span><span>collage</span></span></ui-segmented-control-item>
             <ui-segmented-control-item value="date">By date</ui-segmented-control-item>
           </ui-segmented-control>
-          <span id="photo-order-note" hidden>Reading dates…</span>
+          <span id="photo-order-note" hidden><span class="more">Reading </span><span>dates…</span></span>
           <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
             <div id="ticked-actions">
               <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"><span></span> <small id="ticked-locks"></small></button>
@@ -108,6 +108,7 @@
             <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
           </div>
           <button type="button" id="tick-all" class="quiet">Tick all</button>
+          <button type="button" id="photo-size" class="quiet"><svg aria-hidden="true" viewBox="0 0 20 20"><path /></svg><span></span></button>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
