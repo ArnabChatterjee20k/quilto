@@ -306,7 +306,12 @@ test("how much of the photo is cut off counts an own crop, and is said once for 
   await isMade(page);
   await expect(offer).toHaveText(/^About 80% is cut off/);
   await expect(status).toHaveText(/^(The photomosaic is ready\. )?About 80% is cut off\.$/);
+  await status.evaluate((element) => (element.textContent = ""));
   await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
+  await isMade(page);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Strength of the picture");
+  await expect(offer).toHaveText(/^About 80% is cut off/);
+  await expect(status).toHaveText(/^(The photomosaic is ready)?$/);
   await formed(page, "photo-1.jpg").check(); // As wide as the collage.
   await isMade(page);
   await expect(offer).toBeHidden();
