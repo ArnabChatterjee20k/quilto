@@ -120,10 +120,10 @@ export function stripFor(photos: CaptionsOfPhotos, index: number, words: string,
 export function evenInRows({ placements, angles }: CaptionsOfPhotos, heights: Float32Array): Float32Array {
   const endOf = (i: number) => placements[i * 4 + 1]! + placements[i * 4 + 3]!;
   const rows: number[][] = [];
-  for (const i of heights.keys()) {
-    if (angles?.[i]) continue;
-    const row = rows.find(([first]) => Math.abs(endOf(first!) - endOf(i)) < 1);
-    if (row) row.push(i);
+  // In Columns nearly every photo ends at another line, so comparing it with all lines would take too long in each step of a drag.
+  for (const i of Array.from(heights.keys()).filter((i) => !angles?.[i]).sort((one, other) => endOf(one) - endOf(other))) {
+    const row = rows.at(-1);
+    if (row && endOf(i) - endOf(row[0]!) < 1) row.push(i);
     else rows.push([i]);
   }
   const even = heights.slice();
