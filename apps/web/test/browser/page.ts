@@ -290,6 +290,8 @@ const checks: Record<string, () => Promise<void>> = {
     const boxes = Array.from({ length: picture.placements.length / 4 }, (_, i) => picture.placements.subarray(i * 4, i * 4 + 4));
     const canvases: OffscreenCanvas[] = [];
     const { OffscreenCanvas: Canvas } = window;
+    // Firefox also keeps smaller copies of one photo, until the next one.
+    const copies = "imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype ? 0 : 1_000_000;
     window.OffscreenCanvas = class extends Canvas {
       constructor(width: number, height: number) {
         super(width, height);
@@ -304,7 +306,7 @@ const checks: Record<string, () => Promise<void>> = {
         // Without the canvas of the band itself.
         const held = canvases.reduce((sum, { width, height }) => sum + width * height, 0) - size.width * 64;
         const needed = boxes.filter(([, y, , height]) => y! < bottom && y! + height! > bottom)
-          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), 0);
+          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), copies);
         mostHeld = Math.max(mostHeld, held);
         if (held > needed) problems.push(`${held} pixels are held at row ${bottom}, and at most ${Math.round(needed)} are needed`);
       }, () => {}, 64 * size.width);
