@@ -4,6 +4,7 @@ import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
+import { drawShrunk } from "./picture-shrinking.ts";
 import { readPhotoShape } from "./photo-shape.ts";
 import type { PhotoShape } from "./photo-shape.ts";
 import { hasWebGL } from "./picture-tiles.ts";
@@ -99,6 +100,7 @@ function shrink(picture: ImageBitmap, longerSide: number): OffscreenCanvas {
   const canvas = new OffscreenCanvas(resizeWidth, resizeHeight);
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
   context.imageSmoothingQuality = "high";
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  drawShrunk(picture, picture.width / canvas.width, (source, scale) =>
+    context.drawImage(source, 0, 0, picture.width * scale, picture.height * scale, 0, 0, canvas.width, canvas.height));
   return canvas;
 }
