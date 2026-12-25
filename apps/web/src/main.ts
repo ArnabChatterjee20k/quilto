@@ -267,8 +267,8 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function noteChange(): void {
-  const { gesture } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
+  const { gesture, undoSteps, redoSteps } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
 }
 
 function showChange(before: CollageChoices): void {
@@ -909,7 +909,8 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
+function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPictures): void {
+  for (const each of [library, backgroundPictures]) each.countFrom(numbersUsed);
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));

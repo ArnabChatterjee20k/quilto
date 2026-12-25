@@ -39,6 +39,8 @@ export interface PhotoLibrary {
   add(files: readonly File[]): string[];
   /** Brings back photos under the ids they had. Add none before this. */
   restore(photos: readonly OpenedPicture[]): void;
+  /** New ids count from here at least. */
+  countFrom(number: number): void;
   /** Takes the thumbnail of a photo that was brought back. Null when it is broken, so it is made again. */
   takeThumbnail(photoId: string, bitmap: ImageBitmap | null): void;
   /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
@@ -278,9 +280,9 @@ export function createPhotoLibrary(
       readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
+    countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore(photos) {
       for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false } of photos) {
-        everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
