@@ -18,6 +18,8 @@ export interface PhotoDecoder {
   makeSharperCopies(requests: readonly CopyRequest[], onMade: (copy: SharperCopy, bitmap: ImageBitmap | null) => void): void;
   /** Sharper copies that are waiting or being made. */
   readonly unfinishedCopyCount: number;
+  /** Loads what decodes photos, so that they can be added later without a connection. */
+  prepare(): void;
 }
 
 interface Waiting<Request> {
@@ -37,9 +39,12 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   /** Request numbers. */
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
+  /** Fewer when no more can be loaded. */
+  let mostAtOnce = workerCount;
+  let runningCount = 0;
 
   function decodeWaiting(): void {
-    while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
+    while (thumbnailsUnderway.size + copiesUnderway.size < mostAtOnce) {
       const thumbnail = waitingThumbnails.shift();
       const copy = thumbnail || copiesUnderway.size === mostCopiesAtOnce ? undefined : waitingCopies.shift();
       if (thumbnail) {
@@ -47,21 +52,42 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
         thumbnailsUnderway.add(photoId);
         decodeNow(thumbnail.request, (decoded) => {
           thumbnailsUnderway.delete(photoId);
-          thumbnail.onDecoded(decoded);
+          if (isLeftToOthers(decoded)) waitingThumbnails.unshift(thumbnail);
+          else thumbnail.onDecoded(decoded);
         });
       } else if (copy) {
         const { request } = copy.request.copy;
         copiesUnderway.add(request);
         decodeNow(copy.request, (decoded) => {
           copiesUnderway.delete(request);
-          copy.onDecoded(decoded);
+          if (isLeftToOthers(decoded)) waitingCopies.unshift(copy);
+          else copy.onDecoded(decoded);
         });
       } else return;
     }
   }
 
+  /** The workers that did load go through all photos. */
+  function isLeftToOthers(decoded: DecodedPhoto): boolean {
+    if (decoded.bitmap || !decoded.isUntried || runningCount === 0) return false;
+    mostAtOnce = runningCount;
+    return true;
+  }
+
+  function startWorker(): Worker {
+    runningCount++;
+    const worker = noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+    // A worker that crashed or failed to load never answers again, so it isn't reused.
+    worker.addEventListener("error", () => {
+      runningCount--;
+      worker.terminate();
+      if (idleWorkers.includes(worker)) idleWorkers.splice(idleWorkers.indexOf(worker), 1);
+    });
+    return worker;
+  }
+
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
-    const worker = idleWorkers.pop() ?? noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+    const worker = idleWorkers.pop() ?? startWorker();
     const finish = (decoded: DecodedPhoto) => {
       onDecoded(decoded);
       decodeWaiting();
@@ -71,17 +97,15 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       idleWorkers.push(worker);
       finish(data);
     };
-    // A worker that crashed or failed to start never answers again, so it isn't reused.
-    worker.onerror = () => {
-      worker.terminate();
-      finish({ photoId: request.photoId, bitmap: null });
-    };
+    // Browsers only say what went wrong in a worker that was loaded.
+    worker.onerror = (event) => finish({ photoId: request.photoId, bitmap: null, ...(event instanceof ErrorEvent ? {} : { isUntried: true }) });
     if (request.copy || !readKept) worker.postMessage(request);
     else void readKept(request.file).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
   }
 
   return {
     makeThumbnails(requests, onDecoded) {
+      mostAtOnce = workerCount; // The connection can be back.
       waitingThumbnails = requests.filter(({ photoId }) => !thumbnailsUnderway.has(photoId)).map((request) => ({ request, onDecoded }));
       decodeWaiting();
     },
@@ -92,6 +116,9 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
     },
     get unfinishedCopyCount() {
       return waitingCopies.length + copiesUnderway.size;
+    },
+    prepare() {
+      if (runningCount === 0) idleWorkers.push(startWorker());
     },
   };
 }

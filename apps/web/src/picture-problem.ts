@@ -5,8 +5,6 @@ export type PictureProblem =
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
   | { readonly kind: "graphics stopped" }
-  /** The website has other files now, and saving needs one that this page hadn't read yet. */
-  | { readonly kind: "new version" }
   | { readonly kind: "unknown" };
 
 /** These photos could be read when they were added and can't any more, or are other pictures now. */

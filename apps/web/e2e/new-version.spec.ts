@@ -19,6 +19,8 @@ const publishAnother = (page: Page) => page.route("/", async (route) => {
   await route.fulfill({ response, body: (await response.text()).replace(/(<script type="module"[^>]* src="[^"]*index-)[\w-]+/, "$1NEWERONE") });
 });
 
+const failed = "Nothing was saved. There is a new version of Quilto. Load the page again, then try once more.";
+
 async function save(page: Page): Promise<void> {
   await page.locator("#export").click();
   await page.locator("#save-picture").click();
@@ -31,12 +33,12 @@ test("when a new version took away a file, the page says so, and is right again 
   const message = page.locator("#new-version");
   await expect(message).toBeHidden();
   await save(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. There is a new version of Quilto. Load the page again, then export.");
-  await expect(message).toContainText("There is a new version of Quilto.");
+  await expect(message.locator("span")).toHaveText(failed);
+  await expect(page.locator("#saving-result")).toBeHidden();
   await message.getByRole("button", { name: "Dismiss" }).click();
   await expect(message).toBeHidden();
   await save(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. There is a new version of Quilto. Load the page again, then export.");
+  await expect(message.locator("span")).toHaveText(failed);
   await expect(message).toBeVisible();
 
   await page.unroute("/");
@@ -81,4 +83,62 @@ test("after Back to a page of an earlier version, the collage is only one press 
   await message.getByRole("button", { name: "Load again" }).click();
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
   await expect(message).toBeHidden();
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const) test(`at ${width} x ${height}, no message about a failed export lies over another`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await addPhotos(page);
+  await page.locator("#without-room").evaluate((message: HTMLElement) => {
+    message.querySelector("span")!.textContent = "This device has no graphics memory left, so 12 photos show as grey tiles. They stay in the collage and in what you export.";
+    message.hidden = false;
+  });
+  await expect(page.locator("#without-room")).toBeVisible();
+  await takeAway(page);
+  await save(page);
+  await expect(page.locator("#saving-result")).toBeVisible();
+  await expectApart(page, 2);
+  await page.screenshot({ path: test.info().outputPath("failed.png") });
+  await publishAnother(page);
+  await save(page);
+  await expect(page.locator("#new-version span")).toHaveText(failed);
+  await expect(page.locator("#new-version").getByRole("button", { name: "Load again" })).toBeVisible();
+  await expectApart(page, 1);
+  await page.screenshot({ path: test.info().outputPath("new-version.png") });
+});
+
+async function expectApart(page: Page, count: number): Promise<void> {
+  const boxes = await page.locator("#stage > .message").evaluateAll((messages) => messages.map((message) => message.getBoundingClientRect()).filter(({ height }) => height > 0).map(({ top, bottom }) => ({ top, bottom })).sort((a, b) => a.top - b.top));
+  expect(boxes).toHaveLength(count);
+  expect(boxes[0]!.top).toBeGreaterThan(0);
+  if (count > 1) expect(boxes[0]!.bottom).toBeLessThanOrEqual(boxes[1]!.top);
+}
+
+test("once the start page is there, photos can be added without a connection", async ({ page }) => {
+  const loaded = page.waitForEvent("requestfinished", (request) => request.url().includes("photo-worker"));
+  await page.goto("/");
+  await loaded;
+  const photos = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color: "#3060c0" })));
+  await page.context().route("**/*", (route) => route.abort());
+  await page.locator("#choose-photos").setInputFiles(photos);
+  await expect(page.locator("#photo-count")).toHaveText("12 photos");
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await expect(page.locator("#stage > .message:visible")).toHaveCount(0);
+});
+
+test("photos are never blamed for a part of the page that can't be loaded", async ({ page }) => {
+  await page.context().route(/photo-worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  const photos = await generatePhotos(page, ["#c04030", "#3060c0"].map((color, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color })));
+  await page.locator("#choose-photos").setInputFiles(photos);
+  await expect(page.locator("#skipped-summary")).toHaveText("2 photos weren’t added. A part of Quilto couldn’t be loaded. Check your connection, then choose them again.");
+  await expect(page.locator("#skipped-list")).toBeHidden();
+  await publishAnother(page);
+  await page.locator("#choose-photos").setInputFiles(photos.slice(0, 1));
+  await expect(page.locator("#new-version span")).toHaveText("1 photo wasn’t added. There is a new version of Quilto. Load the page again, then try once more.");
+  await expect(page.locator("#new-version")).toBeVisible();
+  await expect(page.locator("#skipped")).toBeHidden();
+  await page.context().unroute(/photo-worker/);
+  await page.locator("#choose-photos").setInputFiles(photos);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expect(page.locator("#new-version")).toBeHidden();
 });
