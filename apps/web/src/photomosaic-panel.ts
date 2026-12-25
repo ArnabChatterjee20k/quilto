@@ -19,6 +19,8 @@ const STARTING_LIKENESS = 0.25;
 /** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
 const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
+export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more.";
+
 export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
   cropOf(photoId: string): PhotoCrop | undefined;
@@ -34,8 +36,8 @@ export interface PanelMosaicPhotos {
 export interface PhotomosaicPanel {
   /** As it was the last time, but formed by the picked photo if there is one. */
   layoutToStart(): PhotomosaicLayout;
-  /** `isMade` is false while its photos are still being matched. Only for the photos that can be shown. Returns what to say when it says something new about the photo that is formed. */
-  show(choices: CollageChoices, photoIds: readonly string[], isMade: boolean): string | undefined;
+  /** Only for the photos that can be shown. Returns what to say when it says something new about the photo that is formed. */
+  show(choices: CollageChoices, photoIds: readonly string[], state: "being made" | "made" | "failed"): string | undefined;
   /** Offers the photo that is picked in the collage first. */
   showPicked(photoId: string | undefined): void;
   /** Puts the mosaic on the layout's button. */
@@ -147,7 +149,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       });
     },
     show(...now) {
-      const [choices, photoIds, isMade] = (shown = now);
+      const [choices, photoIds, state] = (shown = now);
       const mosaic = photomosaicIn(choices);
       panel.hidden = mosaic === undefined;
       if (photoIds.length === 0) preview.hidden = true;
@@ -170,12 +172,13 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       element("more-to-form").hidden = photoIds.length <= MOST_OFFERED;
       void drawOffered();
       showWithin(likeness, Math.round(mosaic.likeness * 100), 100);
-      const text = !isMade ? "Finding the best place for each photo…"
+      const text = state === "being made" ? "Finding the best place for each photo…"
+        : state === "failed" ? PHOTOMOSAIC_FAILED
         : photoIds.length < FEW_PHOTOS ? "This gets better with more photos. It looks best from about 200 on." : "";
       note.textContent = text;
       note.hidden = text === "";
       const cutId = cut === undefined ? undefined : formedId;
-      if (!isMade || saidFor === cutId) return undefined;
+      if (state === "being made" || saidFor === cutId) return undefined;
       saidFor = cutId;
       return cutId && cutOff.textContent!;
     },

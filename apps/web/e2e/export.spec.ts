@@ -80,10 +80,12 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
-  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
+  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
   await page.locator("[data-photo=done]").click({ timeout: 20_000 });
   await expectSavedAsShown(page, 0.002);
@@ -1065,6 +1067,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   };
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
@@ -1086,6 +1089,7 @@ for (const [when, script] of [["at its start", `throw new Error("planned");`], [
     });
     await choose(page, await generatePhotos(page, photos));
     await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
     expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);

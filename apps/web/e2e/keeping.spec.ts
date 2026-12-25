@@ -548,6 +548,62 @@ for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
     expect(wasAsked.slice(0, -1)).not.toContain(false); // The last one can be just after it was kept.
   });
 
+test("leaving asks from the moment photos are chosen until they are kept, also when the storage says late that there were none", async ({ page }) => {
+  await page.addInitScript(() => {
+    // "There are no photos", from before they were chosen, arrives right after the page has sent them, and what follows it later still.
+    const { postMessage } = Worker.prototype;
+    const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+    let keeper: Worker | undefined;
+    let held: (() => void)[] | undefined;
+    let [isSent, isDone] = [false, false];
+    const letGo = () => {
+      isDone = true;
+      setTimeout(held!.shift()!);
+      setTimeout(() => {
+        for (const tell of held!) tell();
+        held = undefined;
+      }, 700);
+    };
+    Object.defineProperty(Worker.prototype, "onmessage", { get, set(this: Worker, take: (event: MessageEvent) => void) {
+      set!.call(this, (event: MessageEvent) => {
+        if (this === keeper && event.data.state?.kind === "empty" && !held && !isDone) {
+          held = [() => take.call(this, event)];
+          if (isSent) letGo();
+        } else if (this === keeper && held) held.push(() => take.call(this, event));
+        else take.call(this, event);
+      });
+    } });
+    Worker.prototype.postMessage = function (this: Worker, message: { task?: string; choices?: { photoIds: readonly string[] } }, ...rest: never[]) {
+      if (message.task === "open") keeper = this;
+      if (message.task === "keep choices" && message.choices!.photoIds.length > 0 && !isSent) {
+        isSent = true;
+        if (held) letGo();
+      }
+      postMessage.call(this, message, ...rest);
+    };
+    const wasAsked: string[] = [];
+    Object.assign(window, { wasAsked });
+    addEventListener("change", ({ target }) => {
+      if ((target as Element).id !== "choose-photos") return;
+      const keeping = document.getElementById("keeping")!;
+      const look = () => {
+        if (keeping.textContent === "Kept on this device") return;
+        const asks = !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+        const seen = `${document.getElementById("photo-count")!.textContent!.trim()}, ${keeping.textContent || "nothing said"}: ${asks ? "asks" : "doesn't ask"}`;
+        if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
+        setTimeout(look);
+      };
+      setTimeout(look);
+    });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: string[] }).wasAsked);
+  expect(wasAsked).toContain("3 photos, nothing said: asks");
+  expect(wasAsked.filter((seen) => seen.endsWith("doesn't ask"))).toEqual([]);
+});
+
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await page.locator("#collage").focus();

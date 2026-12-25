@@ -201,10 +201,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   const answered = new Promise<void>((resolve) => (onAnswered = resolve));
   let ownId = "";
 
-  function show(news: KeepingState): void {
+  /** `knows` is the number of the choices that it is about. News can cross the last ones on their way (#1012). */
+  function show(news: KeepingState, knows = sentCount): void {
     state = news;
     if (inSecond) noteSecond(); // Another tab may have found it empty before.
-    isStateOld = false;
+    isStateOld = knows !== sentCount;
     // The photos can take much longer, and before that the tab may go to the background or be closed (#732).
     if (state.kind === "kept" || (state.kind === "keeping" && state.canBeOpened)) noteOpenIfLast();
     if (state.kind === "empty") forgetPhotosOf(collageId);
@@ -498,7 +499,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         }
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
-        else if (!isLettingGo) show(data.state);
+        else if (!isLettingGo) show(data.state, data.knows);
       };
       const idsIn = (second: boolean) => {
         try {

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
+import { photoFilters } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile, UnusableFile } from "../src/collage-file.ts";
-import { KEPT_FORMAT, NEWEST_FORMAT } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT } from "../src/kept-collage.ts";
 
 const collage = { format: KEPT_FORMAT, changedAt: 1234, choices: { ...startingChoices, photoIds: ["photo-0", "photo-7"], background: { kind: "image", imageId: "image-1", fit: "cover", color: [1, 1, 1, 1], blur: 0, grain: 0 } }, photoNames: ["a.jpg", "b.jpg"] } as const;
 const original = new File(["original of a"], "a.jpg", { type: "image/jpeg", lastModified: 99 });
@@ -41,6 +42,14 @@ test("other files and newer ones are told apart", async () => {
   expect(await problemOf(new Blob(["\x89PNG\r\n\x1a\n and more of a picture"]))).toBe("foreign");
   expect(await problemOf(fileWith({}, "", undefined, "QUILTO2\n"))).toBe("newer");
   expect(await problemOf(fileWith({ collage: { ...collage, format: NEWEST_FORMAT + 1 }, pictures: [] }))).toBe("newer");
+});
+
+test("a file with filters that older versions don't know says so", async () => {
+  const formatIn = async (file: Blob) => (JSON.parse(new TextDecoder().decode((await file.arrayBuffer()).slice(12, 12 + new DataView(await file.slice(8, 12).arrayBuffer()).getUint32(0, true)))) as { collage: { format: number } }).collage.format;
+  const honey = photoFilters.find(({ id }) => id === "honey")!.adjustments;
+  const file = packCollageFile({ ...collage, choices: { ...collage.choices, adjustments: honey } }, [{ id: "photo-0" }, { id: "photo-7" }, { id: "image-1" }]);
+  expect([await formatIn(whole), await formatIn(file)]).toEqual([KEPT_FORMAT, NEW_COLORS_FORMAT]);
+  expect((await readBlob(file)).collage.choices.adjustments).toEqual(honey);
 });
 
 test("what a stranger may have written is refused without reading it all", async () => {
