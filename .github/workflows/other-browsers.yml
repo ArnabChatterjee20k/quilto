@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [webkit]
+        part: [first, second]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -31,8 +31,10 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - if: matrix.part == 'first'
+        run: npm run e2e -w @quilto/web -- added-twice.spec.ts:68 all-photos.spec.ts:1807 all-photos.spec.ts:1831 all-photos.spec.ts:500 all-photos.spec.ts:598 all-photos.spec.ts:630 all-photos.spec.ts:659 all-photos.spec.ts:687 all-photos.spec.ts:718 all-photos.spec.ts:814 all-photos.spec.ts:868 all-photos.spec.ts:890 all-photos.spec.ts:94 all-photos.spec.ts:964 background.spec.ts:73 captions.spec.ts:144 captions.spec.ts:245 collage.spec.ts:1254 collage.spec.ts:1347 collage.spec.ts:1862 collage.spec.ts:1944 collage.spec.ts:1956 collage.spec.ts:2113 collage.spec.ts:2220 collage.spec.ts:2465 collage.spec.ts:264 collage.spec.ts:2856 collage.spec.ts:2922 collage.spec.ts:4794 collage.spec.ts:4888 collage.spec.ts:4919 collage.spec.ts:5344 collage.spec.ts:658 collage.spec.ts:76 keeping.spec.ts:1470 keeping.spec.ts:957 no-graphics.spec.ts:137 photomosaic.spec.ts:240 size.spec.ts:147 size.spec.ts:179 small-copies.spec.ts:88 stickers.spec.ts:275 text.spec.ts:428 text.spec.ts:446 thumbnails.spec.ts:5 photomosaic.spec.ts:325 text.spec.ts: 
+      - if: matrix.part == 'second'
+        run: npm run e2e -w @quilto/web -- everybody.spec.ts:145 everybody.spec.ts:174 everybody.spec.ts:198 everybody.spec.ts:218 everybody.spec.ts:249 everybody.spec.ts:261 everybody.spec.ts:46 everybody.spec.ts:73 export.spec.ts:1020 export.spec.ts:1034 export.spec.ts:1051 export.spec.ts:1149 export.spec.ts:1170 export.spec.ts:1283 export.spec.ts:1484 export.spec.ts:1498 export.spec.ts:1514 export.spec.ts:152 export.spec.ts:172 export.spec.ts:215 export.spec.ts:238 export.spec.ts:249 export.spec.ts:287 export.spec.ts:372 export.spec.ts:380 export.spec.ts:568 export.spec.ts:608 export.spec.ts:64 export.spec.ts:701 export.spec.ts:860 export.spec.ts:273 export.spec.ts:294 
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact

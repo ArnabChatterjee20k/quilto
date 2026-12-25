@@ -163,6 +163,8 @@ test("a caption is typed as one undo step, and Enter or Next photo goes on in th
   await expect(field).toHaveValue("");
   await expect(status).toHaveText("Photo 2 of 6: 1.jpg");
   await page.keyboard.type("Tom ");
+  page.on("console", (m) => m.text().startsWith("LOOK") && console.log(m.text()));
+  await page.evaluate(() => { for (const t of ["mousedown", "mouseup", "click", "focusin", "focusout"]) addEventListener(t, ({ target }) => console.log("LOOK", t, (target as Element).id || (target as Element).tagName, document.querySelector("#next-caption, [data-next]")?.getBoundingClientRect().top), { capture: true }); });
   await next.click();
   await page.keyboard.press("Shift+Tab");
   await expect(status).toHaveText("Photo 3 of 6: 2.jpg");
