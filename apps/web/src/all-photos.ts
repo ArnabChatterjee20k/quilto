@@ -191,7 +191,7 @@ export function createAllPhotos(
     const areOtherPlaces = before.columns !== list.columns || before.rowHeight !== list.rowHeight;
     if (scrollTo !== undefined || !kept) steady = undefined;
     else if (areOtherPlaces || placedIn !== scroller.clientHeight) scrollTo = scrollToKeep(kept, keptId, before);
-    else if (indexOf(kept.id) !== keptIndex) steady = undefined; // In another order it is somewhere else.
+    else if (kept !== steady || indexOf(kept.id) !== keptIndex) steady = undefined; // The list was scrolled, or is in another order.
     if (areOtherPlaces && onlyIds) {
       const [first] = shownBetween({ ...before, count: allInOrder.length - 1 }, scrollOfAll + placedIn / 2, 0);
       scrollOfAll = scrollToShow(placed(allInOrder.length), first, heightInWindow(before, first, scrollOfAll), scroller.clientHeight);
