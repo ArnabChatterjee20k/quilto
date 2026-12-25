@@ -33,3 +33,30 @@ test("faces", async ({ page }) => {
     console.log("LOOK faces", kind, JSON.stringify(found, null, 1));
   }
 });
+
+test("what one page leaves in its private folder", async ({ page }) => {
+  test.setTimeout(240_000);
+  const names = () => page.evaluate(async () => {
+    const found: string[] = [];
+    for await (const name of ((await navigator.storage.getDirectory()) as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
+    return found;
+  });
+  await page.goto("/");
+  console.log("LOOK folder at the start", JSON.stringify(await names()));
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, specs));
+  await page.locator("#status").filter({ hasText: "Added" }).waitFor();
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole("button", { name: "Export" }).click();
+    await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+    await page.waitForTimeout(1500);
+    console.log("LOOK folder after save", i + 1, JSON.stringify(await names()));
+  }
+  await page.waitForTimeout(80_000);
+  console.log("LOOK folder 80 s later", JSON.stringify(await names()));
+  await page.getByRole("button", { name: "Export" }).click();
+  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+  await page.waitForTimeout(12_000);
+  await page.reload();
+  await page.waitForTimeout(5000);
+  console.log("LOOK folder after a save, 12 s and a reload", JSON.stringify(await names()));
+});
