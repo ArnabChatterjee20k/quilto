@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "@playwright/test";
-import type { BrowserContext, BrowserType } from "@playwright/test";
+import type { BrowserContext, BrowserType, Page } from "@playwright/test";
 
 /** Makes the tests for Chromium work in Firefox and WebKit. Those that need what only Chromium has are skipped. */
 export function fitTestsTo(browserType: BrowserType): void {
@@ -15,7 +15,10 @@ export function fitTestsTo(browserType: BrowserType): void {
       const context = browserType.name() === "webkit"
         ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
-      if (browserType.name() === "webkit") await emptyPrivateFolder(context, ofTest?.baseURL);
+      if (browserType.name() === "webkit") {
+        context.on("page", reachButtonsWithTab);
+        await emptyPrivateFolder(context, ofTest?.baseURL);
+      }
       // The tests read the choices as a file, but in WebKit they are bytes.
       await context.addInitScript(() => Object.assign(Uint8Array.prototype, { text: async function (this: Uint8Array) { return new TextDecoder().decode(this); } }));
       context.newCDPSession = async () => {
@@ -40,4 +43,10 @@ async function emptyPrivateFolder(context: BrowserContext, baseURL = "http://loc
     for (const name of names) await folder.removeEntry(name).catch(() => {}); // The last test can still have it open.
   });
   await page.close();
+}
+
+/** On a Mac, Tab alone passes the buttons by, unless the person has set it otherwise. Option and Tab together don't. */
+function reachButtonsWithTab({ keyboard }: Page): void {
+  const press = keyboard.press.bind(keyboard);
+  keyboard.press = (key, options) => press(key.replace(/^(Shift\+)?Tab$/, "Alt+$&"), options);
 }

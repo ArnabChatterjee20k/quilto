@@ -1,3 +1,5 @@
+import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
+
 /** A file in a cloud may have to be fetched first. */
 const LONGEST_MS = 30_000;
 /** Once a few didn't answer in that time, the others get only this long: most likely they are in the same place. */
@@ -74,7 +76,16 @@ export function createFileChecks(onNews: () => void, hurries = false): FileCheck
   };
 }
 
-export const canRead = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const hasFirstByte = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+
+/** While the page is about to go, no file can be read. That says nothing about this one, so then it is tried again. */
+export async function canRead(file: Blob): Promise<boolean> {
+  while (!(await hasFirstByte(file))) {
+    if (!(await isReadingRefused())) return false;
+    await untilFilesCanBeRead();
+  }
+  return true;
+}
 
 /** The same, but false when it takes long. */
 export function canReadSoon(file: Blob): Promise<boolean> {

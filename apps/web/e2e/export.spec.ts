@@ -1823,7 +1823,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
     const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
       const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
+      context.imageSmoothingQuality = "medium"; // WebKit's "high" leaves out pixels.
       draw(context);
       return context.getImageData(0, 0, width, height).data;
     };

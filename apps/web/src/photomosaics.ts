@@ -3,6 +3,7 @@ import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, Photomosai
 import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
+import { noteFailures } from "./new-version.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
@@ -244,7 +245,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   }
 
   function startWorker(): Worker {
-    const started = new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" });
+    const started = noteFailures(new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" }));
     const finish = ({ cells, ...colors }: Partial<PhotomosaicAnswer>) => {
       const { photoIds, columns, rows, cells: before } = underway!;
       // A face was found just now. Nobody has seen this one yet, so the one with the face can take its place.
