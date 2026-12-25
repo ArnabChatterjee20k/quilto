@@ -235,8 +235,8 @@ test("in Freeform a caption goes along with its photo, up when another covers it
   await expect(page.getByText("This caption is hidden")).toBeVisible();
 });
 
-test("a caption that has to go up goes past a face", async ({ page }) => {
-  const face = { x: 0.3, y: 0.3, width: 0.4, height: 0.4 };
+test("a caption that has to go up goes past a face that is as wide as its photo", async ({ page }) => {
+  const face = { x: 0, y: 0.3, width: 1, height: 0.6 };
   await openWithCaption(page, 2, "Mia", face);
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   await expectOnPhoto(page, colors[2]!);
