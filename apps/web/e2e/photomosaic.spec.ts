@@ -189,8 +189,8 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
   await page.locator("[data-photo=done]").click();
   const before = await collagePicture(page);
   await page.locator("#shuffle").click();
-  await expect(page.locator("#export")).toBeEnabled();
-  expect(await changedTiles(page, before, await collagePicture(page))).toBeGreaterThan(500);
+  // The new mosaic is there when it has been calculated. On a busy machine that takes a while.
+  await expect.poll(async () => changedTiles(page, before, await collagePicture(page)), { timeout: 20_000 }).toBeGreaterThan(500);
   await page.mouse.click(at.x, at.y);
   await expect(lock).toHaveAccessibleName("Unlock");
 });

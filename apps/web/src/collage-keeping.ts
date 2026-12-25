@@ -41,8 +41,8 @@ export interface CollageKeeping {
   open(onComing: () => void, onLate: (opened: OpenedWithPictures) => (() => void) | undefined): Promise<OpenedWithPictures & { readonly isStillOpening?: boolean }>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   noteChange(choices: CollageChoices, isDragging: boolean): void;
-  /** The shapes of added photos are known. They can move the others. */
-  noteImported(): void;
+  /** Photos can have other places without a change: the shapes of added ones are known, or the title's font has arrived. */
+  notePlaces(): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
   /** After its picture. */
   addFaces(id: string, faces: readonly FaceBox[]): void;
@@ -114,10 +114,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
   // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
   addEventListener("focus", () => noteOpen());
-  addEventListener("pagehide", () => {
+  addEventListener("pagehide", ({ persisted }) => {
     write();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
-    ask({ task: "finish" });
+    ask({ task: "finish", mayComeBack: persisted });
   });
 
   async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
@@ -225,7 +225,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       // Firefox and WebKit can end the worker on a reload before it gets what is sent to it then.
       else timer = setTimeout(write, wasQuiet ? 0 : SETTLED_MS);
     },
-    noteImported() {
+    notePlaces() {
       // What was opened was kept with its shapes, and what is still unwritten comes soon.
       if (unwritten || written === opened) return;
       unwritten = written;

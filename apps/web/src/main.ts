@@ -267,7 +267,7 @@ function loadPhotos(): void {
 }
 
 const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), (photoId) => alikePhotos.to(photoId), () => {
-  keeping.noteImported(); // What is kept says which photo is where.
+  keeping.notePlaces(); // What is kept says which photo is where.
   layoutChanged = true;
   requestFrame();
 });
@@ -1298,6 +1298,7 @@ function makeRoomForTitle(): void {
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;
+  if (shownChoices() === editing.choices) keeping.notePlaces();
   if (layoutChanged) return;
   picking.stopCropping(); // Its frame is about to be somewhere else.
   layoutChanged = true;
@@ -1432,7 +1433,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
-  keeping.noteImported();
+  keeping.notePlaces();
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
     textPicking.pick(undefined);
