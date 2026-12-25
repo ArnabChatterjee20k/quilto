@@ -3669,6 +3669,11 @@ body[data-keyboard] {
     overflow-wrap: anywhere;
   }
 
+  /* So that the first button is in sight below it. */
+  #empty h1 {
+    font-size: 1.5rem;
+  }
+
   /* Beside each other as long as they can be, so that more of the collage stays in sight. */
   :is(#skipped, #added-twice, #kept-note, #saving-result) {
     column-gap: 0;

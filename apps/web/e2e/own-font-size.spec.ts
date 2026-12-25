@@ -1,0 +1,140 @@
+import { chromium, expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { generatePhotos } from "./generated-photos.ts";
+
+const USUAL = 16; // What browsers have when nobody changed it.
+const sizes = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 800 }];
+
+/** A browser in whose settings somebody chose this size of letters. */
+async function inBrowserWith(fontSize: number, size: { width: number; height: number }, use: (page: Page) => Promise<void>): Promise<void> {
+  const { baseURL, launchOptions } = test.info().project.use;
+  const browser = await chromium.launch({ ...launchOptions, args: [...(launchOptions?.args ?? []), `--blink-settings=defaultFontSize=${fontSize}`] });
+  try {
+    const isPhone = size.width < 600;
+    const page = await browser.newPage({ ...(baseURL ? { baseURL } : {}), viewport: size, isMobile: isPhone, hasTouch: isPhone });
+    page.setDefaultTimeout(20_000);
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto("/");
+    await use(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function addPhotos(page: Page): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c55", "#5a5", "#55c", "#cc5"].map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+/** Words that are cut off, and buttons that reach out of the window. What a row or a page scrolls to doesn't count. */
+const faults = (page: Page) => page.evaluate(() => {
+  const found = new Set<string>();
+  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const hides = (value: string) => value === "hidden" || value === "clip";
+  while (words.nextNode()) {
+    const text = words.currentNode as Text, holder = text.parentElement!;
+    if (!text.data.trim() || holder.closest("script, style, .visually-hidden, textarea") || !holder.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const place = range.getBoundingClientRect();
+    if (place.width < 2) continue;
+    for (let around: HTMLElement | null = holder; around; around = around.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(around);
+      const box = around.getBoundingClientRect();
+      if (box.width < 3) break; // Only for screen readers.
+      const isButton = around.matches("button, summary, ui-segmented-control-item"), isLast = around === document.body;
+      const sideways = Math.max(box.left - place.left, place.right - box.right), down = Math.max(box.top - place.top, place.bottom - box.bottom);
+      if ((hides(overflowX) || isButton || isLast) && sideways > 1 || (hides(overflowY) || isButton) && down > 3) {
+        found.add(`"${text.data.trim()}" is cut by ${around.id ? `#${around.id}` : around.localName}`);
+        break;
+      }
+      if (/auto|scroll/.test(overflowX + overflowY)) break;
+    }
+  }
+  if (document.documentElement.scrollWidth > innerWidth) found.add("The page is wider than the window");
+  return [...found];
+});
+
+async function panel(page: Page, name: string): Promise<void> {
+  const choice = page.locator("#panel-choice").getByRole("radio", { name });
+  if (await choice.isVisible()) await choice.click();
+}
+
+const letterSize = (page: Page, selector: string) => page.locator(selector).first().evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+
+for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], [200, 1.5]] as const)
+  test(`at ${size.width}x${size.height} with letters at ${percent} %, they have the size from the browser's settings and none is cut off`, async () => {
+    test.setTimeout(120_000);
+    await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
+      expect.soft(await faults(page), "at the start").toEqual([]);
+      const say = (text: string) => page.locator("#before-start").evaluate((place, text) => (place.textContent = text), text);
+      await say("Quilto couldn’t be loaded completely. Check your connection, then load the page again and choose your files once more.");
+      expect.soft(await faults(page), "when the start fails").toEqual([]);
+      await say("");
+      expect(await letterSize(page, "#empty button")).toBeCloseTo(17 * grown, 1);
+      await addPhotos(page);
+      expect.soft(await faults(page), "with photos").toEqual([]);
+
+      await panel(page, "Settings");
+      const sections = page.locator("aside > details:visible");
+      for (let i = 0; i < (await sections.count()); i++) {
+        const section = sections.nth(i);
+        if (!(await section.evaluate((details: HTMLDetailsElement) => details.open))) await section.locator("> summary").click();
+        for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
+        expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
+      }
+      expect(await letterSize(page, "#photo-colors-section .row span")).toBeCloseTo(15 * grown, 1);
+
+      await page.locator("#show-all-photos").click();
+      await expect(page.locator("#all-photos")).toBeVisible();
+      expect.soft(await faults(page), "in All photos").toEqual([]);
+      await page.keyboard.press("Escape");
+      await page.locator("#export").click();
+      await expect(page.locator("#save-picture")).toBeVisible();
+      expect.soft(await faults(page), "in Export").toEqual([]);
+      expect(await letterSize(page, "#save-picture")).toBeCloseTo(15 * grown, 1);
+    });
+  });
+
+test("messages have room for large letters on a small phone", async () => {
+  test.setTimeout(120_000);
+  await inBrowserWith(24, sizes[0]!, async (page) => {
+    await addPhotos(page);
+    for (const [id, words] of Object.entries({
+      skipped: "3 files aren’t photos that this browser can read.", "added-twice": "12 photos look the same as others.", "kept-note": "4 photos of this collage couldn’t be found any more.",
+      "new-version": undefined, "without-room": "This device has no graphics memory left, so 312 photos stay grey in the collage and in what you export.", "everybody-note": "3 people are cut off in 2 photos.",
+    })) {
+      await page.evaluate(([id, words]) => {
+        for (const message of document.querySelectorAll<HTMLElement>(".message")) message.hidden = message.id !== id;
+        if (words) document.querySelector(`#${id} > span`)!.textContent = words;
+        for (const button of document.querySelectorAll<HTMLElement>(`#${id} button`)) button.textContent ||= "Show them";
+      }, [id, words] as const);
+      await expect(page.locator(`#${id}`)).toBeVisible();
+      expect.soft(await faults(page), id).toEqual([]);
+      // Not a narrow column next to the buttons.
+      expect.soft((await page.locator(`#${id} > span`).first().boundingBox())?.width, id).toBeGreaterThan(200);
+      const [message, stage] = await Promise.all([page.locator(`#${id}`).boundingBox(), page.locator("#stage").boundingBox()]);
+      expect.soft(message!.y, id).toBeGreaterThanOrEqual(stage!.y);
+    }
+  });
+});
+
+test("the collage doesn't change with the size of the letters", async () => {
+  test.setTimeout(120_000);
+  const saved: Buffer[] = [];
+  for (const fontSize of [USUAL, 32]) await inBrowserWith(fontSize, sizes[2]!, async (page) => {
+    await addPhotos(page);
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type("Mira turns 40");
+    await page.evaluate(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await page.locator("#export").click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+    saved.push(await readFile(await download.path()));
+  });
+  expect(saved[0]!.length).toBeGreaterThan(1000);
+  expect(saved[0]!.equals(saved[1]!)).toBe(true);
+});
