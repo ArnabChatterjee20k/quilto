@@ -83,6 +83,10 @@ export interface Renderer {
    */
   updateSharperCopies(): readonly SharperCopy[];
   /**
+   * Gets ready for sharper copies, without holding anything up. The graphics compile a part when the first one arrives.
+   */
+  prepareSharperCopies(): Promise<void>;
+  /**
    * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
    * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
    * Chromium. The caller still owns the bitmap and closes it. Ignored unless it is the latest
@@ -96,6 +100,8 @@ export interface Renderer {
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
    */
   prepareAdjustments(): Promise<void>;
+  /** The same for shadows and frames. */
+  prepareStyles(): Promise<void>;
   /** The same for the tints of a photomosaic. */
   prepareTints(): Promise<void>;
   /** Draws now. The caller decides when, once per animation frame at most. */
@@ -226,7 +232,7 @@ export function createRenderer(
   warmUp(gl, plainResources);
   /** Each is built when it is first drawn. Plain photos are always first. */
   let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
-  /** Linked ahead of time by `prepareAdjustments` and `prepareTints`, until something is drawn with it. */
+  /** Linked ahead of time by `prepare`, until something is drawn with it. */
   const started = new Map<PhotoProgram, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
 
@@ -292,6 +298,24 @@ export function createRenderer(
       copyLevel(target, square, level - 1, level, width >> (level - 1), height >> (level - 1));
     }
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+  }
+
+  /** Makes mipmaps once, in a texture of its own. */
+  async function prepareCopies(): Promise<void> {
+    if (disposed || gl!.isContextLost()) return;
+    const texture = gl!.createTexture();
+    gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+    const before = gl!.getParameter(gl!.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    const size = 2 ** (SHARPER_MIP_LEVELS - 1);
+    gl!.texStorage2D(gl!.TEXTURE_2D, SHARPER_MIP_LEVELS, gl!.RGBA8, size, size);
+    const target = { texture, from: gl!.createFramebuffer(), to: gl!.createFramebuffer() };
+    makeSharperMipmaps(target, { x: 0, y: 0, side: size }, size, size);
+    gl!.deleteFramebuffer(target.from);
+    gl!.deleteFramebuffer(target.to);
+    gl!.deleteTexture(texture);
+    gl!.bindTexture(gl!.TEXTURE_2D, before);
+    await finished();
   }
 
   /** Moves a smaller mipmap level to the top of the square, so the copy takes less room without a new decode. */
@@ -793,6 +817,8 @@ export function createRenderer(
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
 
+    prepareSharperCopies: prepareCopies,
+
     setSharperCopy(copy, bitmap) {
       const { photoId, copyWidth, copyHeight } = copy;
       if (disposed || gl.isContextLost()) return;
@@ -828,6 +854,7 @@ export function createRenderer(
     },
 
     prepareAdjustments: () => prepare("adjusted"),
+    prepareStyles: () => prepare("styled"),
     prepareTints: () => prepare("tinted"),
 
     draw,

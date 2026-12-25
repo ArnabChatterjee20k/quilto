@@ -4,12 +4,13 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 const numbers = new Intl.NumberFormat("en");
 /** Writing a change takes a moment. Only what takes longer is worth saying. */
 const SAY_KEEPING_AFTER_MS = 1000;
+const KEPT_MESSAGE_MS = 6000;
 
 /** Says whether the collage is kept on this device, and what came back when it was opened. */
 export interface KeepingNotes {
   showState(state: KeepingState): void;
   /** Returns what to announce. */
-  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isStillOpening?: boolean }): string;
+  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean }): string;
   /** The storage answered, so the message that it hasn't yet goes. */
   hideWaiting(): void;
   /** The last collage could be opened after all, but the person has begun with something else. Returns what to announce. */
@@ -18,6 +19,8 @@ export interface KeepingNotes {
   showFailed(otherCount: number, problem: string): string;
   /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
   showUnreadable(names: readonly string[]): string;
+  /** Photos that were only in this window are kept at last. It goes by itself, unless it also offers the last collage. Returns what to announce. */
+  showKept(): string;
   /** Returns what to announce. */
   showNotCopied(name: string, hasNoRoom: boolean): string;
   /** A message about photos goes with them, and comes back with them. */
@@ -69,11 +72,12 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }));
   openButton.addEventListener("click", () => openLast?.());
 
-  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isStillOpening }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
+  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
     if (isStillOpening) return problem; // `showState` shows it.
     const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
     const sentences = choices && !isReload ? [`Your last collage is back. It stays on this device.${otherCount > 0 ? " “New” leads to the others." : ""}`] : [];
+    if (choices && isNewCopy) sentences.push("This is the copy. The first one stays in “Your collages”.");
     if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
     if (partly.length > 0) sentences.push(`Only a small copy of ${photos(partly.length)} was kept: Quilto was closed too soon or ran out of room. Add the same files again to complete ${partly.length === 1 ? "it" : "them"}.`);
@@ -122,6 +126,20 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       openLast = open;
       openButton.hidden = false;
       return text;
+    },
+    showKept() {
+      const text = element("kept-note-text");
+      if (openLast && !note.hidden) return (text.textContent = "Your photos are kept. Your last collage can be opened now.");
+      const words = "Your photos are kept now.";
+      say(words);
+      const hideSoon = () => setTimeout(() => {
+        if (text.textContent !== words) return; // Another message took its place.
+        putAside = "";
+        keepFocus(() => (note.hidden = true));
+      }, KEPT_MESSAGE_MS);
+      if (document.hidden) document.addEventListener("visibilitychange", hideSoon, { once: true });
+      else hideSoon();
+      return words;
     },
     showCompleted(count, incomplete) {
       isAboutOpening = true;

@@ -756,7 +756,7 @@ button.kept-collage:hover {
 #stage {
   position: relative;
   container-type: size;
-  overflow: hidden;
+  overflow: clip; /* With "hidden" it could still be scrolled, by the pixel that #status adds. */
 }
 
 #collage {
@@ -795,6 +795,7 @@ button.kept-collage:hover {
 }
 
 #all-photos {
+  isolation: isolate; /* All of it is below a large photo. */
   display: flex;
   flex-direction: column;
 }
@@ -829,10 +830,71 @@ button.kept-collage:hover {
   min-width: 0;
 }
 
-#ticked-locks {
-  color: var(--quiet);
-  font-size: 14px;
-  line-height: 18px;
+#ticked-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* They can appear under a finger that taps twice. What is around them takes the second tap. */
+#ticked-actions button,
+#removed button {
+  animation: not-yet 0.4s;
+}
+
+@keyframes not-yet {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+
+#ticked-actions small {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+#keep-ticked small {
+  color: var(--soft);
+}
+
+/* What is done with the ticked photos lies over the end of the list there, where a thumb reaches it. The list stays at its place. */
+@container (width < 960px) {
+  #ticked-actions {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    left: 12px;
+    z-index: 1;
+    width: fit-content;
+    margin: 0 auto;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--floating);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  }
+
+  /* A message lies above it. */
+  body:not([data-photo-look]) #stage:has(#ticked-photos:not([hidden])) .message {
+    bottom: 84px;
+  }
+
+  #ticked-actions :is(span, small) {
+    display: block;
+    line-height: 17px;
+  }
+}
+
+/* No room beside the order. It comes with the first tick. */
+@container (width < 380px) {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #tick-all {
+    display: none;
+  }
+}
+
+@container (width < 520px) {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
+    display: none;
+  }
 }
 
 #photo-list > div {
@@ -955,6 +1017,8 @@ button.kept-collage:hover {
   overflow-y: scroll;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #photo-list:focus-visible {
@@ -2752,7 +2816,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden])) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
     display: none;
   }
 
@@ -2768,27 +2832,31 @@ body[data-keyboard] {
   }
 }
 
-/* On the smallest ones, the settings leave more room, so that Shuffle is in sight. */
+/* On the smallest ones, the settings leave more room for the collage. */
 @media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
 }
 
-/* There, the rest scrolls below Shuffle, and the header has more room than there is beside the zoom buttons. */
+/* The presets go below both, so that some are in sight beside Shuffle. */
+@media (480px <= width < 660px) and (height <= 520px) {
+  #presets {
+    grid-column: 1 / -1;
+  }
+
+  aside {
+    grid-row: 2;
+  }
+}
+
+/* There, the header has more room than there is beside the zoom buttons. */
 @media (480px <= width < 552px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;
     margin: -2px 0; /* The header stays as high as it is. */
     background: none;
-  }
-
-  #shuffle {
-    position: sticky;
-    right: 4px;
-    background: var(--stage);
-    box-shadow: 0 0 4px 4px var(--stage);
   }
 }
 
@@ -2996,8 +3064,7 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2,
-    &:has(#ticked-photos:not([hidden])) #all-photos-done {
+    & h2 {
       display: none;
     }
   }
@@ -3202,22 +3269,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 350px) {
-  #ticked-photos {
-    margin-left: -8px;
-
-    & button {
-      padding: 0 6px !important;
-    }
-  }
-}
-
 @container (width < 400px) {
-  #ticked-locks {
-    font-size: 13px;
-    line-height: 15px;
-  }
-
   #ticked-photos {
     gap: 4px;
 
