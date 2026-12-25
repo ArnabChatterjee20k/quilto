@@ -5,6 +5,7 @@ import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { withWordsWhole } from "./text-fitting.ts";
 import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
 import type { PlacedTitle } from "./title-strip.ts";
 
@@ -332,14 +333,13 @@ function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSi
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
-/** The texts as they are drawn: a title follows the size, the margin and the background. The same list until one looks different. */
+/** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
   const placed = titleIn(choices);
-  if (!placed) return choices.texts;
-  const title = coloredTitle(placed.text, choices.background);
-  const last = textsFor.get(choices.texts);
-  if (last?.includes(title)) return last;
-  const texts = choices.texts.map((text) => (text.titleAt ? title : text));
+  const title = placed && coloredTitle(placed.text, choices.background);
+  const texts = choices.texts.map((text) => (text.titleAt ? title! : withWordsWhole(text, canvasOf(choices.size))));
+  const last = textsFor.get(choices.texts) ?? choices.texts;
+  if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
   return texts;
 }
