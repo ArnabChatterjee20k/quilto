@@ -426,6 +426,40 @@ test("numbers that were just typed get the unit that is chosen after them, and a
   await expectSides(page, "5.33", "17.72");
 });
 
+for (const [size, width, height] of [["45 × 30 cm", "45", "30"], ["A4", "21", "29.7"]] as const)
+  test(`the numbers of ${size}, typed in px and then given cm, are the size of the collage again`, async ({ page }) => {
+    const [summary, undo] = [page.locator("#size-summary"), page.getByRole("button", { name: "Undo" })];
+    const field = (name: string) => page.getByRole("textbox", { name, exact: true });
+    const shape = async () => {
+      const { width, height } = (await page.locator("#own-shape").evaluate(({ style }) => ({ width: parseFloat(style.width), height: parseFloat(style.height) })));
+      return width / height;
+    };
+    if (size === "A4") await page.getByRole("radio", { name: "A4", exact: true }).click();
+    await chooseOwn(page);
+    if (size !== "A4") {
+      await page.getByRole("radio", { name: "Centimeters" }).click();
+      await type(page, "Width", width);
+      await type(page, "Height", height);
+    }
+    const before = (await summary.textContent())!;
+    for (const typesBoth of [true, false]) {
+      await page.getByRole("radio", { name: "Pixels" }).click();
+      await field("Width").fill(width);
+      if (typesBoth) await field("Height").fill(height);
+      await page.getByRole("radio", { name: "Centimeters" }).click();
+      await expect(summary).toHaveText(`${width} × ${height} cm`);
+      await expectSides(page, width, height);
+      expect(await shape()).toBeCloseTo(Number(width) / Number(height), 2);
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await expect(page.locator("#export-scale")).toContainText(size === "A4" ? "2480 × 3508" : "5315 × 3543");
+      await page.keyboard.press("Escape");
+      await undo.click();
+      await expect(summary).toContainText("px");
+      await undo.click();
+      await expect(summary).toHaveText(before);
+    }
+  });
+
 test("looking at a size in another unit doesn't change it", async ({ page }) => {
   const [summary, hint] = [page.locator("#size-summary"), page.locator("#size-hint")];
   const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
@@ -561,6 +595,22 @@ for (const [width, height] of [[390, 844], [844, 390]] as const)
     const [above, below] = [(await sides.boundingBox())!, (await hint.boundingBox())!];
     expect(below.y - above.y - above.height).toBeLessThan(24);
   });
+
+test("on a phone, the unit that is pressed after typing doesn't move away under the finger", async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "0.jpg", width: 600, height: 400, color: "#c33" }]));
+  await page.locator("#show-size").tap();
+  await page.getByRole("radio", { name: "Your own" }).tap();
+  for (const [name, number] of [["Width", "45"], ["Height", "30"]] as const) {
+    await page.getByRole("textbox", { name, exact: true }).tap();
+    await page.keyboard.type(number);
+  }
+  const { x, y, width, height } = (await page.locator("#size-unit").getByText("cm").boundingBox())!;
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await expect(page.locator("#size-summary")).toHaveText("45 × 30 cm");
+  await page.close();
+});
 
 test("on a phone, the Tab key gets to every section of the settings in the order in which they are seen", async ({ page }) => {
   const headings = page.locator("aside > details > summary:visible"); // Text has a tab of its own there.
