@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -8,6 +8,7 @@ import { UnreadablePhotos } from "./picture-problem.ts";
 import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 
@@ -78,6 +79,7 @@ export async function drawPicture(
       await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
       const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
       drawCaptions(context, captions, picture.captionFont, view);
+      drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
@@ -113,7 +115,7 @@ interface PhotoBox {
 function boxOf({ collage, placements, angles }: Picture, index: number, size: PictureSize): PhotoBox | undefined {
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
   // Shadows and frames have one scale, and the photo has to fit them.
-  const { shadow, frame } = visiblePhotoStyle(collage.photoStyle);
+  const { shadow, frame } = drawnPhotoStyle(collage);
   const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / collage.canvas.width;
   const scaleY = shadow || frame ? scaleX : size.height / collage.canvas.height;
   const turn = turnOf(angles?.[index]);
@@ -127,14 +129,14 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   const outline = outlineOf(collage);
   let cornerRadius = cornerRadiusOf(collage);
   if (frame) {
-    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline);
+    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, index));
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
     middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
     middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
     [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
   }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
-  if (collage.gap <= 0 && isStraight && !frame && outline === "rectangle") {
+  if (collage.gap <= 0 && isStraight && !frame?.width && outline === "rectangle") {
     const [across, down] = [width * cos + height * sin, width * sin + height * cos];
     const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
     // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.

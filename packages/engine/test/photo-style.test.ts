@@ -52,6 +52,13 @@ describe("photoArea", () => {
     expect(photoArea(300, 200, 5, { kind: "paper", width: 10 }, "rectangle")).toEqual({ x: 10, y: 10, width: 280, height: 155, cornerRadius: 0 });
   });
 
+  it("gives the lower edge the height of a caption's strip, if that is more than the frame's", () => {
+    expect(photoArea(300, 200, 20, undefined, "rectangle", 40)).toEqual({ x: 0, y: 0, width: 300, height: 160, cornerRadius: 20 });
+    expect(photoArea(300, 200, 0, border, "rectangle", 40)).toMatchObject({ x: 10, y: 10, width: 280, height: 150 });
+    expect(photoArea(300, 200, 0, { kind: "paper", width: 10 }, "rectangle", 20).height).toBe(155);
+    for (const outline of ["hexagon", "circle"] as const) expect(photoArea(300, 200, 0, border, outline, 40)).toEqual(photoArea(300, 200, 0, border, outline));
+  });
+
   it("always leaves most of the tile, however small, thin or wide it is", () => {
     for (const kind of ["border", "print", "paper"] as const) {
       for (const [width, height] of [[1, 1], [40, 30], [30, 40], [3000, 10], [10, 3000], [0.01, 500]] as const) {

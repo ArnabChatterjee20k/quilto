@@ -1248,6 +1248,7 @@ button.kept-collage:hover {
   margin: -11px -4px;
 }
 
+#text-ring[data-sticker] i:is([data-handle="e"], [data-handle="w"]),
 #text-ring[data-title] i:is([data-handle="e"], [data-handle="w"], [data-handle="turn"]) {
   display: none;
 }
@@ -1448,6 +1449,21 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   top: 10px;
   left: 50%;
   translate: -50%;
+}
+
+/* In the middle of what the buttons leave free, where people look for the picture. Most changes are quicker than its delay. */
+#mosaic-note {
+  position: absolute;
+  top: calc((100% - var(--room-for-messages, 0px)) / 2);
+  left: 50%;
+  translate: -50% -50%;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--floating);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: appear 0.2s 0.3s backwards;
 }
 
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
@@ -1997,10 +2013,11 @@ ui-checkbox svg {
   fill: #a9a7a3;
 }
 
-/* On phones one row that scrolls, so that what belongs to the chosen layout is in sight. Half of the next one shows that there are more. */
+/* On phones two low rows that scroll together: most layouts are in sight, and the last column is cut, which shows that there are more. */
 @media (width < 600px), (height <= 520px) {
   #layout {
-    display: flex;
+    grid-template-columns: repeat(5, calc((100% + 30px) / 3.5));
+    gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
     overflow-x: auto;
@@ -2010,10 +2027,10 @@ ui-checkbox svg {
   }
 
   #layout ui-segmented-control-item {
-    flex: 0 0 calc((100% + 24px) / 3.5);
     box-sizing: border-box;
-    gap: 3px;
-    padding: 6px 0 5px;
+    gap: 1px;
+    padding: 4px 0 3px;
+    font-size: 12px;
     white-space: nowrap;
   }
 
@@ -2021,21 +2038,30 @@ ui-checkbox svg {
     outline-offset: -2px;
   }
 
-  #layout svg {
-    width: 36px;
-    height: 28px;
+  #layout :is(svg, canvas) {
+    width: 31px;
+    height: 24px;
   }
 }
 
+@media (385px <= width < 480px) and (height > 520px) {
+  #layout {
+    grid-template-columns: repeat(5, calc((100% + 24px) / 4.5));
+  }
+}
+
+/* Room for all. */
 @media (480px <= width < 600px) and (height > 520px) {
-  #layout ui-segmented-control-item {
-    flex-basis: calc((100% + 16px) / 4.5);
+  #layout {
+    grid-template-columns: repeat(5, 1fr);
+    padding-right: 20px;
+    mask-image: none;
   }
 }
 
 @media (480px <= width < 620px) and (height <= 520px) {
-  #layout ui-segmented-control-item {
-    flex-basis: calc((100% + 32px) / 2.5);
+  #layout {
+    grid-template-columns: repeat(5, calc((100% + 36px) / 2.5));
   }
 }
 
@@ -2364,7 +2390,8 @@ ui-color-picker details[open] {
   gap: 14px;
 }
 
-ui-color-picker summary {
+ui-color-picker summary,
+#caption-look > summary {
   width: fit-content;
   padding: 11px 0;
   color: var(--accent-text);
@@ -2525,21 +2552,88 @@ ui-color-picker-input input {
   white-space: nowrap;
 }
 
-#caption-part {
+/* Stickers */
+
+#sticker-controls {
+  display: grid;
+  gap: 18px;
+}
+
+#sticker-controls .row label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* The five names fit beside each other on the narrowest phones. */
+#sticker-group {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+#sticker-group ui-segmented-control-item {
+  padding-inline: 5px;
+}
+
+@media (width >= 360px) and (width < 600px) {
+  #sticker-group ui-segmented-control-item {
+    padding-inline: 10px;
+  }
+}
+
+#sticker-drawings,
+#sticker-list > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+}
+
+#sticker-list h2 {
+  margin-bottom: 10px;
+}
+
+:is(#sticker-drawings, #sticker-list) button {
+  display: grid;
+  place-items: center;
+  height: 54px;
+  padding: 5px;
+}
+
+:is(#sticker-drawings, #sticker-list) svg {
+  width: 100%;
+  height: 44px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#mirror-sticker[aria-pressed="true"] {
+  outline: 1.5px solid var(--accent);
+}
+
+#caption-part,
+#sticker-writing {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
+#caption-look > ui-segmented-control {
+  margin-bottom: 12px;
+}
+
 #text-typing,
-#caption-typing {
+#caption-typing,
+#sticker-typing {
   display: flex;
   align-items: stretch;
   gap: 8px;
 }
 
 #text-words,
-#caption-words {
+#caption-words,
+#sticker-words {
   flex: 1;
   min-width: 0;
   padding: 10px 12px;
@@ -2558,15 +2652,16 @@ ui-color-picker-input input {
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
-body:not([data-keyboard]) #stop-typing {
+body:not([data-keyboard]) :is(#stop-typing, #stop-writing) {
   display: none;
 }
 
-#text-font {
+#text-font,
+#sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-#text-font ui-segmented-control-item {
+:is(#text-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
@@ -2650,11 +2745,14 @@ body[data-keyboard] {
 
   & > :is(header, #panel-choice, #presets),
   & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
-  & aside > details:not(#text-section),
-  & #text-section > summary,
-  & #text-section .controls > :not(#text-controls, #caption-part),
+  & aside > p,
+  & aside > details:not(:focus-within),
+  & :is(#text-section, #sticker-section) > summary,
+  & :is(#text-section, #sticker-section) .controls > :not(#text-controls, #caption-part, #sticker-controls),
   & #caption-part > :not(#caption-typing, #caption-hidden),
-  & #text-controls > :not(#text-typing) {
+  & #text-controls > :not(#text-typing),
+  & #sticker-controls > :not(#sticker-writing),
+  & #sticker-writing > :not(#sticker-typing) {
     display: none;
   }
 
@@ -2835,15 +2933,16 @@ body[data-keyboard] {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
 
-  body:not([data-panel="settings"], [data-panel="text"]) aside,
-  :is([data-panel="settings"], [data-panel="text"]) #presets,
-  [data-panel="settings"] #text-section,
+  body:not([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
+  :is([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
+  [data-panel="settings"] :is(#text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
-  #text-section > summary {
+  [data-panel="stickers"] aside > details:not(#sticker-section),
+  :is(#text-section, #sticker-section) > summary {
     display: none;
   }
 
-  #text-section > .controls {
+  :is(#text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -2859,7 +2958,7 @@ body[data-keyboard] {
 
   #panel-choice {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
