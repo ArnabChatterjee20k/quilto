@@ -108,7 +108,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
       showShort(text || small ? "Not all kept" : inFile === "earlier" ? "Kept on this device, not in your file" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort(state.waiting ? "Not kept yet" : "Not kept", true);
       if (text === problem) return;

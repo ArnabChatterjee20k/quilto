@@ -185,8 +185,11 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       shown = undefined; // Before the next frame, Undo can be back at the size that was shown.
     }
     const { steps } = sideLimits[before.unit];
-    const asked = changed.reduce((size, { side, value }) => ({ ...size, [side]: Math.round(value * steps) / steps }), before);
-    hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed);
+    // A step from a number outside the limits, as a poster can have in pixels, leads to the limit itself.
+    const askedFor = ({ side, value }: TypedNumbers[number]) => (label && now === before && !fits([{ side, value: before[side] }], before.unit) ? before[side] : Math.round(value * steps) / steps);
+    const asked = changed.reduce((size, number) => ({ ...size, [number.side]: askedFor(number) }), before);
+    if (changed.length > 0) hint.textContent = whyNot(asked, after, changed);
+    else if (!label) hint.textContent = ""; // The end of a key press gives the same number again.
     explained = editing.choices;
     showNumbers(after);
   }

@@ -2444,6 +2444,11 @@ ui-color-picker-swatch-item button[data-selected] {
   padding-bottom: 14px;
 }
 
+/* It always comes last. Alone in its row, it takes all of it. */
+#background-grain:nth-child(odd of :not([hidden])) {
+  grid-column: 1 / -1;
+}
+
 ui-color-picker details[open] {
   display: grid;
   gap: 14px;

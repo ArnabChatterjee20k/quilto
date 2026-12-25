@@ -472,6 +472,11 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await page.getByRole("button", { name: "Turn" }).click();
   await unit("Pixels");
   await expectSides(page, "12165", "8110"); // More than can be typed.
+  await page.getByRole("textbox", { name: "Width", exact: true }).press("ArrowUp");
+  await expectSides(page, "10000", "8110");
+  await expect(page.locator("#size-hint")).toHaveText(/^A side can have \d+ to 10000 px\.$/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectSides(page, "12165", "8110");
   await page.getByRole("textbox", { name: "Width", exact: true }).press("Enter");
   await expect(summary).toHaveText("300 × 200 cm");
   await unit("Inches");
