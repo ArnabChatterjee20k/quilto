@@ -3,7 +3,7 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/copies-after"]
+    branches: ["browsers/copies-before"]
 permissions:
   contents: read
 concurrency:
@@ -21,17 +21,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "first one was deleted for good|a copy opens at once" --repeat-each 4
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix: { part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6] }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts e2e/leaving.spec.ts e2e/collage-file.spec.ts e2e/export.spec.ts e2e/background.spec.ts --shard=${{ matrix.part }}
+      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "is whole in the same visit" --repeat-each 4

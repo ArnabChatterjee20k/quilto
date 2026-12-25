@@ -1,6 +1,6 @@
 /** Why a picture was not saved. */
 export type PictureProblem =
-  | { readonly kind: "unreadable photos"; readonly names: readonly string[]; /** At least one is only in the storage, and still is. */ readonly comeBack?: boolean }
+  | { readonly kind: "unreadable photos"; readonly names: readonly string[] }
   | { readonly kind: "no room" }
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }

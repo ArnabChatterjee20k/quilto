@@ -24,7 +24,6 @@ import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
-import { comesBackByRestart, restartIt } from "./stored-files.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -93,8 +92,6 @@ interface PictureOutdated {
 /** The collage itself, to open it again. `names` are of photos that aren't in it in full. */
 interface CollageFileSaved extends Pick<SavedCollageFile, "where" | "copy"> {
   readonly kind: "collage file";
-  /** At least one of these can only not be read until the browser is started anew. */
-  readonly comeBack: boolean;
   readonly sharing: SharingSoFar;
   readonly names: readonly string[];
 }
@@ -369,12 +366,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const { forSharing } = choices;
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
-    const incomplete = filesOf(picture).filter((file) => isStandIn(file));
+    const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
     if (incomplete.length > 0) {
       dialog.open = false;
       savedIds = new Set(photoIds);
       showWhichCollage();
-      showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ name }) => name))] });
+      showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
@@ -391,8 +388,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const isOutdated = await needsNewVersion(drawn);
       if (writing.signal.aborted) return;
       stop();
-      showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" }
-        : drawn.kind === "unreadable photos" ? { ...drawn, comeBack: comeBack(picture, drawn.names) } : drawn);
+      showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
     const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
@@ -465,7 +461,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
       if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: packed!.incomplete, comeBack: comeBack(picture, packed!.incomplete) });
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: packed!.incomplete });
     }
   }
 
@@ -561,12 +557,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
 
-  function fileNewsOf({ where, sharing, names, comeBack }: CollageFileSaved): string {
+  function fileNewsOf({ where, sharing, names }: CollageFileSaved): string {
     if (sharing === "unanswered") return `It is ${where}. If it wasn’t shared, share it again.`;
     if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
     if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
-    if (comeBack) return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because the ${names.length === 1 ? "file" : "files"} can’t be read right now. Nothing is lost. ${restartIt()}, then save the file again.`;
     return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy: ${names.length === 1 ? "the file was" : "their files were"} moved, deleted or changed.`;
   }
 
@@ -632,10 +627,6 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-type PictureToSave = NonNullable<ReturnType<ExportedCollage["picture"]>>;
-const filesOf = ({ photos, backgroundPhoto }: PictureToSave) => [...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file);
-const comeBack = (picture: PictureToSave, names: readonly string[]) => filesOf(picture).some((file) => names.includes(file.name) && comesBackByRestart(file));
-
 /** Asks the website, so only after a problem that can come from a missing file. */
 const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
 
@@ -643,8 +634,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
     case "unreadable photos": {
-      const { names, comeBack } = problem;
-      if (comeBack) return `${names.length === 1 ? `The file ${names[0]}` : `The files of ${names.length} photos`} can’t be read right now, but nothing is lost. ${restartIt()}, then export again.`;
+      const { names } = problem;
       return names.length === 1
         ? `The file ${names[0]} was moved, deleted or changed. Put it back or remove the photo, then export again.`
         : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;

@@ -7,7 +7,6 @@ import keepingUrl from "./keeping-worker.ts?worker&url";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
 import { hasNewVersion } from "./new-version.ts";
-import { isInWebKit } from "./stored-files.ts";
 import { runInFrame } from "./worker-in-frame.ts";
 
 /** How long nothing must change before the choices are written, except for the first change after such a time. */
@@ -18,7 +17,8 @@ const ANSWER_MS = 6000;
 const LONG_WAIT_MS = 55_000;
 const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
-const IS_WEBKIT = isInWebKit();
+/** Safari, and every browser on an iPhone. */
+const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 /** The collage to open after a reload. Survives that, but is this tab's own. */
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
