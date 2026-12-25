@@ -196,7 +196,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
-    renderer.setSharperCopy(copy, bitmap);
+    while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
     bitmap.close();
   }
   renderer.draw();

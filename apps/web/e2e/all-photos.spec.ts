@@ -660,11 +660,10 @@ test("the small copy of a large photo is under it also when it comes later", asy
   await page.evaluate(() => {
     const make = createImageBitmap;
     const waiting: (() => void)[] = [];
-    let isHeld = true; // The small copy may also be asked for only after the large one is there.
     Object.assign(window, {
-      giveSmallCopies: () => { isHeld = false; waiting.forEach((give) => give()); },
+      giveSmallCopies: () => (waiting.forEach((give) => give()), waiting.length),
       createImageBitmap: async (...of: Parameters<typeof make>) => {
-        if (isHeld && of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
+        if (of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
         return make(...of);
       },
     });
@@ -678,7 +677,8 @@ test("the small copy of a large photo is under it also when it comes later", asy
   await expect(slot).toHaveAttribute("data-photo", "large");
   const small = page.locator("#look-photos .slot canvas:first-child:not([hidden])");
   await expect(small).toHaveCount(0);
-  await page.evaluate(() => (window as unknown as { giveSmallCopies(): void }).giveSmallCopies());
+  // On a slow machine the page asks for it only now.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { giveSmallCopies(): number }).giveSmallCopies())).toBeGreaterThan(0);
   await expect(small).toHaveCount(1);
   await expect(small).toBeHidden(); // The large one covers all of it.
   await expect(slot).toHaveAttribute("data-photo", "large");

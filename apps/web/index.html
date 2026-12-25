@@ -32,6 +32,7 @@
             <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
             <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
           </ui-segmented-control>
+          <p id="jpeg-note" aria-live="polite"></p>
           <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
             <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
@@ -295,6 +296,7 @@
           <summary>Show file names</summary>
           <ul></ul>
         </details>
+        <button type="button" id="save-instead" class="quiet accent" hidden>Save</button>
         <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
         <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more">the picture </span>again</button>
         <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
