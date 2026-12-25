@@ -75,6 +75,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
     test.use({ viewport });
     test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => {
       await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+        if (window !== top) return; // In WebKit, the keeping has a frame of its own.
         const [canvas, edge] = [document.querySelector<HTMLCanvasElement>("#collage")!, document.querySelector<HTMLElement>("#collage-edge")!];
         const frames: string[] = [];
         // Observers are called when the app has drawn a frame and before it is on the screen.
@@ -271,6 +272,14 @@ test("only broken files leads back to the start", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss" }).press("Enter");
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(choosePhotos).toBeFocused();
+});
+
+test("a clicked button has the focus, also in a browser that gives it none", async ({ page }) => {
+  await page.evaluate(() => addEventListener("mousedown", (event) => (event.preventDefault(), (document.activeElement as HTMLElement).blur()))); // As Safari does it.
+  await choose(page, await solidPhotos(page, [[300, 200], [300, 200]]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("button", { name: "Undo" }).click(); // It goes away together with the photos.
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
 test("focus stays on something visible when the control that had it goes away", async ({ page }) => {
