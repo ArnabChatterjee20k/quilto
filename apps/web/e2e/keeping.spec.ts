@@ -650,6 +650,46 @@ test("a collage that stays is not said to be removed when a program closes", asy
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 1 });
 });
 
+test("a screen reader hears why closing takes long, also when a dialog was open", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#status")).toHaveText("Saving the last changes. Then Quilto closes.");
+  await expect(page.getByRole("dialog")).toBeHidden(); // The message would be behind it.
+  // What a screen reader leaves out.
+  const silent = (id: string) => page.evaluate((id) => document.getElementById(id)!.closest("[inert], [aria-hidden=true], [hidden]") !== null, id);
+  expect(await silent("status")).toBe(false);
+  for (const id of ["export", "stage", "photo-count"]) expect(await silent(id)).toBe(true);
+  await goOn();
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+});
+
+for (const kind of ["replacement", "background picture"] as const)
+  test(`a ${kind} that is picked while a program closes changes nothing`, async ({ page }) => {
+    await choose(page, await photos(page, 3));
+    await kept(page);
+    if (kind === "replacement") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+    } else {
+      await page.locator("aside > details > summary", { hasText: "Background" }).click();
+      await page.locator("#background-tab [value=image]").click();
+    }
+    const opened = page.waitForEvent("filechooser");
+    if (kind === "replacement") await page.getByRole("button", { name: "Replace" }).click();
+    else await page.locator("#choose-background").click();
+    const [picture] = await photos(page, 1);
+    const undo = page.locator("#undo");
+    const before = await undo.getAttribute("title");
+    const stored = await storedIds(page);
+    await page.evaluate(() => window.prepareToClose());
+    await (await opened).setFiles([picture!]);
+    await page.waitForTimeout(1500); // Nothing should come, so there is nothing to wait for.
+    expect(await undo.getAttribute("title")).toBe(before);
+    expect(await storedIds(page)).toEqual(stored);
+  });
+
 test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { throw new Error("no"); };`);
   await page.reload();
