@@ -1217,12 +1217,15 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await expect(look).toBeVisible();
       await noMoreCover(page);
       const onTop = await page.evaluate(() => {
+        const under = document.querySelector<HTMLElement>("#all-photos")!;
+        under.inert = false; // Else what is drawn over the photo but takes no taps isn't found.
         const found = new Set<string>();
         const { left, right, top, bottom } = document.querySelector("#photo-look")!.getBoundingClientRect();
         for (let x = left + 3; x < right; x += 9) for (let y = top + 3; y < bottom; y += 9) {
           const hit = document.elementFromPoint(x, y)!;
           if (!hit.closest("#photo-look")) found.add(hit.id || hit.tagName);
         }
+        under.inert = true;
         return [...found];
       });
       expect(onTop).toEqual([]);
