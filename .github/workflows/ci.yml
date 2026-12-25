@@ -41,10 +41,10 @@ jobs:
   # The browser tests, split over machines so that they stay well within the time limit.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { shard: [1, 2, 3, 4] }
+      matrix: { shard: [1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,10 +53,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
-          # The part of the tests that each machine gets, so that all take about as long. The last tests are slower ones.
+          # The part of the tests that each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
           # The log of each machine says how long its tests take. Playwright doesn't document this setting. A version that
           # ignores it gives all machines as many tests, and still runs every test once.
-          PWTEST_SHARD_WEIGHTS: "31:25:23:21"
+          PWTEST_SHARD_WEIGHTS: "32:18:14:13:23"
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15

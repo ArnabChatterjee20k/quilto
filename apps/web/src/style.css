@@ -2837,27 +2837,31 @@ body[data-keyboard] {
   }
 }
 
-/* On the smallest ones, the settings leave more room, so that Shuffle is in sight. */
+/* On the smallest ones, the settings leave more room for the collage. */
 @media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
 }
 
-/* There, the rest scrolls below Shuffle, and the header has more room than there is beside the zoom buttons. */
+/* The presets go below both, so that some are in sight beside Shuffle. */
+@media (480px <= width < 660px) and (height <= 520px) {
+  #presets {
+    grid-column: 1 / -1;
+  }
+
+  aside {
+    grid-row: 2;
+  }
+}
+
+/* There, the header has more room than there is beside the zoom buttons. */
 @media (480px <= width < 552px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;
     margin: -2px 0; /* The header stays as high as it is. */
     background: none;
-  }
-
-  #shuffle {
-    position: sticky;
-    right: 4px;
-    background: var(--stage);
-    box-shadow: 0 0 4px 4px var(--stage);
   }
 }
 
