@@ -364,6 +364,36 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     picture.close();
   },
 
+  async "a small picture is enlarged smoothly before a light blur"() {
+    const stage = openStage(200, 150);
+    // Each pixel is black or white and 24 canvas pixels wide.
+    const isWhite = (x: number, y: number) => (x * 7 + y * 11) % 5 < 2;
+    const background: Background = { ...IMAGE, blur: 0.01 };
+    const [left, top, deviation] = [1000, 900, 1.8];
+    show(stage, background, 2400, 1800);
+    await givePicture(stage, photo(100, 75, (x, y) => isWhite(x, y) ? WHITE : [0, 0, 0, 255]));
+    const pixels = show(stage, background, 2400, 1800, 1, -left, -top);
+    /** The part of each picture pixel at a canvas pixel: mixed with the next one by distance, then blurred. */
+    const partsAt = (at: number) => {
+      const parts = new Map<number, number>();
+      let total = 0;
+      for (let aside = -8; aside <= 8; aside += 0.25) {
+        const weight = Math.exp(-(aside ** 2) / (2 * deviation ** 2));
+        const place = (at + 0.5 + aside) / 24 - 0.5, first = Math.floor(place);
+        for (const [pixel, part] of [[first, first + 1 - place], [first + 1, place - first]] as const) parts.set(pixel, (parts.get(pixel) ?? 0) + part * weight);
+        total += weight;
+      }
+      return [...parts].map(([pixel, part]) => [pixel, part / total] as const);
+    };
+    for (let y = 0; y < 150; y += 5) {
+      for (let x = 0; x < 200; x += 5) {
+        let light = 0;
+        for (const [row, down] of partsAt(top + y)) for (const [column, across] of partsAt(left + x)) if (isWhite(column, row)) light += down * across;
+        expectNear(pixels[(y * 200 + x) * 4]!, srgbFromLinear(light) * 255, 4, `at ${x},${y}`);
+      }
+    }
+  },
+
   async "a blur looks the same whatever strength came before"() {
     const stage = openStage(200, 150);
     // One is shrunk into the prepared picture. The other is shrunk into the small one and enlarged into the large one.
