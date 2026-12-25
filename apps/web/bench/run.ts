@@ -91,7 +91,7 @@ try {
   const memoryAfterMb = await browserMemoryMb();
   const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
   await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
-  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Mosaic", undefined]] as const) {
+  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Patchwork", undefined]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     layoutChanges.push([layout, [
       ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),

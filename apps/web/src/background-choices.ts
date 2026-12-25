@@ -86,6 +86,17 @@ export function withAdjustmentsOf(current: Background, chosen: Background): Back
   return { ...chosen, grain };
 }
 
+/** The background as it is before anybody moves a slider. A pattern in colors of the person's own is compared with the first of its shape. */
+export function unadjusted(background: Background): Background {
+  switch (background.kind) {
+    case "transparent": return background;
+    case "photo": return { ...background, blur: startingBlur, grain: 0 };
+    case "image": return { ...background, blur: 0, grain: 0 };
+    case "pattern": return (patternChoices.find((choice) => isSameChoice(choice.background, background)) ?? patternChoices.find(({ background: other }) => "shape" in other && other.shape === background.shape)!).background;
+    default: return { ...(presets.find((preset) => isSameChoice(preset.background, background))?.background ?? background), grain: 0 } as Background;
+  }
+}
+
 /** The value next to the closed section's title. */
 export function nameOf(background: Background, nameOfColor: (hex: string) => string | undefined): string {
   switch (background.kind) {

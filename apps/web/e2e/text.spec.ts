@@ -44,7 +44,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
@@ -547,11 +547,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
     // Also on the flattest that can be typed.
+    await page.getByRole("radio", { name: "Your own", exact: true }).click();
     await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
     await page.keyboard.press("Enter");
     await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
     await expectWhole();
-    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
+    for (let i = 0; i < 3; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 
