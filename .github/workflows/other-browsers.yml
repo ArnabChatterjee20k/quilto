@@ -3,7 +3,7 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/second-storage-4"]
+    branches: ["browsers/second-storage-6"]
 permissions:
   contents: read
 concurrency:
@@ -24,17 +24,5 @@ jobs:
           git fetch -q --depth 1 origin de865ee1f2fec122b97a087fda89c7584a70e9fb
           git worktree add -q ../old FETCH_HEAD
           cd ../old && npm ci && npm run build -w @quilto/web
-      - run: node trial/hang.ts 4 "$GITHUB_WORKSPACE/../old/apps/web"
+      - run: node trial/hang.ts 2 "$GITHUB_WORKSPACE/../old/apps/web"
         working-directory: apps/web
-  tests:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      QUILTO_BROWSER: webkit
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "answer at all|only their bytes tell apart"

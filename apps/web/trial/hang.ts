@@ -18,6 +18,17 @@ async function serve(folder: string) {
     await new Promise((resolve) => server.once("exit", resolve));
   };
 }
+const readQuilto = () => Promise.race([new Promise((resolve) => setTimeout(resolve, 5000, "NO ANSWER")), new Promise((resolve) => {
+  const opening = indexedDB.open("quilto", 1);
+  opening.onerror = () => resolve(`error ${opening.error}`);
+  opening.onsuccess = () => {
+    const all = opening.result.transaction("collages").objectStore("collages").getAll();
+    all.onsuccess = () => {
+      opening.result.close();
+      resolve(`${all.result.length} collages`);
+    };
+  };
+})]);
 const add = async (page: Page, count: number, name: string) => page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["red", "green", "blue"].slice(0, count).map((color, i) => ({ name: `${name}-${i}.jpg`, color, width: 1200, height: 900 }))));
 const reaches = async (page: Page, what: string, text: string, timeout: number) => {
   const from = Date.now();
@@ -32,6 +43,7 @@ for (let session = 1; session <= Number(process.argv[2]); session++) {
   let stop = await serve(process.argv[3]!);
   let context = await webkit.launchPersistentContext(folder, { viewport: { width: 1280, height: 800 } });
   let page = context.pages()[0] ?? (await context.newPage());
+  page.on("console", (message) => console.log("    page:", message.text().slice(0, 300)));
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto(URL_OF_APP);
   await add(page, 3, "old");
@@ -43,11 +55,19 @@ for (let session = 1; session <= Number(process.argv[2]); session++) {
     if (!(await page.waitForFunction(() => document.querySelector("#photo-count")?.textContent === "3 photos", undefined, { timeout: 10_000 }).then(() => true, () => false))) hung = round;
   }
   console.log(`session ${session}: ${hung ? `hung in round ${hung}` : "didn't hang in 60 rounds"}`);
+  if (hung) console.log("  in the old one:", await page.evaluate(readQuilto));
   await stop();
   stop = await serve(process.cwd());
   if (hung) {
     await page.goto(URL_OF_APP);
     console.log(" today's Quilto, the first storage hangs");
+    const before = await page.evaluate(readQuilto);
+    console.log("  the first storage, asked by the page itself:", before);
+    for (let i = 0; i < 13; i++) {
+      await wait(2000);
+      console.log(`  ${(i + 1) * 2} s:`, JSON.stringify(await page.evaluate(() => ["#photo-count", "#keeping", "#kept-note-text", "#status"].map((id) => document.querySelector(id)?.textContent))), "comes back:", await page.evaluate(() => document.body.innerText.includes("Opening")));
+    }
+    console.log("  the first storage again:", await page.evaluate(readQuilto));
     if (await reaches(page, "#kept-note", "Quilto goes on waiting", 40_000)) {
       await add(page, 2, "new");
       await reaches(page, "#kept-note", "goes into a second one until it does", 90_000);
