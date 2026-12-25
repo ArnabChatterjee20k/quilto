@@ -5,11 +5,10 @@ import { copyForGraphicsCard } from "./picture-copy.ts";
 import { createPictureTiles } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { savingMemory } from "./saving-memory.ts";
 
 /** Longest side of what the graphics card draws at once. Every device can draw this. */
 const TILE_SIZE = 2048;
-/** Most pixels of the background's own picture: 64 MB, and about 85 MB on the graphics card. Larger originals are shrunk to it. */
-const MOST_PICTURE_PIXELS = 16_000_000;
 
 export interface PictureBackground {
   /** The level of each photo. Before the photos of a level are drawn, `draw` that level. Without shadows and frames all are 0. */
@@ -36,12 +35,13 @@ const openOwnTiles: OpenTiles = async (request) => createPictureTiles(new Offscr
 
 /**
  * Draws backgrounds, shadows and frames. Plain colors don't need a graphics card.
- * `decode` gives the upright original of the background's photo or image. `openTiles` is for a worker that can't use the
+ * `decode` gives the upright original of the background's photo or image, or a smaller one that is still large enough to be made
+ * `timesSmaller`. Originals with more than `mostPicturePixels` are shrunk to that. `openTiles` is for a worker that can't use the
  * graphics card itself.
  */
 export async function createPictureBackground(
   { collage, photos, placements, angles, backgroundPhoto }: Picture, size: PictureSize,
-  decode: (photo: PhotoToDraw) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles,
+  decode: (photo: PhotoToDraw, timesSmaller: number) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles, mostPicturePixels: number = savingMemory.usual.mostBackgroundPixels,
 ): Promise<PictureBackground> {
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
   const { shadow, frame } = drawnPhotoStyle(collage);
@@ -70,7 +70,8 @@ export async function createPictureBackground(
     if (backgroundPhoto && (background.kind === "photo" || background.kind === "image")) {
       const { width, height } = backgroundPhoto;
       const longestSide = background.blur > 0 ? BACKGROUND_PICTURE_SIZE : tiles.mostPixelsPerSide; // Blur hides the rest.
-      const bitmap = shrink(await decode(backgroundPhoto), Math.min(longestSide / Math.max(width, height), Math.sqrt(MOST_PICTURE_PIXELS / (width * height))));
+      const pictureScale = Math.min(1, longestSide / Math.max(width, height), Math.sqrt(mostPicturePixels / (width * height)));
+      const bitmap = shrink(await decode(backgroundPhoto, 1 / pictureScale), backgroundPhoto, pictureScale);
       await tiles.setPicture({ bitmap, width, height });
     }
   } catch (error) {
@@ -108,12 +109,11 @@ export async function createPictureBackground(
   };
 }
 
-/** At most the original's size. Closes the original. */
-function shrink(original: ImageBitmap, scale: number): ImageBitmap {
-  const { width, height } = original;
-  const sideOf = (side: number) => Math.max(1, Math.floor(side * Math.min(1, scale)));
+/** To `scale` times the size of the original, which can be decoded smaller already. Closes it. */
+function shrink(original: ImageBitmap, { width, height }: PictureSize, scale: number): ImageBitmap {
+  const sideOf = (side: number) => Math.max(1, Math.floor(side * scale));
   try {
-    return copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
+    return copyForGraphicsCard(original, { x: 0, y: 0, width: original.width, height: original.height }, sideOf(width), sideOf(height));
   } finally {
     original.close();
   }
