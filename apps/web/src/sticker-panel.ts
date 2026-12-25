@@ -2,6 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import { captionLimits, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
 import type { CollageSticker, Color, PhotoColor, StickerDrawingId, TextFont } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
@@ -41,6 +42,8 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   const swatches = createColorSwatches(element("sticker-colors"), plainColors, photoColors, editing, () => "Sticker color", (hex) => picking.changeSticker("Sticker color", { color: colorOf(hex) }));
   let shownSticker: CollageSticker | undefined;
   let shownStickers: readonly CollageSticker[] | undefined;
+  /** What was looked at to know whether a text covers the picked sticker. */
+  let lookedAt: readonly [choices?: CollageChoices, sticker?: CollageSticker] = [];
 
   for (const name of stickerGroups) {
     const item = document.createElement("ui-segmented-control-item");
@@ -131,7 +134,17 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     return button;
   }
 
+  /** Not during a drag, because the controls below move with it. */
+  function showWhetherUnderText(): void {
+    const { history: { gesture }, choices } = editing;
+    const sticker = picking.pickedSticker;
+    if (gesture || (choices === lookedAt[0] && sticker === lookedAt[1])) return;
+    lookedAt = [choices, sticker];
+    element("sticker-under-text").hidden = !picking.isStickerUnderText;
+  }
+
   function show(): void {
+    showWhetherUnderText();
     const { stickers } = editing.choices;
     const sticker = picking.pickedSticker;
     const hasNewColors = sticker !== undefined && section.open && swatches.isOutdated;

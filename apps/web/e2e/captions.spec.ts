@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { FaceBox } from "@quilto/engine";
 import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -326,6 +327,113 @@ test("on a phone a caption is written beside the fonts, because those on the col
   expect((await sample.boundingBox())!.height).toBe(44);
   expect(await page.locator("aside").evaluate((aside) => aside.scrollWidth - aside.clientWidth)).toBe(0);
 });
+
+test.describe("above a phone's keyboard", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("captions are written one after the other, and the keyboard stays open", async ({ page }) => {
+    const [field, next] = [page.locator("#caption-words"), page.locator("#next-caption")];
+    await pickFirst(page);
+    await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).tap();
+    await openKeyboard(page, 300);
+    for (const [i, name] of ["Mia", "Tom", "Ann", "Ben", "Zoe"].entries()) {
+      await page.keyboard.type(name);
+      await pressWithFinger(page, next);
+      await expect(page.locator("#status")).toContainText(`Photo ${i + 2} of 6`);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue("");
+      await expect(page.locator("body")).toHaveAttribute("data-keyboard");
+    }
+    await page.keyboard.type("Leo");
+    await expect(next).toHaveText("Done");
+    await pressWithFinger(page, next);
+    await expect(page.locator("#collage")).toBeFocused();
+    await expect(page.locator("body")).not.toHaveAttribute("data-keyboard");
+    await expect(field).toHaveValue("Leo");
+  });
+
+  for (const [width, height] of [[320, 568], [390, 844]] as const)
+    test(`the photo is beside the field, large enough for its faces, at ${width} x ${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const [photo, field, next] = [page.locator("#caption-photo"), page.locator("#caption-words"), page.locator("#next-caption")];
+      await pickFirst(page);
+      await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).tap();
+      await expect(photo).toBeHidden(); // The collage has room enough without a keyboard.
+      await openKeyboard(page, 300);
+      await expect(page.locator("#photo-toolbar")).toBeHidden(); // It would cover most of the collage.
+      const places: unknown[] = [];
+      for (const [i, color] of colors.entries()) {
+        await expect.poll(() => colorIn(photo)).toBe(color);
+        const boxes = await Promise.all([photo, field, next, page.locator("#collage")].map(async (each) => (await each.boundingBox())!));
+        for (const box of boxes) expect(box.y + box.height).toBeLessThanOrEqual(height - 300);
+        const [shown, , button, collage] = boxes;
+        expect(Math.min(shown!.width, shown!.height)).toBeGreaterThanOrEqual(96);
+        expect(button!.height).toBeGreaterThanOrEqual(44);
+        expect(collage!.height).toBeGreaterThan(120);
+        places.push(button);
+        if (i < colors.length - 1) await pressWithFinger(page, next);
+      }
+      expect(new Set(places.map((place) => JSON.stringify(place))).size).toBe(1); // The button stays under the finger.
+    });
+
+  test.describe("on a sharp screen", () => {
+    test.use({ deviceScaleFactor: 3 });
+
+    test("the photo beside the field is as sharp, cropped and colored as in the collage", async ({ page }) => {
+      const photo = page.locator("#caption-photo");
+      await page.locator("#choose-photos").setInputFiles({ name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(await stripes(page), "base64") });
+      await expect(page.locator("#status")).toContainText("Added 1 photo");
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+      await expect(page.locator("#status")).toHaveText(/^Photo 7 of 7: stripes\.png/);
+      await page.locator("#photo-toolbar [data-photo=caption]").tap();
+      await openKeyboard(page, 300);
+      // Too fine for the small copy, in which they are grey.
+      const look = () => photo.evaluate((canvas: HTMLCanvasElement) => {
+        const { width, height } = canvas;
+        const context = canvas.getContext("2d")!;
+        const isRed = (x: number, y: number) => {
+          const [red, green] = context.getImageData(x, y, 1, 1).data;
+          return red! - green! > 100;
+        };
+        const middle = context.getImageData(width * 0.3, height / 2, width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
+        return { isSharp: Math.max(...middle) - Math.min(...middle) > 150, isRedAbove: isRed(width / 2, 6), isRedBeside: isRed(6, height / 2) };
+      });
+      await expect.poll(look).toEqual({ isSharp: true, isRedAbove: true, isRedBeside: false }); // Its frame is narrower than the photo.
+      await page.locator("#next-caption").tap();
+      await page.locator("#photo-toolbar [data-photo=crop]").tap();
+      await page.locator("#crop-toolbar").getByRole("slider").focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.press("PageUp");
+      await page.keyboard.press("Escape");
+      await page.locator("#photo-toolbar [data-photo=caption]").tap();
+      await expect(photo).toBeVisible();
+      await expect.poll(look).toEqual({ isSharp: true, isRedAbove: false, isRedBeside: false });
+    });
+  });
+});
+
+/** Lines of 4 pixels in black and white, with a red edge all around. */
+const stripes = (page: Page) => page.evaluate(() => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+  const context = canvas.getContext("2d")!;
+  for (let x = 0; x < 640; x += 4) {
+    context.fillStyle = x % 8 ? "black" : "white";
+    context.fillRect(x, 0, 4, 480);
+  }
+  context.strokeStyle = "red";
+  context.lineWidth = 60;
+  context.strokeRect(0, 0, 640, 480);
+  return canvas.toDataURL().split(",")[1]!;
+});
+
+/** The color of the generated photo in the canvas. */
+const colorIn = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasElement, colors) => {
+  const { width, height } = canvas;
+  const pixel = canvas.getContext("2d")!.getImageData(width / 2, height / 2, 1, 1).data;
+  const far = (color: string) => [1, 3, 5].reduce((sum, at, i) => sum + Math.abs(parseInt(color.slice(at, at + 2), 16) - pixel[i]!), 0);
+  return colors.find((color) => pixel[3] === 255 && far(color) < 40);
+}, colors);
 
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");

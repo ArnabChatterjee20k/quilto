@@ -878,6 +878,7 @@
           <div id="caption-part" hidden>
             <label for="caption-words">Caption of this photo</label>
             <div id="caption-typing">
+              <canvas id="caption-photo" aria-hidden="true"></canvas>
               <input type="text" id="caption-words" dir="auto" autocomplete="off" enterkeyhint="next" placeholder="One line" aria-describedby="caption-hidden">
               <button type="button" id="next-caption">Next photo</button>
             </div>
@@ -989,6 +990,7 @@
               <button type="button" data-to="front">To front</button>
               <button type="button" data-to="back">To back</button>
             </div>
+            <p id="sticker-under-text" class="note" hidden>Texts are always in front of stickers.</p>
             <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
