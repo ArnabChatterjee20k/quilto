@@ -3,6 +3,7 @@ import { gradientPresets, meshPresets } from "./background-presets.ts";
 import { blurredPhoto, collagePresets, lookOf, planks, presetPatterns } from "./collage-presets.ts";
 import type { Backdrop, CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
 import type { Layout } from "./collage.ts";
+import { isSame } from "./edit-history.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 
 /** What Shuffle must leave as it is. */
@@ -57,7 +58,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
     const layout: Layout = look.layout.kind === "feature" ? { ...look.layout, at: largeAt } : look.layout;
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
   }).filter(({ suits, look }) => {
-    const hasSameStyle = look.corners === current.corners && JSON.stringify(look.photoStyle) === JSON.stringify(current.photoStyle);
+    const hasSameStyle = look.corners === current.corners && isSame(look.photoStyle, current.photoStyle);
     if (keep.layout) return suits.length > 0 && !hasSameStyle;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && hasSameStyle && (photoCount < 4 || isSameArrangement(look.layout, current.layout));
@@ -92,5 +93,5 @@ function backdropsFor({ colors }: PhotosToSuit, photoId: string | undefined): Re
 
 /** Whether they differ in grain at most. */
 function isSameBackground(one: Background, other: Background): boolean {
-  return one === other || JSON.stringify({ ...one, grain: 0 }) === JSON.stringify({ ...other, grain: 0 });
+  return one === other || isSame({ ...one, grain: 0 }, { ...other, grain: 0 });
 }
