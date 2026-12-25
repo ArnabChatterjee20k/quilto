@@ -1568,7 +1568,7 @@ function drawCollageFrame(): void {
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate || picking.isCarrying) renderer.draw(); // The carried copy is read from what was just drawn.
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
   showEdge();
@@ -1602,7 +1602,7 @@ function drawAllPhotos(isPlacedAnew: boolean): void {
     sharperPhotos.postpone();
   }
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate) renderer.draw();
   allPhotos.drawNames();
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }

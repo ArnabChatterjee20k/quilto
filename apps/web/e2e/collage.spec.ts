@@ -2466,6 +2466,28 @@ test("previews are drawn again without drawing the collage each time, and wait w
   await previewsDrawn(page);
 });
 
+test("pressing where nothing changes doesn't draw the collage", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await previewsDrawn(page);
+  await page.waitForTimeout(3000); // Faces are searched for, and photos get sharp.
+  await page.evaluate(() => {
+    const { renderer } = window;
+    const drawn = Object.assign(window, { drawn: { collage: 0 } }).drawn;
+    const { draw } = renderer;
+    renderer.draw = () => (drawn.collage++, draw());
+  });
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: { collage: number } }).drawn.collage);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(2000); // A second without input counts as quiet.
+  expect(await drawn()).toBe(0);
+  await page.locator("#collage").hover();
+  await page.mouse.wheel(0, 30);
+  await expect.poll(drawn).toBeGreaterThan(0);
+});
+
 test("only the collage is drawn while a slider is held, and previews and the background's small picture follow after", async ({ page }) => {
   test.slow();
   await page.goto("/?stats");

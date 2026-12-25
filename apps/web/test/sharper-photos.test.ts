@@ -14,13 +14,15 @@ function setUp() {
   let missing: SharperCopy[] = [];
   const listeners = new Map<string, (event: { buttons: number; isTrusted: boolean }) => void>();
   vi.stubGlobal("addEventListener", (type: string, listener: (event: { buttons: number; isTrusted: boolean }) => void) => listeners.set(type, listener));
-  const state = { isImporting: false, isBringingBack: false, isFrameDue: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
+  const state = { isImporting: false, isBringingBack: false, isFrameDue: false, asked: 0, partsLeft: 0, uploaded: [] as number[], closed: [] as number[] };
   const waiting: { request: CopyRequest; done(bitmap: ImageBitmap | null): void }[] = [];
   const renderer = {
     updateSharperCopies: () => (state.asked++, missing),
     setSharperCopy: (copy: SharperCopy) => {
+      if (state.partsLeft > 0) return state.partsLeft-- > 0;
       state.uploaded.push(copy.request);
       missing = missing.filter(({ request }) => request !== copy.request);
+      return false;
     },
   } as unknown as Renderer;
   const decoder = {
@@ -135,6 +137,25 @@ test("uploads one at a time, never while something moves, and asks again until n
   finish();
   sharper.uploadNext();
   expect(state).toMatchObject({ uploaded: [1, 2, 3], closed: [1, 2, 3], asked: 3 });
+});
+
+test("a copy that comes in parts is kept until the last one, also when something moves in between", () => {
+  const { sharper, state, miss, finish } = setUp();
+  miss(copyOf("a", 1));
+  sharper.postpone();
+  vi.advanceTimersByTime(STILL);
+  finish();
+  state.partsLeft = 2;
+  expect(sharper.uploadNext()).toBe(true);
+  sharper.postpone();
+  expect(sharper.uploadNext()).toBe(false);
+  expect(state).toMatchObject({ partsLeft: 1, closed: [] });
+  vi.advanceTimersByTime(STILL);
+  expect(sharper.uploadNext()).toBe(true);
+  expect(sharper.isDone).toBe(false);
+  expect(sharper.uploadNext()).toBe(false);
+  expect(state).toMatchObject({ uploaded: [1], closed: [1] });
+  expect(sharper.isDone).toBe(true);
 });
 
 test("skips a photo whose file can't be read any more instead of asking for ever", () => {
