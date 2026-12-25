@@ -191,6 +191,33 @@ test("a person low in an upright photo can be recognized without Shuffle, also w
   expect((await halves(page))[0]).toBeGreaterThan(180);
 });
 
+for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] as const)
+  test(`over the collage it says that the photomosaic is being made, at ${width} x ${height}`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height });
+    const findFaces = await holdFaceSearch(page);
+    await add(page, [upright, ...specs(20, 1)], 21);
+    if (await page.locator("#panel-choice").isVisible()) await page.locator("#panel-choice [value=settings]").click();
+    const note = page.locator("#mosaic-note");
+    await expect(note).toBeHidden();
+    await layoutButton(page).click();
+    await expect(note).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("Making the photomosaic…");
+    const isOnTop = () => note.evaluate((note) => {
+      const [{ left, right, top, bottom }, stage, zoom] = [note, document.querySelector("#stage")!, document.querySelector("#zoom")!].map((each) => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+      return left >= stage.left && right <= stage.right && top >= stage.top && bottom <= zoom.top;
+    });
+    expect(await isOnTop()).toBe(true);
+    // It is in nobody's way.
+    await page.locator('#layout [value="grid"]').click();
+    await expect(note).toBeHidden();
+    await layoutButton(page).click();
+    await expect(note).toBeVisible();
+    await findFaces();
+    await isReady(page);
+    await expect(note).toBeHidden();
+  });
+
 test("a face that is found too late moves nothing, and the same photo chosen again shows it", async ({ page }) => {
   test.slow();
   const findFaces = await holdFaceSearch(page);
