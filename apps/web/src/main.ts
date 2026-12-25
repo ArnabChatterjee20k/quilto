@@ -821,7 +821,8 @@ const noteResize = () => {
 };
 new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
-const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar])")].filter((message) => !savingMessages.includes(message));
+/** Without the one about adding photos, which comes and goes: the collage would jump right after its first frame. */
+const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar], #import-progress)")].filter((message) => !savingMessages.includes(message));
 const isWithSaving = (message: HTMLElement) => message === newVersion && newVersion.hasAttribute("data-is-new");
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
