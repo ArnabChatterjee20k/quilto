@@ -3016,6 +3016,30 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
+  const where = async (label: string) => {
+    const box = await page.evaluate(async (files) => {
+      const [one, other] = await Promise.all(files.map(async (file) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height);
+      })) as [ImageData, ImageData];
+      let [left, top, right, bottom, count] = [1e9, 1e9, -1, -1, 0];
+      for (let i = 0; i < one.data.length; i += 4) if ([0, 1, 2].some((part) => Math.abs(one.data[i + part]! - other.data[i + part]!) > 40)) {
+        const [x, y] = [(i / 4) % one.width, Math.floor(i / 4 / one.width)];
+        [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
+        count++;
+      }
+      const rect = (id: string) => { const { left, top, width, height } = document.querySelector(id)!.getBoundingClientRect(); return [left, top, width, height].map(Math.round); };
+      return { width: one.width, height: one.height, ratio: devicePixelRatio, different: { left, top, right, bottom, count }, note: rect("#kept-note"), collage: rect("#collage") };
+    }, [before, await screenshotOf(page)].map((picture) => picture.toString("base64")));
+    console.log(label, JSON.stringify(box));
+  };
+  await page.waitForTimeout(3000);
+  await where("WITH-NOTE");
+  await page.locator("#kept-note").evaluate((note) => (note.style.visibility = "hidden"));
+  await where("WITHOUT-NOTE");
+  await page.locator("#kept-note").evaluate((note) => (note.style.visibility = ""));
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
   await page.reload();

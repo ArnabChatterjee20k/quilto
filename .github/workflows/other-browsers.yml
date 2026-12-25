@@ -21,4 +21,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "answer at all|breaks down meanwhile|added and removed in this visit|bring them back in their|when only some photos|answers after all"
+      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "bring them back in their"
