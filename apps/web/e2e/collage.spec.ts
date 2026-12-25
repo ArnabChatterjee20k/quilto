@@ -145,6 +145,36 @@ test("the empty page gets ready for shadows and frames, and the first photos and
   await expect(html).toHaveAttribute("data-styles", "made made ");
 });
 
+test("the empty page prepares nothing while photos are dragged over it and read, and goes on when none come", async ({ page }) => {
+  await countStylePrograms(page);
+  // From before the page can be used. The folder that is dropped isn't read until "finish-reading".
+  await page.addInitScript(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["photo"], "photo.jpg"));
+    const send = (type: string) => document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    const drag = setInterval(() => document.body && send("dragover"), 10);
+    addEventListener("drop-folder", () => {
+      clearInterval(drag);
+      DataTransferItem.prototype.webkitGetAsEntry = () => ({
+        isDirectory: true, isFile: false, name: "trip",
+        createReader: () => ({ readEntries: (onRead: (entries: []) => void) => addEventListener("finish-reading", () => onRead([])) }),
+      }) as unknown as FileSystemEntry;
+      send("drop");
+    });
+  });
+  await page.reload();
+  const html = page.locator("html");
+  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "one");
+  await page.waitForTimeout(1500);
+  await expect(html).not.toHaveAttribute("data-styles");
+  await page.evaluate(() => dispatchEvent(new Event("drop-folder")));
+  await expect(page.locator("body")).not.toHaveAttribute("data-dragging-files");
+  await page.waitForTimeout(1000);
+  await expect(html).not.toHaveAttribute("data-styles");
+  await page.evaluate(() => dispatchEvent(new Event("finish-reading")));
+  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+});
+
 for (const isLost of [false, true]) {
   test(`a collage that opens again is there before anything else is prepared, and then all previews come${isLost ? ", also when the graphics stop meanwhile" : ""}`, async ({ page }) => {
     test.slow();
