@@ -45,11 +45,11 @@ export interface CollageText {
   readonly color: Color;
   readonly align: TextAlign;
   readonly backing: TextBacking;
-  /** It is the collage's title, in a strip of its own that no photo is under. One text at most. Its place follows from the strip. */
+  /** It is in the strip at this edge, which no photo is under, below the ones there that come before it in the list. Its place follows from the strip. */
   readonly titleAt?: TitleRoom["side"];
   /** Its color is chosen to be readable on the background, until the person chooses one. */
   readonly followsBackground?: true;
-  /** As a title in a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
+  /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
 

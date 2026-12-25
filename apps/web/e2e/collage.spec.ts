@@ -6159,8 +6159,11 @@ async function dragHandle(page: Page, name: string, by: Point): Promise<void> {
 async function drop(page: Page, paths: string[]): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const data = { items: [], files: paths, dragOperationsMask: 1 };
-  for (const type of ["dragEnter", "dragOver", "drop"] as const)
-    await session.send("Input.dispatchDragEvent", { type, x: 1100, y: 300, data });
+  const send = (type: "dragEnter" | "dragOver" | "drop") => session.send("Input.dispatchDragEvent", { type, x: 1100, y: 300, data });
+  await send("dragEnter");
+  await send("dragOver");
+  await expect(page.locator("[data-dragging-files]")).toBeAttached(); // The browser forgets a drop that comes before the page has taken the files.
+  await send("drop");
 }
 
 /** Opens the app again, counting pictures. Files aren't decoded until `letFilesDecode()`; "crash.jpg" crashes its worker. */

@@ -1,3 +1,4 @@
+import "./own-start.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -5,13 +6,14 @@ import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
+import { listenForBack } from "./back-button.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -57,6 +59,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -269,8 +272,8 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function noteChange(): void {
-  const { gesture } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
+  const { gesture, undoSteps, redoSteps } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
 }
 
 function showChange(before: CollageChoices): void {
@@ -714,6 +717,19 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+const dialogClosedBy = (id: string, button: string) => {
+  const dialog = element<HTMLElementTagNameMap["ui-dialog"]>(id);
+  return { get isOpen() { return dialog.open; }, close: () => dialog.querySelector<HTMLElement>(button)!.click() };
+};
+const noteOpened = listenForBack([
+  { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
+  { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
+  { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  dialogClosedBy("export-dialog", "ui-dialog-close button"),
+  dialogClosedBy("open-file-dialog", "#stop-opening-file"),
+  dialogClosedBy("leave-dialog", "#stay"),
+], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -912,7 +928,8 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
+function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPictures): void {
+  for (const each of [library, backgroundPictures]) each.countFrom(numbersUsed);
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -1494,9 +1511,9 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
-/** The title needs other room after typing, and also when its font arrives. */
+/** Texts beside the photos need other room after typing, and also when their font arrives. */
 function makeRoomForTitle(): void {
-  const room = titleIn(shownChoices())?.room;
+  const room = titlesIn(shownChoices())?.room;
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;

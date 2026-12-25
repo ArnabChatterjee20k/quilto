@@ -1,11 +1,17 @@
 import { collagePresets, lookOf, placeLayout, textFonts, textLimits } from "@quilto/engine";
-import type { Color, CollageText, TextBacking } from "@quilto/engine";
+import type { CanvasSize, Color, CollageText, TextBacking } from "@quilto/engine";
 import { canvasSizes, collageFrom, startingChoices, textsOf } from "../../src/collage-choices.ts";
 import type { CollageChoices } from "../../src/collage-choices.ts";
 import { drawTexts, isWordCutOff, textFrame, wordFrames } from "../../src/text-drawing.ts";
 import { drawShrunk } from "../../src/picture-shrinking.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
-import { placeTitle } from "../../src/title-strip.ts";
+import { placeTitles } from "../../src/title-strip.ts";
+
+/** One text alone in its strip. */
+function placeTitle(title: CollageText, canvas: CanvasSize, margin: number) {
+  const { texts, room } = placeTitles([title], canvas, margin);
+  return { text: texts[0]!, room };
+}
 
 const CANVAS = { width: 1200, height: 800 };
 /** As in page.ts. */

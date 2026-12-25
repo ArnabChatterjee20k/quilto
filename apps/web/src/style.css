@@ -690,11 +690,25 @@ button.kept-collage:hover {
   }
 }
 
+/* As high as the words and buttons leave room for. */
 #sample-photos {
+  container-type: size;
+  flex: 0 1 300px;
+  width: 100%;
+}
+
+#sample-photos div {
   position: relative;
-  flex: none;
-  width: min(560px, 86vw);
-  height: 300px;
+  width: min(560px, 86vw, 187cqh);
+  height: 100%;
+  margin: 0 auto;
+}
+
+/* Too small to tell what is on them. */
+@container (height < 90px) {
+  #sample-photos div {
+    display: none;
+  }
 }
 
 #sample-photos i {
@@ -702,19 +716,19 @@ button.kept-collage:hover {
   border-radius: 10px;
 }
 
-#sample-photos :nth-child(1) {
-  inset: 30px auto auto 0;
+#sample-photos i:nth-child(1) {
+  inset: 10% auto auto 0;
   width: 26.8%;
-  height: 112px;
+  height: 37.3%;
   background:
     radial-gradient(circle at 68% 40%, #ffe9c4 0 11%, transparent 11.6%),
     linear-gradient(180deg, #f6b48a 0%, #e9785e 54%, #2f5d73 54.5%, #173a4c 100%);
 }
 
-#sample-photos :nth-child(2) {
+#sample-photos i:nth-child(2) {
   inset: 0 auto auto 22%;
   width: 21.4%;
-  height: 150px;
+  height: 50%;
   background:
     radial-gradient(circle at 50% 44%, #8a573c 0 16%, transparent 16.6%),
     radial-gradient(circle at 50% 39%, #2f5b45 0 20%, transparent 20.6%),
@@ -722,10 +736,10 @@ button.kept-collage:hover {
     linear-gradient(160deg, #e8f1ef, #a9d3ea);
 }
 
-#sample-photos :nth-child(3) {
-  inset: 22px auto auto 46%;
+#sample-photos i:nth-child(3) {
+  inset: 7.3% auto auto 46%;
   width: 30.4%;
-  height: 118px;
+  height: 39.3%;
   background:
     radial-gradient(ellipse 70% 48% at 15% 108%, #2f5b45 98%, transparent 100%),
     radial-gradient(ellipse 85% 62% at 88% 112%, #5d8f5a 98%, transparent 100%),
@@ -733,10 +747,10 @@ button.kept-collage:hover {
     linear-gradient(180deg, #a9d3ea, #e8f1ef);
 }
 
-#sample-photos :nth-child(4) {
-  inset: 6px auto auto 79%;
+#sample-photos i:nth-child(4) {
+  inset: 2% auto auto 79%;
   width: 19.6%;
-  height: 140px;
+  height: 46.7%;
   background:
     radial-gradient(circle at 50% 46%, #ffe9c4 0 9%, transparent 9.6%),
     radial-gradient(circle at 50% 26%, #e9785e 0 14%, transparent 14.6%),
@@ -747,10 +761,10 @@ button.kept-collage:hover {
     linear-gradient(180deg, #2f5d73, #173a4c);
 }
 
-#sample-photos :nth-child(5) {
-  inset: 150px auto auto 6%;
+#sample-photos i:nth-child(5) {
+  inset: 50% auto auto 6%;
   width: 20.7%;
-  height: 146px;
+  height: 48.7%;
   background:
     radial-gradient(circle at 50% 44%, #d99e78 0 16%, transparent 16.6%),
     radial-gradient(circle at 50% 39%, #5b2438 0 20%, transparent 20.6%),
@@ -758,10 +772,10 @@ button.kept-collage:hover {
     linear-gradient(160deg, #f6e7df, #e9c9d3);
 }
 
-#sample-photos :nth-child(6) {
-  inset: 160px auto auto 30%;
+#sample-photos i:nth-child(6) {
+  inset: 53.3% auto auto 30%;
   width: 31.4%;
-  height: 124px;
+  height: 41.3%;
   background:
     radial-gradient(ellipse 70% 48% at 15% 108%, #5b2438 98%, transparent 100%),
     radial-gradient(ellipse 85% 62% at 88% 112%, #a8485c 98%, transparent 100%),
@@ -769,10 +783,10 @@ button.kept-collage:hover {
     linear-gradient(180deg, #e9c9d3, #f6e7df);
 }
 
-#sample-photos :nth-child(7) {
-  inset: 152px auto auto 65%;
+#sample-photos i:nth-child(7) {
+  inset: 50.7% auto auto 65%;
   width: 28.6%;
-  height: 132px;
+  height: 44%;
   background:
     linear-gradient(90deg, transparent 8%, #15192f 8% 24%, transparent 24% 58%, #15192f 58% 80%, transparent 80%) 0 100% / 100% 58% no-repeat,
     linear-gradient(90deg, transparent 26%, #e8a05c 26% 52%, transparent 52% 82%, #e8a05c 82% 97%, transparent 97%) 0 100% / 100% 42% no-repeat,
@@ -3575,6 +3589,14 @@ body[data-keyboard] {
 }
 
 /* Beside the settings of a phone held sideways. All buttons in one line. */
+/* The start screen of a small phone, or of one held sideways. */
+@container (height < 420px) {
+  #empty {
+    gap: 14px;
+    padding: 12px 20px;
+  }
+}
+
 @container (width < 380px) and (height < 400px) {
   #everybody-note {
     column-gap: 0;
