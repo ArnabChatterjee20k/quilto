@@ -82,6 +82,22 @@ describe("photomosaics", () => {
     expect(worker().requests.map(({ newSamples }) => newSamples.size)).toEqual([40, 0]);
   });
 
+  it("are there for Redo when they were undone while they were being made, and don't take the place of the one before", () => {
+    const { make, place, worker } = open();
+    const [first, second] = ["photo-1", "photo-2"].map((photoId) => ({ ...choices, layout: { ...layout, photoId } })) as [CollageChoices, CollageChoices];
+    make(first);
+    worker().answer();
+    const before = place(first)!;
+    expect(make(second)).toBe(false);
+    expect(make(first)).toBe(true); // Undo.
+    worker().answer();
+    expect(make(first)).toBe(true);
+    expect(place(first)).toEqual(before);
+    expect(make(second)).toBe(true);
+    expect(place(second)!.photoIds).not.toEqual(before.photoIds);
+    expect(worker().requests).toHaveLength(2);
+  });
+
   it("look like the last one until they are made, without photos that are gone", () => {
     const { make, place, worker } = open();
     make(choices);
