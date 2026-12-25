@@ -101,6 +101,6 @@ function shrink(picture: ImageBitmap, longerSide: number): OffscreenCanvas {
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
   context.imageSmoothingQuality = "high";
   drawShrunk(picture, picture.width / canvas.width, (source, scale) =>
-    context.drawImage(source, 0, 0, picture.width * scale, picture.height * scale, 0, 0, canvas.width, canvas.height));
+    context.drawImage(source, 0, 0, picture.width * scale, picture.height * scale, 0, 0, canvas.width, canvas.height), true);
   return canvas;
 }
