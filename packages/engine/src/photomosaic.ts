@@ -28,6 +28,13 @@ const ENOUGH_TO_PART = 140;
 const TOUCHING_WHERE_CLEAR = 0.15;
 /** Tries for each cell. With 2,400 cells it ended 4 to 15% above the least difference possible without a distance between copies, measured on two pictures with 300 and 1,000 photos. */
 const TRIES = 1000;
+/**
+ * Pairs of a new photo and a cell that it suits better, at most, to mend a mosaic. With 5,000 photos there can be millions. Then
+ * all is matched anew in less time, and closer to the picture.
+ */
+const MOST_PAIRS = 1_000_000;
+/** One in so many new photos is enough to tell about how many pairs there are. */
+const PAIRS_SAMPLE = 16;
 /** Enough for a face or a building. On a poster of 60 x 40 cm each photo is then a square centimeter. */
 const FEWEST_CELLS = 2400;
 /** With a cell for each photo and no more, those that fit nowhere stand out. */
@@ -64,7 +71,7 @@ export interface PhotomosaicMatch extends PhotomosaicGrid {
   /**
    * The photo that each cell had before some were added or removed, with -1 for those that are gone. Then only what has to change does:
    * new photos take the place of copies that they suit better, up to as often as any is used, or of photos that are gone. All is matched anew only
-   * if copies would be too close otherwise. Without new or missing photos nothing changes.
+   * if copies would be too close otherwise, or where that is quicker because very many new photos suit the picture better. Without new or missing photos nothing changes.
    */
   readonly before?: Int32Array;
 }
@@ -242,7 +249,7 @@ function copiesNear(chosen: Int32Array, columns: number, apart: number, photo: n
   return count;
 }
 
-/** The mosaic from before with every photo of now. Undefined if copies are too close in it, or a photo is there far more often than it should be. */
+/** The mosaic from before with every photo of now. Undefined if copies are too close in it, if mending it would take longer than matching all anew, or a photo is there far more often than it should be. */
 function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Array, columns: number, apart: number, lockedCells: ReadonlySet<number>, touchingCost: (chosen: Int32Array, photo: number, cell: number, except: number) => number): Int32Array | undefined {
   const photoCount = looks.length / VALUES;
   const chosen = Int32Array.from(before, (photo) => (photo >= 0 && photo < photoCount ? photo : -1));
@@ -252,6 +259,11 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
   let emptyCount = chosen.filter((photo) => photo < 0).length;
   if (added.length === 0 && emptyCount === 0) return chosen;
   const costs = Float64Array.from(chosen, (photo, cell) => (photo < 0 ? 0 : distance(cells, cell, looks, photo)));
+  let sampledPairs = 0;
+  for (let i = 0; i < added.length; i += PAIRS_SAMPLE) {
+    for (let cell = 0; cell < chosen.length; cell++) if (distance(cells, cell, looks, added[i]!, costs[cell]) < costs[cell]!) sampledPairs++;
+  }
+  if (sampledPairs * PAIRS_SAMPLE > MOST_PAIRS) return undefined;
   const put = (photo: number, cell: number) => {
     if (chosen[cell]! >= 0) uses[chosen[cell]!]!--;
     else emptyCount--;

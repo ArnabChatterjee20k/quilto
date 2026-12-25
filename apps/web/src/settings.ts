@@ -1,5 +1,6 @@
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
+import { isSame, largeSizeLimits } from "@quilto/engine";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
@@ -54,8 +55,8 @@ export interface DrawnLayout {
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
-  /** From the smallest to the largest size of the large photos that there is room for, found in parts, because all of it takes longer than a frame. */
-  readonly largeSizes: () => Iterator<undefined, { readonly min: number; readonly max: number }>;
+  /** Every size of the large photos that there is room for, from small to large, found in parts, because all of it takes longer than a frame. */
+  readonly largeSizes: () => Iterator<undefined, readonly number[]>;
   readonly outline: Outline;
 }
 
@@ -74,10 +75,19 @@ export function createSettings(
   const corners = slider("corners");
   const largeAt = document.querySelector<SegmentedControl>("#large-at")!;
   const largeSize = slider("large-size");
-  largeSize.format = (size) => (size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`);
+  /** The slider goes from one of them to the next, and is at 0 for the usual one. Until they are found, it has the last ones. */
+  let largeSizesFound: readonly number[] = Array.from({ length: largeSizeLimits.max - largeSizeLimits.min + 1 }, (_, i) => largeSizeLimits.min + i);
+  const largeSizeAt = (step: number) => largeSizesFound[largeSizesFound.indexOf(0) + step] ?? 0;
+  const showLargeSizes = () => {
+    largeSize.format = (step) => {
+      const size = largeSizeAt(step);
+      return size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`;
+    };
+  };
+  showLargeSizes();
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let largeSizesTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Finds where the slider for the large photos ends. Until then it has its last ends. */
+  /** Finds the sizes for the slider for the large photos. */
   let findLargeSizes: (() => void) | undefined;
   let isLargeSizeInSight = false;
   let shownCount = "";
@@ -99,7 +109,7 @@ export function createSettings(
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
-  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, value) }));
+  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
   // A photomosaic has its own, so the other layouts keep theirs.
   changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
@@ -186,8 +196,10 @@ export function createSettings(
       if (large) {
         if (largeAt.value !== large.at) largeAt.value = large.at;
         const showSize = () => {
-          const size = Math.max(largeSize.min ?? 0, Math.min(largeSize.max ?? 0, large.size ?? 0));
-          if (largeSize.value !== size) largeSize.value = size;
+          const { size = 0 } = large;
+          const nearest = largeSizesFound.reduce((nearest, each) => (Math.abs(each - size) < Math.abs(nearest - size) ? each : nearest));
+          const step = largeSizesFound.indexOf(nearest) - largeSizesFound.indexOf(0);
+          if (largeSize.value !== step) largeSize.value = step;
         };
         showSize();
         let search: ReturnType<typeof largeSizes> | undefined;
@@ -203,11 +215,14 @@ export function createSettings(
             return;
           }
           findLargeSizes = undefined;
-          const { min, max } = part.value;
-          largeSize.hidden = min === max;
-          if (min === max) return;
-          if (largeSize.min !== min) largeSize.min = min;
-          if (largeSize.max !== max) largeSize.max = max;
+          largeSize.hidden = part.value.length === 1;
+          if (largeSize.hidden) return;
+          if (!isSame(largeSizesFound, part.value)) {
+            largeSizesFound = part.value;
+            const smaller = largeSizesFound.indexOf(0);
+            Object.assign(largeSize, { min: -smaller, max: largeSizesFound.length - 1 - smaller });
+            showLargeSizes();
+          }
           showSize();
         };
         // Not with every photo that arrives, but otherwise at once, so that the first drag doesn't have to do it.

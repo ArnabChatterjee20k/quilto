@@ -22,7 +22,7 @@ export interface SharperPhotos {
   postpone(): void;
   /** Files that could not be read may be readable now. */
   tryAgain(): void;
-  /** Copies one finished bitmap to the GPU. Returns whether there are more for the next frames. */
+  /** Copies one finished bitmap, or a part of a large one, to the GPU. Returns whether there is more for the next frames. */
   uploadNext(): boolean;
   /** Whether nothing gets sharper any more, unless something changes. */
   readonly isDone: boolean;
@@ -96,9 +96,10 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
       postpone();
     },
     uploadNext() {
-      const next = isStill ? finished.shift() : undefined;
+      const next = isStill ? finished[0] : undefined;
       if (!next) return false;
-      renderer.setSharperCopy(next.copy, next.bitmap); // Ignored if it came too late.
+      if (renderer.setSharperCopy(next.copy, next.bitmap)) return true; // Ignored if it came too late.
+      finished.shift();
       next.bitmap.close();
       askIfDone();
       return finished.length > 0;

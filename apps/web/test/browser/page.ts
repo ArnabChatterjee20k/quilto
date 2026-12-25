@@ -196,7 +196,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
-    renderer.setSharperCopy(copy, bitmap);
+    while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
     bitmap.close();
   }
   renderer.draw();
@@ -290,6 +290,8 @@ const checks: Record<string, () => Promise<void>> = {
     const boxes = Array.from({ length: picture.placements.length / 4 }, (_, i) => picture.placements.subarray(i * 4, i * 4 + 4));
     const canvases: OffscreenCanvas[] = [];
     const { OffscreenCanvas: Canvas } = window;
+    // Firefox also keeps smaller copies of one photo, until the next one.
+    const copies = "imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype ? 0 : 1_000_000;
     window.OffscreenCanvas = class extends Canvas {
       constructor(width: number, height: number) {
         super(width, height);
@@ -304,7 +306,7 @@ const checks: Record<string, () => Promise<void>> = {
         // Without the canvas of the band itself.
         const held = canvases.reduce((sum, { width, height }) => sum + width * height, 0) - size.width * 64;
         const needed = boxes.filter(([, y, , height]) => y! < bottom && y! + height! > bottom)
-          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), 0);
+          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), copies);
         mostHeld = Math.max(mostHeld, held);
         if (held > needed) problems.push(`${held} pixels are held at row ${bottom}, and at most ${Math.round(needed)} are needed`);
       }, () => {}, 64 * size.width);
@@ -572,6 +574,39 @@ async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promis
   }
 }
 
+/** Drawn as on the screen, in a view that jumps from the start of the collage to `from`. Returns whether anything is next to the collage. */
+function screenAfterJump({ collage, photos: all, placements, angles }: SimplePicture, width: number, from: number): { pixels: Uint8ClampedArray; isClearOutside: boolean } {
+  const scale = 2, height = CANVAS.height * scale, shown = Math.min(width, CANVAS.width * scale - from);
+  const element = document.createElement("canvas");
+  const renderer = createRenderer(element, { onRestored() {} });
+  renderer.resize(width, height, 1);
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles);
+  for (const x of [0, from]) {
+    renderer.setView({ scale, offsetX: -x, offsetY: 0 });
+    renderer.draw();
+  }
+  const context = new OffscreenCanvas(width, height).getContext("2d")!;
+  context.drawImage(element, 0, 0);
+  renderer.dispose();
+  const isClearOutside = shown === width || context.getImageData(shown, 0, width - shown, height).data.every((value) => value === 0);
+  return { pixels: context.getImageData(0, 0, shown, height).data, isClearOutside };
+}
+
+// Firefox on a Mac left out shadows here when they were drawn with a scissor.
+checks["shadows are all there on the screen after a jump to the side of the collage, and nothing next to it"] = async () => {
+  const changes = { cornerRadius: 40, photoStyle: styles["a shadow"]! };
+  for (const [name, picture] of Object.entries({ grid: await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }), "by hand": await freeformPicture(changes) })) {
+    const from = 2000, all = CANVAS.width * 2, width = all - from;
+    const whole = screenAfterJump(picture, all, 0);
+    const jumped = screenAfterJump(picture, 2048, from);
+    expect(jumped.isClearOutside, `${name}: something is next to the collage`);
+    const expected = new OffscreenCanvas(all, CANVAS.height * 2).getContext("2d")!;
+    expected.putImageData(new ImageData(new Uint8ClampedArray(whole.pixels), all), 0, 0);
+    const { count, most } = compare(jumped.pixels, expected.getImageData(from, 0, width, CANVAS.height * 2).data, 8);
+    // In Firefox an edge can start one column later.
+    expect(count <= (isChromium ? 0 : 2000), `${name}: ${count} pixels are off, most ${most}`);
+  }
+};
 checks["is the same when the page draws for a worker without WebGL2"] = async () => {
   await loadTextFonts(mixedTexts);
   const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
