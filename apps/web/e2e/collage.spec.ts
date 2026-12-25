@@ -6005,6 +6005,11 @@ function countInWorker(): void {
       if (isFile) count("decoding", -1);
     }
   }) as typeof createImageBitmap;
+  const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
+  OffscreenCanvas.prototype.transferToImageBitmap = function () {
+    count("opened", 1);
+    return transfer.call(this);
+  };
   const close = ImageBitmap.prototype.close;
   ImageBitmap.prototype.close = function () {
     if (this.width > 0) count("closed", 1);
