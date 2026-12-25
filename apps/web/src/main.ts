@@ -62,6 +62,7 @@ import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
+import { createCaptionPhoto } from "./caption-photo.ts";
 import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
@@ -501,7 +502,12 @@ const captionField = createCaptionField(editing, {
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
-}, textPanel.stopTyping, () => showPanel("text"));
+}, createCaptionPhoto(renderer, createPhotoDecoder(), (photoId) => {
+  const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];
+  if (!photo || index === undefined) return undefined;
+  const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
+  return { file: library.fileOf(photoId), width: photo.width, height: photo.height, crop: cropOf(photoId), frameWidth, frameHeight, adjustments: ownAdjustmentsOf(photoId) ?? collageNow().adjustments };
+}), textPanel.stopTyping, () => showPanel("text"));
 const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId });
 
 const allPhotos = createAllPhotos(renderer, {

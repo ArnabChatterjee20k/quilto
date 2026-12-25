@@ -2691,7 +2691,7 @@ ui-color-picker-input input {
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
-body:not([data-keyboard]) :is(#stop-typing, #stop-writing) {
+body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
   display: none;
 }
 
@@ -2783,7 +2783,7 @@ body[data-keyboard] {
   height: var(--visible-height);
 
   & > :is(header, #panel-choice, #presets),
-  & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
+  & :is(#photo-toolbar, #text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > p,
   & aside > details:not(:focus-within),
   & :is(#text-section, #sticker-section) > summary,
@@ -2803,6 +2803,23 @@ body[data-keyboard] {
 
   & .controls {
     padding: 8px;
+  }
+
+  /* The photo has a place of the same size for any shape, so that nothing moves from one to the next. */
+  & #caption-typing {
+    display: grid;
+    grid-template: 1fr auto / auto minmax(0, 1fr);
+  }
+
+  & #caption-photo {
+    grid-row: span 2;
+    width: clamp(96px, calc(var(--visible-height) * 0.28), 144px);
+    height: clamp(96px, calc(var(--visible-height) * 0.28), 144px);
+    object-fit: contain;
+  }
+
+  & #caption-words {
+    align-self: end;
   }
 
   /* Held sideways, there is no room for one above the other. */
