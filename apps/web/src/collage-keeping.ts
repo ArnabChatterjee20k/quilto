@@ -10,6 +10,8 @@ const SETTLED_MS = 500;
 const ANSWER_MS = 6000;
 const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
+/** Safari, and every browser on an iPhone. */
+const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 /** The collage to open after a reload. Survives that, but is this tab's own. */
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
@@ -118,6 +120,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     write();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
     ask({ task: "finish" });
+    // When WebKit ends it itself in the middle of writing, nothing that is kept may ever be readable again (#739).
+    if (IS_WEBKIT) worker.terminate();
+  });
+  // Back shows this page again, but its worker is gone.
+  addEventListener("pageshow", ({ persisted }) => {
+    if (persisted && IS_WEBKIT) location.reload();
   });
 
   async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
@@ -210,7 +218,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
       } catch {}
-      ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined });
+      ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {

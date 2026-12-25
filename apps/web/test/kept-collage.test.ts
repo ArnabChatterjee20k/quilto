@@ -309,6 +309,7 @@ describe("kept files", () => {
 
   it("gives back what was packed", async () => {
     expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackCollage(packCollage(stored, true))).toEqual(stored);
     expect(await unpackPicture(packPicture(picture))).toEqual(picture);
     const { small: _, ...image } = picture;
     expect(await unpackPicture(packPicture(image))).toEqual(image);
