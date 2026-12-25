@@ -120,7 +120,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     write();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
     ask({ task: "finish" });
-    // When WebKit ends it itself in the middle of writing, nothing that is kept may ever be readable again (#739).
+    // When WebKit ends it itself in the middle of writing, the database may not answer until the browser is started anew (#739).
     if (IS_WEBKIT) worker.terminate();
   });
   // Back shows this page again, but its worker is gone.

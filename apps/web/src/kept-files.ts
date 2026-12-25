@@ -4,8 +4,8 @@ import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 // Everything about a collage goes into the database as files. Values that are removed from a database can stay readable in
 // the browser's own files for a long time. Files are deleted.
 //
-// Only in WebKit, the choices are bytes. When the page is reloaded while a file is written, WebKit can never answer again
-// when the collages are read, not even after a restart (#739). The choices are written after every click.
+// Only in WebKit, the choices are bytes. When the page is reloaded while a file is written, WebKit can leave the
+// database without an answer until the browser is started anew (#739). The choices are written after every click.
 
 /** What a new version has to understand before it can tell whether it can read the rest. */
 export interface PackedCollage {
