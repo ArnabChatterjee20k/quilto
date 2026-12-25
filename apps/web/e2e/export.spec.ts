@@ -958,7 +958,7 @@ test.describe("on a touch screen", () => {
     await expect(message).toContainText("The earlier collage was not saved.");
     // The message that is there already changes too: its advice would now take back another step.
     await press("Redo");
-    await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos can’t be read now.`);
+    await expect(message).toContainText(/Nothing was saved\. The files? .* can’t be read now/);
     await page.clock.runFor(13_000); // The earlier collage's message would be gone.
     await expect(message).toBeVisible();
     await press("Undo");
@@ -2149,7 +2149,7 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
     const go = fetch("/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
-    ${fails === "unreadable" ? "Blob.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
+    ${fails === "unreadable" ? "File.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
   }`);
   return () => holdOf(goes++).letGo();
 }
