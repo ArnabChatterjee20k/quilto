@@ -682,6 +682,37 @@ test("the small copy of a large photo is under it also when it comes later", asy
   await expect(slot).toHaveAttribute("data-photo", "large");
 });
 
+test("a photo shown large while it is still being added gets its small copy when it is there", async ({ page }) => {
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    let isHeld = true;
+    const waiting: (() => void)[] = [];
+    Object.assign(window, { letPhotosIn: () => { isHeld = false; waiting.forEach((send) => send()); } });
+    Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+      const send = () => (post as (...message: unknown[]) => void).apply(this, message);
+      if (isHeld && document.body.dataset.photoLook === undefined) waiting.push(send);
+      else send();
+    } as typeof post;
+  });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "blue.jpg", width: 1500, height: 1000, color: "#2050d0" }]));
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const slot = page.locator("#look-photos [data-photo]");
+  await expect(slot).toHaveAttribute("data-photo", "large");
+  const middle = () => slot.locator("canvas").first().evaluate((small: HTMLCanvasElement) => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.drawImage(small, small.width / 2, small.height / 2, 1, 1, 0, 0, 1, 1);
+    const [red, , blue] = context.getImageData(0, 0, 1, 1).data;
+    return blue! - red! > 100 ? "blue" : "grey";
+  });
+  await expect.poll(middle).toBe("grey");
+  await page.evaluate(() => (window as unknown as { letPhotosIn(): void }).letPhotosIn());
+  await expect.poll(middle).toBe("blue");
+  await expect(slot).toHaveAttribute("data-photo", "large");
+});
+
 test("a photo shown large is zoomed and moved, sharp, and the next one shows the same place", async ({ page }) => {
   const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 4500, height: 3000, color: "#2050d0" }]);
   await page.locator("#choose-photos").setInputFiles([0, 1, 2].map((i) => ({ ...large!, name: `photo-${i}.jpg` })));
