@@ -307,6 +307,7 @@
         <button type="button" id="save-instead" class="quiet accent" hidden>Save</button>
         <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
         <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more">the picture </span>again</button>
+        <button type="button" id="copy-reason" class="quiet accent" hidden>Copy details</button>
         <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
       </div>
 
@@ -1113,10 +1114,11 @@
           if (hasFailed) sayFailed();
           else say("Quilto is still loading. It opens what you chose right after that.");
         };
+        var withoutEntry = function (file) { return { entry: null, file: file }; };
         listen("change", function (event) {
           var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
           if (!source || event.target.files.length === 0) return;
-          hold(source[1], Array.from(event.target.files, function (file) { return { entry: null, file: file }; }));
+          hold(source[1], Array.from(event.target.files, withoutEntry));
           event.target.value = ""; // The next choice would replace it.
         });
         // Otherwise the browser would leave this page to show a dropped photo.
@@ -1125,17 +1127,22 @@
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         };
-        var take = function (event) {
-          var items = Array.from((event.dataTransfer || event.clipboardData).items).filter(function (item) { return item.kind === "file"; });
+        // Both can only be read now.
+        listen("drop", function (event) {
+          var items = Array.from(event.dataTransfer.items).filter(function (item) { return item.kind === "file"; });
           if (items.length === 0) return;
           event.preventDefault();
-          // They can only be read now. What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
+          // What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
           hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
-        };
+        });
+        listen("paste", function (event) {
+          var files = event.clipboardData.files;
+          if (files.length === 0) return;
+          event.preventDefault();
+          hold(undefined, Array.from(files, withoutEntry));
+        });
         listen("dragenter", acceptDrag);
         listen("dragover", acceptDrag);
-        listen("drop", take);
-        listen("paste", take);
         listen("keydown", function (event) {
           if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
           event.preventDefault();
