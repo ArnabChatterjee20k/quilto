@@ -236,7 +236,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
   const [photo] = await solidPhotos(page, [[60, 60]]);
   await watchPictures(page); // Nothing is decoded until letFilesDecode().
-  const heading = page.getByRole("heading", { name: "Add your photos" });
+  const heading = page.getByRole("heading", { name: "Make a collage from your photos" });
   await heading.click(); // Browsers only ask after the person has done something on the page.
   expect(await asksBeforeReload(page)).toBe(false);
 
@@ -256,14 +256,14 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
 test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await expect(page.locator("#skipped")).toBeVisible();
-  await page.getByRole("heading", { name: "Add your photos" }).click();
+  await page.getByRole("heading", { name: "Make a collage from your photos" }).click();
   expect(await asksBeforeReload(page)).toBe(false);
 });
 
 test("only broken files leads back to the start", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: broken.png");
-  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
   await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
   const choosePhotos = page.getByRole("button", { name: "Choose photos" });
@@ -1164,7 +1164,7 @@ test("undoing an import cancels it", async ({ page }) => {
   const progress = page.getByText(/^\d+ of 150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
-  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await expect(page.locator("#import-progress")).toBeHidden();
 
   // Redo brings it back, and it carries on by itself.

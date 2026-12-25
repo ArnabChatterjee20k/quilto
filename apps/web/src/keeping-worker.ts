@@ -8,6 +8,7 @@ import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
 import type { LeftChoices } from "./left-choices.ts";
+import { untilClosedTabsAreGone } from "./open-tabs.ts";
 import { canRead, canReadSoon, createFileChecks, readableOnes } from "./silent-files.ts";
 import { openCopy } from "./small-copies.ts";
 
@@ -198,7 +199,7 @@ const FROM_NOTE = "from a note";
 const LISTED_PHOTOS = 4;
 /** Of a collage file that are read at once. */
 const PART_BYTES = 4 * 1024 * 1024;
-/** After a reload, the page before can hold on to its collage for a moment. */
+/** After a reload, or when a tab was just closed, the page before can hold on to its collage for a moment. */
 const WAIT_FOR_LAST_MS = 3000;
 /** Handing over 1,000 files at once would hold up the page. */
 const PICTURES_PER_MESSAGE = 50;
@@ -437,6 +438,7 @@ async function notedCollages(): Promise<ReadonlyMap<string, "some" | "all">> {
 }
 
 async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
+  if (wantedId === undefined) await untilClosedTabsAreGone(openIds, WAIT_FOR_LAST_MS);
   const openElsewhere = await openIds();
   // Undo went with the page. Before collages are read, or the browser would leave their files on the disk for longer.
   if (openElsewhere.size === 0) await removeDeleted(0).catch(noteProblem);

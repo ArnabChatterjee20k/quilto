@@ -9,6 +9,7 @@ import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
+import { hasLittleMemory } from "./saving-memory.ts";
 import type { savingMemory } from "./saving-memory.ts";
 import { captionsAsText } from "./captions.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -28,8 +29,8 @@ export interface FinishedPicture extends TakenPicture {
 /** Then the private files of this page are safe from other tabs. */
 export const areFilesHeld = holdPictureFiles();
 
-/** Phones and tablets close a page that takes too much. Once a save here ends for an unknown reason, the next ones take the least. */
-let memory: keyof typeof savingMemory = matchMedia("(pointer: coarse)").matches ? "little" : "usual";
+/** Once a save here ends for an unknown reason, the next ones take the least. */
+let memory: keyof typeof savingMemory = hasLittleMemory() ? "little" : "usual";
 
 /**
  * Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. When that ends for an unknown

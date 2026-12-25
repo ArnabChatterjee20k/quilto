@@ -51,6 +51,13 @@ test("sharper copies leave a worker free, and thumbnails go before them", () => 
   expect(names()).toEqual(["copy 3"].concat("copy 4"));
 });
 
+test("with little memory, two photos at most are decoded at once", () => {
+  const decoder = createPhotoDecoder(undefined, undefined, true);
+  decoder.makeSharperCopies([sharper("1", 1), sharper("2", 2)], () => {});
+  decoder.makeThumbnails([..."abc"].map(thumbnail), () => {});
+  expect(names()).toEqual(["copy 1", "a"]);
+});
+
 test("a new list of copies replaces the waiting ones and doesn't start one twice", () => {
   const decoder = createPhotoDecoder();
   const made: number[] = [];
