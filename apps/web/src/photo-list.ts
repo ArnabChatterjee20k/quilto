@@ -66,16 +66,22 @@ export function indexAt(list: PhotoList, x: number, y: number): number | undefin
   return index < list.count && x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
 }
 
+/** The same for any point. Between photos, it is one beside it. */
+export function nearestTo(list: PhotoList, x: number, y: number): number {
+  const column = Math.max(0, Math.min(list.columns - 1, Math.floor((x - list.left) / (list.cellWidth + list.gap))));
+  return Math.min(list.count - 1, shownBetween(list, y, y)[0] + column);
+}
+
 /** Where the tick of a photo is, inside its own corner. */
 export function tickAt(placement: ArrayLike<number>): { readonly x: number; readonly y: number } {
   return { x: placement[0]! + TICK_INSET, y: placement[1]! + TICK_INSET };
 }
 
-/** On a small photo it ends before the middle, which picks the photo, and goes on outside of the photo instead. */
+/** On a small photo it is at least the circle and ends before the middle, which picks the photo, and goes on outside of the photo instead. */
 export function isOnTick(placement: ArrayLike<number>, x: number, y: number, isSmall: boolean): boolean {
   const usualEnd = TICK_INSET + TICK_SIZE / 2 + TICK_REACH / 2;
   return [x - placement[0]!, y - placement[1]!].every((distance, i) => {
-    const end = isSmall ? Math.min(usualEnd, Math.max(TICK_SIZE, placement[i + 2]! / 2 - 2)) : usualEnd;
+    const end = isSmall ? Math.min(usualEnd, Math.max(TICK_INSET + TICK_SIZE, placement[i + 2]! / 2 - 2)) : usualEnd;
     return distance < end && distance >= end - TICK_REACH;
   });
 }

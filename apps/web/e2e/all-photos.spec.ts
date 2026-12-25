@@ -1596,23 +1596,15 @@ test.describe("small photos on a phone", () => {
     await addPhotos(page, 200);
     await page.getByRole("button", { name: "All photos" }).tap();
     await list(page).evaluate((element) => element.scrollTo(0, 3000));
-    const session = await page.context().newCDPSession(page);
-    const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number][]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-    const pinch = async (from: number, to: number) => {
-      await fingers("touchStart", [195, 400 - from]);
-      await fingers("touchStart", [195, 400 - from], [195, 400 + from]);
-      for (let i = 1; i <= 8; i++) await fingers("touchMove", [195, 400 - from - (to - from) * i / 8], [195, 400 + from + (to - from) * i / 8]);
-      await fingers("touchEnd");
-      await page.waitForTimeout(500);
-    };
+    const { pinch } = await fingersOn(page);
     const button = (name: string) => page.getByRole("button", { name });
-    await pinch(150, 40);
+    await pinch(400, 150, 40);
     await expect(button("Larger photos")).toBeVisible();
-    await pinch(150, 40); // There is nothing smaller.
+    await pinch(400, 150, 40); // There is nothing smaller.
     await expect(button("Larger photos")).toBeVisible();
-    await pinch(40, 150);
+    await pinch(400, 40, 150);
     await expect(button("Smaller photos")).toBeVisible();
-    await pinch(40, 150);
+    await pinch(400, 40, 150);
     await expect(button("Smaller photos")).toBeVisible();
     expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
     await expect(page.locator("#ticked-photos")).toBeHidden();
@@ -1620,6 +1612,81 @@ test.describe("small photos on a phone", () => {
     expect(Math.abs(await scrolled(page) - 3000)).toBeLessThan(150); // The photo between the fingers stayed.
   });
 });
+
+test.describe("two fingers on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("while the page is enlarged, they make it smaller again, and only then change the size of the photos", async ({ page }) => {
+    const { session, pinch } = await fingersOn(page);
+    const scale = () => page.evaluate(() => visualViewport!.scale);
+    await addPhotos(page, 120);
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 3 });
+    await expect.poll(scale).toBe(3);
+    await page.locator("#show-all-photos").evaluate((button: HTMLElement) => button.click());
+    await expect(list(page)).toBeVisible();
+    const size = () => page.locator("#photo-size").getAttribute("title");
+    const shown = () => page.evaluate(() => [visualViewport!.pageLeft, visualViewport!.pageTop]);
+
+    const before = await shown();
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 300, y: 500 }] });
+    for (let i = 1; i <= 10; i++) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 300 - i * 20, y: 500 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(async () => (await shown())[0]).toBeGreaterThan(before[0]! + 20);
+
+    await pinch(500, 150, 90);
+    await expect.poll(scale).toBeLessThan(2.5);
+    expect(await size()).toBe("Smaller photos");
+    for (let i = 0; i < 5 && await scale() > 1.01; i++) await pinch(500, 150, 40);
+    await expect.poll(scale).toBeCloseTo(1, 1);
+    expect(await size()).toBe("Smaller photos"); // Not in the middle of a gesture either.
+    await page.waitForTimeout(500);
+    await pinch(500, 150, 40);
+    expect(await size()).toBe("Larger photos");
+    expect(await scale()).toBeCloseTo(1, 1);
+  });
+
+  test("each time, the photo between them stays in sight", async ({ page }) => {
+    const { pinch } = await fingersOn(page);
+    await addPhotos(page, 180);
+    await page.getByRole("button", { name: "All photos" }).tap();
+    await list(page).evaluate((element) => element.scrollTo(0, 3000));
+    await page.waitForTimeout(300);
+    for (const height of [180, 740]) {
+      await pinch(450, 60, 20);
+      await expect(page.getByRole("button", { name: "Larger photos" })).toBeVisible();
+      const { x, y, height: listHeight } = (await list(page).boundingBox())!;
+      const nameAt = async (atY: number) => {
+        await page.mouse.move(195, atY);
+        return photoNumber((await list(page).evaluate((element: HTMLElement) => element.title)) || "-1");
+      };
+      const wanted = await nameAt(height);
+      await pinch(height, 20, 60);
+      await expect(page.getByRole("button", { name: "Smaller photos" })).toBeVisible();
+      const shown: number[] = [];
+      for (let atY = y + 5; atY < y + listHeight; atY += 30) for (const atX of [x + 60, x + 195, x + 320]) {
+        await page.mouse.move(atX, atY);
+        shown.push(photoNumber((await list(page).evaluate((element: HTMLElement) => element.title)) || "-1"));
+      }
+      expect(shown, `at ${height}`).toContain(wanted);
+    }
+  });
+});
+
+/** Two fingers above each other, from one distance to the middle to another. */
+async function fingersOn(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: number[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((y, id) => ({ x: 195, y, id })) });
+  return {
+    session,
+    async pinch(middle: number, from: number, to: number) {
+      await fingers("touchStart", middle - from);
+      await fingers("touchStart", middle - from, middle + from);
+      for (let i = 1; i <= 8; i++) await fingers("touchMove", middle - from - (to - from) * i / 8, middle + from + (to - from) * i / 8);
+      await fingers("touchEnd");
+      await page.waitForTimeout(500);
+    },
+  };
+}
 
 test.describe("on a phone without a mouse", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });

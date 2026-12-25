@@ -1143,6 +1143,10 @@ button.kept-collage:hover {
   -webkit-touch-callout: none;
 }
 
+#photo-list[data-page-enlarged] {
+  touch-action: auto;
+}
+
 #photo-list:focus-visible {
   outline: none; /* It goes around the current photo. */
 }
