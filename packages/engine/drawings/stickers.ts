@@ -278,19 +278,19 @@ export const drawings = {
   arrow: { name: "Arrow", group: "words", color: "#ee5a63", box: [3, 19, 96.5, 66], parts: solidLine(12, "M9 52 C32 44 58 44 88 50 M66 25 L91 50 L66 75") },
   "curved-arrow": { name: "Curved arrow", group: "words", color: "#5877d4", box: [4, 8, 94.5, 92], parts: solidLine(12, "M10 14 C10 56 40 76 86 70 M65 47 L90 70 L67 90") },
   "loop-arrow": { name: "Arrow with a loop", group: "words", color: "#3e9f91", box: [1.5, 23.5, 119.5, 58], parts: solidLine(9, "M6 58 C28 84 68 74 66 44 C64 24 38 26 42 48 C47 74 84 72 112 30 M90 28 L113 28 L114 52") },
-  bubble: { name: "Speech bubble", group: "words", color: "#5877d4", box: [6, 8, 111, 89], parts: raised(bubble) },
-  thought: { name: "Thought bubble", group: "words", color: "#8cc4ee", box: [12, 9.8, 107.3, 86.3], parts: [...body(thought, 5), ...body(circle(33, 80, 8), 3), ...body(circle(17, 91, 5), 2)] },
+  bubble: { name: "Speech bubble", group: "words", color: "#5877d4", box: [6, 8, 111, 89], room: { area: [13, 13, 94, 56], on: ["color"] }, parts: raised(bubble) },
+  thought: { name: "Thought bubble", group: "words", color: "#8cc4ee", box: [12, 9.8, 107.3, 86.3], room: { area: [32, 26, 66, 38], on: ["color"] }, parts: [...body(thought, 5), ...body(circle(33, 80, 8), 3), ...body(circle(17, 91, 5), 2)] },
   banner: {
-    name: "Ribbon", group: "words", color: "#ee5a63", box: [5, 10, 140, 50],
+    name: "Ribbon", group: "words", color: "#ee5a63", box: [5, 10, 140, 50], room: { area: [27, 19, 96, 22], on: ["color"] },
     parts: [
       fill("dark", `${polygon([[4, 22], [40, 22], [40, 60], [4, 60], [15, 41]], 3)} ${polygon([[146, 22], [110, 22], [110, 60], [146, 60], [135, 41]], 3)}`), fill("color", box(22, 10, 106, 40, 6)), line("light", 3, "M30 17 H120 M30 43 H120"),
     ],
   },
-  burst: { name: "Burst", group: "words", color: "#f6b032", box: [5.3, 3.5, 122.4, 92], parts: raised(polygon(starCorners(65, 47, 14, 45, 34, 1.4), 4)) },
-  circled: { name: "Drawn circle", group: "words", color: "#ee5a63", box: [2.7, 4.6, 116.5, 79.5], parts: solidLine(6.5, "M80 11 C36 0 6 20 6 42 C6 68 40 80 72 76 C104 72 118 52 112 32 C104 10 64 8 34 20") },
+  burst: { name: "Burst", group: "words", color: "#f6b032", box: [5.3, 3.5, 122.4, 92], room: { area: [28, 26, 74, 42], on: ["color"] }, parts: raised(polygon(starCorners(65, 47, 14, 45, 34, 1.4), 4)) },
+  circled: { name: "Drawn circle", group: "words", color: "#ee5a63", box: [2.7, 4.6, 116.5, 79.5], room: { area: [26, 28, 68, 32], on: [] }, parts: solidLine(6.5, "M80 11 C36 0 6 20 6 42 C6 68 40 80 72 76 C104 72 118 52 112 32 C104 10 64 8 34 20") },
   tag: {
-    name: "Label", group: "words", color: "#3e9f91", box: [5.1, 6, 106.9, 62],
+    name: "Label", group: "words", color: "#3e9f91", box: [5.1, 6, 106.9, 62], room: { area: [38, 18, 66, 42], on: ["color"] },
     parts: [...body(tag, 5), fill("light", circle(26, 40, 6.5)), line("dark", 4, "M26 40 C12 38 2 24 10 8")],
   },
-  tape: { name: "Tape", group: "words", color: "#de78a8", box: [6, 6, 107.6, 30], parts: [fill("color", tape), ...[0, 1, 2, 3, 4, 5].map((i) => fill("light", both(tape, strip([1 + i * 20, 44], [25 + i * 20, -2], 6))))] },
+  tape: { name: "Tape", group: "words", color: "#de78a8", box: [6, 6, 107.6, 30], room: { area: [14, 9, 92, 24], on: ["color", "light"] }, parts: [fill("color", tape), ...[0, 1, 2, 3, 4, 5].map((i) => fill("light", both(tape, strip([1 + i * 20, 44], [25 + i * 20, -2], 6))))] },
 } as const satisfies Record<string, StickerDrawing>;

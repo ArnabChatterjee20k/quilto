@@ -4,7 +4,7 @@ import { colorOf } from "./background-choices.ts";
 import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
-import { drawStickers, stickerFrame } from "./sticker-drawing.ts";
+import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
@@ -36,6 +36,8 @@ const PLACEHOLDER = "Your text";
 // The same ones, so that nothing is drawn again for them.
 const [noTexts, noStickers]: [readonly CollageText[], readonly CollageSticker[]] = [[], []];
 const TITLE_PLACEHOLDER = "Your title";
+/** On a picked sticker with room for words. */
+const wordsPlaceholder = { words: "Your words", font: "montserrat" } as const;
 
 const startingText: Omit<CollageText, "id"> = {
   words: "", x: 0.5, y: 0.5, width: 0.5, size: 0.09, angle: 0, font: "montserrat", color: [0.106, 0.106, 0.11, 1], align: "center",
@@ -102,9 +104,9 @@ export interface TextPicking extends PhotoCommands {
   drawAgain(): void;
 }
 
-/** `startTyping` opens the field for the picked text's words, and `showStickers` what can be changed about a sticker. */
+/** `startTyping` opens the field for the picked text's words, `showStickers` what can be changed about a sticker, and `startWriting` the field for the words on one. */
 export function createTextPicking(
-  canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: () => void, showStickers: () => void, announce: (text: string) => void, requestFrame: () => void,
+  canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: () => void, showStickers: () => void, startWriting: () => void, announce: (text: string) => void, requestFrame: () => void,
   /** Texts look different now, although nothing about them changed. */
   onFontsArrived: () => void,
 ): TextPicking {
@@ -131,10 +133,11 @@ export function createTextPicking(
   /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
   let typesOnClick = false;
   let drawnFor: readonly unknown[] = [];
-  let fontsFor: readonly [texts: readonly CollageText[], draft: CollageText | undefined] = [[], undefined];
+  let fontsFor: readonly unknown[] = [];
 
   const pickedText = () => (draft ? wordless(draft) : textsOf(editing.choices).find(({ id }) => id === pickedId));
   const pickedSticker = () => (draft ? undefined : editing.choices.stickers.find(({ id }) => id === pickedId));
+  const hasRoom = (sticker: CollageSticker | undefined) => sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
   const picked = (): Thing | undefined => pickedText() ?? pickedSticker();
   const seen = (text: CollageText): CollageText => (text.id === draft?.id ? seenDraft(text) : text);
 
@@ -187,7 +190,7 @@ export function createTextPicking(
     const thing = picked();
     if (thing) {
       photos.unpick();
-      announce(isSticker(thing) ? `Sticker: ${stickerDrawings[thing.drawing].name}` : `Text: ${thing.words}`);
+      announce(isSticker(thing) ? `Sticker: ${stickerDrawings[thing.drawing].name}${thing.words ? `, “${thing.words.text}”` : ""}` : `Text: ${thing.words}`);
     } else canvas.style.cursor = "";
     requestFrame();
   }
@@ -433,11 +436,12 @@ export function createTextPicking(
     event.preventDefault();
   }, { capture: true });
   canvas.addEventListener("pointerdown", () => {
-    wasTyping = document.activeElement?.id === "text-words";
+    wasTyping = ["text-words", "sticker-words"].includes(document.activeElement?.id ?? "");
     typesOnClick = false;
   }, { capture: true });
   canvas.addEventListener("click", () => {
     if (typesOnClick && pickedText()) startTyping();
+    else if (typesOnClick && hasRoom(pickedSticker())) startWriting();
     typesOnClick = false;
   });
   canvas.addEventListener("pointermove", (event) => {
@@ -462,14 +466,23 @@ export function createTextPicking(
   });
 
   function edit(): void {
-    if (pickedSticker()) showStickers();
+    if (hasRoom(pickedSticker())) startWriting();
+    else if (pickedSticker()) showStickers();
     else startTyping();
   }
 
+  /** The picked sticker, while one can see that it has room for words. */
+  function withoutWordsYet(): CollageSticker | undefined {
+    const sticker = photos.isCropping ? undefined : pickedSticker();
+    return hasRoom(sticker) && !sticker!.words ? sticker : undefined;
+  }
+
   function loadFonts(retries = false): void {
-    const texts = textsOf(editing.choices);
-    fontsFor = [texts, draft];
-    const all = draft ? [...texts, seen(draft)] : texts;
+    const { stickers } = editing.choices;
+    const texts = [...textsOf(editing.choices), ...wordsOnStickers(stickers)];
+    const writable = withoutWordsYet();
+    fontsFor = [textsOf(editing.choices), stickers, draft, writable];
+    const all = [...texts, ...(draft ? [seen(draft)] : []), ...(writable ? [wordsPlaceholder] : [])];
     if (all.length === 0) return;
     const wasMissing = texts.length > 0 && !hasTextFonts(texts);
     void loadTextFonts(all, retries).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
@@ -502,9 +515,10 @@ export function createTextPicking(
       return;
     }
     // Only after a change, and not for every step of a drag.
-    if ((fontsFor[0] !== texts || fontsFor[1] !== draft) && !drag && heldKey === undefined) loadFonts();
+    const writable = withoutWordsYet();
+    if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
     const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
-    const needed = [texts, stickers, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
+    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
     if (drawing.width !== width) drawing.width = width;
@@ -513,6 +527,11 @@ export function createTextPicking(
     context.clearRect(0, 0, width, height);
     const inPixels = { scale: view.scale * devicePixelRatio, offsetX: view.offsetX * devicePixelRatio, offsetY: view.offsetY * devicePixelRatio };
     drawStickers(context, stickers, shown.canvas, inPixels);
+    if (writable) {
+      context.globalAlpha = 0.6;
+      drawStickerWords(context, writable, { text: wordsPlaceholder.words, font: wordsPlaceholder.font }, shown.canvas, inPixels);
+      context.globalAlpha = 1;
+    }
     drawTexts(context, texts, shown.canvas, inPixels);
     if (!draft) return;
     context.globalAlpha = 0.6;
@@ -617,7 +636,7 @@ export function createTextPicking(
       ring.toggleAttribute("data-title", thing !== undefined && !isSticker(thing) && thing.titleAt !== undefined);
       ring.toggleAttribute("data-sticker", isStickerPicked);
       toolbar.ariaLabel = isStickerPicked ? "Selected sticker" : "Selected text";
-      editButton.textContent = isStickerPicked ? "Edit sticker" : "Edit text";
+      editButton.textContent = !isStickerPicked ? "Edit text" : !hasRoom(thing) ? "Edit sticker" : thing.words ? "Edit words" : "Write on it";
       toolbar.hidden = thing === undefined || drag !== undefined || draft !== undefined;
       if (!thing) return;
       const box = boxOf(thing);

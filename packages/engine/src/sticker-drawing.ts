@@ -22,6 +22,8 @@ export interface StickerDrawing {
   readonly color: string;
   /** What it fills, in the units of its paths. */
   readonly box: readonly [x: number, y: number, width: number, height: number];
+  /** Where words can stand, and the tones behind them there. None are the photos, seen through the drawing. */
+  readonly room?: { readonly area: StickerDrawing["box"]; readonly on: readonly StickerTone[] };
   /** The first one is at the bottom. */
   readonly parts: readonly StickerPart[];
 }

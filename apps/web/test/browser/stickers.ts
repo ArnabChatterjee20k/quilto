@@ -1,6 +1,7 @@
-import { stickerDrawings } from "@quilto/engine";
+import { stickerDrawings, textFonts } from "@quilto/engine";
 import type { CollageSticker, StickerDrawingId } from "@quilto/engine";
-import { drawStickers } from "../../src/sticker-drawing.ts";
+import { drawStickers, drawStickerWords } from "../../src/sticker-drawing.ts";
+import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 const ids = Object.keys(stickerDrawings) as StickerDrawingId[];
@@ -50,7 +51,8 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     }
   },
   "stickers: a saved picture in bands has them as in one piece, and larger ones are as sharp": async () => {
-    const stickers = ids.map((drawing, i): CollageSticker => ({ ...plain, id: drawing, drawing, x: ((i * 7) % 10) / 9, y: i / ids.length, size: 0.05 + (i % 5) * 0.05, angle: i * 31 - 180, ...(i % 2 && { hasEdge: true }), ...(i % 3 === 0 && { isMirrored: true }) }));
+    await loadTextFonts([{ words: "Hip hip hooray!", font: "montserrat" }]);
+    const stickers = ids.map((drawing, i): CollageSticker => ({ ...plain, id: drawing, drawing, x: ((i * 7) % 10) / 9, y: i / ids.length, size: 0.05 + (i % 5) * 0.05, angle: i * 31 - 180, words: { text: "Hip hip hooray!", font: "montserrat" }, ...(i % 2 && { hasEdge: true }), ...(i % 3 === 0 && { isMirrored: true }) }));
     const [whole, upper, lower] = [drawn(stickers, 2), drawn(stickers, 2, { top: 0, rows: 700 }), drawn(stickers, 2, { top: 700, rows: 900 })];
     /** As it can be seen: a clear pixel can have any color. */
     const seen = (data: Uint8ClampedArray, i: number) => (i % 4 === 3 ? data[i]! : (data[i]! * data[i | 3]!) / 255);
@@ -67,5 +69,34 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
     drawStickers(context, [plain], CANVAS, { scale: 20, offsetX: -(600 + 300 - 5) * 20, offsetY: -330 * 20 });
     const partly = Array.from({ length: 400 }, (_, i) => context.getImageData(0, 0, 400, 1).data[i * 4 + 3]!).filter((alpha) => alpha > 5 && alpha < 250).length;
     expect(partly <= 3, `its edge is ${partly} pixels wide`);
+  },
+  "stickers: words fit into the room of every drawing in every font, and are not mirrored": async () => {
+    const texts = ["Mia", "Hip hip hooray!", "gÅjy Ở ﬁ", "Donaudampfschifffahrt", "Our summer by the sea with all of the cousins and the two dogs, 2026", "WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW"];
+    await loadTextFonts(textFonts.flatMap((font) => texts.map((words) => ({ words, font }))));
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const problems: string[] = [];
+    const context = new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!;
+    for (const drawing of ids) {
+      const { room, box: [x, y, width, height] } = stickerDrawings[drawing];
+      if (!room) continue;
+      const scale = (plain.size * CANVAS.width) / Math.max(width, height);
+      const [left, top] = [(room.area[0] - x - width / 2) * scale, (room.area[1] - y - height / 2) * scale];
+      const [right, bottom] = [left + room.area[2] * scale, top + room.area[3] * scale];
+      for (const font of textFonts) for (const text of texts) {
+        const boxes = [false, true].map((isMirrored) => {
+          context.clearRect(0, 0, CANVAS.width, CANVAS.height);
+          drawStickerWords(context, { ...plain, drawing, ...(isMirrored && { isMirrored }) }, { text, font }, CANVAS, view);
+          return inkOf(context.getImageData(0, 0, CANVAS.width, CANVAS.height).data);
+        }) as [ReturnType<typeof inkOf>, ReturnType<typeof inkOf>];
+        const [ink, mirrored] = boxes;
+        const out = Math.max(left - ink.left, ink.right - right, top - ink.top, ink.bottom - bottom);
+        // Some letters reach a little out of their line, and the lines around letters are outside of them.
+        if (out > 0.03 * plain.size * CANVAS.width) problems.push(`${drawing} ${font} "${text}": ${Math.round(out)} pixels out`);
+        // On the other side the same letters, not turned over: their box is moved and not mirrored.
+        const moved = -(left + right);
+        if (Math.abs(ink.left + moved - mirrored.left) > 2 || Math.abs(ink.right + moved - mirrored.right) > 2) problems.push(`${drawing} ${font} "${text}": moved from ${ink.left} to ${mirrored.left}`);
+      }
+    }
+    expect(problems.length === 0, problems.slice(0, 12).join("; "));
   },
 };

@@ -2,7 +2,7 @@ import type { CollageSticker, CollageText } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { captionsAsText, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos } from "./captions.ts";
-import { drawStickers } from "./sticker-drawing.ts";
+import { drawStickers, wordsOnStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";
 
@@ -18,7 +18,7 @@ export async function collagePicture(photos: CaptionsOfPhotos, stickers: readonl
   // Both are asked for now, because the collage can change while the fonts load.
   const [image] = await Promise.all([
     drawPhotos(Math.max(1, Math.round(canvas.width * scale)), Math.max(1, Math.round(canvas.height * scale))),
-    loadTextFonts([...texts, ...captionsAsText(photos)]).catch(() => {}), // Then another font stands in, as on the screen.
+    loadTextFonts([...texts, ...captionsAsText(photos), ...wordsOnStickers(stickers)]).catch(() => {}), // Then another font stands in, as on the screen.
   ]);
   if (!image) return undefined;
   const element = document.createElement("canvas");

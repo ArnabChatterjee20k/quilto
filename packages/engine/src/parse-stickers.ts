@@ -1,7 +1,8 @@
 import { usualAngle } from "./arrangement.ts";
-import { color, fields, id, InvalidValue, number } from "./checked-values.ts";
-import { isStickerDrawing, stickerLimits as limits } from "./sticker.ts";
-import type { CollageSticker } from "./sticker.ts";
+import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
+import { isStickerDrawing, stickerLimits as limits, usableStickerWords } from "./sticker.ts";
+import type { CollageSticker, StickerWords } from "./sticker.ts";
+import { captionLimits, textFonts } from "./text.ts";
 
 export interface ParsedStickers {
   readonly stickers: readonly CollageSticker[];
@@ -47,6 +48,7 @@ function sticker(value: unknown, name: string): CollageSticker {
   if (!isStickerDrawing(drawing)) throw new InvalidValue(`${name}.drawing is not one that there is.`);
   const [red, green, blue, alpha] = color(from.color, `${name}.color`);
   if (alpha !== 1) throw new InvalidValue(`${name}.color must be opaque.`);
+  const words = from.words === undefined ? undefined : usableStickerWords(drawing, wordsOf(from.words, `${name}.words`));
   return {
     id: id(from.id, `${name}.id`, limits.idLength),
     drawing,
@@ -57,5 +59,12 @@ function sticker(value: unknown, name: string): CollageSticker {
     color: [red, green, blue, 1],
     ...(from.isMirrored === true && { isMirrored: true }),
     ...(from.hasEdge === true && { hasEdge: true }),
+    ...(words && { words }),
   };
+}
+
+function wordsOf(value: unknown, name: string): StickerWords {
+  const { text, font } = fields(value, name);
+  if (typeof text !== "string" || text.length > captionLimits.length) throw new InvalidValue(`${name}.text must be text of at most ${captionLimits.length} characters.`);
+  return { text, font: oneOf(font, `${name}.font`, textFonts) };
 }

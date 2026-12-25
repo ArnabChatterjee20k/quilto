@@ -4,7 +4,8 @@ import { isSame } from "./edit-history.ts";
 import { oklabFromSrgb, srgbFromOklab } from "./oklab.ts";
 import { stickerDrawings } from "./sticker-drawing.ts";
 import type { StickerDrawingId, StickerTone } from "./sticker-drawing.ts";
-import { textLimits } from "./text.ts";
+import { textLimits, usableCaption } from "./text.ts";
+import type { TextFont } from "./text.ts";
 
 /** A drawing on top of the photos and below the texts. */
 export interface CollageSticker {
@@ -24,6 +25,14 @@ export interface CollageSticker {
   readonly isMirrored?: true;
   /** With a white edge, as if it were cut out of paper. It keeps the drawing readable on a busy photo. */
   readonly hasEdge?: true;
+  /** One line of words that stand on it, for a drawing with room for them. Never mirrored. */
+  readonly words?: StickerWords;
+}
+
+export interface StickerWords {
+  /** Never empty, and as long as a caption at most. */
+  readonly text: string;
+  readonly font: TextFont;
 }
 
 export const stickerLimits = {
@@ -64,10 +73,25 @@ export function changeSticker(stickers: readonly CollageSticker[], stickerId: st
   return isSame(sticker, changed) ? stickers : stickers.with(index, changed);
 }
 
+/** Puts a sticker over or under all others. Gives the same list when it is there already. */
+export function moveSticker(stickers: readonly CollageSticker[], stickerId: string, to: "front" | "back"): readonly CollageSticker[] {
+  const sticker = stickers.find(({ id }) => id === stickerId);
+  if (!sticker || stickers.at(to === "front" ? -1 : 0) === sticker) return stickers;
+  const others = stickers.filter((other) => other !== sticker);
+  return to === "front" ? [...others, sticker] : [sticker, ...others];
+}
+
+/** Undefined when nothing can be read, or when the drawing has no room for words. */
+export function usableStickerWords(drawing: StickerDrawingId, words: StickerWords | undefined): StickerWords | undefined {
+  const text = stickerDrawings[drawing].room && words ? usableCaption(words.text) : "";
+  return text ? { text, font: words!.font } : undefined;
+}
+
 /** `before` has what to keep where a number isn't one. */
 function withinLimits(sticker: CollageSticker, before: Pick<CollageSticker, "x" | "y" | "size" | "angle">): CollageSticker {
   const number = (key: "x" | "y" | "size", min: number, max: number) => clamp(Number.isNaN(sticker[key]) ? before[key] : sticker[key], min, max);
   const [red, green, blue] = sticker.color.map((part) => clamp(part || 0, 0, 1)) as [number, number, number, number];
+  const words = usableStickerWords(sticker.drawing, sticker.words);
   return {
     id: sticker.id,
     drawing: sticker.drawing,
@@ -78,6 +102,7 @@ function withinLimits(sticker: CollageSticker, before: Pick<CollageSticker, "x" 
     color: [red, green, blue, 1],
     ...(sticker.isMirrored && { isMirrored: true }),
     ...(sticker.hasEdge && { hasEdge: true }),
+    ...(words && { words }),
   };
 }
 

@@ -1,12 +1,13 @@
 import "@ui-sdk/web/segmented-control";
-import { stickerDrawings, stickerGroups, stickerLimits, stickerTones } from "@quilto/engine";
-import type { CollageSticker, Color, PhotoColor, StickerDrawingId } from "@quilto/engine";
+import { captionLimits, moveSticker, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
+import type { CollageSticker, Color, PhotoColor, StickerDrawingId, TextFont } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { EDGE } from "./sticker-drawing.ts";
+import { isTyping, loadShownFonts, showFontsIn } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
@@ -20,16 +21,20 @@ export interface StickerPanel {
   show(): void;
   /** Goes to what can be changed about the picked sticker. */
   goToControls(): void;
+  /** Goes to the field for the words on the picked sticker, which has room for them. Phones only open their keyboard during a tap, so call it right then. */
+  startTyping(): void;
 }
 
 /** The stickers section: drawings to add, and what the picked one looks like. */
-export function createStickerPanel(editing: Editing, picking: TextPicking, joinDrags: JoinDrags, photoColors: () => readonly PhotoColor[], showPanel: (name: string) => void): StickerPanel {
+export function createStickerPanel(editing: Editing, picking: TextPicking, joinDrags: JoinDrags, photoColors: () => readonly PhotoColor[], stopTyping: () => void, showPanel: (name: string) => void): StickerPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("sticker-section") as HTMLDetailsElement;
   const group = element<HTMLElementTagNameMap["ui-segmented-control"]>("sticker-group");
   const [drawings, controls, list, isFull] = ["sticker-drawings", "sticker-controls", "sticker-list", "stickers-full"].map((id) => element(id)) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
   const [size, angle] = [slider("sticker-size"), slider("sticker-angle")];
-  const mirror = element<HTMLButtonElement>("mirror-sticker");
+  const [mirror, toFront, toBack] = ["mirror-sticker", "sticker-to-front", "sticker-to-back"].map((id) => element<HTMLButtonElement>(id)) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  const field = element<HTMLInputElement>("sticker-words");
+  const font = element<HTMLElementTagNameMap["ui-segmented-control"]>("sticker-font");
   const edge = element<HTMLElementTagNameMap["ui-checkbox"]>("sticker-edge");
   const swatches = createColorSwatches(element("sticker-colors"), plainColors, photoColors, editing, () => "Sticker color", (hex) => picking.changeSticker("Sticker color", { color: colorOf(hex) }));
   let shownSticker: CollageSticker | undefined;
@@ -50,8 +55,60 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   size.addEventListener("valuechange", ({ detail }) => picking.changeSticker("Resize sticker", { size: Number(detail.value) / 100 }));
   joinDrags(angle, "Turn sticker");
   angle.addEventListener("valuechange", ({ detail }) => picking.changeSticker("Turn sticker", { angle: Number(detail.value) }));
-  mirror.addEventListener("click", () => picking.changeSticker("Mirror sticker", { isMirrored: picking.pickedSticker!.isMirrored ? undefined : true }));
+  mirror.addEventListener("click", () => picking.changeSticker("Mirror sticker", { isMirrored: picking.pickedSticker?.isMirrored ? undefined : true }));
   edge.addEventListener("checkedchange", ({ detail }) => picking.changeSticker("White edge", { hasEdge: detail.value === true || undefined }));
+
+  for (const [button, to] of [[toFront, "front"], [toBack, "back"]] as const)
+    button.addEventListener("click", () => {
+      const id = picking.pickedSticker?.id;
+      if (id !== undefined) editing.change(`Sticker to the ${to}`, { stickers: moveSticker(editing.choices.stickers, id, to) });
+    });
+
+  field.maxLength = captionLimits.length;
+  field.addEventListener("input", () => {
+    const sticker = picking.pickedSticker;
+    if (!sticker || usableCaption(field.value) === (sticker.words?.text ?? "")) return;
+    let label = editing.history.gesture?.label;
+    if (!label || !isTyping(label)) {
+      label = sticker.words ? "Edit words" : "Add words";
+      editing.startDrag(label);
+    }
+    picking.changeSticker(label, { words: { text: field.value, font: fontOf(sticker) } });
+  });
+  field.addEventListener("focus", () => picking.loadFonts());
+  field.addEventListener("blur", () => {
+    stopTyping();
+    showWords(); // Without the spaces at the ends.
+  });
+  field.addEventListener("keydown", (event) => {
+    if (!["Enter", "Escape"].includes(event.key) || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) element("collage").focus({ preventScroll: true });
+  });
+  element("stop-writing").addEventListener("click", () => field.blur());
+  showFontsIn(font);
+  font.addEventListener("valuechange", ({ detail }) => {
+    const words = picking.pickedSticker?.words;
+    if (words) picking.changeSticker("Font", { words: { ...words, font: detail.value as TextFont } });
+  });
+
+  /** New words look like the last ones. */
+  const fontOf = ({ words }: CollageSticker): TextFont =>
+    (words ?? editing.choices.stickers.findLast((sticker) => sticker.words)?.words ?? editing.choices.texts.at(-1))?.font ?? "montserrat";
+
+  function showWords(): void {
+    const sticker = picking.pickedSticker;
+    const hasRoom = sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
+    element("sticker-writing").hidden = !hasRoom;
+    if (!hasRoom) return;
+    const text = sticker.words?.text ?? "";
+    // While someone types, a space at the end stays.
+    if (document.activeElement === field ? usableCaption(field.value) !== text : field.value !== text) field.value = text;
+    if (font.hidden && sticker.words) loadShownFonts(true);
+    font.hidden = !sticker.words;
+    const shownFont = fontOf(sticker);
+    if (font.value !== shownFont) font.value = shownFont;
+  }
 
   function showGroup(name: (typeof stickerGroups)[number]): void {
     const ids = (Object.keys(stickerDrawings) as StickerDrawingId[]).filter((id) => stickerDrawings[id].group === name);
@@ -83,6 +140,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     const sticker = picking.pickedSticker;
     const hasNewColors = sticker !== undefined && section.open && swatches.isOutdated;
     if (sticker === shownSticker && stickers === shownStickers && !hasNewColors) return;
+    if (sticker?.id !== shownSticker?.id && document.activeElement === field) stopTyping();
     if (sticker && sticker.id !== shownSticker?.id) {
       if (document.body.dataset.panel === "text") showPanel("stickers"); // Each has its own on a narrow screen.
       section.open = true;
@@ -93,19 +151,31 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     showWhetherFull();
     controls.hidden = sticker === undefined;
     list.hidden = sticker !== undefined || stickers.length === 0;
-    if (!list.hidden && !wasListed) list.lastElementChild!.replaceChildren(...stickers.map(({ id, drawing, color, hasEdge }) => stickerButton(drawing, color, hasEdge === true, stickerDrawings[drawing].name, () => picking.pick(id))));
+    if (!list.hidden && !wasListed) list.lastElementChild!.replaceChildren(...stickers.map(({ id, drawing, color, hasEdge, words }) => stickerButton(drawing, color, hasEdge === true, `${stickerDrawings[drawing].name}${words ? `: ${words.text}` : ""}`, () => picking.pick(id))));
     if (!sticker) return;
+    showWords();
     swatches.show(hexOf(sticker.color));
     showWithin(size, Math.round(sticker.size * 200) / 2, Math.max(60, Math.ceil(sticker.size * 100)));
     const degrees = Math.round(sticker.angle);
     // Both ends are the same angle, so the slider stays at the one that it was dragged to.
     showWithin(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 180);
+    toFront.disabled = stickers.at(-1) === sticker;
+    toBack.disabled = stickers[0] === sticker;
+    toFront.parentElement!.hidden = stickers.length < 2;
     mirror.ariaPressed = `${sticker.isMirrored === true}`;
     if (edge.checked !== (sticker.hasEdge === true)) edge.checked = sticker.hasEdge === true;
   }
 
   return {
     show,
+    startTyping() {
+      showPanel("stickers");
+      section.open = true;
+      show();
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
+      field.scrollIntoView({ block: "nearest" });
+    },
     goToControls() {
       showPanel("stickers");
       section.open = true;
