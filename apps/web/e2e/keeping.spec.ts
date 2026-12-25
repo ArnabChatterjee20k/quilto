@@ -1526,7 +1526,7 @@ test("New waits for a folder that is still being read", async ({ page }) => {
     const bytes = Uint8Array.from(atob(base64!), (letter) => letter.charCodeAt(0));
     const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([bytes], "slow.jpg", { type: "image/jpeg" })) }) };
     const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow, getAsFile: () => null }] } });
     (window as unknown as { dropSlowly(): void }).dropSlowly = () => document.body.dispatchEvent(drop);
   }, [file!.buffer.toString("base64")]);
   await choose(page, await photos(page, 1, "first"));
@@ -1590,7 +1590,7 @@ test("New pressed once more while it waits goes on when everything is kept", asy
     let finishReading = () => {};
     const slow = { name: "slow", isDirectory: true, createReader: () => ({ readEntries: (resolve: (entries: []) => void) => (finishReading = () => resolve([])) }) };
     const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow, getAsFile: () => null }] } });
     document.body.dispatchEvent(drop);
     const pressNew = () => document.querySelector<HTMLElement>("#new-collage")!.click();
     pressNew();
