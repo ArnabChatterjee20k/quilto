@@ -21,7 +21,7 @@ const choices: CollageChoices = {
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { brightness: 0, contrast: 0, saturation: -100, warmth: 0, fade: 0 } },
-  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } },
+  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
@@ -225,6 +225,15 @@ describe("readCollage", () => {
     expect(read(stored).choices.arrangement).not.toHaveProperty("outline");
   });
 
+  it("leaves captions from before their look could be chosen as they were, and lets go of a place or font that another version has", () => {
+    const { captionLook: _, ...older } = choices;
+    expect(read({ ...stored, choices: older })).toMatchObject({ isRepaired: false, choices: { captionLook: null } });
+    expect(read({ ...stored, choices: { ...choices, captionLook: null } })).toMatchObject({ isRepaired: false, choices: { captionLook: null } });
+    expect(read({ ...stored, choices: { ...older, captions: {} } }).choices.captionLook).toEqual(startingChoices.captionLook);
+    expect(read({ ...stored, choices: { ...choices, captionLook: { place: "beside", font: "caveat" } } }).choices.captionLook).toEqual({ font: "caveat" });
+    expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
+  });
+
   it("replaces only what is broken", () => {
     const broken: { [Name in keyof CollageChoices]: unknown[] } = {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
@@ -249,6 +258,7 @@ describe("readCollage", () => {
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],
       captions: [null, 4, [], "Grandma"],
+      captionLook: [4, [], "under"],
       texts: [null, "Hi", {}, { length: 1 }],
       stickers: [null, "heart", {}, { length: 1 }],
       presetId: [3, {}],

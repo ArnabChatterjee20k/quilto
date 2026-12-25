@@ -50,11 +50,11 @@ export function captionPlace(
   return onPhoto(captioned, outline, 0);
 }
 
-/** All on the photo, in even steps from the lowest up to the one that is as far from the upper edge. */
+/** All on the photo, in even steps from the lowest up to the one that is as far from the upper edge. `size` is the font size, unless the usual one will do. */
 export function captionPlacesOnPhoto(
-  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize,
+  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number,
 ): readonly CaptionPlace[] {
-  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas);
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size);
   if (!captioned) return [];
   const wayUp = wayUpOn(captioned, outline);
   const count = Math.ceil(wayUp / (captioned.usualSize * BOX_HEIGHT * STEP));
@@ -63,19 +63,19 @@ export function captionPlacesOnPhoto(
 
 /** One on the photo, `up` as a part of the way from the lowest to the highest of `captionPlacesOnPhoto`. */
 export function captionPlaceOnPhoto(
-  up: number, tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize,
+  up: number, tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number,
 ): CaptionPlace | undefined {
-  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas);
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size);
   return captioned && onPhoto(captioned, outline, wayUpOn(captioned, outline) * up);
 }
 
 type CaptionedPhoto = NonNullable<ReturnType<typeof captionedPhoto>>;
 
-function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize) {
+function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number) {
   const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
   if (!(tileWidth > 0 && tileHeight > 0 && Number.isFinite(tileX + tileY + tileWidth + tileHeight))) return undefined;
   const area = photoArea(tileWidth, tileHeight, tileCornerRadius || 0, frame, outline);
-  const usualSize = Math.min(Math.min(area.width, area.height) * PART_OF_PHOTO, Math.sqrt(canvas.width * canvas.height) * PART_OF_CANVAS);
+  const usualSize = size ?? Math.min(Math.min(area.width, area.height) * PART_OF_PHOTO, Math.sqrt(canvas.width * canvas.height) * PART_OF_CANVAS);
   /** From the middle of the tile. */
   const placed = (x: number, y: number, width: number, size: number, isOnPaper: boolean): CaptionPlace => {
     const fromMiddle = turned(x, y, angle || 0);

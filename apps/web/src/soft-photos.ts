@@ -1,4 +1,4 @@
-import { cornerRadiusOf, coverCrop, outlineOf, photoArea, photoIndexAt, visiblePhotoStyle } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, outlineOf, photoArea, photoIndexAt, stripUnder, visiblePhotoStyle } from "@quilto/engine";
 import type { Picture, PictureSize } from "./picture.ts";
 
 /** With fewer pixels than this for each inch of paper, a photo looks soft in the hand. */
@@ -13,7 +13,7 @@ export function softPhotos({ collage, photos, placements, crops }: Pick<Picture,
   const [cornerRadius, outline, { frame }] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle)];
   const soft: number[] = [];
   photos.forEach((photo, i) => {
-    const { width, height } = photoArea(placements[i * 4 + 2]!, placements[i * 4 + 3]!, cornerRadius, frame, outline);
+    const { width, height } = photoArea(placements[i * 4 + 2]!, placements[i * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, i));
     const [, , pixelsAcross] = coverCrop(photo.width, photo.height, width, height, crops[i], outline);
     if ((pixelsAcross / (width * scale)) * dpi < SOFT_DPI) soft.push(i);
   });
