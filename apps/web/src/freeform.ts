@@ -2,6 +2,7 @@ import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
 import { canvasOf, collageFrom, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
 import type { Editing } from "./editing.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { loadedFileCount } from "./text-fonts.ts";
@@ -18,8 +19,6 @@ const KEY_STEP = 0.01;
 const FILLS = 0.78;
 /** With more photos, arranging them anew takes longer than the page may be busy at once. */
 const MOST_ANEW = 200;
-/** How many sizes back it is known what an arrangement was made from. */
-const MOST_REMEMBERED = 8;
 
 /** The collage as it is now. */
 export interface ArrangedCollage {
@@ -53,7 +52,8 @@ export interface Freeform {
   withPlacesFrom(before: CollageChoices, after: CollageChoices): CollageChoices;
   /**
    * What was placed by hand, for a collage that gets another size. If that would leave wide empty bands, it is arranged anew, with what
-   * was done by hand done again. Until something else is changed, every size goes by the first one, so coming back gives exactly what was there.
+   * was done by hand done again. Until something else is changed, every size goes by the first one, so coming back gives exactly what was there,
+   * also in a later visit.
    */
   arrangementIn(before: CollageChoices, after: CollageChoices): Arrangement | null;
   /** What this one was made from in another size, or itself. */
@@ -123,16 +123,11 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     return photos.some(({ id }) => known.has(id)) ? matchPhotos(arrangement, photos) : null;
   }
 
-  /** By what was arranged anew for another size, what it was made from. */
-  const firsts = new WeakMap<Arrangement, Arrangement>();
-  /** The last ones of these, the newest first. After a change by hand, an arrangement is found by what is still the same. */
-  let lastAnew: readonly Arrangement[] = [];
-  function noteAnew(anew: Arrangement, first: Arrangement): Arrangement {
-    firsts.set(anew, first);
-    lastAnew = [anew, ...lastAnew].slice(0, MOST_REMEMBERED);
-    return anew;
+  const made = (anew: Arrangement, first: Arrangement): Arrangement => ({ ...anew, madeFrom: { first: withFirsts(first, MOST_FIRSTS - 1), tiles: anew.tiles } });
+  function firstOf(arrangement: Arrangement | null): Arrangement | null {
+    const madeFrom = arrangement?.madeFrom;
+    return madeFrom && isSame(arrangement.tiles, madeFrom.tiles) ? madeFrom.first : arrangement;
   }
-  const firstOf = (arrangement: Arrangement | null) => (arrangement && firsts.get(arrangement)) ?? arrangement;
 
   const arrangementNow = () => handMade() ?? fromLayout();
 
@@ -178,17 +173,18 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
         return Math.min(shapes, 1 / shapes) >= FILLS;
       };
       if (first.tiles.length > MOST_ANEW || fills(first)) return first;
-      // Back in the shape that this was made from, only what was changed since then is another.
-      if (first === before.arrangement) for (const anew of lastAnew) {
-        const source = firsts.get(anew)!;
-        if (anew.width !== width || anew.height !== height || !fills(source)) continue;
-        const back = arrangedAnew(first, anew, source, true);
-        if (back) return noteAnew(back, first);
-      }
       const photos = now.photosOf(after);
+      const { madeFrom } = first;
+      // Back in the shape that this was made from, only what was changed since then is another.
+      if (madeFrom && fills(madeFrom.first)) {
+        const [still, then] = [first.tiles, madeFrom.tiles].map((tiles) => new Set(tiles.map(({ photoId }) => photoId))) as [Set<string>, Set<string>];
+        const asMade = [...madeFrom.tiles.filter(({ photoId }) => still.has(photoId)), ...first.tiles.filter(({ photoId }) => !then.has(photoId))];
+        const back = arrangedAnew(first, { ...first, tiles: asMade }, matchPhotos(madeFrom.first, photos), true);
+        if (back) return made(back, first);
+      }
       const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, arrangement: null }, photos);
       const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));
-      return anew ? noteAnew(anew, first) : first;
+      return anew ? made(anew, first) : first;
     },
     firstOf,
     get kept() {

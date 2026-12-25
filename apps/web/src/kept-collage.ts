@@ -1,5 +1,6 @@
 import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
@@ -434,17 +435,32 @@ function layout(value: unknown): Layout {
   }
 }
 
-function arrangement(value: unknown): Arrangement {
-  const { width, height, tiles, outline } = fieldsOf(value) ?? {};
-  if (!Array.isArray(tiles) || tiles.length > MOST_PHOTOS) throw new Unreadable();
-  const read = Array.from(tiles, tile);
+function tilesFrom(value: unknown): Tile[] {
+  if (!Array.isArray(value) || value.length > MOST_PHOTOS) throw new Unreadable();
+  const read = Array.from(value, tile);
   if (new Set(read.map(({ photoId }) => photoId)).size < read.length) throw new Unreadable();
+  return read;
+}
+
+/** Only for the way back to another size, so the collage opens without one that is broken. */
+function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
+  if (value === undefined || most <= 0) return undefined;
+  try {
+    const { first, tiles } = fieldsOf(value) ?? {};
+    return { first: arrangement(first, most - 1), tiles: tilesFrom(tiles) };
+  } catch {
+    return undefined;
+  }
+}
+
+function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
+  const { width, height, tiles, outline, madeFrom } = fieldsOf(value) ?? {};
   // Names every field, so that the type check notices the next optional one without a reader.
   const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
-    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read, outline: outlineFrom(outline),
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), madeFrom: madeFromIn(madeFrom, mostFirsts),
   };
-  const { outline: cut, ...rest } = all;
-  return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+  const { outline: cut, madeFrom: from, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }), ...(from && { madeFrom: from }) } as Arrangement;
 }
 
 function keptPlaces(value: unknown): KeptPlaces {

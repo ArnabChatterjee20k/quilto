@@ -3016,6 +3016,28 @@ test("removing the only photo that can be shown leaves the others kept", async (
   await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 0 });
 });
 
+test("what was arranged by hand is back in its first size also after a reload in another one", async ({ page }) => {
+  await choose(page, await photos(page, 9));
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Enter"); // The second one lies behind others.
+  for (let i = 0; i < 4; i++) await page.locator("#tile-angle").press("PageUp");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await section(page, "Size");
+  const [first, story] = ["Photo 3:2", "Story 9:16"].map((name) => page.locator("#size").getByRole("radio", { name })) as [Locator, Locator];
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  await story.click();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 9);
+  await section(page, "Size");
+  await first.click();
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
 test("a photo that can't be shown in one visit keeps its place in Freeform", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await page.getByRole("radio", { name: "Freeform" }).click();

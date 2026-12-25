@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos, placeTiles } from "@quilto/engine";
-import type { Photo, View } from "@quilto/engine";
+import type { Arrangement, Photo, View } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
@@ -365,6 +365,46 @@ describe("freeform", () => {
       resize(3000, 2000);
       expect(editing.choices.arrangement).toBe(wide);
     }
+  });
+
+  it("gives back what was made by hand also in a later visit, with what was changed or added in between", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    /** The next visit only has what was kept. */
+    const visit = (choices?: CollageChoices) => {
+      const started = startWith(choices?.photoIds ?? ids);
+      const { editing, freeform } = started;
+      if (choices) editing.change("Open", JSON.parse(JSON.stringify(choices)) as CollageChoices);
+      const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+      const resize = (width: number, height: number) => editing.change("Size", { size: { width, height, unit: "px" }, ...canvas.move(editing.choices, { width, height, unit: "px" }) });
+      return { ...started, resize };
+    };
+    const first = visit();
+    first.editing.change("Layout", { layout: { kind: "scatter" }, size: { width: 3000, height: 2000, unit: "px" } });
+    first.freeform.start();
+    first.editing.change("Turn photo", { arrangement: first.freeform.reshaped("b", { angle: 40 }) });
+    first.editing.change("Resize photo", { arrangement: first.freeform.reshaped("f", { width: 0.45 }, true) });
+    const handMade = first.editing.choices.arrangement!;
+    first.resize(1080, 1920);
+    const story = first.editing.choices.arrangement!;
+    expect(story.tiles.map(({ photoId }) => photoId)).not.toEqual(handMade.tiles.map(({ photoId }) => photoId)); // Or this tests nothing.
+
+    const second = visit(first.editing.choices);
+    second.resize(3000, 2000);
+    expect(second.editing.choices.arrangement).toEqual(handMade);
+
+    const third = visit(first.editing.choices);
+    third.freeform.nudge("d", { x: 1, y: 0 }, false);
+    const fourth = visit(third.editing.choices);
+    fourth.resize(3000, 2000);
+    const { tiles } = fourth.editing.choices.arrangement!;
+    expect(tiles.map(({ photoId }) => photoId)).toEqual(handMade.tiles.map(({ photoId }) => photoId));
+    for (const [i, tile] of tiles.entries()) if (tile.photoId !== "d") expect(tile).toEqual(handMade.tiles[i]);
+
+    const fifth = visit({ ...first.editing.choices, photoIds: [...ids.slice(1), "new"] }); // Without the first one.
+    fifth.freeform.nudge("d", { x: 1, y: 0 }, false);
+    fifth.resize(3000, 2000);
+    const others = (tiles: Arrangement["tiles"]) => tiles.filter(({ photoId }) => !["a", "d", "new"].includes(photoId));
+    expect(others(fifth.editing.choices.arrangement!.tiles)).toEqual(others(handMade.tiles));
   });
 
   it("arranges up to 200 photos anew, and keeps more together, which would take too long", () => {
