@@ -32,9 +32,9 @@ const notes = (page: Page) => page.evaluate(() => Object.keys(localStorage).filt
 test("the last of several quick changes is there after a reload at once", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);
-  await clickAndReload(page, "Patchwork", "Grid", "Rows");
+  await clickAndReload(page, "Patchwork", "Rows", "Grid");
   await expectPhotos(page, 3);
-  await expect(layout(page, "Rows")).toBeChecked();
+  await expect(layout(page, "Grid")).toBeChecked();
   await kept(page, 3);
   expect(await notes(page)).toBe(0);
 });
