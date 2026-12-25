@@ -3910,11 +3910,13 @@ test("the second half of a double click never says that a preset changes nothing
   expect(await saidNothingNew()).toBe(2);
 });
 
-for (const { layout, count, isFreeform, from } of [
+for (const { layout, count, isFreeform, from, keepsBackground = true } of [
   { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
   { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" }, { layout: "Rows", count: 1, isFreeform: true, from: "Daydream" },
+  // The photo hides the background.
+  { layout: "Rows", count: 1, isFreeform: true, from: "Edge to edge", keepsBackground: false },
 ])
-  test(`with both Keep boxes on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
+  test(`with ${keepsBackground ? "both Keep boxes" : "only Keep layout"} on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
     test.slow();
     await page.addInitScript(() => {
       let state = 5;
@@ -3927,7 +3929,7 @@ for (const { layout, count, isFreeform, from } of [
     await page.getByRole("radio", { name: layout }).click();
     if (isFreeform) await page.getByRole("radio", { name: "Freeform" }).click();
     else await page.getByRole("checkbox", { name: "Keep layout" }).click();
-    await page.getByRole("checkbox", { name: "Keep background" }).click();
+    if (keepsBackground) await page.getByRole("checkbox", { name: "Keep background" }).click();
 
     await page.evaluate(() => {
       const canvas = document.createElement("canvas");
@@ -3954,7 +3956,7 @@ for (const { layout, count, isFreeform, from } of [
     };
     await changedPart();
     const parts: number[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (keepsBackground ? 8 : 14); i++) {
       await page.getByRole("button", { name: "Shuffle" }).click();
       parts.push(await changedPart());
     }
