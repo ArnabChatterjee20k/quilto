@@ -2840,6 +2840,27 @@ for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
     await browser.close();
   });
 
+test("in a narrow window all layouts are in sight, also with large text", async ({ playwright, baseURL }) => {
+  test.slow();
+  for (const smallest of [0, 16, 18, 20, 22, 24]) {
+    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
+    const page = await browser.newPage({ baseURL, viewport: { width: 480, height: 900 } });
+    await page.goto("/");
+    await choose(page, await solidPhotos(page, [[200, 200]]));
+    await importFinished(page, "1 photo");
+    await openSection(page, "Layout");
+    for (let width = 480; width < 600; width += 7) {
+      await page.setViewportSize({ width, height: 900 });
+      const outside = await page.locator("#layout").evaluate((layout) => {
+        const { left, right } = layout.getBoundingClientRect();
+        return [...layout.children].filter((item) => item.getBoundingClientRect().left < left || item.getBoundingClientRect().right > right).map((item) => item.textContent!.trim());
+      });
+      expect(outside, `${smallest} px in ${width}`).toEqual([]);
+    }
+    await browser.close();
+  }
+});
+
 test("on a phone the layouts are in two rows that show there are more, also the photomosaic, and the chosen one is always in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));

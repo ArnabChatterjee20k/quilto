@@ -2106,10 +2106,11 @@ ui-checkbox svg {
   }
 }
 
-/* Room for all. */
+/* Room for all. With large text they take more rows. */
 @media (480px <= width < 600px) and (height > 520px) {
   #layout {
-    --share: calc((100cqi - 24px) / 5);
+    --share: calc((100% - 24px) / 5);
+    display: flex;
     padding-right: 20px;
     mask-image: none;
   }
