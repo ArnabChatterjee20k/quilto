@@ -1,6 +1,6 @@
 import type { Thumbnail } from "@quilto/engine";
 import type { SharperCopy } from "@quilto/renderer";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createPhotoDecoder } from "../src/photo-decoder.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "../src/photo-worker.ts";
 
@@ -62,66 +62,86 @@ test("a new list of copies replaces the waiting ones and doesn't start one twice
   expect(decoder.unfinishedCopyCount).toBe(0);
 });
 
-test("a crashed worker counts as a photo that can't be read, and the rest goes on", () => {
+test("a crashed worker counts as a photo that can't be read, and the rest goes on", async () => {
   const decoder = createPhotoDecoder();
   const decoded: [string, boolean][] = [];
   decoder.makeThumbnails([..."abcd"].map(thumbnail), ({ photoId, bitmap }) => decoded.push([photoId, bitmap !== null]));
   expect(names()).toEqual(["a", "b", "c"]);
   decoding[0]!.crash();
+  await new Promise((resolve) => setTimeout(resolve, 10)); // Whether files can be read at all.
   while (decoding.length > 0) decoding[0]!.answer();
   expect(decoded).toEqual([["a", false], ["b", true], ["c", true], ["d", true]]);
 });
 
-test("a photo that couldn't be opened because the page went is opened once more after Back, and only once", () => {
-  const decoder = createPhotoDecoder();
-  const decoded: [string, boolean][] = [];
-  decoder.makeThumbnails([..."abcd"].map(thumbnail), ({ photoId, bitmap }) => decoded.push([photoId, bitmap !== null]));
-  decoding[0]!.fail(); // Before that, it is just broken.
-  leavingPage.dispatchEvent(new Event("pagehide"));
-  expect(names()).toEqual(["b", "c", "d"]);
-  decoding[0]!.fail();
-  decoding.find(({ name }) => name === "c")!.crash();
-  decoding.find(({ name }) => name === "d")!.answer();
-  expect(decoded).toEqual([["a", false], ["d", true]]);
-  expect(names()).toEqual([]);
-  leavingPage.dispatchEvent(new Event("pageshow"));
-  expect(names()).toEqual(["b", "c"]);
-  decoding[0]!.answer();
-  decoding[0]!.fail();
-  expect(decoded).toEqual([["a", false], ["d", true], ["b", true], ["c", false]]);
-  expect(names()).toEqual([]);
-});
+/** Reading is refused while the page is about to go, as in WebKit. */
+let isRefused = false;
+const settle = () => vi.advanceTimersByTimeAsync(1);
 
-test("files that stop right before the page goes are opened again after Back, or when somebody stays", () => {
-  vi.useFakeTimers();
-  try {
-    const decoder = createPhotoDecoder();
-    const decoded: [string, boolean][] = [];
-    const decode = (photoId: string) => decoder.makeThumbnails([thumbnail(photoId)], ({ bitmap }) => decoded.push([photoId, bitmap !== null]));
-    decode("a");
+describe("while the page is about to go", () => {
+  let decoded: [string, boolean][];
+  beforeEach(() => {
+    vi.useFakeTimers();
+    isRefused = false;
+    vi.stubGlobal("Blob", class { arrayBuffer = async () => { if (isRefused) throw new DOMException("The I/O read operation failed.", "NotReadableError"); }; });
+    decoded = [];
+    createPhotoDecoder().makeThumbnails([..."abcde"].map(thumbnail), ({ photoId, bitmap }) => decoded.push([photoId, bitmap !== null]));
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  for (const sign of ["beforeunload", "pagehide"])
+    test(`no waiting photo is begun after ${sign}, and none that fails counts as broken`, async () => {
+      leavingPage.dispatchEvent(new Event(sign));
+      isRefused = true;
+      decoding[0]!.answer();
+      expect(names()).toEqual(["b", "c"]);
+      decoding[0]!.fail();
+      decoding[0]!.crash();
+      await vi.advanceTimersByTimeAsync(10_000); // The next page takes long to answer.
+      expect(names()).toEqual([]);
+      leavingPage.dispatchEvent(new Event("pagehide"));
+      isRefused = false;
+      leavingPage.dispatchEvent(new Event("pageshow"));
+      await settle();
+      expect(names()).toEqual(["b", "c", "d"]);
+      while (decoding.length > 0) decoding[0]!.answer();
+      expect(decoded).toEqual([["a", true], ["b", true], ["c", true], ["d", true], ["e", true]]);
+    });
+
+  test("when somebody stays after all, everything goes on", async () => {
+    leavingPage.dispatchEvent(new Event("beforeunload"));
+    isRefused = true;
+    while (decoding.length > 0) decoding[0]!.fail();
+    await vi.advanceTimersByTimeAsync(3000);
+    isRefused = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(names()).toEqual(["a", "b", "c"]);
+    while (decoding.length > 0) decoding[0]!.answer();
+    expect(decoded.map(([, isThere]) => isThere)).toEqual(Array(5).fill(true));
+  });
+
+  test("a read that is refused without any sign before pauses too", async () => {
+    isRefused = true;
+    decoding[0]!.fail();
+    await settle();
+    decoding[0]!.answer();
+    expect(names()).toEqual(["c"]);
+    isRefused = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(names()).toEqual(["c", "a", "d"]);
+    expect(decoded).toEqual([["b", true]]);
+  });
+
+  test("a broken file is still named, once it was tried while files could be read", async () => {
+    decoding[0]!.fail();
+    await settle();
+    expect(decoded).toEqual([["a", false]]);
     leavingPage.dispatchEvent(new Event("beforeunload"));
     decoding[0]!.fail();
-    leavingPage.dispatchEvent(new Event("pagehide"));
-    vi.advanceTimersByTime(5000);
-    expect(names()).toEqual([]);
-    leavingPage.dispatchEvent(new Event("pageshow"));
-    expect(names()).toEqual(["a"]);
-    decoding[0]!.answer();
-
-    decode("b");
-    leavingPage.dispatchEvent(new Event("beforeunload"));
-    decoding[0]!.fail();
-    expect(names()).toEqual([]);
-    vi.advanceTimersByTime(5000);
-    expect(names()).toEqual(["b"]);
-    decoding[0]!.answer();
-    leavingPage.dispatchEvent(new Event("beforeunload")); // Nothing is underway.
-    decode("c");
-    decoding[0]!.fail();
-    expect(decoded).toEqual([["a", true], ["b", true], ["c", false]]);
-  } finally {
-    vi.useRealTimers();
-  }
+    await vi.advanceTimersByTimeAsync(1000);
+    decoding.find(({ name }) => name === "b")!.fail();
+    await settle();
+    expect(decoded).toEqual([["a", false], ["b", false]]);
+  });
 });
 
 test("a photo whose small copy never comes goes on without it after a while", () => {

@@ -1,4 +1,5 @@
 import type { SharperCopy } from "@quilto/renderer";
+import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
@@ -11,8 +12,8 @@ export interface CopyRequest extends PhotoRequest {
 
 /** The small copy comes right after the thumbnail. Without it, the photo would wait to be kept for good (#934). */
 const SMALL_COPY_WITHIN_MS = 30_000;
-/** After the page was about to go. If it is still there then, somebody stays. */
-const STAYS_AFTER_MS = 1000;
+/** After the page was about to go. Reading isn't refused in the very moment when that begins. */
+const LOOK_AFTER_MS = 300;
 
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
@@ -45,35 +46,39 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   const smallCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** What the workers are doing now. */
   const requestsUnderway = new Set<PhotoRequest>();
-  /**
-   * Those that were underway when the page went. WebKit stops reading their files then, a moment before `pagehide`, and can
-   * still keep the page for Back.
-   */
+  /** Those of them that had begun when reading was refused, or could have been. When one fails, that says nothing about its file. */
   const cutOff = new Set<PhotoRequest>();
-  let isAway = false;
-  let onBack: (() => void)[] = [];
-  let staysTimer: ReturnType<typeof setTimeout> | undefined;
-  function noteAway(): void {
-    clearTimeout(staysTimer);
-    isAway = true;
+  /** What was cut off, to begin again. */
+  let toRepeat: (() => void)[] = [];
+  /** From when the page is about to go until its files can be read again. Nothing is begun meanwhile. */
+  let isPaused = false;
+  let pauseCount = 0;
+  let lookTimer: ReturnType<typeof setTimeout> | undefined;
+  function pause(): void {
+    clearTimeout(lookTimer);
+    isPaused = true;
+    pauseCount++;
     for (const request of requestsUnderway) cutOff.add(request);
   }
-  function goOn(): void {
-    clearTimeout(staysTimer);
-    isAway = false;
-    const again = onBack;
-    onBack = [];
-    for (const decode of again) decode();
+  async function goOnWhenReadable(): Promise<void> {
+    const pauseNumber = pauseCount;
+    await untilFilesCanBeRead();
+    if (pauseNumber !== pauseCount || !isPaused) return; // Meanwhile it was about to go once more.
+    isPaused = false;
+    const repeated = toRepeat;
+    toRepeat = [];
+    for (const decode of repeated) decode();
+    decodeWaiting();
   }
-  function noteMayGo(): void {
-    noteAway();
-    staysTimer = setTimeout(goOn, STAYS_AFTER_MS);
+  function pauseForNow(): void {
+    pause();
+    lookTimer = setTimeout(goOnWhenReadable, LOOK_AFTER_MS);
   }
-  addEventListener("pagehide", noteAway);
-  addEventListener("pageshow", goOn);
+  addEventListener("pagehide", pause);
+  addEventListener("pageshow", () => isPaused && void goOnWhenReadable());
 
   function decodeWaiting(): void {
-    while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
+    while (!isPaused && thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
       const thumbnail = waitingThumbnails.shift();
       const copy = thumbnail || copiesUnderway.size === mostCopiesAtOnce ? undefined : waitingCopies.shift();
       if (thumbnail) {
@@ -97,13 +102,15 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
     const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
     requestsUnderway.add(request);
-    addEventListener("beforeunload", noteMayGo); // Only now, because Firefox may keep no page for Back that has one.
-    const finish = (decoded: DecodedPhoto) => {
+    addEventListener("beforeunload", pauseForNow); // Only now, because Firefox may keep no page for Back that has one.
+    const finish = async (decoded: DecodedPhoto) => {
+      // Before that is known, its place stays taken.
+      if (!decoded.bitmap && !cutOff.has(request) && (await isReadingRefused())) pauseForNow();
       requestsUnderway.delete(request);
-      if (requestsUnderway.size === 0) removeEventListener("beforeunload", noteMayGo);
+      if (requestsUnderway.size === 0) removeEventListener("beforeunload", pauseForNow);
       if (cutOff.delete(request) && !decoded.bitmap) {
         const again = () => decodeNow(request, onDecoded);
-        if (isAway) onBack.push(again);
+        if (isPaused) toRepeat.push(again);
         else again();
         return;
       }
@@ -126,15 +133,15 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
           onSmallCopy({ photoId, small: undefined, width, height, sample, facePicture: undefined, wasKept: false });
         }, SMALL_COPY_WITHIN_MS));
       }
-      finish(data);
+      void finish(data);
     };
     // A worker that crashed or failed to start never answers again, so it isn't reused.
     worker.onerror = () => {
       worker.terminate();
-      finish({ photoId: request.photoId, bitmap: null });
+      void finish({ photoId: request.photoId, bitmap: null });
     };
     if (request.copy || !readKept) worker.postMessage(request);
-    else void readKept(request.file).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
+    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
   }
 
   return {

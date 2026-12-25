@@ -2,6 +2,7 @@ import type { Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
+import { untilFilesCanBeRead } from "./file-reading.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { drawShrunk, SHRINKING } from "./picture-shrinking.ts";
@@ -39,8 +40,7 @@ export interface SmallCopy {
   readonly wasKept: boolean;
 }
 
-/** WebKit stops every reading of files when the page is about to go, and can still bring the page back (#934). */
-const ENCODE_AGAIN_MS = [500, 2000];
+const ENCODE_TRIES = 3;
 
 /**
  * WebKit on Linux sends a whole decoded photo to the graphics card and back to shrink it, so there it is shrunk while it is
@@ -73,12 +73,12 @@ async function makeAnew(request: PhotoRequest): Promise<void> {
 }
 
 async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  for (const waitMs of [0, ...ENCODE_AGAIN_MS]) {
-    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  for (let i = 0; i < ENCODE_TRIES; i++) {
     try {
       return new Uint8Array(await (await canvas.convertToBlob(options)).arrayBuffer());
     } catch (error) {
       console.warn("The small copy can’t be made:", error);
+      await untilFilesCanBeRead(); // Not while the page is about to go (#934).
     }
   }
   return undefined;

@@ -3,6 +3,7 @@ import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } f
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { textsForName, withoutPhotos } from "./collage-choices.ts";
+import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 import { isDate, KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
@@ -1069,7 +1070,16 @@ async function keepOriginal(id: string): Promise<void> {
 
 /** WebKit once kept more than the photo. Then the length isn't the one its file had, which is 0 when nobody knows it. */
 const isWhole = (bytes: number, fileSize = 0) => fileSize === 0 || bytes === fileSize;
-const canRead = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const hasFirstByte = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+
+/** While the page is about to go, no file can be read. That says nothing about this one, so then it is tried again. */
+async function canRead(file: Blob): Promise<boolean> {
+  while (!(await hasFirstByte(file))) {
+    if (!(await isReadingRefused())) return false;
+    await untilFilesCanBeRead();
+  }
+  return true;
+}
 
 async function hasRoomFor(bytes: number): Promise<boolean> {
   if (asksForRoom) {
