@@ -761,26 +761,7 @@
       <details name="settings">
         <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
-          <ui-slider id="corners" min="0" max="80" default-value="0">
-            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <p id="no-corners" hidden></p>
           <p id="no-shadows-or-frames" hidden>Shadows and frames would hide the picture that these photos form, so they are left out here.</p>
-          <div class="style-group">
-            <h2>Shadow</h2>
-            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
-              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
-              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
-              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
-            </ui-segmented-control>
-            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
-          </div>
           <div class="style-group">
             <h2>Frame</h2>
             <ui-segmented-control id="frame" class="tiles styles" aria-label="Frame" default-value="none">
@@ -822,6 +803,25 @@
               </details>
             </ui-color-picker>
           </div>
+          <div class="style-group">
+            <h2>Shadow</h2>
+            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
+              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
+              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
+          </div>
+          <ui-slider id="corners" min="0" max="80" default-value="0">
+            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="no-corners" hidden></p>
         </div>
       </details>
 

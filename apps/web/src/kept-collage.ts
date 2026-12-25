@@ -15,11 +15,15 @@ export const KEPT_AS_BYTES_FORMAT = 2;
 export const NEW_COLORS_FORMAT = 3;
 /** Also has a vignette or grain. */
 export const VIGNETTE_FORMAT = 4;
-export const NEWEST_FORMAT = VIGNETTE_FORMAT;
+/** Has a frame that older versions don't know. They would leave it out, and keep the collage without it. */
+export const NEW_FRAMES_FORMAT = 5;
+export const NEWEST_FORMAT = NEW_FRAMES_FORMAT;
+const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle } = choices ?? {};
+  if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0)) return VIGNETTE_FORMAT;
   const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
