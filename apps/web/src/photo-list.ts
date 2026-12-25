@@ -1,5 +1,7 @@
 import type { Collage, Color, Photo, Placements } from "@quilto/engine";
 
+/** Large enough for a finger, also without a name below. */
+const SMALLEST = 72;
 /** Below this width, photos are smaller, so that three fit beside each other on a phone. */
 const NARROW = 600;
 
@@ -29,19 +31,29 @@ export interface PhotoList {
   readonly height: number;
 }
 
-/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo. */
-export function placeList(count: number, width: number, top: number, bottom: number, lines: number): PhotoList {
+/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. */
+export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false): PhotoList {
   const isNarrow = width < NARROW;
-  const [side, gap, smallest] = isNarrow ? [12, 10, 96] : [28, 20, 170];
+  const [side, gap, smallest] = isSmall ? (isNarrow ? [7, 4, SMALLEST] : [28, 10, 100]) : isNarrow ? [12, 10, 96] : [28, 20, 170];
   const columns = Math.max(1, Math.floor((width - side * 2 + gap) / (smallest + gap)));
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
-  const photoHeight = Math.round(cellWidth * 0.85);
-  const rowHeight = photoHeight + 6 + lines * 18 + gap;
+  const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
+  const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * 18) + gap;
   return { columns, cellWidth, photoHeight, rowHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
 }
 
 export function cellAt({ columns, cellWidth, rowHeight, left, top, gap }: PhotoList, index: number): { readonly x: number; readonly y: number } {
   return { x: left + (index % columns) * (cellWidth + gap), y: top + Math.floor(index / columns) * rowHeight };
+}
+
+/** Of the middle of a photo, in the scrolled list. */
+export function heightInWindow(list: PhotoList, index: number, scroll: number): number {
+  return cellAt(list, index).y + list.photoHeight / 2 - scroll;
+}
+
+/** Where the list is scrolled to so that the middle of a photo is at that height, as far as the list goes. */
+export function scrollToShow(list: PhotoList, index: number, height: number, windowHeight: number): number {
+  return Math.max(0, Math.min(list.height - windowHeight, heightInWindow(list, index, height)));
 }
 
 /** The photo at a point of the list, with its name. Undefined between photos. */
@@ -54,15 +66,24 @@ export function indexAt(list: PhotoList, x: number, y: number): number | undefin
   return index < list.count && x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
 }
 
+/** The same for any point. Between photos, it is one beside it. */
+export function nearestTo(list: PhotoList, x: number, y: number): number {
+  const column = Math.max(0, Math.min(list.columns - 1, Math.floor((x - list.left) / (list.cellWidth + list.gap))));
+  return Math.min(list.count - 1, shownBetween(list, y, y)[0] + column);
+}
+
 /** Where the tick of a photo is, inside its own corner. */
 export function tickAt(placement: ArrayLike<number>): { readonly x: number; readonly y: number } {
   return { x: placement[0]! + TICK_INSET, y: placement[1]! + TICK_INSET };
 }
 
-export function isOnTick(placement: ArrayLike<number>, x: number, y: number): boolean {
-  const around = TICK_INSET + TICK_SIZE / 2 - TICK_REACH / 2;
-  const [dx, dy] = [x - placement[0]! - around, y - placement[1]! - around];
-  return dx >= 0 && dy >= 0 && dx < TICK_REACH && dy < TICK_REACH;
+/** On a small photo it is at least the circle and ends before the middle, which picks the photo, and goes on outside of the photo instead. */
+export function isOnTick(placement: ArrayLike<number>, x: number, y: number, isSmall: boolean): boolean {
+  const usualEnd = TICK_INSET + TICK_SIZE / 2 + TICK_REACH / 2;
+  return [x - placement[0]!, y - placement[1]!].every((distance, i) => {
+    const end = isSmall ? Math.min(usualEnd, Math.max(TICK_INSET + TICK_SIZE, placement[i + 2]! / 2 - 2)) : usualEnd;
+    return distance < end && distance >= end - TICK_REACH;
+  });
 }
 
 /** Of the button that shows a photo large, in its bottom right corner. */
@@ -72,11 +93,11 @@ export function lookButtonAt(placement: ArrayLike<number>): { readonly x: number
   return { x: placement[0]! + placement[2]! - LOOK_BUTTON_SIZE - TICK_INSET, y: placement[1]! + placement[3]! - LOOK_BUTTON_SIZE - TICK_INSET };
 }
 
-/** Only where the tick isn't, on a small photo. */
+/** Only where the tick isn't. Small photos have none. */
 export function isOnLook(placement: ArrayLike<number>, x: number, y: number): boolean {
   const button = lookButtonAt(placement);
   const [dx, dy] = [x - button.x - LOOK_BUTTON_SIZE / 2, y - button.y - LOOK_BUTTON_SIZE / 2];
-  return Math.abs(dx) < TICK_REACH / 2 && Math.abs(dy) < TICK_REACH / 2 && !isOnTick(placement, x, y);
+  return Math.abs(dx) < TICK_REACH / 2 && Math.abs(dy) < TICK_REACH / 2 && !isOnTick(placement, x, y, false);
 }
 
 /** The first photo that shows between two heights, and the one after the last. */

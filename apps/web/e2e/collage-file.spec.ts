@@ -425,7 +425,7 @@ test("once a collage was saved as a file, it says when the file has an earlier s
   const later = /Later changes stay on this device until you save the file again\./;
   await addPhotos(page, 2);
   await kept(page);
-  await expect(page.locator("#keeping-where")).toHaveText("Quilto keeps the collage, only on this device. A private window forgets it when you close it.");
+  await expect(page.locator("#keeping-where")).toHaveText("Quilto keeps the collage, only on this device. A private or incognito window forgets it when you close it.");
   await inDialog("Save as a file…");
   const file = await saveFile(page);
   await kept(page);

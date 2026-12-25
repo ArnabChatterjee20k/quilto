@@ -94,12 +94,12 @@ export function createSettings(
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, Number(largeSize.value)) }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) }));
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
-  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(largeAt.value, value) }));
+  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, value) }));
   // A photomosaic has its own, so the other layouts keep theirs.
   changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
@@ -252,10 +252,18 @@ export function createSettings(
   };
 }
 
-const largeIn = (place: unknown, size: number): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"], ...(size !== 0 && { size }) });
+const largeIn = (place: unknown, size = 0): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"], ...(size !== 0 && { size }) });
+
+/** The controls can't tell: they are only brought up to date when the collage is drawn. */
+let lastLarge: FeatureLayout = { kind: "feature", at: "corner" };
+
+/** Call it with every change. */
+export function noteLarge({ layout }: CollageChoices): void {
+  if (layout.kind === "feature") lastLarge = layout;
+}
 
 /** With the large photos where they were the last time, and as large. */
-export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner", Number(slider("large-size").value));
+export const layoutWithLarge = (): FeatureLayout => largeIn(lastLarge.at, lastLarge.size);
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 export function showFromTop(section: HTMLElement): void {

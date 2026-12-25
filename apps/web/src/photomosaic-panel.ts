@@ -1,10 +1,10 @@
 import { isSame } from "@quilto/engine";
-import type { Collage, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
+import type { Collage, Photo, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { formedPhotoId } from "./photomosaics.ts";
+import { cutByShape, formedPhotoId } from "./photomosaics.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
@@ -23,6 +23,7 @@ export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
   cropOf(photoId: string): PhotoCrop | undefined;
   nameOf(photoId: string): string;
+  shapeOf(photoId: string): Pick<Photo, "width" | "height"> | undefined;
   /** For `known` in a photomosaic that the person chooses now. */
   known(layout: PhotomosaicLayout): number;
   /** The one to begin with when none is picked. */
@@ -33,8 +34,8 @@ export interface PanelMosaicPhotos {
 export interface PhotomosaicPanel {
   /** As it was the last time, but formed by the picked photo if there is one. */
   layoutToStart(): PhotomosaicLayout;
-  /** `isMade` is false while its photos are still being matched. Only for the photos that can be shown. */
-  show(choices: CollageChoices, photoIds: readonly string[], isMade: boolean): void;
+  /** `isMade` is false while its photos are still being matched. Only for the photos that can be shown. Returns what to say when it says something new about the photo that is formed. */
+  show(choices: CollageChoices, photoIds: readonly string[], isMade: boolean): string | undefined;
   /** Offers the photo that is picked in the collage first. */
   showPicked(photoId: string | undefined): void;
   /** Puts the mosaic on the layout's button. */
@@ -45,6 +46,10 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [panel, choicesArea, note, preview] = [element("photomosaic"), element("formed-photos"), element("photomosaic-note"), element<HTMLCanvasElement>("photomosaic-preview")];
   const likeness = slider("likeness");
+  const offerToTurn = element("cut-by-shape");
+  const cutOff = offerToTurn.firstElementChild!;
+  /** The photo for which that was said. */
+  let saidFor: string | undefined;
   let last: PhotomosaicLayout | undefined;
   let pickedId: string | undefined;
   let shown: Parameters<PhotomosaicPanel["show"]> | undefined;
@@ -57,6 +62,11 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
   });
 
+  offerToTurn.querySelector("button")!.addEventListener("click", () => {
+    element("turn-size").click(); // The same step as in the Size section.
+    offered.find(({ input }) => input.checked)?.input.focus(); // This button goes away.
+  });
+
   const chosenNow = (layout: PhotomosaicLayout): PhotomosaicLayout => ({ ...layout, known: photos.known(layout) });
 
   let shownWidth = 0;
@@ -67,12 +77,12 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     if (shownWidth > 0) scrollToOffered();
   }).observe(panel);
 
-  /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts stay in sight. */
-  function scrollToOffered(): void {
+  /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts, or what `stays` is, stay in sight. */
+  function scrollToOffered(stays: Element = panel.closest("details")!.querySelector("#layout")!): void {
     const settings = panel.closest("aside")!;
     const around = settings.getBoundingClientRect();
-    const missing = choicesArea.getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
-    const most = panel.closest("details")!.querySelector("#layout")!.getBoundingClientRect().top - ROOM_ABOVE - around.top;
+    const missing = (offerToTurn.hidden ? choicesArea : offerToTurn).getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
+    const most = stays.getBoundingClientRect().top - ROOM_ABOVE - around.top;
     settings.scrollTop += Math.max(0, Math.min(missing, most));
   }
 
@@ -142,7 +152,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       panel.hidden = mosaic === undefined;
       if (photoIds.length === 0) preview.hidden = true;
       preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
-      if (!mosaic || photoIds.length === 0) return;
+      if (!mosaic || photoIds.length === 0) return (saidFor = undefined);
       last = mosaic;
       const formedId = formedPhotoId(photoIds, mosaic)!;
       offer(formedId, photoIds);
@@ -151,6 +161,12 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
         mark.hidden = id !== pickedId;
         input.ariaDescription = mark.hidden ? null : mark.textContent;
       }
+      const shape = photos.shapeOf(formedId);
+      const cut = shape && cutByShape(shape, photos.cropOf(formedId), choices, photoIds.length);
+      const isNew = offerToTurn.hidden && cut !== undefined;
+      offerToTurn.hidden = cut === undefined;
+      if (cut !== undefined) cutOff.textContent = `About ${cut < 0.95 ? Math.round(cut * 10) * 10 : Math.min(99, Math.round(cut * 100))}% is cut off.`;
+      if (isNew && choicesArea.contains(document.activeElement)) scrollToOffered(choicesArea);
       element("more-to-form").hidden = photoIds.length <= MOST_OFFERED;
       void drawOffered();
       showWithin(likeness, Math.round(mosaic.likeness * 100), 100);
@@ -158,6 +174,10 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
         : photoIds.length < FEW_PHOTOS ? "This gets better with more photos. It looks best from about 200 on." : "";
       note.textContent = text;
       note.hidden = text === "";
+      const cutId = cut === undefined ? undefined : formedId;
+      if (!isMade || saidFor === cutId) return undefined;
+      saidFor = cutId;
+      return cutId && cutOff.textContent!;
     },
     showPicked(photoId) {
       if (photoId === pickedId) return;
