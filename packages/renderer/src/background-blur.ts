@@ -1,7 +1,7 @@
 import type { CanvasSize, Color } from "@quilto/engine";
 import type { PictureBackground } from "./background-drawing.ts";
 import { BLUR_FRAGMENT_SHADER, ENLARGE_FRAGMENT_SHADER, MOST_BLUR_PAIRS, PICTURE_FRAGMENT_SHADER, SEE_THROUGH_FRAGMENT_SHADER } from "./background-shaders.ts";
-import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
+import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 
 /** The least deviation, in texels, to work out a blur at. Below it the texels would show. */
 const BLUR_TEXELS = 1.2;
@@ -49,6 +49,13 @@ export function createBackgroundBlur(
     /** Scale and start of a canvas pixel in the texture. */
     readonly area: readonly [number, number, number, number];
   } | undefined;
+
+  /** What the programs draw to. Half floats keep dark blurred pictures free of steps. */
+  function formats() {
+    const hasFloats = gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float");
+    // Both hold linear light: the GPU converts the second one when it reads, averages and writes.
+    return { hasFloats, workingFormat: hasFloats ? gl.RGBA16F : gl.SRGB8_ALPHA8, finalFormat: hasFloats ? gl.RGBA16F : gl.RGBA8 };
+  }
 
   function startPrograms() {
     return {
@@ -146,11 +153,7 @@ export function createBackgroundBlur(
     const { blur, enlarge } = (programs ??= startPrograms());
     // Asking about a program waits for everything drawn before, so ask about all of them first.
     for (const program of Object.values(programs)) program.use();
-    // Half floats keep dark blurred pictures free of steps.
-    const hasFloats = gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float");
-    // Both hold linear light: the GPU converts the second one when it reads, averages and writes.
-    const workingFormat = hasFloats ? gl.RGBA16F : gl.SRGB8_ALPHA8;
-    const finalFormat = hasFloats ? gl.RGBA16F : gl.RGBA8;
+    const { hasFloats, workingFormat, finalFormat } = formats();
     const deviation = background.blur * 0.1 * Math.min(canvas.width, canvas.height);
 
     const framebuffer = gl.createFramebuffer();
@@ -235,6 +238,33 @@ export function createBackgroundBlur(
     /** Lets the browser build the shaders in the background, so that the first blur doesn't wait for them. */
     start(): void {
       programs ??= startPrograms();
+    },
+    /** Draws a pixel nobody sees with each program, because a driver only finishes building one when it draws. */
+    warmUps(): WarmUp[] {
+      const { compose, blur, enlarge, seeThrough } = (programs ??= startPrograms());
+      const { workingFormat, finalFormat } = formats();
+      return ([[seeThrough, gl.RGBA8], [compose, workingFormat], [blur, workingFormat], [enlarge, finalFormat]] as const).map(([program, format]) => ({
+        program: program.program,
+        draw() {
+          program.use();
+          gl.uniform1i(program.uniform("picture") ?? program.uniform("source"), pictureUnit); // One of them has it.
+          gl.activeTexture(gl.TEXTURE0 + pictureUnit);
+          const before = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+          // Without a picture to read, a driver can build something else.
+          const picture = createTexture(gl, pictureUnit, gl.LINEAR_MIPMAP_LINEAR);
+          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+          const framebuffer = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+          gl.disable(gl.SCISSOR_TEST);
+          gl.disable(gl.BLEND);
+          gl.deleteTexture(drawTexture(program, sourceUnit, format, { width: 1, height: 1 }, gl.NEAREST));
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.deleteFramebuffer(framebuffer);
+          gl.activeTexture(gl.TEXTURE0 + pictureUnit);
+          gl.bindTexture(gl.TEXTURE_2D, before);
+          gl.deleteTexture(picture);
+        },
+      }));
     },
     update,
     release,

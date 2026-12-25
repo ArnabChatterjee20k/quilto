@@ -280,6 +280,36 @@ const checks: Record<string, () => Promise<void>> = {
       expect(most <= 1 && count < 10_000, `${name}: ${count} pixels are off, most ${most}`);
     }
   },
+  "frees the rest of a photo after its last band": async () => {
+    const picture = await pictureOf({ cornerRadius: 30 });
+    const size = pictureSize(picture.collage, 1);
+    const boxes = Array.from({ length: picture.placements.length / 4 }, (_, i) => picture.placements.subarray(i * 4, i * 4 + 4));
+    const canvases: OffscreenCanvas[] = [];
+    const { OffscreenCanvas: Canvas } = window;
+    window.OffscreenCanvas = class extends Canvas {
+      constructor(width: number, height: number) {
+        super(width, height);
+        canvases.push(this);
+      }
+    };
+    const problems: string[] = [];
+    let bottom = 0, mostHeld = 0;
+    try {
+      await drawPicture(picture, size, () => { // Each band is one strip.
+        bottom += 64;
+        // Without the canvas of the band itself.
+        const held = canvases.reduce((sum, { width, height }) => sum + width * height, 0) - size.width * 64;
+        const needed = boxes.filter(([, y, , height]) => y! < bottom && y! + height! > bottom)
+          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), 0);
+        mostHeld = Math.max(mostHeld, held);
+        if (held > needed) problems.push(`${held} pixels are held at row ${bottom}, and at most ${Math.round(needed)} are needed`);
+      }, () => {}, 64 * size.width);
+    } finally {
+      window.OffscreenCanvas = Canvas;
+    }
+    expect(problems.length === 0, problems.join("; "));
+    expect(bottom >= size.height && mostHeld > 0, `${mostHeld} pixels were held in ${bottom} rows`);
+  },
   "opens a photo again when there is no memory to keep it": async () => {
     const [width, height] = [7100, 7100]; // More than all that may be open at once.
     const canvas = new OffscreenCanvas(width, height);
