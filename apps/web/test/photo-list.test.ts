@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, nearestTo, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -36,6 +36,15 @@ test("about three times as many small photos are in sight, and a finger still hi
   expect(placeList(1000, 1120, 8, 80, 2, true)).toEqual(placeList(1000, 1120, 8, 80, 1, true)); // No name and no date below them.
 });
 
+test("between photos, the nearest one counts, also beside the list and below its end", () => {
+  const list = placeList(7, 390, 8, 80, 1); // Three beside each other.
+  const { x, y } = cellAt(list, 4);
+  expect(nearestTo(list, x + 5, y + 5)).toBe(4);
+  expect(nearestTo(list, x - 2, y + 5)).toBe(3);
+  expect(nearestTo(list, x + 5, y - 2)).toBe(1);
+  expect([nearestTo(list, 0, 0), nearestTo(list, 389, 10), nearestTo(list, 389, 5000)]).toEqual([0, 2, 6]);
+});
+
 test("a photo keeps its height in the window in another list, as far as the list goes", () => {
   for (const [width, height] of [[390, 720], [1120, 595]] as const) {
     const [large, small] = [false, true].map((isSmall) => placeList(1000, width, 8, 80, 1, isSmall)) as [ReturnType<typeof placeList>, ReturnType<typeof placeList>];
@@ -59,7 +68,8 @@ test("the middle of every photo picks it, and the tick's own middle ticks it", (
       expect(isOnTick(placement, x + photoWidth / 2, y + photoHeight / 2, isSmall), about).toBe(false);
       expect(isOnTick(placement, x + 18, y + 18, isSmall), about).toBe(true);
       expect(isOnTick(placement, x + 7, y + 7, isSmall), about).toBe(true);
-      expect(isOnTick(placement, x + 28, y + 18, isSmall), about).toBe(photoWidth > 60 || !isSmall);
+      for (let turn = 0; turn < 12; turn++) expect(isOnTick(placement, x + 18 + 11.9 * Math.sin(turn), y + 18 + 11.9 * Math.cos(turn), isSmall), about).toBe(true); // All of its circle.
+      expect(isOnTick(placement, x + 32, y + 18, isSmall), about).toBe(photoWidth > 68 || !isSmall);
     });
   }
   // As before with large ones.

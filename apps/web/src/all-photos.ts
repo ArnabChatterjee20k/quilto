@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
+import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 
@@ -116,8 +116,8 @@ export function createAllPhotos(
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
   let ticking: { readonly from: string; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
-  /** Two fingers, and how far they were from each other. */
-  let pinch: { readonly distance: number } | undefined;
+  /** Two fingers, how far they were from each other, and the photo between them. */
+  let pinch: { readonly distance: number; readonly id: string } | undefined;
   /** Letting go after that is no tap. */
   let wasHeld = false;
   /** Were removed while they were shown large, so Undo shows them again. */
@@ -407,6 +407,7 @@ export function createAllPhotos(
     isSmall = !isSmall;
     rememberSmall(isSmall);
     showSize();
+    if (keptId !== undefined) steady = undefined; // The one from the last change doesn't count.
     placePhotos(keptId);
     hoveredId = undefined;
     hasScrolled = true;
@@ -625,9 +626,24 @@ export function createAllPhotos(
   function changeSizeWithFingers(touches: TouchList): void {
     const distance = distanceOf(touches);
     if (isSmall ? distance < pinch!.distance * PINCHED : distance * PINCHED > pinch!.distance) return;
-    pinch = { distance };
+    pinch = { distance, id: pinch!.id };
+    changeSize(pinch.id);
+  }
+
+  /** Whoever enlarged the page moves it with one finger and makes it smaller with two, as everywhere else. */
+  const isPageEnlarged = () => (visualViewport?.scale ?? 1) > 1.01;
+  function leavePageAlone(): void {
+    scroller.toggleAttribute("data-page-enlarged", isPageEnlarged());
+  }
+  visualViewport?.addEventListener("resize", leavePageAlone);
+  leavePageAlone();
+
+  function startPinch(touches: TouchList): typeof pinch {
+    if (touches.length !== 2 || isPageEnlarged() || photos.length === 0) return undefined;
+    const { left, top } = scroller.getBoundingClientRect();
     const [one, other] = touches as unknown as [Touch, Touch];
-    changeSize(photoAt({ clientX: (one.clientX + other.clientX) / 2, clientY: (one.clientY + other.clientY) / 2 })?.id);
+    const index = nearestTo(list, (one.clientX + other.clientX) / 2 - left, (one.clientY + other.clientY) / 2 - top + scroller.scrollTop);
+    return { distance: distanceOf(touches), id: photos[index]!.id };
   }
 
   scroller.addEventListener("pointerdown", (event) => {
@@ -654,7 +670,8 @@ export function createAllPhotos(
     if (pinch && event.touches.length === 2) changeSizeWithFingers(event.touches);
   }, { passive: false });
   scroller.addEventListener("touchstart", ({ touches }) => {
-    pinch = touches.length === 2 ? { distance: distanceOf(touches) } : undefined;
+    if (isDue) placePhotos();
+    pinch = startPinch(touches);
   }, { passive: true });
   for (const type of ["touchend", "touchcancel"] as const) scroller.addEventListener(type, () => {
     pinch = undefined;
