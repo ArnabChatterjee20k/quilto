@@ -7,7 +7,8 @@ export type PictureProblem =
   | { readonly kind: "graphics stopped" }
   /** The website has other files now, and saving needs one that this page hadn't read yet. */
   | { readonly kind: "new version" }
-  | { readonly kind: "unknown" };
+  /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size. */
+  | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean };
 
 /** These photos could be read when they were added and can't any more, or are other pictures now. */
 export class UnreadablePhotos extends Error {
@@ -30,5 +31,15 @@ export function problemOf(error: unknown): PictureProblem {
   if (error instanceof GraphicsStopped) return { kind: "graphics stopped" };
   if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
   if (error instanceof DOMException && error.name === "NoModificationAllowedError") return { kind: "folder not writable" };
-  return { kind: "unknown" };
+  return { kind: "unknown", reason: reasonOf(error) };
+}
+
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error || error instanceof DOMException)) return String(error);
+  return `${error.name}: ${error.message}${error.cause === undefined ? "" : ` (${reasonOf(error.cause)})`}`;
+}
+
+/** For a report that anyone can read. Longer names first, because one can be a part of another. */
+export function withoutNames(reason: string, names: readonly string[]): string {
+  return [...new Set(names)].filter((name) => name !== "").sort((a, b) => b.length - a.length).reduce((text, name) => text.replaceAll(name, "[a file]"), reason);
 }

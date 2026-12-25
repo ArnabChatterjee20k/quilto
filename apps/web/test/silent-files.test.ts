@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createFileChecks } from "../src/silent-files.ts";
+import type { FileChecks } from "../src/silent-files.ts";
+
+type Answer = "at once" | "never" | "gone";
+
+const answerLater = new Map<Blob, () => void>();
+let askedCount = 0;
+
+/** A file whose first byte is there at once, or only when `answerLater` is called, or not at all. */
+function file(answer: Answer): Blob {
+  const one = new Blob(["x"]);
+  one.slice = () => {
+    askedCount++;
+    const part = new Blob(["x"]);
+    part.arrayBuffer = () => answer === "at once" ? Promise.resolve(new ArrayBuffer(1))
+      : answer === "gone" ? Promise.reject(new Error("gone"))
+      : new Promise((resolve) => answerLater.set(one, () => resolve(new ArrayBuffer(1))));
+    return part;
+  };
+  return one;
+}
+
+const files = (count: number, answer: Answer) => Array.from({ length: count }, () => file(answer));
+
+/** As the worker does: looks at all again after each news. Returns when each was known, in seconds. */
+function follow(all: readonly Blob[], hurries = false): { readonly checks: FileChecks; readonly knownAt: Map<Blob, number> } {
+  const knownAt = new Map<Blob, number>();
+  const start = Date.now();
+  const look = () => {
+    for (const one of all) if (checks.check(one) !== undefined && !knownAt.has(one)) knownAt.set(one, (Date.now() - start) / 1000);
+  };
+  const checks = createFileChecks(look, hurries);
+  look();
+  return { checks, knownAt };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  askedCount = 0;
+});
+afterEach(() => vi.useRealTimers());
+
+test("tells which files can be read, and asks each once", async () => {
+  const all = [...files(20, "at once"), file("gone")];
+  const { checks } = follow(all);
+  expect(all.map((one) => checks.check(one))).toEqual(all.map(() => undefined));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(all.map((one) => checks.check(one))).toEqual([...Array(20).fill(true), false]);
+  expect(askedCount).toBe(21);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a silent file gets half a minute, and doesn't hold up the others", async () => {
+  const silent = file("never"), good = files(20, "at once");
+  const { checks, knownAt } = follow([silent, ...good]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(good.map((one) => knownAt.get(one))).toEqual(good.map(() => 0));
+  await vi.advanceTimersByTimeAsync(29_000);
+  expect(checks.isSilent(silent)).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(checks.check(silent)).toBe("silent");
+});
+
+test("behind many silent files the good ones are known soon, and all are done after half a minute", async () => {
+  const silent = files(60, "never"), good = files(20, "at once");
+  const { knownAt } = follow([...silent, ...good]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(Math.max(...good.map((one) => knownAt.get(one)!))).toBeLessThanOrEqual(11);
+  expect(Math.max(...silent.map((one) => knownAt.get(one)!))).toBeLessThanOrEqual(30);
+});
+
+test("never waits for more than 100, and goes on with the rest when they answer", async () => {
+  const silent = files(300, "never");
+  const { checks, knownAt } = follow(silent);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(askedCount).toBe(100);
+  expect(Math.max(...silent.map((one) => knownAt.get(one)!))).toBeLessThanOrEqual(31);
+  for (let i = 0; i < 300; i++) {
+    answerLater.get(silent[i]!)!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checks.check(silent[i]!)).toBe(true);
+  }
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+});
+
+test("a late answer counts", async () => {
+  const one = file("never");
+  const { checks } = follow([one]);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(checks.isSilent(one)).toBe(true);
+  answerLater.get(one)!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(checks.check(one)).toBe(true);
+  expect(checks.isSilent(one)).toBe(false);
+});
+
+test("in a hurry each gets only a few seconds", async () => {
+  const one = file("never");
+  const { knownAt } = follow([one], true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(knownAt.get(one)).toBe(3);
+});
