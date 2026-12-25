@@ -184,6 +184,25 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a small picture shows of the later patterns what a poster shows from far away"() {
+    const stage = openStage(1024, 1024);
+    const side = 32;
+    const areas = (pixels: Uint8Array, width: number, step: number) => Array.from({ length: 16 }, (_, area) => {
+      let sum = 0;
+      for (let y = 0; y < step; y++) for (let x = 0; x < step; x++) sum += pixels[(((area >> 2) * step + y) * width + (area % 4) * step + x) * 4]!;
+      return sum / step ** 2;
+    });
+    for (const shape of patternShapes.slice(3)) {
+      const background: Background = { ...DOTS, shape, size: 0.5, spacing: 33, angle: 10 };
+      for (const place of [0, 1400]) {
+        // 32 pixels of a picture 750 wide, and the same part of a poster 32 times as wide.
+        const small = areas(show(stage, background, 1500, 1500, 0.5, -place * 0.5, -place * 0.5), 1024, side / 4);
+        const poster = areas(show(stage, background, 1500, 1500, 16, -place * 16, -place * 16), 1024, 256);
+        for (const [i, value] of small.entries()) expectNear(value, poster[i]!, 8, `${shape} at ${place}, area ${i}`);
+      }
+    }
+  },
+
   async "patterns too small to see become their average"() {
     const stage = openStage(100, 100);
     for (const [shape, share] of [["dots", Math.PI / 4 * 0.36], ["lines", 0.6], ["checks", 0.18]] as const) {
