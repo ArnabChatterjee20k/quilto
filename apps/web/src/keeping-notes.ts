@@ -1,12 +1,15 @@
 import type { CollageKeeping } from "./collage-keeping.ts";
 import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
+import { isShown } from "./shown.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** Writing a change takes a moment. Only what takes longer is worth saying. */
 const SAY_KEEPING_AFTER_MS = 1000;
-const KEPT_MESSAGE_MS = 6000;
+const KEPT_MESSAGE_S = 6;
+/** That the last collage is back, when all is well. */
+const BACK_MESSAGE_S = 8;
 
 /** Says whether the collage is kept on this device, and what came back when it was opened. */
 export interface KeepingNotes {
@@ -29,6 +32,8 @@ export interface KeepingNotes {
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
+  /** The person changed the collage, so a message that only says that it is back has done its work. */
+  noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
   /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
@@ -45,9 +50,13 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   let shownNames: readonly string[] = [];
   let isAboutOpening = false;
   let openLast: (() => void) | undefined;
+  let isOnlyBack = false;
+  let leaving: ReturnType<typeof setInterval> | undefined;
   const openButton = element("open-last");
 
   function say(text: string, names: readonly string[] = []): void {
+    clearInterval(leaving);
+    isOnlyBack = false;
     putAside = "";
     shownNames = names;
     openLast = undefined;
@@ -62,6 +71,22 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }),
     );
     note.hidden = false;
+  }
+
+  /** The message goes by itself after it was in sight for so long, but not while someone is at it. */
+  function goAfter(seconds: number): void {
+    let secondsLeft = seconds;
+    leaving = setInterval(() => {
+      if (document.hidden || (!note.hidden && !isShown(note)) || note.matches(":hover, :focus-within") || --secondsLeft > 0) return;
+      goNow();
+    }, 1000);
+  }
+
+  function goNow(): void {
+    clearInterval(leaving);
+    isOnlyBack = false;
+    putAside = "";
+    keepFocus(() => (note.hidden = true));
   }
 
   function showShort(text: string, isProblem = false): void {
@@ -81,6 +106,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
     const sentences = choices && !isReload ? [`Your last collage is back. It stays on this device.${otherCount > 0 ? " “New” leads to the others." : ""}`] : [];
     if (choices && isNewCopy) sentences.push("This is the copy. The first one stays in “Your collages”.");
+    const allIsWell = sentences.length;
     if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
@@ -90,6 +116,10 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     if (sentences.length === 0) return "";
     isAboutOpening = !hasFailed || otherCount > 0; // Otherwise it is also about the next collage.
     say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...partly]);
+    if (sentences.length === allIsWell) {
+      isOnlyBack = true;
+      goAfter(BACK_MESSAGE_S);
+    }
     return sentences.join(" ");
   }
 
@@ -108,7 +138,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
       showShort(text || small ? "Not all kept" : inFile === "earlier" ? "Kept on this device, not in your file" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort(state.waiting ? "Not kept yet" : "Not kept", true);
       if (text === problem) return;
@@ -135,13 +165,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       if (openLast && !note.hidden) return (text.textContent = "Your photos are kept. Your last collage can be opened now.");
       const words = "Your photos are kept now.";
       say(words);
-      const hideSoon = () => setTimeout(() => {
-        if (text.textContent !== words) return; // Another message took its place.
-        putAside = "";
-        keepFocus(() => (note.hidden = true));
-      }, KEPT_MESSAGE_MS);
-      if (document.hidden) document.addEventListener("visibilitychange", hideSoon, { once: true });
-      else hideSoon();
+      goAfter(KEPT_MESSAGE_S);
       return words;
     },
     showCompleted(count, incomplete) {
@@ -182,6 +206,9 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     hideOpened() {
       if (isAboutOpening && !openLast) note.hidden = true;
       isAboutOpening = false;
+    },
+    noteChange() {
+      if (isOnlyBack) goNow();
     },
   };
 }

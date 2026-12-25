@@ -463,6 +463,20 @@ test("undo shows a background from earlier photos in its list again", async ({ p
   await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
 });
 
+test("Film grain takes the whole row when no other slider is beside it", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await page.locator("#background-adjustments > summary").click();
+  const shareOfRow = () => page.locator("#background-grain").evaluate((grain: HTMLElement) => grain.offsetWidth / (grain.parentElement!.clientWidth - parseFloat(getComputedStyle(grain.parentElement!).paddingLeft) * 2));
+  expect(await shareOfRow()).toBeCloseTo(1, 1); // Alone, with a plain color.
+  await openTab(page, "Gradient");
+  await choose(page, "Lagoon");
+  expect(await shareOfRow()).toBeLessThan(0.5); // Beside the angle.
+  await openTab(page, "Pattern");
+  await page.locator("#background-choices input").first().check();
+  const sliders = await page.locator("#background-adjustments ui-slider").filter({ visible: true }).count();
+  expect((await shareOfRow()) > 0.9).toBe(sliders % 2 === 1);
+});
+
 test("a closed Adjust says what was changed, and Undo leaves it closed", async ({ page }) => {
   await start(page, ["#d02020"]);
   const adjust = page.locator("#background-adjustments > summary");

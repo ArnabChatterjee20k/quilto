@@ -33,9 +33,8 @@ const megabytes = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const numbers = new Intl.NumberFormat("en");
 
 export async function readSmallCopy(file: File): Promise<KeptCopy | undefined> {
-  if (!window.smallCopies) return undefined;
-  const packed = await window.smallCopies.read(likenessOf(file)).catch(() => undefined);
-  return packed && unpackCopy(packed);
+  // The photo waits for this, so it always gets an answer.
+  return window.smallCopies?.read(likenessOf(file)).then(unpackCopy).catch(() => undefined);
 }
 
 export function keepSmallCopy(file: File, copy: KeptCopy, onKept: () => void): void {

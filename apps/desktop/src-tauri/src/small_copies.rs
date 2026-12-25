@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use serde::Serialize;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
 /// Room for well over 10,000 photos. Beyond it, those that were not used for the longest time go.
@@ -161,9 +161,7 @@ pub fn read_small_copy(app: AppHandle, key: &str) -> Result<Response, String> {
 /// The copy is the request's body. The header `key` names the photo.
 #[tauri::command(async)]
 pub fn keep_small_copy(app: AppHandle, copies: State<SmallCopies>, request: Request) -> Result<(), String> {
-    let InvokeBody::Raw(copy) = request.body() else {
-        return Err("no bytes".into());
-    };
+    let copy = crate::page_bytes::bytes_in(request.body()).ok_or("no bytes")?;
     let key = request
         .headers()
         .get("key")
@@ -174,7 +172,7 @@ pub fn keep_small_copy(app: AppHandle, copies: State<SmallCopies>, request: Requ
     if crate::room::room_in(&folder).map_err(text)? < MOST_BYTES {
         return Err("no room".into());
     }
-    copies.keep(&folder, key, copy, MOST_BYTES).map_err(text)
+    copies.keep(&folder, key, &copy, MOST_BYTES).map_err(text)
 }
 
 #[tauri::command(async)]
