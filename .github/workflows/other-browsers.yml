@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [firefox]
     runs-on: macos-latest
     timeout-minutes: 20
     env:

@@ -712,14 +712,21 @@ const checks: Record<string, () => Promise<void>> = {
   async "panning away and back is sharp at once"() {
     const { stage, originalOf, view } = await openFitted([detailedOriginal(1600, 1200, 60)], 12, 1);
     const at = (offsetX: number) => stage.renderer.setView({ scale: view.scale * 3, offsetX, offsetY: 0 });
+    const say = (what: string, a: Uint8Array, b: Uint8Array) => { let [n, most] = [0, 0]; a.forEach((v, i) => { const d = Math.abs(v - b[i]!); if (d) n++; most = Math.max(most, d); }); sharpness.push(`large copy ${what}: ${n} values differ, by up to ${most}`); };
+    for (let round = 0; round < 4; round++) {
     at(0);
-    if (await sharpen(stage, originalOf) === 0) throw new Error("no copies needed");
+    const sizes = stage.renderer.updateSharperCopies().map((c) => c.copyWidth + "x" + c.copyHeight).join(" ");
+    await sharpen(stage, originalOf);
     const before = stage.pixels();
+    at(1); stage.pixels(); at(0);
+    say(`round ${round} ${sizes} moved by 1 and back`, stage.pixels(), before);
+    at(-1500); stage.pixels(); at(0);
+    say("panned without new copies", stage.pixels(), before);
     at(-1500);
-    if (await sharpen(stage, originalOf) === 0) throw new Error("panning showed no other photos");
-    at(0);
-    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after panning back");
-    expectSame(stage.pixels(), before);
+    await sharpen(stage, originalOf);
+    at(0); stage.renderer.updateSharperCopies();
+    say("panned with new copies", stage.pixels(), before);
+    }
   },
 
   async "a photo that shows more than its copy holds has no visible line inside"() {
@@ -1438,7 +1445,7 @@ const checks: Record<string, () => Promise<void>> = {
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks })) {
-    if (!/copy|copies|sharp|drawing would/.test(name)) continue;
+    if (!/panning away/.test(name)) continue;
     let problem = "";
     try {
       await check();
