@@ -11,7 +11,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -268,8 +268,8 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function noteChange(): void {
-  const { gesture } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
+  const { gesture, undoSteps, redoSteps } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
 }
 
 function showChange(before: CollageChoices): void {
@@ -912,7 +912,8 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
+function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPictures): void {
+  for (const each of [library, backgroundPictures]) each.countFrom(numbersUsed);
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -1494,9 +1495,9 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
-/** The title needs other room after typing, and also when its font arrives. */
+/** Texts beside the photos need other room after typing, and also when their font arrives. */
 function makeRoomForTitle(): void {
-  const room = titleIn(shownChoices())?.room;
+  const room = titlesIn(shownChoices())?.room;
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;

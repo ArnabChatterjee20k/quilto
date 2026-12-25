@@ -115,8 +115,8 @@ const isSameCanvas = (one: CanvasSize, other: CanvasSize) => one.width === other
 
 /** What decides where the photos and the title are, apart from the size. */
 function surroundings({ photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, arrangement, gap, margin, texts }: CollageChoices): string {
-  const title = texts.find(({ titleAt }) => titleAt);
-  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, isFreeform && arrangement, gap, margin, title && { ...title, x: 0, y: 0 }]);
+  const titles = texts.filter(({ titleAt }) => titleAt);
+  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, isFreeform && arrangement, gap, margin, titles.map((title) => ({ ...title, x: 0, y: 0 }))]);
 }
 
 const partOn = (frame: TextFrame, other: TextFrame) => partWhere(frame, ({ x, y }) => isIn(other, x, y));

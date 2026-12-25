@@ -121,3 +121,40 @@ it("a title in Large photos takes about its own part of each wide photo, and no 
     for (const part of [0.05, 0.1, 0.2]) expect(areaOfWide(part) / areaOfWide(0), `${canvas.width} x ${canvas.height}, ${part}`).toBeGreaterThan((1 - part) * 0.75);
   }
 });
+
+it("with room at both edges, photos fill what is between them, and what is free at the top stays as it was alone", () => {
+  for (const canvas of canvases) for (const layout of layouts) for (const count of [1, 2, 5, 12, 60]) {
+    const [height, otherHeight] = [canvas.height * 0.2, canvas.height * 0.12];
+    const over = layout.kind === "scatter" ? canvas.height * 0.06 : 1;
+    const what = `${layout.kind}, ${count} photos, ${canvas.width} x ${canvas.height}`;
+    const [top, bottom] = reach(count, collage(canvas, layout, { side: "top", height, other: { height: otherHeight } }));
+    expect(top, what).toBeGreaterThan(60 + height - over);
+    expect(bottom, what).toBeLessThan(canvas.height - 60 - otherHeight + over);
+    expect(reach(count, collage(canvas, layout, { side: "bottom", height: otherHeight, other: { height } })), what).toEqual([top, bottom]);
+    if (layout.kind === "scatter" || layout.kind === "honeycomb" || layout.kind === "circles") continue;
+    expect(top, what).toBeCloseTo(60 + height, 0);
+    expect(bottom, what).toBeCloseTo(canvas.height - 60 - otherHeight, 0);
+  }
+});
+
+it("turned photos stay off both edges that keep their corners out", () => {
+  for (const canvas of canvases) for (const count of [1, 2, 5, 12, 60, 300]) for (const keepsOther of [true, false]) {
+    const [height, otherHeight] = [canvas.height * 0.2, canvas.height * 0.15];
+    const { placements, angles } = placeLayout(photos(count), collage(canvas, { kind: "scatter" }, { side: "top", height, keepsCornersOut: true, other: { height: otherHeight, ...(keepsOther && { keepsCornersOut: true }) } }));
+    for (let i = 0; i < count; i++) {
+      const [, y, width, tall] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+      const turn = (Math.abs(angles[i]!) * Math.PI) / 180;
+      const half = (Math.sin(turn) * width + Math.cos(turn) * tall) / 2;
+      const what = `${count} photos, ${canvas.width} x ${canvas.height}`;
+      expect(y + tall / 2 - half, what).toBeGreaterThan(60 + height - canvas.height * 0.0005);
+      if (keepsOther) expect(y + tall / 2 + half, what).toBeLessThan(canvas.height - 60 - otherHeight + canvas.height * 0.0005);
+    }
+  }
+});
+
+it("however much two edges ask for, a good part stays for photos", () => {
+  for (const [height, other] of [[1e9, 1e9], [1000, 1e9], [1e9, 100]] as const) {
+    const [top, bottom] = reach(5, collage({ width: 1080, height: 1920 }, { kind: "grid", columns: 1 }, { side: "top", height, other: { height: other } }));
+    expect(bottom - top).toBeCloseTo(1800 * 0.4, 0);
+  }
+});
