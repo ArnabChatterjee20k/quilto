@@ -13,6 +13,8 @@ const FILM: PhotoFrame = { kind: "film", width: 14 };
 const STAMP: PhotoFrame = { kind: "stamp", width: 10 };
 const TAPE: PhotoFrame = { kind: "tape", width: 10, color: [0, 1, 0, 1] };
 const TORN: PhotoFrame = { kind: "torn", width: 10 };
+/** The background shows through these. */
+const GAPS: ReadonlySet<string> = new Set(["double", "film", "stamp", "tape", "torn"]);
 const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, TORN];
 const LIGHT: Collage["background"] = [1, 1, 1, 1];
 
@@ -455,11 +457,16 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
         expectSame(stage.pixels(), expected);
         const actual = picture.getImageData(0, 0, 220, 180).data;
         // The browser smooths slanted edges a little differently, so each value is between those around it.
+        // A line can be thinner than a pixel. Then no pixel around it has its whole color, and the difference shows in a few.
+        const mostOff = frame && ["double", "framed", "tape"].includes(frame.kind) ? 40 : 3;
+        let off = 0;
         for (let y = 1; y < 179; y++) {
           for (let x = 4; x < 219 * 4; x++) {
             const at = y * 880 + x;
             const around = [-880, 0, 880].flatMap((row) => [-4, 0, 4].map((column) => expected[at + row + column]!));
-            if (actual[at]! < Math.min(...around) - 3 || actual[at]! > Math.max(...around) + 3) {
+            const past = Math.max(Math.min(...around) - actual[at]!, actual[at]! - Math.max(...around));
+            if (past > 3) off++;
+            if (past > mostOff || off > 60) {
               throw new Error(`${frame?.kind}, radius ${cornerRadius}: pixel ${x >> 2},${y} is ${actual[at]}, expected ${expected[at]}`);
             }
           }
@@ -493,6 +500,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               inOrder(crop, undefined), isWhole ? { index, placement: whole } : undefined);
             return stage.pixels();
           };
+          const [aloneOnWhite, aloneOnBlack] = [LIGHT, [0, 0, 0, 1] as const].map((background) => {
+            stage.renderer.setCollage({ ...collage, background }, ["photo-0"], Float32Array.of(0, 20, 80, 60), Float32Array.of(angle), [crop]);
+            return stage.pixels();
+          }) as [Uint8Array, Uint8Array];
           const usual = draw(false), pixels = draw(true);
           expectSame(draw(false), usual);
           const at = (picture: Uint8Array, x: number, y: number) => [...picture.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
@@ -505,7 +516,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               const [tileX, tileY] = along(80, 90), [wholeX, wholeY] = along(40 + whole[0] + whole[2] / 2, 40 + whole[1] + whole[3] / 2);
               const past = Math.max(Math.abs(tileX) - 40, Math.abs(tileY) - 30), pastWhole = Math.max(Math.abs(wholeX) - whole[2] / 2, Math.abs(wholeY) - whole[3] / 2);
               const [red, green, blue] = at(pixels, x, y) as [number, number, number];
-              if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
+              // Through a gap in the frame one sees the photo, as beside the frame.
+              const isGap = isOnCanvas && at(aloneOnWhite, x, y).some((value, i) => Math.abs(value - at(aloneOnBlack, x, y)[i]!) > 2);
+              if (isOnCanvas && past < -1 && isGap) expectEqual(!!frame && GAPS.has(frame.kind) && green <= at(usual, x, y)[1]! + 6, true, `${place} is ${red},${green},${blue}: the gap`);
+              else if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
               else if (pastWhole > 1 && !isOnCanvas) expectPixel(stage, pixels, x, y, [0, 0, 0, 0]);
               else if (pastWhole < -1 && (!isOnCanvas || past > 1)) {
                 outside++;
