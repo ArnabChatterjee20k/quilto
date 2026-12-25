@@ -7,6 +7,7 @@ import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
 import { captionsAsText } from "./captions.ts";
+import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadedFontFiles } from "./text-fonts.ts";
 
 export interface PictureSaving {
@@ -59,7 +60,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture)]) };
+  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,

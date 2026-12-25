@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collagePresets, largeSizeLimits, lookOf } from "@quilto/engine";
-import type { Background, CollageText, Layout } from "@quilto/engine";
+import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
@@ -12,6 +12,7 @@ const text: CollageText = {
   id: "7d3c", words: "Mia is 7!\nשלום 🎉", x: 0.25, y: 0.5, width: 0.4, size: 0.09, angle: -30, font: "caveat", color: [1, 1, 1, 1], align: "left",
   backing: { kind: "shadow", color: [0, 0, 0, 0.8] },
 };
+const sticker: CollageSticker = { id: "s1", drawing: "heart", x: 0.8, y: 0.2, size: 0.2, angle: 15, color: [0.9, 0.35, 0.4, 1], isMirrored: true, hasEdge: true };
 const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
@@ -21,7 +22,7 @@ const choices: CollageChoices = {
   adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { brightness: 0, contrast: 0, saturation: -100, warmth: 0, fade: 0 } },
   captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } },
-  texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
+  texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
@@ -103,6 +104,14 @@ describe("readCollage", () => {
     expect(opened(Array.from({ length: 51 }, (_, i) => ({ ...text, id: `${i}` })))).toMatchObject({ choices: { texts: { length: 50 } }, isRepaired: true });
   });
 
+  it("loses only the sticker that is damaged", () => {
+    const [first, second] = choices.stickers;
+    const opened = (stickers: unknown[]) => read({ ...stored, choices: { ...choices, stickers } });
+    for (const damaged of [null, "heart", {}, { ...sticker, id: "9", drawing: "__proto__" }, { ...sticker, id: "9", x: NaN }, { ...sticker, id: "9", color: "red" }, first])
+      expect(opened([first, damaged, second]), JSON.stringify(damaged)).toMatchObject({ choices, isRepaired: true });
+    expect(opened(Array.from({ length: 101 }, (_, i) => ({ ...sticker, id: `${i}` })))).toMatchObject({ choices: { stickers: { length: 100 } }, isRepaired: true });
+  });
+
   it("keeps the places of photos that this visit doesn't show", () => {
     const tile = (n: number, x = n) => ({ photoId: `photo-${n}`, x, y: 0, width: 10, height: 10, angle: 5, locked: false });
     const opened = { width: 100, height: 50, tiles: [tile(0), tile(1), tile(2)] };
@@ -145,10 +154,10 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: older })).toMatchObject({ choices: { ...older, captions: {} }, isRepaired: false });
   });
 
-  it("opens a collage from before texts, marked presets and Keep background", () => {
-    const { texts: _, presetId: __, keepBackground: ___, ...older } = choices;
+  it("opens a collage from before texts, stickers, marked presets and Keep background", () => {
+    const { texts: _, stickers: ____, presetId: __, keepBackground: ___, ...older } = choices;
     const { choices: opened, isRepaired } = read({ ...stored, choices: older });
-    expect(opened).toEqual({ ...choices, texts: [], presetId: null, keepBackground: false });
+    expect(opened).toEqual({ ...choices, texts: [], stickers: [], presetId: null, keepBackground: false });
     expect(isRepaired).toBe(false);
   });
 
@@ -191,7 +200,7 @@ describe("readCollage", () => {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
-      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
+      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, known: 12, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
@@ -241,6 +250,7 @@ describe("readCollage", () => {
       ownAdjustments: [null, 4, []],
       captions: [null, 4, [], "Grandma"],
       texts: [null, "Hi", {}, { length: 1 }],
+      stickers: [null, "heart", {}, { length: 1 }],
       presetId: [3, {}],
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],

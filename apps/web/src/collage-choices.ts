@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
@@ -68,6 +68,8 @@ export interface CollageChoices {
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
   readonly texts: readonly CollageText[];
+  /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
+  readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
 }
@@ -174,6 +176,7 @@ export const startingChoices: CollageChoices = {
   captions: {},
   background: solid("#ffffff"),
   texts: [],
+  stickers: [],
   presetId: "gallery",
 };
 
@@ -183,9 +186,9 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 
 const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
 
-/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
-export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts"> {
-  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
 /** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */

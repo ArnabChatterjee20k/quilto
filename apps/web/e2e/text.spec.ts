@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 let pageErrors: Error[];
@@ -276,6 +277,51 @@ test("a word that was fitted to the device's font is whole when the font comes a
   await page.waitForTimeout(1200);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   expect(await keptTexts(page)).toEqual(kept);
+});
+
+test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
+  test.slow();
+  await page.route(/pacifico/, (route) => route.abort());
+  await addText(page, "ФОТОГРАФИРОВАНИЕ\nMira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.unroute(/pacifico/);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("400 98px quilto-pacifico", "МMira"))).toBe(true);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  const undo = page.locator("#undo");
+  const opened = await ring(page);
+  const dragFrom = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (dx !== 0 || dy !== 0) await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  await dragFrom(opened.x, opened.y, 0, 0); // Starts typing.
+  await page.keyboard.press("Escape");
+  await expect(undo).toBeDisabled();
+
+  await dragFrom(opened.x, opened.y, -200, -60); // Over the edge.
+  const moved = await ring(page);
+  expect(moved.x).toBeCloseTo(opened.x - 200, 0);
+  expect(moved.y).toBeCloseTo(opened.y - 60, 0);
+  expect([moved.width, moved.height]).toEqual([opened.width, opened.height]);
+  await undo.click();
+  expect(await ring(page)).toEqual(opened);
+
+  for (const side of [-1, 1]) {
+    await dragFrom(opened.x + (side * opened.width) / 2, opened.y, side * 40, 0);
+    const wider = await ring(page);
+    expect(wider.width).toBeCloseTo(opened.width + 40, 0);
+    expect(wider.height).toBeCloseTo(opened.height, 0); // The word is whole, and its letters are as large as before.
+    await undo.click();
+    expect(await ring(page)).toEqual(opened);
+  }
+  await expect(undo).toBeDisabled();
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -1433,29 +1479,6 @@ function previewInk(page: Page): Promise<{ top: number; bottom: number }> {
   });
 }
 
-/** The middle and size of the frame around the picked text, in the window. */
-async function ring(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const frame = await page.locator("#text-ring").evaluate((element: HTMLElement) => {
-    const [left, top, angle] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
-    const [width, height] = [element.style.width, element.style.height].map(parseFloat) as [number, number];
-    return { x: left + width / 2, y: top + height / 2, width, height, angle };
-  });
-  return { ...frame, x: frame.x + x, y: frame.y + y };
-}
-
-/** The whole collage in the window. */
-async function edge(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const box = await page.locator("#collage-edge").evaluate((element: HTMLElement) => {
-    const [left, top] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
-    return { x: left, y: top, width: parseFloat(element.style.width), height: parseFloat(element.style.height) };
-  });
-  return { ...box, x: box.x + x, y: box.y + y };
-}
-
 /** The most common two colors of the texts, or nothing if there are none on screen. */
 function ink(page: Page): Promise<{ colors: string[] } | undefined> {
   return page.locator("#texts").evaluate((element) => {
@@ -1471,22 +1494,6 @@ function ink(page: Page): Promise<{ colors: string[] } | undefined> {
     if (counts.size === 0) return undefined;
     return { colors: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([color]) => color).sort() };
   });
-}
-
-async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
-}
-
-async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  const client = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
-    client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
-  // All at once, because a finger that seems to rest before it moves picks up what is under it.
-  const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
-  await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
 
 async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
@@ -1517,8 +1524,4 @@ async function openKeyboard(page: Page, height: number): Promise<void> {
     visualViewport!.dispatchEvent(new Event("resize"));
   }, height);
   await nextFrame(page);
-}
-
-function nextFrame(page: Page): Promise<void> {
-  return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }

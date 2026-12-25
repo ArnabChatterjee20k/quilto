@@ -16,6 +16,8 @@ import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { drawStickers } from "./sticker-drawing.ts";
+import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
@@ -260,7 +262,7 @@ export function createPresetStrip(
     const { gesture } = editing.history;
     if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (!strip.checkVisibility()) {
+    if (!isShown(strip)) {
       findColorsForTexts();
       return;
     }
@@ -293,7 +295,8 @@ export function createPresetStrip(
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
       const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
-      const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
+      const { stickers } = choices;
+      const drawnFor = JSON.stringify([collage, title, stickers, devicePixelRatio, (title.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -314,7 +317,9 @@ export function createPresetStrip(
         preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
-        if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
+        const view = { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 };
+        if (stickers.length > 0) drawStickers(preview.picture.getContext("2d")!, stickers, collage.canvas, view);
+        if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, view);
       });
       return;
     }
@@ -380,7 +385,7 @@ export function createPresetStrip(
     },
     drawNext,
     get isDrawing() {
-      return (isOutdated || underway > 0) && strip.checkVisibility();
+      return (isOutdated || underway > 0) && isShown(strip);
     },
     wait,
     get photoColors() {
