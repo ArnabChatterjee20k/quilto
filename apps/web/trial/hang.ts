@@ -63,12 +63,7 @@ for (let session = 1; session <= Number(process.argv[2]); session++) {
     console.log(" today's Quilto, the first storage hangs");
     const before = await page.evaluate(readQuilto);
     console.log("  the first storage, asked by the page itself:", before);
-    for (let i = 0; i < 13; i++) {
-      await wait(2000);
-      console.log(`  ${(i + 1) * 2} s:`, JSON.stringify(await page.evaluate(() => ["#photo-count", "#keeping", "#kept-note-text", "#status"].map((id) => document.querySelector(id)?.textContent))), "comes back:", await page.evaluate(() => document.body.innerText.includes("Opening")));
-    }
-    console.log("  the first storage again:", await page.evaluate(readQuilto));
-    if (await reaches(page, "#kept-note", "Quilto goes on waiting", 40_000)) {
+    if (await reaches(page, "#kept-note", "doesn’t answer", 40_000)) {
       await add(page, 2, "new");
       await reaches(page, "#kept-note", "goes into a second one until it does", 90_000);
       await reaches(page, "#keeping", "Kept on this device", 60_000);
@@ -82,6 +77,7 @@ for (let session = 1; session <= Number(process.argv[2]); session++) {
     context = await webkit.launchPersistentContext(folder, { viewport: { width: 1280, height: 800 } });
     page = context.pages()[0] ?? (await context.newPage());
     await page.goto(URL_OF_APP);
+    console.log("  the first storage, asked by the page itself:", await page.evaluate(readQuilto));
     console.log(" browser started anew");
     await reaches(page, "#photo-count", "3 photos", 30_000);
     await reaches(page, "#kept-note", "The collage you made meanwhile is in “Your collages” now.", 30_000);

@@ -24,5 +24,5 @@ jobs:
           git fetch -q --depth 1 origin de865ee1f2fec122b97a087fda89c7584a70e9fb
           git worktree add -q ../old FETCH_HEAD
           cd ../old && npm ci && npm run build -w @quilto/web
-      - run: node trial/hang.ts 2 "$GITHUB_WORKSPACE/../old/apps/web"
+      - run: node trial/hang.ts 5 "$GITHUB_WORKSPACE/../old/apps/web"
         working-directory: apps/web
