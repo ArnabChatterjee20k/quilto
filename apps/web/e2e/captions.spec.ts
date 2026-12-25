@@ -410,6 +410,42 @@ test.describe("above a phone's keyboard", () => {
       await expect(photo).toBeVisible();
       await expect.poll(look).toEqual({ isSharp: true, isRedAbove: false, isRedBeside: false });
     });
+
+    test("it stays sharp while the first letter makes room under the photo", async ({ page }) => {
+      test.slow();
+      const photo = page.locator("#caption-photo");
+      await page.locator("#choose-photos").setInputFiles({ name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(await stripes(page), "base64") });
+      await expect(page.locator("#status")).toContainText("Added 1 photo");
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.locator("#photo-toolbar [data-photo=caption]").tap();
+      await page.keyboard.type("Mia");
+      await page.getByText("Look of all captions").tap();
+      await page.getByRole("radio", { name: "Under the photo" }).tap();
+      await page.locator("#caption-words").tap();
+      await openKeyboard(page, 300);
+      for (let i = 2; i <= 6; i++) {
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#status")).toContainText(`Photo ${i} of 7`);
+      }
+      await page.waitForTimeout(1500); // Until nothing more comes for that one.
+      await photo.evaluate((canvas: HTMLCanvasElement) => {
+        const context = canvas.getContext("2d")!;
+        const put = context.putImageData.bind(context);
+        context.putImageData = (image: ImageData, x: number, y: number) => {
+          canvas.title += "|";
+          put(image, x, y);
+        };
+      });
+      await page.keyboard.press("Enter");
+      await expect(photo).toHaveAttribute("title", "||"); // From the small copy, and then from the original.
+      const shape = () => photo.evaluate(({ width, height }: HTMLCanvasElement) => height / width);
+      const before = await shape();
+      await page.keyboard.type("M");
+      await expect.poll(shape).toBeLessThan(before - 0.01);
+      await page.waitForTimeout(1000);
+      await expect(photo).toHaveAttribute("title", "|||"); // Not from the small copy again.
+    });
   });
 });
 

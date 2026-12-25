@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "All that the page may ask for: writing one file where the person picked, reading the one collage file that the person opened with the app, a number: how much room there is for photos, and small copies of photos in a folder of the app.",
+  "description": "All that the page may ask for: writing one file where the person picked, reading the one collage file that the person opened with the app, a number: how much room there is for photos, small copies of photos in a folder of the app, and telling that the page is on the screen.",
   "windows": ["main"],
-  "permissions": ["allow-choose-picture-file", "allow-write-picture", "allow-finish-picture", "allow-discard-picture", "allow-take-collage-file", "allow-read-collage-file", "allow-room-to-keep", "allow-read-small-copy", "allow-keep-small-copy", "allow-small-copies-size", "allow-remove-small-copies"]
+  "permissions": ["allow-choose-picture-file", "allow-write-picture", "allow-finish-picture", "allow-discard-picture", "allow-take-collage-file", "allow-read-collage-file", "allow-room-to-keep", "allow-read-small-copy", "allow-keep-small-copy", "allow-small-copies-size", "allow-remove-small-copies", "allow-page-is-shown"]
 }
