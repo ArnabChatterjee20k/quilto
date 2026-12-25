@@ -395,7 +395,6 @@ test("once a collage was saved as a file, it says when the file has an earlier s
   await expect(page.locator("#keeping-where")).toContainText(later);
   await page.getByRole("button", { name: "New collage" }).click();
   await page.getByRole("button", { name: /^Make a copy of/ }).click();
-  await page.locator("#kept-collages button", { hasText: "(copy)" }).click();
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
   await kept(page);
   await expect(page.locator("#keeping-where")).not.toContainText(later);
