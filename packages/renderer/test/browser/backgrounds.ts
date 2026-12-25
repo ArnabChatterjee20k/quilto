@@ -247,6 +247,28 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectShown(BLUE);
   },
 
+  async "a removed or replaced photo stays away when its picture was requested before its background was set"() {
+    const stage = openStage(40, 40);
+    const { renderer } = stage;
+    const photoBackground = (photoId: string): Background => ({ kind: "photo", photoId, blur: 0, color: [0, 0, 1, 1], grain: 0 });
+    const setThumbnail = (id: string) => stage.set(id, photo(8, 8, () => RED));
+    for (const before of [{ kind: "solid", color: [0, 0, 1, 1], grain: 0 }, photoBackground("q")] satisfies Background[]) {
+      for (const change of [() => setThumbnail("p"), () => renderer.removeThumbnail("p")]) {
+        await setThumbnail("p");
+        await setThumbnail("q");
+        show(stage, before, 40, 40);
+        const request = renderer.requestBackgroundPicture();
+        await change();
+        show(stage, photoBackground("p"), 40, 40);
+        expectEqual(await givePicture(stage, photo(8, 8, () => GREEN), "photo", "p", request), false, `a picture from before the change was taken, after ${before.kind}`);
+        expectPixel(stage, show(stage, photoBackground("p"), 40, 40), 20, 20, BLUE);
+        // The change is none of another photo's business.
+        show(stage, photoBackground("q"), 40, 40);
+        expectEqual(await givePicture(stage, photo(8, 8, () => GREEN), "photo", "q", request), true, "a picture of another photo was taken");
+      }
+    }
+  },
+
   async "replacing a photo's thumbnail frees its background picture"() {
     const stage = openStage(40, 40);
     const background: Background = { kind: "photo", photoId: "p", blur: 0.5, color: [0, 0, 1, 1], grain: 0 };
