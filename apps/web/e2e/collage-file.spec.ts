@@ -246,6 +246,11 @@ test("a collage of which no photo can be shown isn't opened, and one with a sing
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   expect(await storedKeys(page)).toEqual(before);
 
+  page.on("console", (m) => console.log("LOOK", m.type(), m.text().slice(0, 300)));
+  page.on("load", () => console.log("LOOK loaded"));
+  const says = setInterval(() => void page.evaluate(() => [document.querySelector("#photo-count")?.textContent, document.querySelector("#open-file-title")?.checkVisibility() && document.querySelector("#open-file-title")?.textContent, document.querySelector("#kept-note")?.textContent, document.querySelector("#skipped")?.textContent?.slice(0, 100), document.querySelector("#status")?.textContent, sessionStorage.length]).then((x) => console.log("LOOK", JSON.stringify(x)), () => {}), 1500);
+  test.info().setTimeout(120_000);
+  setTimeout(() => clearInterval(says), 25_000);
   // Only the original of the last photo is good.
   await open(Buffer.from(good).fill(0, picturesStart, good.length - pictures[1]!.originalBytes));
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });

@@ -2873,6 +2873,9 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
+  await page.waitForTimeout(3000);
+  await writeFile(test.info().outputPath("before.png"), before);
+  await writeFile(test.info().outputPath("after.png"), await screenshotOf(page));
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
   await page.reload();
