@@ -6,6 +6,7 @@ import { untilFilesCanBeRead } from "./file-reading.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { drawShrunk, SHRINKING } from "./picture-shrinking.ts";
+import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import { readPhotoShape } from "./photo-shape.ts";
 import type { PhotoShape } from "./photo-shape.ts";
 import { hasWebGL } from "./picture-tiles.ts";
@@ -19,6 +20,8 @@ export interface PhotoRequest {
   readonly copy?: SharperCopy;
   /** From an earlier import, for a thumbnail. */
   readonly kept?: KeptCopy;
+  /** Never decodes the photo in full when a smaller one is enough. A few pixels come out a little different. */
+  readonly isLean?: boolean;
 }
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
@@ -84,14 +87,19 @@ async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Pr
 }
 
 /** Along with a thumbnail comes the larger copy that it was made from. */
-async function decode({ photoId, file, copy }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
+async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
   let decoded: ImageBitmap | undefined;
   try {
-    const shape = shrinksWhileDecoding && !copy ? await readPhotoShape(file) : undefined;
+    const shape = isLean || (shrinksWhileDecoding && !copy) ? await readPhotoShape(file) : undefined;
+    const by = isLean && shape ? smallerBy({ file, ...shape }, copy ? Math.min(copy.width / copy.copyWidth, copy.height / copy.copyHeight) : Math.max(shape.width, shape.height) / FACE_PICTURE_SIZE) : 1;
+    const smaller = shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined;
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
-    decoded = await createImageBitmap(file, shape && resizedTo(shape, FACE_PICTURE_SIZE));
+    decoded = smaller ?? await createImageBitmap(file, shrinksWhileDecoding && !copy && shape ? resizedTo(shape, FACE_PICTURE_SIZE) : undefined);
     const { width, height } = shape ?? decoded;
-    if (copy) return [{ photoId, bitmap: copyForGraphicsCard(decoded, copy, copy.copyWidth, copy.copyHeight), width, height }];
+    if (copy) {
+      const part = smaller ? { x: copy.x / by, y: copy.y / by, width: copy.width / by, height: copy.height / by } : copy;
+      return [{ photoId, bitmap: copyForGraphicsCard(decoded, part, copy.copyWidth, copy.copyHeight), width, height }];
+    }
     const larger = shrink(decoded, FACE_PICTURE_SIZE);
     // The default quality skips pixels when shrinking this much, which makes fine detail shimmer.
     const bitmap = await createImageBitmap(larger, resizedTo(larger, THUMBNAIL_SIZE));
