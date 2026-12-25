@@ -85,11 +85,14 @@
           </ui-segmented-control>
           <span id="photo-order-note" hidden>Reading dates…</span>
           <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
-            <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
+            <div id="ticked-actions">
+              <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"><span></span> <small id="ticked-locks"></small></button>
+              <button type="button" id="keep-ticked"><span>Keep only these</span> <small></small></button>
+            </div>
             <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
             <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
-            <span id="ticked-locks"></span>
           </div>
+          <button type="button" id="tick-all" class="quiet">Tick all</button>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
@@ -436,8 +439,19 @@
             <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
               <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
               <ui-segmented-control-item value="center">In the middle</ui-segmented-control-item>
+              <ui-segmented-control-item value="spread">Spread</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="stays-in-corner" hidden>These photos fit better around the corner, so that is where the large part stays.</p>
+            <p id="spreads-several" hidden>One large photo alone is in the middle. Two or more are spread over the collage.</p>
+            <ui-slider id="large-size" min="-100" max="100" default-value="0">
+              <div class="row"><span>Size of the large photos</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the large photos"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
             <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
           </div>
           <ui-slider id="count" min="0" max="2" default-value="0">

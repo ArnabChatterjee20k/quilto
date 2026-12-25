@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf } from "@quilto/engine";
+import { collagePresets, largeSizeLimits, lookOf } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -205,6 +205,16 @@ describe("readCollage", () => {
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("keeps where the large photos are and their size", () => {
+    for (const at of ["corner", "center", "spread"] as const)
+      for (const size of [undefined, largeSizeLimits.min, -1, 40, largeSizeLimits.max]) {
+        const layout = { kind: "feature", at, ...(size !== undefined && { size }) } as const;
+        const opened = read({ ...stored, choices: { ...choices, layout } });
+        expect(opened.choices.layout).toEqual(layout);
+        expect(opened.isRepaired).toBe(false);
+      }
+  });
+
   it("keeps how the photos of an arrangement are cut out", () => {
     for (const outline of ["hexagon", "circle"] as const) {
       const arrangement = { ...choices.arrangement!, outline };
@@ -223,7 +233,7 @@ describe("readCollage", () => {
       replacedShapes: [null, [], "photo-3", 4],
       largePhotoIds: [null, 3, "photo-3", ["image-1"], ["photo-3", "photo-3"], ["__proto__"]],
       crops: [null, [], "photo-3", 4],
-      layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
+      layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }, { kind: "feature", at: "corner", size: 101 }, { kind: "feature", at: "corner", size: 0.5 }, { kind: "feature", at: "spread", size: null }, { kind: "feature", at: "spread", size: "40" }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],

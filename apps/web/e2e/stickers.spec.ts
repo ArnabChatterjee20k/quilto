@@ -280,6 +280,26 @@ for (const layout of ["in rows", "in a photomosaic"]) {
   });
 }
 
+test("a ribbon in the middle of the lower edge stays there in other sizes", async ({ page }) => {
+  const size = async (name: string) => {
+    await page.locator("#size-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await page.getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  await page.getByRole("radio", { name: "Gallery" }).click();
+  await size("Photo 3:2");
+  await add(page, "Ribbon");
+  const collage = await edge(page);
+  await drag(page, await ring(page), { x: collage.x + collage.width / 2, y: collage.y + collage.height * 0.92 });
+  for (const name of ["Banner 2:1", "Square", "Story 9:16", "Photo 3:2"]) {
+    await size(name);
+    await pickFirst(page);
+    const [ribbon, collage] = [await ring(page), await edge(page)];
+    expect(Math.abs((ribbon.x - collage.x) / collage.width - 0.5), name).toBeLessThan(0.05);
+    expect((ribbon.y - collage.y) / collage.height, name).toBeGreaterThan(0.75);
+  }
+});
+
 test("the saved picture has the sticker in the same place", async ({ page }) => {
   await add(page, "Heart");
   await drag(page, await ring(page), { x: (await edge(page)).x + 100, y: (await edge(page)).y + 120 });

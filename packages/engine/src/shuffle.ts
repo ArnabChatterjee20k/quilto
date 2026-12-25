@@ -50,6 +50,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
 
   // Rounding photos that touch would only leave small holes between them, and hexagons and circles have no corners to round.
   const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || ["scatter", "honeycomb", "circles"].includes(current.layout.kind));
+  // One large photo spreads into the middle, so those two are enough to choose from.
   const largeAt = random() < 0.5 ? "corner" : "center";
   const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
     const look = lookOf(preset, photos);
@@ -73,7 +74,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
 }
 
 function isSameArrangement(one: Layout, other: Layout): boolean {
-  return one.kind === other.kind && (one.kind !== "feature" || other.kind !== "feature" || one.at === other.at);
+  return one.kind === other.kind && (one.kind !== "feature" || other.kind !== "feature" || (one.at === other.at && (one.size ?? 0) === (other.size ?? 0)));
 }
 
 /** Bright enough to take the eye off the photos. They can still be chosen by hand. */

@@ -37,6 +37,8 @@ export interface PresetStrip {
   noteFaces(): void;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
   drawNext(): void;
+  /** Whether some of the previews that can be seen are still to come. */
+  readonly isDrawing: boolean;
   /** Leaves the graphics card alone for a moment. Call it while something moves. */
   wait(): void;
   /** The main colors of the photos, also for texts. The same list until they change. */
@@ -374,6 +376,9 @@ export function createPresetStrip(
       if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
+    get isDrawing() {
+      return (isOutdated || underway > 0) && strip.checkVisibility();
+    },
     wait,
     get photoColors() {
       return colors;

@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -54,8 +54,13 @@ export interface DrawnLayout {
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
+  /** From the smallest to the largest size of the large photos that there is room for, found in parts, because all of it takes longer than a frame. */
+  readonly largeSizes: () => Iterator<undefined, { readonly min: number; readonly max: number }>;
   readonly outline: Outline;
 }
+
+/** After this long, finding the sizes lets a frame in between. */
+const PART_MS = 10;
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
@@ -68,7 +73,13 @@ export function createSettings(
   const margin = slider("margin");
   const corners = slider("corners");
   const largeAt = document.querySelector<SegmentedControl>("#large-at")!;
+  const largeSize = slider("large-size");
+  largeSize.format = (size) => (size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`);
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
+  let largeSizesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Finds where the slider for the large photos ends. Until then it has its last ends. */
+  let findLargeSizes: (() => void) | undefined;
+  let isLargeSizeInSight = false;
   let shownCount = "";
   let shownPhotoCount = 0;
   /** The key that began the current drag. */
@@ -82,11 +93,12 @@ export function createSettings(
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value) }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, Number(largeSize.value)) }));
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(largeAt.value, value) }));
   // A photomosaic has its own, so the other layouts keep theirs.
   changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
@@ -111,6 +123,7 @@ export function createSettings(
   function endDrag(): void {
     if (isDragging) editing.endDrag();
     isDragging = false;
+    findLargeSizes?.();
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
@@ -127,6 +140,11 @@ export function createSettings(
     }, { capture: true });
   }
   for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, endDrag);
+  // The part of the panel around it, because the slider is hidden where only one size fits.
+  new IntersectionObserver((entries) => {
+    isLargeSizeInSight = entries.at(-1)!.isIntersecting;
+    if (isLargeSizeInSight) findLargeSizes?.();
+  }).observe(document.querySelector("#large-photo")!);
   addEventListener("keyup", (event) => {
     if (event.key === heldKey) endDrag();
   });
@@ -135,7 +153,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, outline }) {
+    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -147,11 +165,43 @@ export function createSettings(
       // Photos in Scatter overlap, so there is no space between them.
       const hasGap = !choices.isFreeform && choices.layout.kind !== "scatter";
       gap.hidden = !hasGap;
-      const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout.at;
+      const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout;
       document.querySelector<HTMLElement>("#large-photo")!.hidden = large === undefined;
       // The layout does that when a few photos would lose too much around the middle.
-      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = large !== "center" || !startsInCorner;
-      if (large && largeAt.value !== large) largeAt.value = large;
+      const isOneSpread = large?.at === "spread" && largeInFront(choices.photoIds, choices.largePhotoIds).length < 2;
+      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = !(large?.at === "center" || isOneSpread) || !startsInCorner;
+      document.querySelector<HTMLElement>("#spreads-several")!.hidden = !isOneSpread || startsInCorner;
+      clearTimeout(largeSizesTimer);
+      findLargeSizes = undefined;
+      if (large) {
+        if (largeAt.value !== large.at) largeAt.value = large.at;
+        const showSize = () => {
+          const size = Math.max(largeSize.min ?? 0, Math.min(largeSize.max ?? 0, large.size ?? 0));
+          if (largeSize.value !== size) largeSize.value = size;
+        };
+        showSize();
+        let search: ReturnType<typeof largeSizes> | undefined;
+        findLargeSizes = () => {
+          clearTimeout(largeSizesTimer);
+          if (!isLargeSizeInSight || isDragging) return; // Never under the finger. Both call this again.
+          search ??= largeSizes();
+          const startedAt = performance.now();
+          let part = search.next();
+          while (!part.done && performance.now() - startedAt < PART_MS) part = search.next();
+          if (!part.done) {
+            largeSizesTimer = setTimeout(findLargeSizes!);
+            return;
+          }
+          findLargeSizes = undefined;
+          const { min, max } = part.value;
+          largeSize.hidden = min === max;
+          if (min === max) return;
+          if (largeSize.min !== min) largeSize.min = min;
+          if (largeSize.max !== max) largeSize.max = max;
+          showSize();
+        };
+        largeSizesTimer = setTimeout(findLargeSizes, 200); // Not with every photo that arrives.
+      }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
         const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
@@ -191,10 +241,10 @@ export function createSettings(
   };
 }
 
-const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
+const largeIn = (place: unknown, size: number): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"], ...(size !== 0 && { size }) });
 
-/** With the large photos where they were the last time. */
-export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner");
+/** With the large photos where they were the last time, and as large. */
+export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner", Number(slider("large-size").value));
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 export function showFromTop(section: HTMLElement): void {

@@ -70,7 +70,7 @@ export async function createPictureBackground(
     if (backgroundPhoto && (background.kind === "photo" || background.kind === "image")) {
       const { width, height } = backgroundPhoto;
       const longestSide = background.blur > 0 ? BACKGROUND_PICTURE_SIZE : tiles.mostPixelsPerSide; // Blur hides the rest.
-      const bitmap = shrink(await decode(backgroundPhoto), Math.min(longestSide / Math.max(width, height), Math.sqrt(MOST_PICTURE_PIXELS / (width * height))));
+      const bitmap = await shrink(await decode(backgroundPhoto), Math.min(longestSide / Math.max(width, height), Math.sqrt(MOST_PICTURE_PIXELS / (width * height))));
       await tiles.setPicture({ bitmap, width, height });
     }
   } catch (error) {
@@ -109,11 +109,11 @@ export async function createPictureBackground(
 }
 
 /** At most the original's size. Closes the original. */
-function shrink(original: ImageBitmap, scale: number): ImageBitmap {
+async function shrink(original: ImageBitmap, scale: number): Promise<ImageBitmap> {
   const { width, height } = original;
   const sideOf = (side: number) => Math.max(1, Math.floor(side * Math.min(1, scale)));
   try {
-    return copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
+    return await copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
   } finally {
     original.close();
   }
