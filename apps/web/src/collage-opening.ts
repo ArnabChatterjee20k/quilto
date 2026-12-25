@@ -1,7 +1,7 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import { isClosing } from "./closing.ts";
-import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
+import { sizeText } from "./collage-file.ts";
 import type { FileProblem } from "./collage-file.ts";
 import type { CollageKeeping, ReadableCollageFile } from "./collage-keeping.ts";
 
@@ -113,20 +113,19 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
   }
 
   const input = element<HTMLInputElement>("choose-collage-file");
-  // A phone doesn't know what kind of file this is, so it would offer none. And for photos alone it has a better way to pick them.
-  if (matchMedia("(pointer: coarse)").matches) input.accept = "";
-  else element<HTMLInputElement>("choose-photos").accept += `,${COLLAGE_ENDING}`;
-  element("open-collage-file").addEventListener("click", () => input.click());
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (![...document.querySelectorAll("ui-dialog")].some((each) => each.open)) input.click();
   });
-  input.addEventListener("change", () => {
+  const takeFile = () => {
     const [file] = input.files ?? [];
     input.value = "";
     if (file) void openFile(file);
-  });
+  };
+  input.addEventListener("change", takeFile);
+  if (input.files?.length) queueMicrotask(takeFile); // Chosen after `earlyFiles` stopped.
+  for (const { source, items } of window.earlyFiles?.given ?? []) if (source === "collage-file") queueMicrotask(() => void openFile(items[0]!.file!));
   if (window.takeCollageFile) {
     window.openCollageFile = () => void openGiven();
     void openGiven();
