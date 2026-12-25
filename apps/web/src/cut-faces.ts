@@ -113,7 +113,7 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
   /** For each place, the first one that shows just the same part of a photo. */
   const alike = new Map<string, number>();
   const likeAt = photos.map((_, i) => {
-    const key = !isApart(i) ? `${i}` : [2, 3].map((side) => placements[i * 4 + side]!.toFixed(1)).join(" ");
+    const key = !isApart(i) ? `${i}` : [placements[i * 4 + 2]!, placements[i * 4 + 3]!, stripUnder(collage, i)].map((side) => side.toFixed(1)).join(" ");
     if (!alike.has(key)) alike.set(key, i);
     return alike.get(key)!;
   });

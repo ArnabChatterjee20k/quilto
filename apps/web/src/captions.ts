@@ -7,6 +7,8 @@ import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
 import { alone, evenInRows, linesHeight, linesInStrip, sizeForAll, sizeOf, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
 import type { CaptionStrip } from "./caption-strips.ts";
+import { textsOf } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { prepareLetters } from "./text-drawing.ts";
@@ -74,6 +76,15 @@ const [INK, WHITE] = ["#1b1b1c", "#ffffff"];
 /** The chosen one, or that of the title if there is one, so that they go together. */
 export function captionFont(chosen: TextFont | undefined, texts: readonly CollageText[]): TextFont {
   return chosen ?? texts.find(({ titleAt }) => titleAt)?.font ?? "montserrat";
+}
+
+/** Those of the photos with these ids. */
+export function captionsIn(choices: CollageChoices, ids: readonly string[]): Pick<CaptionsOfPhotos, "captions" | "captionSides" | "captionFont" | "hasOneSize"> {
+  const { captions, captionLook } = choices;
+  return {
+    captions: ids.map((id) => captions[id]?.words), captionSides: ids.map((id) => captions[id]?.side),
+    captionFont: captionFont(captionLook?.font, textsOf(choices)), hasOneSize: captionLook !== null,
+  };
 }
 
 /** All captions as one text, for reading the fonts they need. */

@@ -28,7 +28,7 @@ test("a caption stays on its photo through a reload, Shuffle, other layouts and 
   await page.locator("#shuffle").click();
   await page.locator("#preset-strip").getByRole("radio", { name: "Gallery", exact: true }).click(); // The shuffled look can change the colors.
   await expectOnPhoto(page, colors[2]!);
-  for (const layout of ["Circles", "Honeycomb", "Mosaic", "Grid", "Freeform"]) { // In Scatter another photo can lie on it.
+  for (const layout of ["Circles", "Honeycomb", "Patchwork", "Grid", "Freeform"]) { // In Scatter another photo can lie on it.
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expectOnPhoto(page, colors[2]!);
   }

@@ -1,5 +1,10 @@
 import { captionLimits, collagePresets, placeLayout, textFonts } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
+import type { CollageChoices } from "../../src/collage-choices.ts";
+import { createShowEverybody } from "../../src/everybody.ts";
+import type { Freeform } from "../../src/freeform.ts";
+import type { LayoutPlaces } from "../../src/layout-places.ts";
+import type { PhotoLibrary } from "../../src/photo-library.ts";
 import type { Collage, PhotoFrame } from "@quilto/engine";
 import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
@@ -305,6 +310,18 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     expect(`${await lookOn(dark)}` === "#ffffff,0.1,0.1,0.2" && `${await lookOn({ kind: "solid", color: light, grain: 0.2 })}` === "#1b1b1c,1,0.9,0.6", "a plain background");
     expect((await lookOn(light, { kind: "border", width: 10, color: dark }))[0] === "#ffffff" && (await lookOn(dark, { kind: "print", width: 10 }))[0] === "#1b1b1c", "a frame");
     for (const background of [{ kind: "transparent" }, { kind: "photo", photoId: "a", blur: 0, color: dark, grain: 0 }, [0, 0, 0, 0.5]] as const) expect(`${await lookOn(background)}` === "#1b1b1c,1,1,1", JSON.stringify(background));
+  },
+  "captions: Show everybody knows what the strips cut off, in a row also from a photo without a caption": async () => {
+    const photos = ["cut", "captioned", "whole", "plain"].map((id) => ({ id, width: 800, height: 800 }));
+    const choices: CollageChoices = { ...startingChoices, photoIds: photos.map(({ id }) => id), captions: { captioned: { words: "The three brothers on their first day at the lake" } }, captionLook: { place: "under" } };
+    await loadTextFonts([{ font: "montserrat", words: "A" }]);
+    const faces = [0.02, 0.84].map((y) => ({ x: 0.4, y, width: 0.14, height: 0.14 }));
+    const places = { place: (_: unknown, { photoIds }: CollageChoices) => ({ photoIds, placements: Float32Array.from(photoIds.flatMap((_, i) => [(i % 2) * 700, Math.floor(i / 2) * 700, 600, 600])), angles: undefined }) } as unknown as LayoutPlaces;
+    const show = createShowEverybody(places, {} as Freeform, { photosOf: (ids: readonly string[]) => ids.map((id) => photos.find((photo) => photo.id === id)!) } as unknown as PhotoLibrary, (id) => (id === "cut" ? { zoom: 1, faces } : undefined));
+    const { photoIds } = show(choices, 10_000);
+    expect(photoIds.indexOf("cut") >= 2 && photoIds.indexOf("captioned") < 2, `they are in the order ${photoIds}`);
+    const onPhotos = { ...choices, captionLook: { place: "photo" } } as const;
+    expect(show(onPhotos, 10_000) === onPhotos, "photos move although nobody is cut off");
   },
   "captions: with 1,000 photos, 200 captions under them are worked out well within a frame": async () => {
     for (const id of ["gallery", "snapshots"]) {

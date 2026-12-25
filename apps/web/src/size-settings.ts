@@ -28,9 +28,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
   const turn = element<HTMLButtonElement>("turn-size");
   const hint = element("size-hint");
+  const sides = element("size-sides");
   const listed = [...tiles.querySelectorAll("ui-segmented-control-item")].filter(({ value }) => value !== "own");
   // On a phone, people look for the shape of their collage first. It moves in the page itself, so that the Tab key follows what is seen.
-  const section = element("size-section");
+  const section = element<HTMLDetailsElement>("size-section");
   const usualNext = section.nextElementSibling!;
   const putInPlace = () => {
     const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
@@ -38,6 +39,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     focused?.focus();
   };
   putInPlace();
+  section.addEventListener("toggle", () => section.open && showFields(tiles.value === "own"));
   phone.addEventListener("change", putInPlace);
   /** The person's own size, to come back to after another one. */
   let lastOwn: OwnSize | undefined;
@@ -64,7 +66,8 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     const after = name === "own" ? lastOwn ?? inOwnNumbers(size) : name;
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
-    if (name === "own") element("size-sides").scrollIntoView({ block: "nearest" });
+    showFields(name === "own");
+    if (name === "own") sides.scrollIntoView({ block: "nearest" });
   });
   unit.addEventListener("valuechange", ({ detail }) => {
     looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
@@ -109,7 +112,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     typedFor = editing.choices.size;
     takeTyped();
   });
-  element("size-sides").addEventListener("keydown", (event) => {
+  sides.addEventListener("keydown", (event) => {
     const isUndo = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z";
     if (!isUndo || typed.length === 0 || typedFor !== editing.choices.size || (event.target as HTMLElement).closest("[data-typed]")) return; // There it undoes typing.
     event.preventDefault();
@@ -117,9 +120,15 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     typed = typed.slice(0, -1);
     fields[side].value = asSeen(editing.choices.size)[side];
   });
-  element("size-sides").addEventListener("focusout", ({ relatedTarget }) => {
+  sides.addEventListener("focusout", ({ relatedTarget }) => {
     if (!Object.values(fields).some((field) => field.contains(relatedTarget as Node | null))) takeTyped();
   });
+
+  /** The numbers and their unit. Undo never hides them, because it can be pressed while typing there. */
+  function showFields(areUseful: boolean): void {
+    sides.toggleAttribute("data-only-turn", !areUseful);
+    unit.hidden = !areUseful;
+  }
 
   function goToHeight(): void {
     const input = fields.height.querySelector("input")!;
@@ -186,6 +195,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       const other = typeof size === "string" && !isListed(size) ? turnedName(size) : undefined;
       const tile = typeof size === "string" && isListed(size) ? size : isListed(other) ? other! : "own";
       if (tiles.value !== tile) tiles.value = tile;
+      if (tile === "own") showFields(true);
       if (unit.value !== own.unit) unit.value = own.unit;
       showNumbers(typed.reduce((numbers, { side, value }) => ({ ...numbers, [side]: value }), own));
       turn.disabled = own.width === own.height;

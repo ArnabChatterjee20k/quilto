@@ -25,11 +25,22 @@ const bytes = new TextEncoder();
  */
 export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date): string {
   const sizeInName = sizeOfFile(size, choice, scale).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
+  const title = titleIn(texts);
+  return title ? `${title}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}`;
+}
+
+/** The same for a collage that is saved as a file, such as "Quilto 2026-12-24". */
+export function collageFileName(texts: readonly CollageText[], now: Date): string {
+  return titleIn(texts) ?? `Quilto ${dayOf(now)}`;
+}
+
+function titleIn(texts: readonly CollageText[]): string | undefined {
   const titleFirst = [...texts.filter(({ titleAt }) => titleAt), ...texts.filter(({ titleAt }) => !titleAt)];
-  const title = titleFirst.map(({ words }) => titleFrom(words)).find((title) => title !== "");
-  if (title) return `${title}, ${sizeInName}`;
-  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => `${part}`.padStart(2, "0")).join("-");
-  return `Quilto ${sizeInName} ${day}`;
+  return titleFirst.map(({ words }) => titleFrom(words)).find((title) => title !== "");
+}
+
+function dayOf(now: Date): string {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => `${part}`.padStart(2, "0")).join("-");
 }
 
 function sizeOfFile(size: ChosenSize, choice: keyof typeof pictureScales, scale: number): string {

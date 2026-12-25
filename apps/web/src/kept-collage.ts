@@ -71,6 +71,10 @@ const MOST_PHOTOS = 100_000;
 const MOST_FACES = 2000;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
+/** In milliseconds from 1970. A later one is none for the browser. */
+const LAST_DATE = 8.64e15;
+/** Pixels. Quilto makes them smaller. */
+const LARGEST_SAMPLE = 128;
 
 class Unreadable extends Error {}
 
@@ -261,7 +265,7 @@ export function readPicture(value: unknown): KeptPicture | undefined {
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
-      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
     };
   } catch {
@@ -304,6 +308,8 @@ export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<stri
   const behind = pictureIdOf(background);
   return new Set(behind === undefined ? photoIds : [...photoIds, behind]);
 }
+
+export const isDate = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= LAST_DATE;
 
 function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -373,7 +379,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -386,7 +392,7 @@ function layout(value: unknown): Layout {
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {
-        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
+        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), ...(known !== undefined && { known: wholeNumber(known, 0, Number.MAX_SAFE_INTEGER) }), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
         lockedAt: Object.fromEntries(Object.entries(fieldsOf(lockedAt) ?? {}).map(([id, place]) => {
           const { x, y } = fieldsOf(place) ?? {};
           return [photoId(id), { x: part(x), y: part(y) }];
@@ -431,10 +437,13 @@ function keptPlaces(value: unknown): KeptPlaces {
 }
 
 function keptCells(value: unknown): KeptCells {
-  const { columns: across, rows: down, cells } = fieldsOf(value) ?? {};
+  const { columns: across, rows: down, cells, shown } = fieldsOf(value) ?? {};
   const [columns, rows] = [across, down].map((count) => wholeNumber(count, 1, MOST_PHOTOS * 2)) as [number, number];
   if (!Array.isArray(cells) || cells.length !== columns * rows) throw new Unreadable();
-  return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)) }; // -1 for a photo that is gone.
+  return {
+    columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)), // -1 for a photo that is gone.
+    ...(shown !== undefined && { shown: [0, 1, 2, 3].map((i) => number((shown as readonly unknown[] | null)?.[i], 0, LARGEST_NUMBER)) as [number, number, number, number] }),
+  };
 }
 
 /** What stays of the places when photos can't be brought back, and `left` are the choices without them. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
@@ -474,7 +483,7 @@ function tile(value: unknown): Tile {
 
 function thumbnail(value: unknown): Thumbnail {
   const { width: across, height: down, pixels } = fieldsOf(value) ?? {};
-  const width = wholeNumber(across, 1, 4096), height = wholeNumber(down, 1, 4096);
+  const width = wholeNumber(across, 1, LARGEST_SAMPLE), height = wholeNumber(down, 1, LARGEST_SAMPLE);
   if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) throw new Unreadable();
   return { width, height, pixels };
 }

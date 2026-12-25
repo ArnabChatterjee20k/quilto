@@ -244,6 +244,8 @@ export function createRenderer(
   /** What the last `updateSharperCopies` asked for and has not arrived. */
   const requestedCopies = new Map<string, SharperCopy>();
   let requestCount = 0;
+  /** How often the graphics were given something to do that takes them a while. */
+  let askedCount = 0;
   let sharper: SharperTexture | undefined;
   let hasRoomForSharper = true;
 
@@ -487,6 +489,7 @@ export function createRenderer(
   }
 
   function draw(): void {
+    askedCount++;
     if (disposed) return;
     const startedAt = performance.now();
     drawCalls = 0;
@@ -680,14 +683,21 @@ export function createRenderer(
     placementsChanged = cropsChanged = true;
   }
 
-  /** What was just drawn, from the framebuffer that is bound now. */
+  /**
+   * What was just drawn, from the framebuffer that is bound now. Reading holds up the page in Firefox until the graphics
+   * have done everything that they were asked for, also after this. So it waits for a moment when nothing is left.
+   */
   async function readPixels(width: number, height: number): Promise<ImageData | undefined> {
     const buffer = gl!.createBuffer();
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, buffer);
     gl!.bufferData(gl!.PIXEL_PACK_BUFFER, width * height * 4, gl!.STREAM_READ);
     gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, 0);
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
-    if (!(await finished())) return undefined;
+    let askedBefore;
+    do {
+      askedBefore = askedCount;
+      if (!(await finished())) return undefined;
+    } while (askedCount !== askedBefore);
     const bottomUp = new Uint8Array(width * height * 4);
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, buffer);
     gl!.getBufferSubData(gl!.PIXEL_PACK_BUFFER, 0, bottomUp);
@@ -724,6 +734,7 @@ export function createRenderer(
     setThumbnail(photoId, bitmap, photoSize) {
       if (disposed) return true; // a decode can finish late
       if (gl.isContextLost()) return true; // All are given again when it is back.
+      askedCount++;
       const shrink = Math.min(1, SLOT_SIZE / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * shrink));
       const height = Math.max(1, Math.round(bitmap.height * shrink));
@@ -820,6 +831,7 @@ export function createRenderer(
     prepareSharperCopies: prepareCopies,
 
     setSharperCopy(copy, bitmap) {
+      askedCount++;
       const { photoId, copyWidth, copyHeight } = copy;
       if (disposed || gl.isContextLost()) return;
       if (bitmap.width !== copyWidth || bitmap.height !== copyHeight) {
