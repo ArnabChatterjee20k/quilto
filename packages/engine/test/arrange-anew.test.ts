@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { arrangedAnew, arrangementFrom, placeLayout, setTileLocked } from "../src/index.ts";
+import { arrangedAnew, arrangementFrom, placeLayout, placeTiles, setTileLocked } from "../src/index.ts";
 import type { Arrangement, CanvasSize, Layout, Photo, Tile } from "../src/index.ts";
 
 const [square, story, banner] = [{ width: 1080, height: 1080 }, { width: 1080, height: 1920 }, { width: 4000, height: 1000 }] as const;
@@ -53,17 +53,51 @@ it("keeps the locks and what covers what", () => {
   expect(anew.tiles.filter(({ locked }) => locked).map(({ photoId }) => photoId)).toEqual(["4"]);
 });
 
-it("leaves no photo hidden that could be seen before", () => {
-  const [before, after] = [laidOut(6, square), laidOut(6, banner)];
-  // Large, over the empty place where it was and only a part of another one.
-  const target = tileOf(before, "4");
-  const byHand = changed(before, "5", ({ width, height }) => ({ x: target.x + target.width * 0.4, y: target.y + target.height * 0.4, width: width * 1.6, height: height * 1.6 }));
-  const anew = arrangedAnew(byHand, before, after)!;
-  const [small, large] = [tileOf(anew, "4"), tileOf(anew, "5")];
-  const left = (tile: Tile) => tile.x - tile.width / 2, top = (tile: Tile) => tile.y - tile.height / 2;
-  const isInFront = anew.tiles.indexOf(small) > anew.tiles.indexOf(large);
-  const isMostlyFree = left(large) > left(small) + small.width * 0.1 || top(large) > top(small) + small.height * 0.1;
-  expect(isInFront || isMostlyFree).toBe(true);
+/** How much of each photo is seen, by many more points than the engine looks at. */
+function partsSeen(arrangement: Arrangement, canvas: CanvasSize): Map<string, number> {
+  const POINTS = 61;
+  const { photoIds, placements, angles } = placeTiles(arrangement, canvas);
+  const boxes = photoIds.map((id, i) => {
+    const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const radians = (angles[i]! * Math.PI) / 180;
+    return { id, x: x + width / 2, y: y + height / 2, width, height, cos: Math.cos(radians), sin: Math.sin(radians) };
+  });
+  return new Map(boxes.map(({ id, x, y, width, height, cos, sin }, i) => {
+    let seen = 0;
+    for (let point = 0; point < POINTS * POINTS; point++) {
+      const [right, down] = [(((point % POINTS) + 0.5) / POINTS - 0.5) * width, ((Math.floor(point / POINTS) + 0.5) / POINTS - 0.5) * height];
+      const [atX, atY] = [x + right * cos - down * sin, y + right * sin + down * cos];
+      if (atX < 0 || atY < 0 || atX > canvas.width || atY > canvas.height) continue;
+      const isUnder = boxes.slice(i + 1).some((other) => {
+        const [dx, dy] = [atX - other.x, atY - other.y];
+        return Math.abs(dx * other.cos + dy * other.sin) < other.width / 2 && Math.abs(dy * other.cos - dx * other.sin) < other.height / 2;
+      });
+      if (!isUnder) seen++;
+    }
+    return [id, seen / POINTS ** 2];
+  }));
+}
+
+it("leaves every photo at least half of what was in sight of it, or gives nothing", () => {
+  let [seed, filled] = [1, 0];
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 40; i++) {
+    const layout: Layout = i % 2 ? { kind: "scatter" } : { kind: "justified", rows: "auto" };
+    const canvas = i % 4 < 2 ? story : banner;
+    const [before, after] = [laidOut(12, square, layout), laidOut(12, canvas, layout)];
+    let byHand = before;
+    // Also far over the edge, where a photo is shown with its middle on it.
+    for (const id of ["3", "7", "10", "11"]) byHand = changed(byHand, id, ({ width, height }) => {
+      const larger = 0.8 + random();
+      return { x: (random() - 0.5) * 1400, y: (random() - 0.5) * 1400, width: width * larger, height: height * larger, angle: random() * 40 - 20 };
+    });
+    const anew = arrangedAnew(byHand, before, after);
+    if (!anew) continue;
+    filled++;
+    const [seenBefore, seen] = [partsSeen(byHand, square), partsSeen(anew, canvas)];
+    for (const [id, part] of seen) expect(part, `photo ${id} of collage ${i}, from ${seenBefore.get(id)}`).toBeGreaterThanOrEqual(seenBefore.get(id)! * 0.5 - 0.01);
+  }
+  expect(filled).toBeGreaterThan(20);
 });
 
 it("gives nothing when most photos were moved, or the layout has others", () => {

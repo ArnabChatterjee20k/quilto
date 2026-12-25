@@ -16,6 +16,8 @@ const SNAP_DEGREES = 4;
 const KEY_STEP = 0.01;
 /** On a canvas of which an arrangement would fill a smaller part than this, the photos are arranged anew. */
 const FILLS = 0.78;
+/** With more photos, arranging them anew takes longer than the page may be busy at once. */
+const MOST_ANEW = 200;
 
 /** The collage as it is now. */
 export interface ArrangedCollage {
@@ -163,7 +165,7 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       const { width, height } = first;
       const canvas = canvasOf(after.size);
       const shapes = (width * canvas.height) / (height * canvas.width);
-      if (Math.min(shapes, 1 / shapes) >= FILLS) return first;
+      if (first.tiles.length > MOST_ANEW || Math.min(shapes, 1 / shapes) >= FILLS) return first;
       const photos = now.photosOf(after);
       const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, arrangement: null }, photos);
       const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));

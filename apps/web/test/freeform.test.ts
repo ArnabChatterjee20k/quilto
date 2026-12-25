@@ -344,6 +344,17 @@ describe("freeform", () => {
     expect(editing.choices.arrangement).toBe(first);
   });
 
+  it("arranges up to 200 photos anew, and keeps more together, which would take too long", () => {
+    for (const [count, isAnew] of [[200, true], [201, false]] as const) {
+      const { editing, freeform, drag } = startWith(Array.from({ length: count }, (_, i) => `${i}`));
+      freeform.start();
+      drag("5", 3, 3);
+      freeform.drop();
+      const { choices } = editing;
+      expect(freeform.arrangementIn(choices, { ...choices, size: { width: 1000, height: 3000, unit: "px" } }) !== choices.arrangement, `${count}`).toBe(isAnew);
+    }
+  });
+
   it("keeps the whole of it together when most photos were moved", () => {
     const { editing, freeform, drag } = startWith(["a", "b", "c"]);
     freeform.start();
