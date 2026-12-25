@@ -36,3 +36,27 @@ test("photos are added, shown and saved as a picture, and are still there in the
     if (problems.length > 0) console.log(`The page said:\n${problems.join("\n")}`);
   }
 });
+
+test("the page gets ready in several turns, is ready once it has loaded, and passes on a press from before", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = { turns: {} as Record<string, number>, wasReady: false, choosing: 0 };
+    Object.assign(window, { seen });
+    let turn = 0;
+    const { define } = CustomElementRegistry.prototype;
+    CustomElementRegistry.prototype.define = function (name, ...how) {
+      seen.turns[name] = turn;
+      setTimeout(() => turn++);
+      define.call(this, name, ...how);
+      if (name !== "ui-slider") return;
+      document.querySelector("#choose-photos")!.addEventListener("click", () => seen.choosing++);
+      document.querySelector<HTMLElement>("[data-choose=photos]")!.click();
+    };
+    addEventListener("load", () => (seen.wasReady = document.querySelector("#preset-strip")!.childElementCount > 0));
+  });
+  await page.goto("/");
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { turns: Record<string, number>; wasReady: boolean; choosing: number } }).seen);
+  await expect.poll(async () => (await seen()).choosing).toBe(1);
+  const { turns, wasReady } = await seen();
+  expect(wasReady).toBe(true);
+  expect(new Set(["ui-segmented-control", "ui-slider", "ui-color-picker"].map((name) => turns[name])).size).toBe(3);
+});
