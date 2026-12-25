@@ -445,6 +445,13 @@ test("a long file name stays inside the window that opens it, and Cancel in sigh
   await expect(page.locator("#open-file-title")).toHaveText(`Opening ${name}…`);
   expect(await page.locator("#open-file-title").evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
   await expect(page.locator("#stop-opening-file")).toBeInViewport({ ratio: 1 });
+
+  // A press beside it doesn't stop it, unlike Escape.
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(300);
+  await expect(page.locator("#open-file-title")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#open-file-title")).toBeHidden();
 });
 
 test("a file with many photos opens in a browser that keeps them on the disk", async ({ page, browser, baseURL, launchOptions }, testInfo) => {

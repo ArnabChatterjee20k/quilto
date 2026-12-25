@@ -1,3 +1,5 @@
+import { COLLAGE_TYPE } from "./collage-file.ts";
+
 /** Asking whether a dropped item is a folder takes about 0.1 ms, so 1,000 photos would hold up the page. */
 const MOST_ITEMS_ASKED = 100;
 
@@ -7,6 +9,9 @@ export interface DropTargets {
   /** What letting go now would replace. */
   show(photoId: string | undefined): void;
 }
+
+/** What the hint says while files are dragged. A single one that the browser gives no type is a collage, a folder or an unusual photo. */
+type Dragged = "one photo" | "more" | "collage" | "unknown";
 
 /**
  * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them.
@@ -36,13 +41,20 @@ export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<Fi
     delete document.body.dataset.draggingFiles;
     targets.show(undefined);
   };
-  const isOneFile = ({ dataTransfer }: DragEvent) => [...dataTransfer!.items].filter(({ kind }) => kind === "file").length === 1;
+  const filesOf = ({ dataTransfer }: DragEvent) => [...dataTransfer!.items].filter(({ kind }) => kind === "file");
+  const isOneFile = (event: DragEvent) => filesOf(event).length === 1;
+  const draggedIn = (event: DragEvent): Dragged => {
+    const [{ type } = { type: "" }, ...others] = filesOf(event);
+    if (others.length > 0) return "more";
+    return type === "" ? "unknown" : type === COLLAGE_TYPE ? "collage" : "one photo";
+  };
   addEventListener("dragover", (event) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    document.body.dataset.draggingFiles = isOneFile(event) ? "one" : "more";
-    targets.show(isOneFile(event) ? targets.photoAt(event) : undefined);
+    const dragged = draggedIn(event);
+    document.body.dataset.draggingFiles = dragged;
+    targets.show(dragged === "one photo" ? targets.photoAt(event) : undefined);
   });
   addEventListener("dragleave", (event) => {
     if (event.relatedTarget === null) stopDragging();
