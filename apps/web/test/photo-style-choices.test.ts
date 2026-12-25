@@ -91,8 +91,8 @@ it("the width slider ends where a wider frame changes nothing", () => {
 it("says the style in one short line", () => {
   const print = withFrame({}, "print", light);
   const lines: [number | string, PhotoStyle, string][] = [
-    [0, {}, "Round corners 0"], [22, {}, "Round corners 22"], [22, withShadow({}, "soft"), "Round corners 22 · soft shadow"],
-    [0, withShadow({}, "strong"), "Strong shadow"], [0, print, "Shadow · print"], [80, print, "Round corners 80 · shadow · print"], [0, withShadow(print, "none"), "Print"],
+    [0, {}, "Round corners 0"], [22, {}, "Round corners 22"], [22, withShadow({}, "soft"), "Round 22 · soft shadow"],
+    [0, withShadow({}, "strong"), "Strong shadow"], [0, print, "Shadow · print"], [80, print, "Round 80 · shadow · print"], [0, withShadow(print, "none"), "Print"],
     ["Circles", {}, "Circles"], ["Circles", print, "Circles · shadow · print"],
   ];
   for (const [corners, photoStyle, line] of lines) expect(styleInWords(corners, photoStyle)).toBe(line);

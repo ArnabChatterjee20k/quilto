@@ -173,7 +173,8 @@ test("a note says who is missing, leads there, and one undo step shows everybody
 
 test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {
   await start(page, "Beehive");
-  await note(page).getByRole("button", { name: "Show everybody" }).click(FACE_WAIT);
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
   await expect(note(page)).toContainText("3 photos don’t show everybody. The Rows layout shows everybody.");
   await expect(note(page).getByRole("button", { name: "Show everybody" })).toBeHidden();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
@@ -196,7 +197,7 @@ test("where no place is better, the note names a layout that shows everybody, an
 
 test("one press takes the layout that shows everybody, and locked photos are named when they are in the way", async ({ page }) => {
   await start(page, "Beehive");
-  await expect(note(page)).toBeVisible(FACE_WAIT);
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowRight"); // The first group.

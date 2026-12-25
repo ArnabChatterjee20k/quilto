@@ -475,7 +475,7 @@ test("a closed Adjust says what was changed, and Undo leaves it closed", async (
   await page.getByRole("slider", { name: "Film grain" }).press("ArrowRight");
   await adjust.press("Enter");
   await expect(page.getByRole("slider", { name: "Film grain" })).toBeHidden();
-  await expect(adjust.locator("span")).toHaveText("Angle 360°, Grain 1%");
+  await expect(adjust.locator("span")).toHaveText("Angle 360°, Film grain 1%");
   await expect(adjust.locator("span")).toBeVisible();
   for (const text of ["AdjustAngle 360°", "Adjust"]) {
     await page.getByRole("button", { name: "Undo" }).click();

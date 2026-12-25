@@ -2216,13 +2216,13 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   expect(inCollage).toBeLessThan(0.27);
   expect(Math.abs(inPreview - inCollage)).toBeLessThan(0.06);
   await preset(page, "Pebbles").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
+  await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
   await page.evaluate(() => (Math.random = () => 0.5));
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
   const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.5);
-  await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`gap ${expected.gap}$`));
+  await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
 });
 
@@ -3988,7 +3988,7 @@ test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds
     .find((random) => shuffledLook({ ...startingChoices, gap: 1 }, photos, { layout: true, background: false }, () => random).corners > 0)!;
   await page.evaluate((random) => (Math.random = () => random), luck);
   await page.getByRole("button", { name: "Shuffle" }).click();
-  await expect(page.locator("#photo-style-summary")).toHaveText(/^Corners [1-9]/);
+  await expect(page.locator("#photo-style-summary")).toHaveText(/^Round (corners )?[1-9]/);
   await page.getByRole("radio", { name: "Rows" }).click();
   await expectPhotoColors(page, colors.slice(0, 6), { gap: 0 });
 });

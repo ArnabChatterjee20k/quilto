@@ -2030,6 +2030,7 @@ ui-checkbox svg {
 
 #size-hint {
   margin: 0;
+  scroll-margin-bottom: 16px;
   color: var(--quiet);
 }
 
