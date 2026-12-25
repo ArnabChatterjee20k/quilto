@@ -8,35 +8,60 @@ const SHORT_MS = 3000;
 /** So many at a time, but one that takes longer than `SLOW_MS` doesn't hold up the next. */
 const AT_ONCE = 6;
 const SLOW_MS = 1000;
-/** Each can occupy a part of the browser that storage needs too, for good. */
-const MOST_UNANSWERED = 100;
+/**
+ * The browser never gets back what an unanswered read occupies. All its tabs together have about 250 of these, and once they are
+ * gone, storage doesn't answer either. So of the files behind so many silent ones, only single ones are asked.
+ */
+const MANY_UNANSWERED = 100;
+const MOST_UNANSWERED = 120;
+
+/** All that are awaited here, whoever asked. A file is never asked again before it answers. */
+const unanswered = new Map<Blob, Promise<boolean>>();
+
+function ask(file: Blob): Promise<boolean> {
+  const answer = unanswered.get(file) ?? canRead(file).finally(() => unanswered.delete(file));
+  unanswered.set(file, answer);
+  return answer;
+}
 
 /** Finds out whether files can be read. One on a drive that isn't there any more may never answer. */
 export interface FileChecks {
   /** Whether the file can be read, which its first byte tells. Undefined while that isn't known. */
   check(file: Blob): boolean | "silent" | undefined;
-  /** Whether it is given up for now. Its answer still counts when it comes. */
+  /** Whether it was asked and is given up for now. Its answer still counts when it comes. */
   isSilent(file: Blob): boolean;
+  /** Whether it can't even be asked, because so many others don't answer. That ends when one of them does. */
+  isHeldUp(file: Blob): boolean;
+  /** Whether only single files are asked now. The newest should be first then: they can be from another place than the silent ones. */
+  readonly areManySilent: boolean;
 }
 
-/** `onNews` runs when it is worth calling `check` again. With `hurries`, no file gets the full time. */
-export function createFileChecks(onNews: () => void, hurries = false): FileChecks {
+/** `onNews` runs when it is worth calling `check` again. With `hurries`, no file gets the full time. Files that `areStored` in the browser are never held up. */
+export function createFileChecks(onNews: () => void, { hurries = false, areStored = false } = {}): FileChecks {
   const answers = new WeakMap<Blob, boolean | "silent">();
   /** Since when, the first one first. Without those that are given up. */
   const asked = new Map<Blob, number>();
-  let unansweredCount = 0;
+  const seen = new WeakSet<Blob>();
   let silentCount = hurries ? FEW : 0;
+  /** One more behind many silent ones is worth asking after an answer, or when there is a new file. */
+  let isWorthAsking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const longest = () => (silentCount >= FEW ? SHORT_MS : LONGEST_MS);
+  const longest = () => (silentCount >= FEW || areMany() ? SHORT_MS : LONGEST_MS);
+  const areMany = () => !areStored && unanswered.size >= MANY_UNANSWERED && [...asked.keys()].every((file) => singles.has(file));
+  /** Those that were asked although many are silent. */
+  const singles = new WeakSet<Blob>();
 
-  function ask(file: Blob): void {
+  function start(file: Blob): void {
+    if (areMany()) {
+      singles.add(file);
+      isWorthAsking = false;
+    }
     asked.set(file, Date.now());
-    unansweredCount++;
-    void canRead(file).then((isReadable) => {
+    void ask(file).then((isReadable) => {
       if (isReadable && !hurries) silentCount = 0;
+      isWorthAsking = true;
       asked.delete(file);
-      unansweredCount--;
       answers.set(file, isReadable);
       onNews();
     });
@@ -62,15 +87,26 @@ export function createFileChecks(onNews: () => void, hurries = false): FileCheck
     onNews();
   }
 
-  const isSilent = (file: Blob) => answers.get(file) === "silent" || (!answers.has(file) && asked.size === 0 && unansweredCount >= MOST_UNANSWERED);
+  function canAsk(file: Blob): boolean {
+    if (unanswered.has(file)) return true;
+    if (!areStored && unanswered.size >= MANY_UNANSWERED) return asked.size === 0 && isWorthAsking && unanswered.size < MOST_UNANSWERED;
+    const now = Date.now();
+    return [...asked.values()].filter((since) => now - since < SLOW_MS).length < AT_ONCE;
+  }
 
   return {
-    isSilent,
+    isSilent: (file) => answers.get(file) === "silent",
+    isHeldUp: (file) => seen.has(file) && !answers.has(file) && asked.size === 0 && !canAsk(file),
+    get areManySilent() {
+      return areMany();
+    },
     check(file) {
-      if (isSilent(file)) return "silent";
       if (answers.has(file) || asked.has(file)) return answers.get(file);
-      const now = Date.now();
-      if (unansweredCount < MOST_UNANSWERED && [...asked.values()].filter((since) => now - since < SLOW_MS).length < AT_ONCE) ask(file);
+      if (!seen.has(file)) {
+        seen.add(file);
+        isWorthAsking = true;
+      }
+      if (canAsk(file)) start(file);
       return undefined;
     },
   };
@@ -89,5 +125,5 @@ export async function canRead(file: Blob): Promise<boolean> {
 
 /** The same, but false when it takes long. */
 export function canReadSoon(file: Blob): Promise<boolean> {
-  return Promise.race([canRead(file), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHORT_MS))]);
+  return Promise.race([ask(file), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHORT_MS))]);
 }
