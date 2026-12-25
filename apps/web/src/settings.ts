@@ -161,6 +161,7 @@ export function createSettings(
     changesInDrags,
     joinDrags,
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
+      const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -209,7 +210,8 @@ export function createSettings(
           if (largeSize.max !== max) largeSize.max = max;
           showSize();
         };
-        largeSizesTimer = setTimeout(findLargeSizes, 200); // Not with every photo that arrives.
+        // Not with every photo that arrives, but otherwise at once, so that the first drag doesn't have to do it.
+        largeSizesTimer = setTimeout(findLargeSizes, isSameCount ? 0 : 200);
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
