@@ -94,9 +94,12 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
     // Each file is asked for once more at most for each time the person came back, so this ends.
     for (let isThere = false; !isThere; ) {
       const asked = facesOf(font);
-      isThere = await known.load(cssFont(font), words).then(() => true, (error: unknown) => {
-        // Another call can already have asked again.
-        if (!facesOf(font).some((face) => failedBeforeComeBack(face) || !asked.includes(face))) throw error;
+      const canAskAgain = () => facesOf(font).some((face) => failedBeforeComeBack(face) || !asked.includes(face)); // Another call can already have asked again.
+      isThere = await known.load(cssFont(font), words).then(() => true, async (error: unknown) => {
+        if (canAskAgain()) return false;
+        // Another file can still be on its way since before the person came back, and fail only now.
+        await Promise.allSettled(facesOf(font).filter((face) => face.status === "loading" && askedAfter.get(face)! < comeBacks).map((face) => face.loaded));
+        if (!canAskAgain()) throw error;
         return false;
       });
       addFaces(font, failedBeforeComeBack);

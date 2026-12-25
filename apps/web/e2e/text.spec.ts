@@ -337,29 +337,30 @@ for (const [what, comeBack] of [
     expect(asked).toBe(2);
   });
 
-test("two files of a font that fail one after the other are both asked for once more", async ({ page }) => {
-  const [asked, fail]: [Record<string, number>, Record<string, () => void>] = [{}, {}];
-  await page.route(/pacifico-(latin|cyrillic)-(?!ext)/, async (route) => {
-    const letters = /pacifico-([a-z]+)/.exec(route.request().url())![1]!;
-    asked[letters] = (asked[letters] ?? 0) + 1;
-    if (asked[letters] === 1) await new Promise<void>((resolve) => (fail[letters] = resolve));
-    // The Cyrillic one is really missing.
-    return asked[letters] === 1 || letters === "cyrillic" ? route.abort() : route.continue();
+for (const missing of ["cyrillic", "latin"])
+  test(`two files of a font that fail one after the other are both asked for once more, also when the ${missing} one is really missing`, async ({ page }) => {
+    const [asked, fail]: [Record<string, number>, Record<string, () => void>] = [{}, {}];
+    await page.route(/pacifico-(latin|cyrillic)-(?!ext)/, async (route) => {
+      const letters = /pacifico-([a-z]+)/.exec(route.request().url())![1]!;
+      asked[letters] = (asked[letters] ?? 0) + 1;
+      if (asked[letters] === 1) await new Promise<void>((resolve) => (fail[letters] = resolve));
+      return asked[letters] === 1 || letters === missing ? route.abort() : route.continue();
+    });
+    await addText(page, "ЛЕТО Mira");
+    await page.getByRole("radio", { name: "Pacifico" }).click();
+    await expect.poll(() => asked).toEqual({ latin: 1, cyrillic: 1 });
+    const status = (letters: string) => page.evaluate((letters) => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && new RegExp(letters, "i").test(unicodeRange))?.status, letters);
+    await page.locator("#text-words").focus();
+    fail.latin!();
+    await expect.poll(() => asked.latin).toBe(2);
+    await expect.poll(() => status("U\\+0+-0*FF")).toBe(missing === "latin" ? "error" : "loaded");
+    expect(asked).toEqual({ latin: 2, cyrillic: 1 });
+    fail.cyrillic!();
+    await expect.poll(() => asked).toEqual({ latin: 2, cyrillic: 2 });
+    await expect.poll(() => status("U\\+0?400")).toBe(missing === "latin" ? "loaded" : "error");
+    await page.waitForTimeout(1000);
+    expect(asked).toEqual({ latin: 2, cyrillic: 2 });
   });
-  await addText(page, "ЛЕТО Mira");
-  await page.getByRole("radio", { name: "Pacifico" }).click();
-  await expect.poll(() => asked).toEqual({ latin: 1, cyrillic: 1 });
-  const status = (letters: string) => page.evaluate((letters) => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && new RegExp(letters, "i").test(unicodeRange))?.status, letters);
-  await page.locator("#text-words").focus();
-  fail.latin!();
-  await expect.poll(() => status("U\\+0+-0*FF")).toBe("loaded");
-  expect(asked).toEqual({ latin: 2, cyrillic: 1 });
-  fail.cyrillic!();
-  await expect.poll(() => asked).toEqual({ latin: 2, cyrillic: 2 });
-  await expect.poll(() => status("U\\+0?400")).toBe("error");
-  await page.waitForTimeout(1000);
-  expect(asked).toEqual({ latin: 2, cyrillic: 2 });
-});
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
