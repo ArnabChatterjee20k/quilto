@@ -28,11 +28,22 @@ export function runInFrame(url: string): WorkerLike {
   inside.postMessage = (message: unknown, options?: unknown) => answers.port2.postMessage(message, options as StructuredSerializeOptions);
   inside.addEventListener("error", (event) => asWorker.onerror?.(event as ErrorEvent));
 
+  // The frame takes requests from its own page only: the script's listener is never one of the window's.
+  const listeners: ((event: MessageEvent) => void)[] = [];
+  const listenForEvents = inside.addEventListener.bind(inside);
+  inside.addEventListener = ((type: string, listener: (event: Event) => void) => {
+    if (type === "message") listeners.push(listener);
+    else listenForEvents(type, listener);
+  }) as typeof addEventListener;
+
   const script = inside.document.createElement("script");
   script.type = "module";
   script.src = url;
   // Before, nobody listens there.
-  script.onload = () => (requests.port2.onmessage = ({ data }) => inside.dispatchEvent(new inside.MessageEvent("message", { data })));
+  script.onload = () => {
+    if (listeners.length === 0) return void asWorker.onerror?.(new ErrorEvent("error"));
+    requests.port2.onmessage = (event) => listeners.forEach((listener) => listener(event));
+  };
   script.onerror = () => asWorker.onerror?.(new ErrorEvent("error"));
   inside.document.head.append(script);
   return worker;
