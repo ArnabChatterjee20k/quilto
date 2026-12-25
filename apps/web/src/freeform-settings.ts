@@ -117,7 +117,8 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     if (!shape) return;
     showNumber(width, shape.width * whole.width, whole.steps);
     showNumber(height, shape.height * whole.height, whole.steps);
-    showNumber(angle, shape.angle === -180 ? 180 : shape.angle, 10);
+    const degrees = Math.round(shape.angle * 10) / 10;
+    showNumber(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 10); // Half around is at both ends.
   }
 
   return {

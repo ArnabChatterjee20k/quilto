@@ -2133,6 +2133,7 @@ ui-checkbox svg {
 
 #size-hint {
   margin: 0;
+  scroll-margin-bottom: 16px;
   color: var(--quiet);
 }
 
@@ -2184,6 +2185,7 @@ ui-checkbox svg {
   height: 48px;
   border-radius: 6px;
   object-fit: cover;
+  object-position: var(--part);
 }
 
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */
@@ -2404,7 +2406,8 @@ ui-color-picker details[open] {
   gap: 14px;
 }
 
-ui-color-picker summary {
+ui-color-picker summary,
+#caption-look > summary {
   width: fit-content;
   padding: 11px 0;
   color: var(--accent-text);
@@ -2630,6 +2633,10 @@ ui-color-picker-input input {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+#caption-look > ui-segmented-control {
+  margin-bottom: 12px;
 }
 
 #text-typing,

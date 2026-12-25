@@ -169,6 +169,18 @@ it("gives a group a wide place, and leaves photos alone that must stay", () => {
   for (const id of others) expect(swapped(choices, photos, [id]).flat()).not.toContain(id);
 });
 
+it("knows that a strip for a caption cuts off more in one of two places that are as large", () => {
+  const faces = [face(0.5, 0.12, 0.06), face(0.5, 0.88, 0.06)];
+  const all: PhotosInPlaces = {
+    collage: { ...collageFrom(startingChoices, 2), captionStrips: { heights: Float32Array.of(100, 0), sizes: Float32Array.of(0, 0), color: [1, 1, 1, 1] } },
+    ids: ["two", "other"], placements: Float32Array.of(0, 0, 600, 400, 700, 0, 600, 400), angles: undefined,
+    photos: Array(2).fill({ width: 1200, height: 800 }), crops: [{ zoom: 1, faces }, undefined],
+  };
+  expect(photosCuttingFaces(all)).toEqual([0]);
+  const after = { ...all, ids: ["other", "two"], crops: [undefined, { zoom: 1, faces }] };
+  expect(swapsToShowFaces(all, new Set(), () => after, () => true)).toEqual([["two", "other"]]);
+});
+
 it("refuses a swap after which a photo that must stay has clearly moved or changed its size", () => {
   const photos: TestPhoto[] = [{ id: "group", width: 1200, height: 800, faces: three }, { id: "wide", width: 1200, height: 800 }, { id: "locked", width: 800, height: 800 }];
   const collage = collageFrom(startingChoices, 3);

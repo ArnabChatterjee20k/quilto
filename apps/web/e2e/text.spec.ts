@@ -646,8 +646,61 @@ test("texts go with the last photo, and undo brings both back", async ({ page })
   expect(await ink(page)).toBeTruthy();
 });
 
+test("a text goes to the back and to the front of the others, each as one step, and what is in front is picked", async ({ page }) => {
+  await addText(page, "Under");
+  await expect(page.locator("#text-pile")).toBeHidden();
+  const place = await ring(page);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await addText(page, "Over");
+  await page.keyboard.press("Escape");
+  await drag(page, await ring(page), place);
+  const [front, back] = [page.locator("#text-pile [data-to=front]"), page.locator("#text-pile [data-to=back]")];
+  const inFront = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await page.mouse.click(place.x, place.y);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await nextFrame(page);
+    return page.locator("#text-words").inputValue();
+  };
+  await expect(front).toBeDisabled();
+  const before = await page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeDisabled();
+  await expect(back).toBeFocused();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the back");
+  await expect.poll(() => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before);
+  expect(await inFront()).toBe("Under");
+  await page.locator("#undo").click();
+  expect(await inFront()).toBe("Over");
+  await back.click();
+  await front.click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the front");
+  expect(await inFront()).toBe("Over");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("a tap sends a text to the back, and its button is as high as a finger needs", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    for (const words of ["Mia", "Tom"]) {
+      await page.locator("#add-text").tap();
+      await page.keyboard.type(words);
+      await page.keyboard.press("Escape");
+      if (words === "Mia") await page.locator("#text-toolbar [data-text=done]").tap();
+    }
+    const back = page.locator("#text-pile [data-to=back]");
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await back.tap();
+    await expect(back).toBeDisabled();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the back");
+    await page.locator("#text-toolbar [data-text=done]").tap();
+    await expect(page.locator("#text-list button")).toHaveText(["Tom", "Mia"]);
+  });
 
   test("a name is added with a few taps, and the collage is seen while typing", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
@@ -660,6 +713,9 @@ test.describe("on a phone", () => {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(664 - 290);
     }
+    const [, words, done] = (await Promise.all(shown)) as { x: number; y: number; width: number }[];
+    expect(done!.y).toBe(words!.y); // Beside each other over the whole width, so that the collage has more room.
+    expect(done!.x + done!.width - words!.x).toBeGreaterThan(340);
     await page.locator("#stop-typing").tap();
     await openKeyboard(page, 0);
     await expect(page.locator("header")).toBeVisible();

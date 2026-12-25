@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { shapesFile } from "../drawings/build.ts";
-import { addSticker, captionLimits, changeSticker, moveSticker, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
+import { addSticker, captionLimits, changeSticker, moveInPile, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
 import type { CollageSticker, Color } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
 
@@ -98,7 +98,7 @@ test("stored words are read back, and damaged ones leave the sticker out", () =>
 test("one goes over or under all others", () => {
   const all = ["a", "b", "c"].map((id) => ({ ...heart, id }));
   const ids = (stickers: readonly CollageSticker[]) => stickers.map(({ id }) => id).join("");
-  expect(ids(moveSticker(all, "b", "front"))).toBe("acb");
-  expect(ids(moveSticker(all, "b", "back"))).toBe("bac");
-  for (const [id, to] of [["c", "front"], ["a", "back"], ["gone", "front"]] as const) expect(moveSticker(all, id, to)).toBe(all);
+  expect(ids(moveInPile(all, "b", "front"))).toBe("acb");
+  expect(ids(moveInPile(all, "b", "back"))).toBe("bac");
+  for (const [id, to] of [["c", "front"], ["a", "back"], ["gone", "front"]] as const) expect(moveInPile(all, id, to)).toBe(all);
 });
