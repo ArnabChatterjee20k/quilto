@@ -2233,7 +2233,12 @@ ui-checkbox svg {
 
   #size-sides:not([data-only-turn]) > #turn-size {
     grid-column: 3;
-    padding-inline: 8px; /* So that 10000 fits in a field. */
+    padding-inline: 8px;
+  }
+
+  /* With the button beside them. 10000 fits, also in a wider font of the device. */
+  #size-sides:not([data-only-turn]) input {
+    padding-inline: 6px;
   }
 
   #size-sides > span:nth-child(2) {
