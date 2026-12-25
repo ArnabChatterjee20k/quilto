@@ -2016,6 +2016,132 @@ test.describe("storage that takes longer to answer than the page waits", () => {
   });
 });
 
+test.describe("storage that doesn't answer at all", () => {
+  /** What the worker's database does until it is told otherwise. Any other database answers. */
+  const HANGS = `{
+    const { open } = IDBFactory.prototype;
+    const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+    IDBFactory.prototype.open = function (...args) {
+      if (args[0] !== "quilto") return open.apply(this, args);
+      const request = {};
+      goes.then(() => {
+        const real = open.apply(this, args);
+        for (const type of ["onupgradeneeded", "onsuccess", "onerror"]) real[type] = () => { request.result = real.result; request.error = real.error; request[type](); };
+      });
+      return request;
+    };
+  }`;
+  const answer = (page: Page) => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
+  /** How many collages, small copies and originals are in each of the two storages. */
+  const inBoth = (page: Page) => page.evaluate(async () => {
+    const ask = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const names = (await indexedDB.databases()).map(({ name }) => name!);
+    return Promise.all(["quilto", "quilto-second"].map(async (name) => {
+      if (!names.includes(name)) return "none";
+      const database = await ask(indexedDB.open(name));
+      const counts = await Promise.all(["collages", "pictures", "originals"].map((store) => ask(database.transaction(store).objectStore(store).getAllKeys())));
+      database.close();
+      return counts.map((keys) => keys.filter((key) => !Array.isArray(key) || /^(photo|image)-/.test(key[1])).length).join();
+    }));
+  });
+  /** With a long wait of 1.5 s, beside a kept collage of 3 photos. */
+  async function openHanging(page: Page): Promise<void> {
+    test.slow();
+    await page.addInitScript(() => {
+      const { setTimeout } = window;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 1500 : ms, ...args)) as typeof window.setTimeout;
+    });
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await beforeKeepingWorker(page, HANGS);
+    await page.reload();
+    await expect(page.locator("#kept-note")).toContainText("Quilto goes on waiting", { timeout: 15_000 });
+  }
+  const note = (page: Page) => page.locator("#kept-note");
+  const SECOND = "The storage on this device still doesn’t answer. Your earlier collages can’t be opened right now, but nothing of them was overwritten. What you make now goes into a second one until it does.";
+
+  test("new work is kept in a second one, and is among the others once the first one answers", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+
+    // It still doesn't answer, also not after a reload. Then the new work comes back from there.
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(note(page)).toContainText(SECOND);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await kept(page, 2000);
+
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3); // The one from before comes first.
+    await expect(note(page)).toContainText("The storage on this device answers again. The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    await expect.poll(() => inBoth(page)).toEqual(["2,5,5", "0,0,0"]);
+    await page.locator("#new-collage").click();
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+    await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+    await exportPicture(page);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(note(page)).not.toContainText("answers again"); // Nothing is there any more.
+  });
+
+  test("one that is only slow is never replaced, even if it takes longer than the page waits", async ({ page }) => {
+    await openHanging(page);
+    await expect(note(page)).toContainText("still doesn’t answer", { timeout: 15_000 });
+    await expect.poll(async () => (await inBoth(page))[1]).toBe("0,0,0"); // The second one is there already.
+    await answer(page);
+    await expectPhotos(page, 3);
+    await expect(note(page)).toBeHidden();
+    await page.waitForTimeout(3000);
+    await removeFirstPhoto(page);
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual([expect.stringMatching(/^1,[23],[23]$/), "0,0,0"]);
+  });
+
+  test("when the first one answers after all, the page says so and goes on with the second one", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await answer(page);
+    await expect(note(page)).toContainText("The storage on this device answers again. Load the page again to open your earlier collages.");
+    await expectPhotos(page, 2);
+    await removeFirstPhoto(page);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#kept-collages li")).toContainText(["1 photo"]);
+  });
+
+  test("without room for both, what is in the second one stays there, and that is said", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    const before = await inBoth(page);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });`);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("There isn’t enough room to put a collage from that time there. It stays kept. Free some space, then load the page again.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(before);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect((await inBoth(page))[1]).toBe("0,0,0");
+  });
+});
+
 test("photos added on a first visit are kept once the storage answers", async ({ page }) => {
   test.slow();
   await beforeKeepingWorker(page, lateDatabase(15_000));

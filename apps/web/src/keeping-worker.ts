@@ -15,9 +15,10 @@ export type KeepingRequest =
    * `wantedId` is the collage this tab had before a reload, or the one the person chose. When it isn't stored, the tab starts with an
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
    * collage. With `asksForRoom`, only the page can find out how much room there is. With `isWebKit`, the choices are kept as bytes. What is
-   * `left` is stored before anything is opened, and answered with `leftAreDone`.
+   * `left` is stored before anything is opened, and answered with `leftAreDone`. With `inSecond`, all of it is about the second
+   * storage. With `hasSecond`, the first one takes in what is there, and answers with `takenIn`.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly asksForRoom: boolean; readonly isWebKit: boolean }
+  | { readonly task: "open"; readonly inSecond: boolean; readonly hasSecond: boolean; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly asksForRoom: boolean; readonly isWebKit: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   /** Answered with `storedChoices` and the same number, unless newer ones come before that. */
@@ -75,6 +76,11 @@ export type KeepingNews =
   | { readonly storedChoices: number }
   /** Of these collages, nothing is left to store. */
   | { readonly leftAreDone: readonly string[] }
+  /**
+   * From the second storage, this many collages are among the others now. There was no room for `leftOutCount`, so they stay there.
+   * `isSecondEmpty` when nothing is there any more.
+   */
+  | { readonly takenIn: { readonly count: number; readonly leftOutCount: number; readonly isSecondEmpty: boolean } }
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
   | { readonly needsRoom: true }
@@ -195,6 +201,12 @@ const UNNEEDED = "unneeded";
  */
 const FROM_NOTE = "from a note";
 const LISTED_PHOTOS = 4;
+const FIRST_STORAGE = "quilto";
+/**
+ * For what is made while the first one doesn't answer at all, as in WebKit after some reloads. Measured there: another one
+ * answers at once meanwhile. As soon as the first one answers, it takes in what is here.
+ */
+const SECOND_STORAGE = "quilto-second";
 /** Of a collage file that are read at once. */
 const PART_BYTES = 4 * 1024 * 1024;
 /** After a reload, the page before can hold on to its collage for a moment. */
@@ -292,7 +304,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
       ({ asksForRoom, isWebKit } = data);
-      return void open(data.wantedId, data.lastOpenId, data.left);
+      return void open(data);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish(data.mayComeBack);
@@ -350,12 +362,12 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
 
 const noteProblem = (error: unknown) => console.warn("The kept collages can’t be changed:", error);
 
-async function open(wantedId: string | undefined, lastOpenId: string | undefined, left: readonly LeftChoices[]): Promise<void> {
+async function open({ wantedId, lastOpenId, left, inSecond, hasSecond }: Extract<KeepingRequest, { task: "open" }>): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
   try {
-    database = await openDatabase();
+    database = await openDatabase(inSecond ? SECOND_STORAGE : FIRST_STORAGE);
     tell({ isReading: true });
-    for (const each of left) await storeLeft(each, each.collageId === wantedId).catch(noteProblem); // The next start tries again.
+    for (const each of left) await storeLeft(each, each.collageId === wantedId, inSecond || hasSecond).catch(noteProblem); // The next start tries again.
     try {
       opened = await openCollage(wantedId, lastOpenId);
     } catch (error) {
@@ -373,6 +385,59 @@ async function open(wantedId: string | undefined, lastOpenId: string | undefined
   void removeDeleted().catch(noteProblem);
   void removeUnneededOfOthers().catch(noteProblem);
   void work();
+  if (hasSecond && database) await takeInSecond().catch(noteProblem); // The next start tries again.
+}
+
+/** After opening, because the originals can take minutes. */
+async function takeInSecond(): Promise<void> {
+  const second = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(SECOND_STORAGE, 1);
+    request.onupgradeneeded = () => createStores(request.result);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const collageIds = () => stored<string[]>("collages", (collages) => collages.getAllKeys(), second);
+  const ownersIn = async (name: "pictures" | "originals") => (await stored<[string, string][]>(name, (files) => files.getAllKeys(), second)).map(([owner]) => owner);
+  /** Also those of which only files are there, because a page went before it stored the collage. */
+  const allIds = async () => new Set([...(await collageIds()), ...(await ownersIn("pictures")), ...(await ownersIn("originals"))].filter((id) => ![DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].includes(id)));
+  const deletedIds = new Set((await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(DELETED)), second)).map(([, id]) => id));
+  let count = 0;
+  let leftOutCount = 0;
+  // One that is open in another tab stays until a later start.
+  for (const id of await allIds()) await whileFree(id, async () => {
+    const packed = await stored<PackedCollage | undefined>("collages", (collages) => collages.get(id), second);
+    // One that is here already was only not removed there.
+    if (packed && !deletedIds.has(id) && !(await lookAt(id))) {
+      if (!(await takeIn(second, id, packed))) return void leftOutCount++;
+      count++;
+    }
+    await removeCollage(id, second);
+  }).catch(noteProblem);
+  tell({ takenIn: { count, leftOutCount, isSecondEmpty: (await allIds()).size === 0 } });
+  second.close();
+  if (count > 0) await tellOthers();
+}
+
+/** The collage comes last. Before that, the next start deletes what is there. Returns whether there was room. */
+async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): Promise<boolean> {
+  const filesIn = async (name: "pictures" | "originals") => {
+    const keys = await stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)), second);
+    const files = await stored<Blob[]>(name, (all) => all.getAll(ofCollage(id)), second);
+    return keys.map((key, i) => [key, files[i]!] as const);
+  };
+  const [pictures, originals] = [await filesIn("pictures"), await filesIn("originals")];
+  if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return false;
+  const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as const));
+  const copy = (name: "pictures" | "originals", files: typeof pictures) => {
+    if (isClosing) throw new Error("Quilto is closing");
+    return keep(name, files);
+  };
+  for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
+  for (const original of originals) await copy("originals", [original]);
+  await keep("collages", [[id, packed]], (stores) => {
+    for (const [mark, value] of marks) if (value !== undefined) stores("pictures").put(value, [mark, id]);
+  });
+  return true;
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
@@ -391,11 +456,12 @@ async function sendThumbnails(ids: readonly string[]): Promise<void> {
  * Stores what somebody did right before leaving. A note doesn't count when it leaves out what its page never had in this collage, nor
  * when it also needs a file that isn't stored, such as one that replaced another. Then both would be gone.
  */
-async function storeLeft({ collageId: id, changedAt, had, ...left }: LeftChoices, waits: boolean): Promise<void> {
+async function storeLeft({ collageId: id, changedAt, had, ...left }: LeftChoices, waits: boolean, hasOther: boolean): Promise<void> {
   const options: LockOptions = waits ? { signal: AbortSignal.timeout(WAIT_FOR_LAST_MS) } : { ifAvailable: true };
   await navigator.locks.request(lockName(id), options, async (lock) => {
     if (!lock) return; // Another tab has it, and stores what is newer.
     const stored = await lookAt(id);
+    if (!stored && hasOther) return; // It is about a collage in the other storage.
     if (stored && !stored.isNewer && stored.changedAt < changedAt) {
       if (stored.value === undefined) return; // It may be readable next time.
       const collage = { ...(stored.value as KeptCollage), ...left, format: KEPT_FORMAT, changedAt } as const;
@@ -827,7 +893,7 @@ async function startAnew(): Promise<void> {
   await lettingGo; // Before that, it would seem open in another tab.
 }
 
-function removeCollage(id: string): Promise<void> {
+function removeCollage(id: string, from = database!): Promise<void> {
   return write(["collages", "pictures", "originals"], (stores) => {
     stores("collages").delete(id);
     stores("pictures").delete(ofCollage(id));
@@ -836,7 +902,7 @@ function removeCollage(id: string): Promise<void> {
     stores("pictures").delete([UNNEEDED, id]);
     stores("pictures").delete([FROM_NOTE, id]);
     stores("originals").delete(ofCollage(id));
-  });
+  }, from);
 }
 
 // Keeping
@@ -1321,12 +1387,14 @@ async function bytesOf(start: number, end: number): Promise<ArrayBuffer> {
 
 // The database
 
-function openDatabase(): Promise<IDBDatabase> {
+function createStores(database: IDBDatabase): void {
+  for (const name of ALL_STORES) database.createObjectStore(name);
+}
+
+function openDatabase(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("quilto", 1);
-    request.onupgradeneeded = () => {
-      for (const name of ["collages", "pictures", "originals"]) request.result.createObjectStore(name);
-    };
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => createStores(request.result);
     request.onsuccess = () => {
       const stop = () => {
         database = undefined;
@@ -1351,9 +1419,9 @@ type Stores = (name: StoreName) => IDBObjectStore;
 
 const ofCollage = (id: string) => IDBKeyRange.bound([id], [id, []]);
 
-function stored<Value>(name: StoreName, ask: (store: IDBObjectStore) => IDBRequest): Promise<Value> {
+function stored<Value>(name: StoreName, ask: (store: IDBObjectStore) => IDBRequest, from = database!): Promise<Value> {
   return new Promise((resolve, reject) => {
-    const request = ask(database!.transaction(name).objectStore(name));
+    const request = ask(from.transaction(name).objectStore(name));
     request.onsuccess = () => resolve(request.result as Value);
     request.onerror = () => reject(request.error);
   });
@@ -1415,9 +1483,9 @@ function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined
 }
 
 /** All of it or nothing. */
-function write(names: readonly StoreName[], change: (stores: Stores) => void): Promise<void> {
+function write(names: readonly StoreName[], change: (stores: Stores) => void, to = database!): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = database!.transaction(names, "readwrite");
+    const transaction = to.transaction(names, "readwrite");
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
     change((name) => transaction.objectStore(name));
