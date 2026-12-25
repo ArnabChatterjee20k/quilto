@@ -679,7 +679,11 @@ const dropTargets: DropTargets = {
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  askBeforeLosing();
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+    choicesBeingRead--;
+    askBeforeLosing();
+  });
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
@@ -1002,7 +1006,10 @@ function finishReplacing(): void {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
-    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    if (!editing.choices.photoIds.includes(goneId)) { // Removed meanwhile.
+      askBeforeLosing();
+      continue;
+    }
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
@@ -1775,8 +1782,9 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

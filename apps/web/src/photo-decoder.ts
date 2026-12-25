@@ -36,6 +36,22 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   /** Request numbers. */
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
+  /** What the workers are doing now. */
+  const requestsUnderway = new Set<PhotoRequest>();
+  /** Those that were underway when the page went. A browser that keeps it for Back can fail to open their files. */
+  const cutOff = new Set<PhotoRequest>();
+  let isAway = false;
+  let onBack: (() => void)[] = [];
+  addEventListener("pagehide", () => {
+    isAway = true;
+    for (const request of requestsUnderway) cutOff.add(request);
+  });
+  addEventListener("pageshow", () => {
+    isAway = false;
+    const again = onBack;
+    onBack = [];
+    for (const decode of again) decode();
+  });
 
   function decodeWaiting(): void {
     while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
@@ -61,7 +77,15 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
     const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
+    requestsUnderway.add(request);
     const finish = (decoded: DecodedPhoto) => {
+      requestsUnderway.delete(request);
+      if (cutOff.delete(request) && !decoded.bitmap) {
+        const again = () => decodeNow(request, onDecoded);
+        if (isAway) onBack.push(again);
+        else again();
+        return;
+      }
       onDecoded(decoded);
       decodeWaiting();
     };

@@ -8,7 +8,8 @@ const thumbnail = (photoId: string) => ({ photoId, file });
 const sharper = (photoId: string, request: number) => ({ photoId, file, copy: { photoId, request } as SharperCopy });
 
 /** What the workers were asked for and have not answered, oldest first. */
-let decoding: { name: string; answer(): void; crash(): void }[];
+let decoding: { name: string; answer(): void; fail(): void; crash(): void }[];
+let leavingPage: EventTarget;
 
 class FakeWorker {
   onmessage?: (event: { data: DecodedPhoto }) => void;
@@ -18,6 +19,7 @@ class FakeWorker {
     const entry = {
       name: copy ? `copy ${copy.request}` : photoId,
       answer: () => (remove(), this.onmessage!({ data: { photoId, bitmap: {} as ImageBitmap, width: 1, height: 1 } })),
+      fail: () => (remove(), this.onmessage!({ data: { photoId, bitmap: null } })),
       crash: () => (remove(), this.onerror!()),
     };
     const remove = () => decoding.splice(decoding.indexOf(entry), 1);
@@ -28,6 +30,8 @@ class FakeWorker {
 beforeEach(() => {
   decoding = [];
   vi.stubGlobal("Worker", FakeWorker);
+  leavingPage = new EventTarget();
+  vi.stubGlobal("addEventListener", leavingPage.addEventListener.bind(leavingPage));
   vi.stubGlobal("navigator", { hardwareConcurrency: 4 }); // Three workers.
 });
 const names = () => decoding.map(({ name }) => name);
@@ -63,4 +67,24 @@ test("a crashed worker counts as a photo that can't be read, and the rest goes o
   decoding[0]!.crash();
   while (decoding.length > 0) decoding[0]!.answer();
   expect(decoded).toEqual([["a", false], ["b", true], ["c", true], ["d", true]]);
+});
+
+test("a photo that couldn't be opened because the page went is opened once more after Back, and only once", () => {
+  const decoder = createPhotoDecoder();
+  const decoded: [string, boolean][] = [];
+  decoder.makeThumbnails([..."abcd"].map(thumbnail), ({ photoId, bitmap }) => decoded.push([photoId, bitmap !== null]));
+  decoding[0]!.fail(); // Before that, it is just broken.
+  leavingPage.dispatchEvent(new Event("pagehide"));
+  expect(names()).toEqual(["b", "c", "d"]);
+  decoding[0]!.fail();
+  decoding.find(({ name }) => name === "c")!.crash();
+  decoding.find(({ name }) => name === "d")!.answer();
+  expect(decoded).toEqual([["a", false], ["d", true]]);
+  expect(names()).toEqual([]);
+  leavingPage.dispatchEvent(new Event("pageshow"));
+  expect(names()).toEqual(["b", "c"]);
+  decoding[0]!.answer();
+  decoding[0]!.fail();
+  expect(decoded).toEqual([["a", false], ["d", true], ["b", true], ["c", false]]);
+  expect(names()).toEqual([]);
 });
