@@ -9,8 +9,8 @@ export interface AlikePhotos {
   to(photoId: string): ReadonlySet<string> | undefined;
 }
 
-/** Enough for a series of 20, of which some pairs aren't recognized. With hundreds of photos of the same thing, all of theirs would take Shuffle far too long. */
-const FEW_ALIKE = 16;
+/** Longer series have others in between anyway. With hundreds of photos of the same thing, all of theirs would take Shuffle far too long. */
+const FEW_ALIKE = 8;
 
 /** `shownIds` gives the photos of the collage. While the page `isInUse`, nothing is compared. */
 export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean): AlikePhotos {
