@@ -50,6 +50,7 @@ import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
@@ -355,6 +356,9 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get windowWidth() {
     return stage.clientWidth;
   },
+  get windowHeight() {
+    return stage.clientHeight;
+  },
   get margin() {
     return collageNow().margin;
   },
@@ -366,8 +370,9 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
-}, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
+}, () => textPanel.startTyping(), () => stickerPanel.goToControls(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
+const stickerPanel = createStickerPanel(editing, textPicking, settings.joinDrags, () => presetStrip.photoColors, showPanel);
 
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
 
@@ -434,7 +439,7 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), ...captionsNow(),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
   get size() {
@@ -853,7 +858,7 @@ function keepPictureOfCollage(): Promise<void> {
     if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
     const { ids, placements, angles } = drawn;
     const collage = collageNow();
-    return collagePicture({ ...captionsNow(), collage, placements, angles }, textsOf(editing.choices), (width, height) =>
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf)));
   });
 }
@@ -1146,12 +1151,20 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+/** The open settings before the texts or stickers, which have a panel of their own on a narrow screen. */
+let sectionBefore: HTMLDetailsElement | undefined;
+
 /** Only narrow screens have this choice. There, presets and settings together would leave no room for the collage. */
 function showPanel(name: string): void {
   document.body.dataset.panel = name;
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
-  textPanel.noteShown(name);
+  const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
+  const isAlone = open?.id === "text-section" || open?.id === "sticker-section";
+  if (!isAlone) sectionBefore = open;
+  if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
+  else if (name === "stickers") element<HTMLDetailsElement>("sticker-section").open = true;
+  else if (name === "settings" && isAlone && sectionBefore) sectionBefore.open = true;
   requestFrame(); // Previews are only drawn while they show.
 }
 
@@ -1231,7 +1244,7 @@ function drawCollageFrame(): void {
   }
   showWithoutRoom();
   finishReplacing();
-  if (picking.pickedId || textPicking.picked || editing.choices.photoIds.length === 0) allPhotos.close(); // The panels and the export can pick, too.
+  if (whatIsPicked() || editing.choices.photoIds.length === 0) allPhotos.close(); // The panels and the export can pick, too.
   showProgress();
   letSkippedGiveWay();
   makeRoomForTitle();
@@ -1291,6 +1304,7 @@ function showPicked(): void {
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
     textPanel.show();
+    stickerPanel.show();
     captionField.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
@@ -1509,9 +1523,9 @@ function showSkipped(names: readonly string[]): string {
   return summary;
 }
 
-/** The photo or text whose buttons show now, and whether it is being cropped. */
+/** The photo, text or sticker whose buttons show now, and whether it is being cropped. */
 function whatIsPicked(): string | undefined {
-  const text = textPicking.picked?.id;
+  const text = (textPicking.picked ?? textPicking.pickedSticker)?.id;
   return cropping.photoId ? `cropping ${cropping.photoId}` : picking.pickedId ? `photo ${picking.pickedId}` : text && `text ${text}`;
 }
 

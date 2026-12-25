@@ -1,9 +1,9 @@
-import { textLimits } from "@quilto/engine";
-import type { CanvasSize, CollageText, Point, SnapGuide } from "@quilto/engine";
+import { stickerLimits, textLimits } from "@quilto/engine";
+import type { CanvasSize, CollageSticker, CollageText, Point, SnapGuide } from "@quilto/engine";
 import type { TextFrame } from "./text-drawing.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 
-type Place = Partial<Pick<CollageText, "x" | "y" | "width" | "size" | "angle">>;
+export type Place = Partial<Pick<CollageText, "x" | "y" | "width" | "size" | "angle">>;
 
 /** Smaller ones can't be read, and are hard to pick up again. */
 export const SMALLEST_TEXT = 0.015;
@@ -11,8 +11,8 @@ const SNAP_DEGREES = 4;
 /** The canvas's edge holds a text for this many times as long, so that it is only cut off on purpose. */
 const EDGE_HOLDS = 4;
 
-/** The text moved by canvas pixels. Its middle jumps to the canvas's within `snapDistance`, and its sides to the canvas's edges. `frame` is where the text is. */
-export function movedText(text: CollageText, frame: TextFrame, canvas: CanvasSize, dx: number, dy: number, snapDistance: number): { readonly place: Place; readonly guides: readonly SnapGuide[] } {
+/** The text or sticker moved by canvas pixels. Its middle jumps to the canvas's within `snapDistance`, and its sides to the canvas's edges. `frame` is where it is. */
+export function movedText(text: Pick<CollageText, "x" | "y">, frame: TextFrame, canvas: CanvasSize, dx: number, dy: number, snapDistance: number): { readonly place: Place; readonly guides: readonly SnapGuide[] } {
   const guides: SnapGuide[] = [];
   const along = (axis: "x" | "y", by: number) => {
     const [length, across] = axis === "x" ? [canvas.width, canvas.height] : [canvas.height, canvas.width];
@@ -41,23 +41,38 @@ export function movedText(text: CollageText, frame: TextFrame, canvas: CanvasSiz
  * breaks no line, and a side makes lines longer, but never shorter than `narrowest`, a share of the canvas's width. `frame` is where the text is.
  */
 export function resizedText(text: CollageText, frame: TextFrame, canvas: CanvasSize, handle: Exclude<FrameHandle, "turn" | "n" | "s">, dx: number, dy: number, narrowest: number): Place {
+  const { widerBy, scale: asked, middleMoved } = draggedHandle(frame, canvas, handle, dx, dy);
+  if (handle === "e" || handle === "w") {
+    const width = Math.max(narrowest * canvas.width, Math.min(textLimits.maxWidth * canvas.width, frame.width + widerBy));
+    return { ...middleMoved(width, frame.height), width: width / canvas.width };
+  }
+  const scale = Math.max(Math.min(1, SMALLEST_TEXT / text.size), textLimits.minWidth / text.width, Math.min(asked, textLimits.maxSize / text.size, textLimits.maxWidth / text.width));
+  return { ...middleMoved(frame.width * scale, frame.height * scale), width: text.width * scale, size: text.size * scale };
+}
+
+/** The sticker with a corner dragged by canvas pixels. The opposite one stays. */
+export function resizedSticker(sticker: CollageSticker, frame: TextFrame, canvas: CanvasSize, handle: Exclude<FrameHandle, "turn" | "n" | "s">, dx: number, dy: number): Pick<CollageSticker, "x" | "y" | "size"> {
+  const { scale: asked, middleMoved } = draggedHandle(frame, canvas, handle, dx, dy);
+  const size = Math.max(stickerLimits.minSize, Math.min(stickerLimits.maxSize, sticker.size * asked));
+  return { ...middleMoved((frame.width * size) / sticker.size, (frame.height * size) / sticker.size), size };
+}
+
+/** What a corner or side asks for when it is dragged by canvas pixels, and where the middle goes when the other end stays. */
+function draggedHandle(frame: TextFrame, canvas: CanvasSize, handle: Exclude<FrameHandle, "turn" | "n" | "s">, dx: number, dy: number) {
   const turn = (frame.angle * Math.PI) / 180;
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const [right, down] = [dx * cos + dy * sin, dy * cos - dx * sin];
   const sideX = handle.endsWith("w") ? -1 : 1;
   const sideY = handle.startsWith("n") ? -1 : handle.startsWith("s") ? 1 : 0;
   const fromCorner = { x: sideX * frame.width, y: sideY * frame.height };
-  const middleMoved = (width: number, height: number): Place => {
-    const [byX, byY] = [(sideX * (width - frame.width)) / 2, (sideY * (height - frame.height)) / 2];
-    return { x: (frame.x + byX * cos - byY * sin) / canvas.width, y: (frame.y + byX * sin + byY * cos) / canvas.height };
+  return {
+    widerBy: sideX * right,
+    scale: 1 + (right * fromCorner.x + down * fromCorner.y) / (fromCorner.x ** 2 + fromCorner.y ** 2),
+    middleMoved(width: number, height: number) {
+      const [byX, byY] = [(sideX * (width - frame.width)) / 2, (sideY * (height - frame.height)) / 2];
+      return { x: (frame.x + byX * cos - byY * sin) / canvas.width, y: (frame.y + byX * sin + byY * cos) / canvas.height };
+    },
   };
-  if (sideY === 0) {
-    const width = Math.max(narrowest * canvas.width, Math.min(textLimits.maxWidth * canvas.width, frame.width + sideX * right));
-    return { ...middleMoved(width, frame.height), width: width / canvas.width };
-  }
-  const asked = 1 + (right * fromCorner.x + down * fromCorner.y) / (fromCorner.x ** 2 + fromCorner.y ** 2);
-  const scale = Math.max(Math.min(1, SMALLEST_TEXT / text.size), textLimits.minWidth / text.width, Math.min(asked, textLimits.maxSize / text.size, textLimits.maxWidth / text.width));
-  return { ...middleMoved(frame.width * scale, frame.height * scale), width: text.width * scale, size: text.size * scale };
 }
 
 /** Between a text that was moved back onto the canvas and its edge, as a share of the canvas's width. */
@@ -90,7 +105,7 @@ function turnedSize({ width, height, angle }: TextFrame, canvas: CanvasSize): Po
 }
 
 /** Turned by clockwise degrees. It jumps to straight and to halfway between. */
-export function turnedText(text: CollageText, by: number): Place {
+export function turnedText(text: Pick<CollageText, "angle">, by: number): Place {
   const angle = text.angle + by;
   const nearest = Math.round(angle / 45) * 45;
   return { angle: Math.abs(angle - nearest) <= SNAP_DEGREES ? nearest : angle };

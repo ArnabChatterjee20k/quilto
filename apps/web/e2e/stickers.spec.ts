@@ -1,0 +1,253 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
+
+const RED = [238, 90, 99];
+let pageErrors: Error[];
+
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+  // Gray, so that every color comes from a sticker.
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#303030", "#505050", "#707070", "#909090", "#b0b0b0", "#606060"].map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#status")).toContainText("Added");
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
+});
+
+test("a mouse moves, resizes and turns a sticker, each as one step", async ({ page }) => {
+  await add(page, "Heart");
+  const [start, collage] = [await ring(page), await edge(page)];
+  expect(start.x).toBeCloseTo(collage.x + collage.width / 2, 0);
+  await expect(page.locator("#text-ring [data-handle=e]")).toBeHidden();
+
+  await drag(page, start, { x: start.x - 150, y: start.y - 60 });
+  const moved = await ring(page);
+  expect(moved.x).toBeCloseTo(start.x - 150, 0);
+  expect(moved.y).toBeCloseTo(start.y - 60, 0);
+  await drag(page, moved, { x: start.x + 4, y: moved.y }); // It jumps to the middle from a few pixels away.
+  expect((await ring(page)).x).toBeCloseTo(start.x, 0);
+
+  const before = await ring(page);
+  const corner = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await drag(page, corner, { x: corner.x + before.width / 2, y: corner.y + before.height / 2 });
+  const larger = await ring(page);
+  expect(larger.width / before.width).toBeCloseTo(1.5, 1);
+  expect(larger.height / before.height).toBeCloseTo(1.5, 1);
+  expect(larger.x - larger.width / 2).toBeCloseTo(before.x - before.width / 2, 0); // The other corner stays.
+  expect(larger.y - larger.height / 2).toBeCloseTo(before.y - before.height / 2, 0);
+
+  await drag(page, { x: larger.x, y: larger.y - larger.height / 2 - 30 }, { x: larger.x + 200, y: larger.y });
+  expect((await ring(page)).angle).toBe(90);
+  for (const label of ["Turn sticker", "Resize sticker", "Move sticker", "Move sticker", "Add sticker"]) {
+    await expect(page.locator("#undo")).toHaveAttribute("title", `Undo: ${label}`);
+    await page.locator("#undo").click();
+  }
+  await expect(page.locator("#sticker-summary")).toHaveText("None");
+  await expect(page.locator("#text-ring")).toBeHidden();
+});
+
+test("a sticker is added, picked, moved, resized and removed with the keyboard", async ({ page }) => {
+  await page.locator("#sticker-section > summary").press("Enter");
+  await page.getByRole("button", { name: "Add star" }).press("Enter");
+  await expect(page.locator("#status")).toHaveText("Sticker: Star");
+  const start = await ring(page);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  const moved = await ring(page);
+  expect(moved.x).toBeGreaterThan(start.x + 3);
+  expect(moved.y).toBeLessThan(start.y - 3);
+  await page.keyboard.press("Shift+ArrowUp");
+  expect((await ring(page)).height).toBeGreaterThan(start.height);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Resize sticker");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#sticker-colors :checked")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await page.locator("#sticker-list").getByRole("button", { name: "Star" }).press("Enter");
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#status")).toHaveText("Sticker removed");
+  await expect(page.locator("#sticker-summary")).toHaveText("None");
+  await page.locator("#undo").click();
+  await expect(page.locator("#sticker-summary")).toHaveText("Star");
+});
+
+test("each starts in its own color with a white edge, and what changes about it is one step each", async ({ page }) => {
+  await add(page, "Heart");
+  await expect(page.locator("#sticker-colors").getByRole("radio", { name: "Red" })).toBeChecked();
+  expect(await count(page, RED)).toBeGreaterThan(500);
+  const white = await count(page, [255, 255, 255]);
+  expect(white).toBeGreaterThan(200);
+  await page.getByRole("checkbox", { name: "White edge" }).click();
+  await expect.poll(() => count(page, [255, 255, 255])).toBe(0);
+  await expect(page.locator("#sticker-colors [aria-label*=photos]").first()).toBeAttached({ timeout: 15_000 });
+  await page.locator("#sticker-colors").getByRole("radio", { name: "Teal" }).check();
+  await expect.poll(() => count(page, RED)).toBe(0);
+  expect(await count(page, [62, 159, 145])).toBeGreaterThan(500);
+  await page.getByRole("button", { name: "Mirror" }).click();
+  await expect(page.getByRole("button", { name: "Mirror" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Sticker angle").press("ArrowRight");
+  await page.getByLabel("Sticker size").press("ArrowRight");
+  for (const label of ["Resize sticker", "Turn sticker", "Mirror sticker", "Sticker color", "White edge", "Add sticker"]) {
+    await expect(page.locator("#undo")).toHaveAttribute("title", `Undo: ${label}`);
+    await page.locator("#undo").click();
+  }
+});
+
+test("several keep off each other, and a text on one is picked first", async ({ page }) => {
+  const places = [];
+  for (const name of ["Heart", "Star", "Two hearts", "Heart"]) {
+    await add(page, name);
+    places.push(await ring(page));
+  }
+  for (const [i, one] of places.entries())
+    for (const other of places.slice(i + 1))
+      expect(Math.abs(one.x - other.x) >= (one.width + other.width) / 2 - 1 || Math.abs(one.y - other.y) >= (one.height + other.height) / 2 - 1).toBe(true);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Mia");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#sticker-list")).toBeHidden(); // Only one section is open.
+  await drag(page, await ring(page), places[0]!);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(places[0]!.x, places[0]!.y);
+  await expect(page.locator("#text-toolbar")).toHaveAttribute("aria-label", "Selected text");
+  await page.mouse.click(places[1]!.x, places[1]!.y);
+  await expect(page.locator("#text-toolbar")).toHaveAttribute("aria-label", "Selected sticker");
+  await expect(page.locator("#sticker-controls")).toBeVisible();
+});
+
+test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it comes back after a reload", async ({ page }) => {
+  await add(page, "Heart");
+  await drag(page, await ring(page), { x: (await edge(page)).x + 90, y: (await edge(page)).y + 90 });
+  const share = async () => {
+    const [frame, collage] = [await ring(page), await edge(page)];
+    return [(frame.x - collage.x) / collage.width, (frame.y - collage.y) / collage.height].map((part) => Math.round(part * 100) / 100);
+  };
+  const before = await share();
+  await expect.poll(() => count(page, RED, "#preset-strip canvas"), { timeout: 15_000 }).toBeGreaterThan(20);
+  await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
+  await page.locator("#shuffle").click();
+  await pickFirst(page);
+  expect(await share()).toEqual(before);
+  await page.locator("summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await expect(page.locator("#sticker-summary")).toHaveText("Heart");
+  await pickFirst(page);
+  const moved = await share();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#sticker-summary")).toHaveText("Heart", { timeout: 15_000 });
+  await pickFirst(page);
+  expect(await share()).toEqual(moved);
+  expect(await count(page, RED)).toBeGreaterThan(200);
+});
+
+test("the saved picture has the sticker in the same place", async ({ page }) => {
+  await add(page, "Heart");
+  await drag(page, await ring(page), { x: (await edge(page)).x + 100, y: (await edge(page)).y + 120 });
+  const [frame, collage] = [await ring(page), await edge(page)];
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#export").getByRole("button", { name: /^(Save|Download)/ }).click()]);
+  const picture = (await readFile(await download.path())).toString("base64");
+  const found = await page.evaluate(async ([picture, red]) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let [left, right, top] = [width, 0, height];
+    for (let i = 0; i < data.length; i += 4) {
+      if (red.some((channel, c) => data[i + c] !== channel)) continue;
+      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+      [left, right, top] = [Math.min(left, x), Math.max(right, x), Math.min(top, y)];
+    }
+    return { left: left / width, right: right / width, top: top / height };
+  }, [picture, RED] as const);
+  expect(found.left).toBeCloseTo((frame.x - frame.width / 2 - collage.x) / collage.width, 2);
+  expect(found.top).toBeCloseTo((frame.y - frame.height / 2 - collage.y) / collage.height, 2);
+  expect(found.right).toBeLessThan((frame.x + frame.width / 2 - collage.x) / collage.width);
+});
+
+test("there is room for 100, and all of them go with the last photo", async ({ page }) => {
+  await add(page, "Heart");
+  const more = page.getByRole("button", { name: "Add star" });
+  await more.evaluate((button: HTMLButtonElement) => {
+    for (let i = 0; i < 105; i++) button.click();
+  });
+  await expect(page.locator("#sticker-summary")).toHaveText("100 stickers");
+  await expect(more).toBeDisabled();
+  await expect(page.locator("#stickers-full")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await removeAllPhotos(page);
+  await page.locator("#undo").click();
+  await expect(page.locator("#sticker-summary")).toHaveText("100 stickers");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("two taps add a sticker, a finger moves it, and its panel follows what is picked", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.getByRole("button", { name: "Add heart", exact: true }).tap();
+    const start = await ring(page);
+    await expect(page.locator("#text-toolbar")).toBeInViewport({ ratio: 1 });
+    await swipe(page, start, { x: start.x, y: start.y - 50 });
+    expect((await ring(page)).y).toBeCloseTo(start.y - 50, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    await page.getByRole("button", { name: "Edit sticker" }).tap();
+    await expect(page.locator("#sticker-colors").getByRole("radio", { name: "Red" })).toBeInViewport();
+    await page.locator("[data-text=done]").tap();
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await expect(page.locator("#add-text")).toBeVisible();
+    await page.touchscreen.tap(start.x, start.y - 50);
+    await expect(page.locator("#sticker-controls")).toBeVisible();
+    await expect(page.locator("#panel-choice [data-checked]")).toHaveText("Stickers");
+    await page.locator("#panel-choice").getByText("Settings").tap();
+    await expect(page.locator("#sticker-section")).toBeHidden();
+    await expect(page.locator("#layout")).toBeVisible();
+  });
+
+  test("the names of the groups are beside each other on the narrowest phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    const tops = await page.locator("#sticker-group ui-segmented-control-item").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
+    expect(new Set(tops).size).toBe(1);
+    expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+  });
+});
+
+async function add(page: Page, name: string): Promise<void> {
+  const section = page.locator("#sticker-section");
+  if ((await section.getAttribute("open")) === null) await section.locator("summary").click();
+  await page.getByRole("button", { name: `Add ${name.toLowerCase()}`, exact: true }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
+}
+
+/** From the list in the panel. */
+async function pickFirst(page: Page): Promise<void> {
+  const section = page.locator("#sticker-section");
+  if (await page.locator("#text-ring").isVisible()) return;
+  if ((await section.getAttribute("open")) === null) await section.locator("summary").click();
+  await page.locator("#sticker-list button").first().click();
+  await expect(page.locator("#text-ring")).toBeVisible();
+}
+
+/** Pixels with nearly this color on the layer of texts and stickers, or on another canvas. */
+async function count(page: Page, color: readonly number[], canvas = "#texts"): Promise<number> {
+  await nextFrame(page);
+  return page.locator(canvas).first().evaluate((element, color) => {
+    const { width, height } = element as HTMLCanvasElement;
+    const { data } = (element as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && color.every((channel, c) => Math.abs(data[i + c]! - channel) < 3)) count++;
+    return count;
+  }, color);
+}

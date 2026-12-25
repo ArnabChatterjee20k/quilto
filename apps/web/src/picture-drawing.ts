@@ -7,6 +7,7 @@ import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 
@@ -71,6 +72,7 @@ export async function drawPicture(
       await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
       const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
       drawCaptions(context, captions, picture.captionFont, view);
+      drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);

@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -112,6 +112,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     const { texts, problems } = parseTexts(value);
     if (problems.length > 0) noteRepair();
     return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
+  stickers: (value, noteRepair) => {
+    const { stickers, problems } = parseStickers(value);
+    if (problems.length > 0) noteRepair();
+    return stickers;
   },
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
