@@ -4,34 +4,39 @@ let skipsPixels: boolean | undefined;
 /**
  * Gives `draw` the picture to draw from: itself, or a copy that is `scale` times its size. Where the browser skips pixels,
  * the copy was halved until at most half of it is left to do, because fine lines would come out as stripes otherwise.
+ * `isQuick` is for the many photos of an import: the first step skips some pixels, and only the last ones are halved.
  */
-export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (source: ImageBitmap | OffscreenCanvas, scale: number) => void): void {
+export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (source: ImageBitmap | OffscreenCanvas, scale: number) => void, isQuick = false): void {
   if (timesSmaller <= 2 || !(skipsPixels ??= doesSkipPixels())) return draw(picture, 1);
   let source: ImageBitmap | OffscreenCanvas = picture;
   let scale = 1;
-  for (; timesSmaller * scale > 2; scale /= 2) {
-    const width: number = source.width / 2, height: number = source.height / 2;
-    const half = new OffscreenCanvas(Math.ceil(width), Math.ceil(height));
-    const context = half.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new RangeError("No memory for a smaller picture");
-    // Exactly half, so each pixel is the middle of four.
-    context.drawImage(source, 0, 0, width, height);
-    // An odd size leaves half a pixel at the end. That row or column comes from the last one of the picture.
-    context.globalCompositeOperation = "copy";
-    for (const [x, y] of [[Math.floor(width), 0], [0, Math.floor(height)]] as const) {
-      if (x === half.width || y === half.height) continue;
-      context.save();
-      context.beginPath();
-      context.rect(x, y, half.width, half.height);
-      context.clip();
-      context.drawImage(source, 0, 0, half.width, half.height);
-      context.restore();
-    }
+  while (timesSmaller * scale > 2) {
+    const by = isQuick && timesSmaller * scale > 8 ? 4 / (timesSmaller * scale) : 1 / 2;
+    const smaller = shrunk(source, source.width * by, source.height * by);
     free(source);
-    source = half;
+    source = smaller;
+    scale *= by;
   }
   draw(source, scale);
   free(source);
+}
+
+/** At exactly half, each pixel is the middle of four. */
+function shrunk(source: ImageBitmap | OffscreenCanvas, width: number, height: number): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(Math.ceil(width), Math.ceil(height));
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RangeError("No memory for a smaller picture");
+  context.drawImage(source, 0, 0, width, height);
+  // Where the last column or row is only partly covered, it is filled from the last one of the picture.
+  if (canvas.width > width) {
+    context.clearRect(canvas.width - 1, 0, 1, canvas.height);
+    context.drawImage(source, source.width - 1, 0, 1, source.height, canvas.width - 1, 0, 1, canvas.height);
+  }
+  if (canvas.height > height) {
+    context.clearRect(0, canvas.height - 1, canvas.width, 1);
+    context.drawImage(source, 0, source.height - 1, source.width, 1, 0, canvas.height - 1, canvas.width, 1);
+  }
+  return canvas;
 }
 
 /** At once instead of at some later moment. */
