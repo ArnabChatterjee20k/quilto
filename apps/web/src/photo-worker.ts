@@ -76,7 +76,7 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<[DecodedPh
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     decoded = await createImageBitmap(file, shape && resizedTo(shape, FACE_PICTURE_SIZE));
     const { width, height } = shape ?? decoded;
-    if (copy) return [{ photoId, bitmap: copyForGraphicsCard(decoded, copy, copy.copyWidth, copy.copyHeight), width, height }];
+    if (copy) return [{ photoId, bitmap: await copyForGraphicsCard(decoded, copy, copy.copyWidth, copy.copyHeight), width, height }];
     const larger = shrink(decoded, FACE_PICTURE_SIZE);
     // The default quality skips pixels when shrinking this much, which makes fine detail shimmer.
     const bitmap = await createImageBitmap(larger, resizedTo(larger, THUMBNAIL_SIZE));
