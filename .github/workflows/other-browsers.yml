@@ -32,7 +32,7 @@ jobs:
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
       - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- slow-connection too-old collage.spec -g "drop|before the scripts|don't arrive|folder|too old|loaded ahead|flash" --repeat-each 2
+        run: npm run e2e -w @quilto/web -- slow-connection --repeat-each 2
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
