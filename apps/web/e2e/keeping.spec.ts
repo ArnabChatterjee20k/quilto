@@ -403,10 +403,10 @@ test("a click is kept although the worker ends before it hears that the page goe
     document.addEventListener("visibilitychange", () => (isGoing = true), true);
     Worker.prototype.postMessage = function (...input: [unknown]) { if (!isGoing) postMessage.apply(this, input); };
   });
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await page.waitForTimeout(150);
   await page.reload();
-  await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
 });
 
 test("leaving asks while the originals are still being copied", async ({ page }) => {
@@ -847,7 +847,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
 
 for (const [how, touch] of [
   ["came to the front", (page: Page) => page.evaluate(() => dispatchEvent(new Event("focus")))],
-  ["was changed", (page: Page) => page.getByRole("radio", { name: "Mosaic" }).click()],
+  ["was changed", (page: Page) => page.getByRole("radio", { name: "Mosaic", exact: true }).click()],
 ] as const)
   test(`the next visit opens the tab that ${how} last, also when that one gets no sign that it is closed`, async ({ page, context }) => {
     test.slow();
