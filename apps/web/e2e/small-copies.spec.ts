@@ -8,12 +8,11 @@ import { removeAllPhotos } from "./removing-photos.ts";
 async function withStore(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const copies = new Map<string, Uint8Array<ArrayBuffer>>();
-    const found: string[] = [];
-    Object.assign(window, { copies, found });
+    Object.assign(window, { copies, found: [] });
     window.smallCopies = {
       async read(key) {
         const copy = copies.get(key);
-        if (copy) found.push(key);
+        if (copy) window.found.push(key);
         return copy ? copy.slice().buffer : new ArrayBuffer(0);
       },
       async keep(key, copy) { copies.set(key, copy.slice()); },
@@ -50,24 +49,24 @@ test("photos that were added before come from their small copies, and a broken c
   const files = await photosOnDisk(page);
   await choose(page, files);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
-  await expect.poll(() => page.evaluate(() => window.copies.size)).toBe(3);
-  expect(await page.evaluate(() => window.found)).toEqual([]);
-  await expect(note(page)).toContainText("Small copies of 3 photos are kept on this device, also after you delete the collage, so the same photos open faster. They take 3.8 MB.");
+  await expect.poll(() => page.evaluate(() => [...window.copies.values()].map((copy) => copy[1])), { timeout: 20_000 }).toEqual([1, 1, 1]); // With their faces.
+  await expect(note(page)).toContainText("Small copies of 3 photos are kept on this device, with where the faces are, also after you delete the collage, so the same photos open faster. They take 3.8 MB.");
 
   const broken = await page.evaluate(() => {
     const [key, copy] = [...window.copies][0]!;
     window.copies.set(key, copy.slice(0, 40));
+    window.found = [];
     return key;
   });
   await removeAllPhotos(page);
   await choose(page, files);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect(page.locator("#status")).toContainText("Added 3 photos");
-  expect(await page.evaluate(() => window.found.length)).toBe(3);
+  expect(await page.evaluate(() => new Set(window.found).size)).toBe(3);
   await expect.poll(() => page.evaluate((key) => window.copies.get(key)!.length, broken)).toBeGreaterThan(100);
 });
 
-test("faces are also found in a photo that comes from its small copy", async ({ page }) => {
+test("a photo that comes from its small copy is at its faces at once, without looking for them again", async ({ page }) => {
   await withStore(page);
   // Counts the searches, and how many of them found a face.
   await page.addInitScript(() => {
@@ -87,9 +86,28 @@ test("faces are also found in a photo that comes from its small copy", async ({ 
   const searches = () => page.evaluate(() => (window as unknown as { searches: number[] }).searches);
   await choose(page, [path]);
   await expect.poll(searches, { timeout: 20_000 }).toEqual([1]);
+  // The face is in the blue part. Without it, much of the red one above shows.
+  const redPart = async () => {
+    const png = (await page.locator("#collage").screenshot()).toString("base64");
+    return page.evaluate(async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let red = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! > 180 && data[i + 1]! < 80 && data[i + 2]! < 80) red++;
+      return red / (data.length / 4);
+    }, png);
+  };
+  await expect.poll(redPart, { timeout: 20_000 }).toBeLessThan(0.001);
+  await expect.poll(() => page.evaluate(() => [...window.copies.values()][0]![1])).toBe(1); // The faces are with the copy.
+  await page.evaluate(() => void (window.found = []));
   await removeAllPhotos(page);
   await choose(page, [path]);
-  await expect.poll(searches, { timeout: 20_000 }).toEqual([1, 1]);
+  await expect(page.locator("#status")).toHaveText(/^Added 1 photo/);
+  expect(await redPart()).toBeLessThan(0.001);
+  await page.waitForTimeout(3000); // Longer than the first search waited.
+  expect(await searches()).toEqual([1]);
   expect(await page.evaluate(() => window.found.length)).toBe(1); // The second time it came from its small copy.
 });
 

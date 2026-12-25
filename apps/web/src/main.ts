@@ -58,7 +58,7 @@ import { createSettings, layoutNames, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
-import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -207,17 +207,25 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
   if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
-  library.findFacesIn(photoId, facePicture ?? file);
+  const known = faces && library.knowFaces(photoId, faces);
+  if (known) keeping.addFaces(photoId, faces);
+  else library.findFacesIn(photoId, facePicture ?? file);
+  if (known !== "now" || faces?.length === 0) return;
+  timesFacesCame++;
+  cropsChanged = true; // Its thumbnail comes right after this.
 }, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
+}, (photoId, faces) => {
+  keeping.addFaces(photoId, faces);
+  keepFacesWithCopy(library.fileOf(photoId), faces);
+}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => {

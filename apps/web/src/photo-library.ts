@@ -70,6 +70,11 @@ export interface PhotoLibrary {
   readonly withoutRoomCount: number;
   /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
   findFacesIn(photoId: string, picture: Blob): void;
+  /**
+   * For faces that an earlier import found, instead of looking for them. "now" when they count at once, because the photo isn't on
+   * screen yet, "later" when `takeFaces` has them. Undefined when it has some already: those stay.
+   */
+  knowFaces(photoId: string, faces: readonly FaceBox[]): "now" | "later" | undefined;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
   /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
@@ -207,15 +212,21 @@ export function createPhotoLibrary(
     faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
   }
 
+  /** Also when `takeFaces` hasn't taken them yet. */
+  function hasFaces(photoId: string): boolean {
+    return library.get(photoId)?.faces !== undefined || foundFaces.some((found) => found.photoId === photoId);
+  }
+
   function noteFaces({ photoId, faces }: FacesOfPhoto): void {
     const entry = library.get(photoId);
+    const isKnown = hasFaces(photoId); // Since this search began.
     if (!faces) failedToSearch.add(photoId);
     if (first?.photoId === photoId) {
-      if (entry && faces) entry.faces = faces;
+      if (entry && faces) entry.faces ??= faces;
       first.noteSearched();
       first = undefined;
     }
-    if (!entry || !faces) return;
+    if (!entry || !faces || isKnown) return;
     if (faces.length > 0) foundFaces.push({ photoId, faces });
     else entry.faces = faces;
     onFaces(photoId, faces);
@@ -375,10 +386,26 @@ export function createPhotoLibrary(
       return withoutRoom.size;
     },
     findFacesIn(photoId, picture) {
-      const entry = library.get(photoId);
-      if (!entry || entry.faces || foundFaces.some((found) => found.photoId === photoId)) return;
+      if (!library.has(photoId) || hasFaces(photoId)) return;
       unsearched.set(photoId, picture);
       findFaces();
+    },
+    knowFaces(photoId, faces) {
+      const entry = library.get(photoId);
+      if (!entry || hasFaces(photoId)) return undefined;
+      unsearched.delete(photoId);
+      const isAwaited = first?.photoId === photoId;
+      if (loading.has(photoId) || faces.length === 0 || isAwaited) {
+        entry.faces = faces;
+        if (isAwaited) {
+          first!.noteSearched();
+          first = undefined;
+        }
+        return "now";
+      }
+      foundFaces.push({ photoId, faces });
+      if (!isFindingFaces && unsearched.size === 0) onSearched();
+      return "later";
     },
     goOnFindingFaces: findFaces,
     findFacesFirst(photoId) {
