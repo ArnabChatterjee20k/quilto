@@ -75,12 +75,12 @@ const MUCH_CUT = 1 / 3;
 /** Turning the collage has to show at least so much more of it. */
 const MUCH_MORE = 0.1;
 
-/** The part of the formed photo that is cut off only because the collage isn't turned. Undefined when that is little, or turning doesn't help. */
-export function cutByShape({ width, height }: Pick<Photo, "width" | "height">, choices: CollageChoices, photoCount: number): number | undefined {
+/** The part of the formed photo that is cut off, when turning the collage would show clearly more of it. Undefined when little is cut off, or turning doesn't help. */
+export function cutByShape({ width, height }: Pick<Photo, "width" | "height">, crop: PhotoCrop | undefined, choices: CollageChoices, photoCount: number): number | undefined {
   const cutIn = (size: CollageChoices["size"]) => {
     const area = areaForPhotos(collageFrom({ ...choices, size }, photoCount));
-    const off = width / height / (area.width / area.height);
-    return 1 - Math.min(off, 1 / off);
+    const [, , shownWidth, shownHeight] = coverCrop(width, height, area.width, area.height, crop, "rectangle");
+    return 1 - (shownWidth * shownHeight) / (width * height);
   };
   const cut = cutIn(choices.size);
   return cut > MUCH_CUT && cutIn(turnedSize(choices.size)) <= cut - MUCH_MORE ? cut : undefined;
