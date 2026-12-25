@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -13,12 +13,13 @@ import type { TextFrame } from "./text-drawing.ts";
 import { textsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
-import { areaOf, placeForSticker, placeForText } from "./text-place.ts";
-import type { TakenAreas } from "./text-place.ts";
+import { areaOf, isApart, placeForSticker, placeForText } from "./text-place.ts";
+import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
+import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
 import { lookWhereItLands } from "./unreadable-texts.ts";
 import type { PhotoCommands } from "./view-input.ts";
 
@@ -54,6 +55,9 @@ const NEXT_TITLE_SIZE = 0.06;
 /** The first text is mostly a title, and later ones say more in several lines, such as when, where and what to bring. On the photos it is a part of the shorter side, so that they cover little of a wide canvas, too. */
 const DETAILS_SIZE = 0.045;
 
+/** Lines that a text gets room for where it goes, so that it doesn't have to move again for each of them. */
+const LINES_TO_COME = 2;
+
 /** The collage as it is on screen. */
 export interface ShownCollage {
   readonly canvas: CanvasSize;
@@ -79,6 +83,8 @@ export interface TextPicking extends PhotoCommands {
   readonly picked: CollageText | undefined;
   /** In the size that was chosen for it. Beside the photos it can be drawn smaller, and is larger again once there is room. */
   asChosen(text: CollageText): CollageText;
+  /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. */
+  apart(text: CollageText, before: CollageText): CollageText;
   readonly pickedSticker: CollageSticker | undefined;
   /** A text covers a part of the picked sticker. */
   readonly isStickerUnderText: boolean;
@@ -232,6 +238,16 @@ export function createTextPicking(
     requestFrame();
   }
 
+  const storedText = (textId: string | undefined) => (draft && draft.id === textId ? draft : editing.choices.texts.find(({ id }) => id === textId));
+
+  /** From the panel, where nothing is about the place. */
+  function changeInPlace(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
+    const before = storedText(textId);
+    change(label, changes, textId);
+    const after = storedText(textId);
+    if (before && after && before !== after) asUnmovedAs(before, after);
+  }
+
   function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
     const { stickers } = editing.choices;
     if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, changes) });
@@ -345,7 +361,7 @@ export function createTextPicking(
   const placeOf = ({ x, y }: CollageText) => ({ x, y });
 
   function fitDraft(): void {
-    draft = { ...draft!, ...snugPlace({ ...draft!, width: startingText.width }) };
+    draft = asUnmovedAs(draft!, { ...draft!, ...snugPlace({ ...draft!, width: startingText.width }) });
     draftFitsFiles = loadedFileCount();
   }
 
@@ -389,8 +405,8 @@ export function createTextPicking(
       draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length === 0 ? startingText.size : kind === "text" ? detailsSize() : NEXT_TITLE_SIZE };
       fitDraft();
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
-      const wide = textFrame(seen({ ...draft, width: WIDEST }), shown.canvas); // Words that are typed can make it as wide as that.
-      if (last) draft = { ...draft, ...lookWhereItLands(last, shown.isBesidePhotos(wide), editing.choices.background) };
+      if (last) draft = { ...draft, ...lookAt(seen(draft), last) };
+      if (kind === "text") noteUnmoved(draft, last);
     }
     pickedId = id;
     requestFrame();
@@ -431,7 +447,8 @@ export function createTextPicking(
     pick(id);
   }
 
-  const takenByThings = () => [...editing.choices.stickers, ...textsOf(editing.choices)].map(frameOf).map(({ x, y, width, height, angle }) => areaOf(x, y, width, height, angle));
+  const areaIn = ({ x, y, width, height, angle }: TextFrame): Area => areaOf(x, y, width, height, angle);
+  const takenByThings = () => [...editing.choices.stickers, ...textsOf(editing.choices)].map(frameOf).map(areaIn);
 
   /** In a story below what apps cover, also with a second line. */
   function topPlace(text: CollageText): number {
@@ -442,9 +459,46 @@ export function createTextPicking(
   }
 
   /** Words that are typed can make it as wide as a text gets. */
+  function lookAt(text: CollageText, last: Parameters<typeof lookWhereItLands>[0]) {
+    return lookWhereItLands(last, shown.isBesidePhotos(textFrame({ ...text, width: WIDEST }, shown.canvas)), editing.choices.background);
+  }
+
+  function heightWith(text: CollageText, moreLines: number): number {
+    return textFrame({ ...text, words: text.words + "\n".repeat(moreLines) }, shown.canvas).height;
+  }
+
+  /** With room for more lines, if nothing at all is in the way of them. */
   function freePlace(text: CollageText): number {
     const { canvas, takenAreas } = shown;
-    return placeForText(WIDEST * canvas.width, textFrame(seen(text), canvas).height, canvas, { ...takenAreas, texts: takenByThings() }, EDGE_MARGIN * canvas.width);
+    const [width, edge, taken] = [WIDEST * canvas.width, EDGE_MARGIN * canvas.width, { ...takenAreas, texts: takenByThings() }];
+    const roomy = heightWith(seen(text), LINES_TO_COME);
+    const y = placeForText(width, roomy, canvas, taken, edge);
+    const isFree = taken.texts.length > 0 && isApart(areaOf(canvas.width / 2, y * canvas.height, width, roomy, 0), [...taken.texts, ...taken.faces, ...(taken.largePhoto ? [taken.largePhoto] : [])]);
+    return isFree ? y : placeForText(width, textFrame(seen(text), canvas).height, canvas, taken, edge);
+  }
+
+  function apart(text: CollageText, before: CollageText): CollageText {
+    const stored = storedText(text.id);
+    const known = stored && unmovedText(stored);
+    // All the way back, it is where it was.
+    if (!known || text.titleAt || text.angle !== 0 || (text.words === before.words && text.size === before.size && text.font === before.font)) return text;
+    const { canvas, takenAreas } = shown;
+    const others = drawnTexts().filter(({ id }) => id !== text.id).map((other) => areaIn(textFrame(other, canvas)));
+    const isFree = (one: CollageText) => isApart(areaIn(textFrame(one, canvas)), others);
+    const { x, y, color, backing } = stored;
+    const here = onCanvas(before, { ...text, x, y, color, backing }, canvas); // It can have moved since `before`.
+    if (isFree(here)) return here;
+    const taken = { ...takenAreas, texts: others, faces: [...takenAreas.faces, ...editing.choices.stickers.map((sticker) => areaIn(stickerFrame(sticker, canvas)))] };
+    const narrow = textFrame(here, canvas).width;
+    for (const [width, moreLines] of [[WIDEST * canvas.width, LINES_TO_COME], [WIDEST * canvas.width, 0], [narrow, LINES_TO_COME], [narrow, 0]] as const) {
+      const height = heightWith(here, moreLines);
+      const there = { ...here, y: placeForText(width, height, canvas, taken, EDGE_MARGIN * canvas.width, here.y) };
+      if (!isApart(areaOf(there.x * canvas.width, there.y * canvas.height, narrow, height, 0), others)) continue;
+      const { lookFrom } = known;
+      const isGivenLook = lookFrom && [true, false].some((isBeside) => isSame(lookWhereItLands(lookFrom, isBeside, editing.choices.background), { color, backing }));
+      return isGivenLook ? { ...there, ...lookAt(there, lookFrom) } : there;
+    }
+    return here;
   }
 
   function endKeyDrag(): void {
@@ -616,7 +670,8 @@ export function createTextPicking(
     changeSticker: changePickedSticker,
     moveTitle,
     pick,
-    change,
+    change: changeInPlace,
+    apart,
     remove,
     loadFonts: comeBack,
     settle() {

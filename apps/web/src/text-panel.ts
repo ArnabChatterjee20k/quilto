@@ -9,10 +9,11 @@ import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
-import { fitOnScreen, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
+import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms } from "./title-strip.ts";
+import { asUnmovedAs } from "./unmoved-texts.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
@@ -71,7 +72,7 @@ export function createTextPanel(
   let shownText: CollageText | undefined;
   let shownChoices: CollageChoices | undefined;
   /** The text as it was before typing or a drag of a slider, and what it became. */
-  let start: { readonly label: string; readonly text: CollageText; made: CollageText } | undefined;
+  let start: { readonly label: string; readonly text: CollageText; made: CollageText; hasGone?: boolean } | undefined;
   /** What was fitted to the device's font because ours wasn't there yet, and how to do that again. */
   let fittedEarly: readonly { readonly before: CollageText; readonly made: CollageText; readonly chosenSize: number; again(): CollageText }[] = [];
 
@@ -106,11 +107,16 @@ export function createTextPanel(
       const { before = text } = isTyping(label) ? fittedEarly.find(({ made, before }) => made === text && before.font === text.font) ?? {} : {};
       start = { label, text: before === text ? texts.asChosen(text) : before, made: text };
     }
-    texts.change(label, changesOf(changed(start.text)));
+    const next = changed(start.text);
+    const placed = texts.apart(next, start.text);
+    texts.change(label, changesOf(placed));
     start.made = texts.picked!;
+    start.hasGone = hasGone(next, placed);
   }
 
-  function noteEarlyFit(before: CollageText, made: CollageText, again: () => CollageText): void {
+  function noteEarlyFit(before: CollageText, made: CollageText, fit: () => CollageText, hasGone = false): void {
+    /** It stays where it went to make room for another text. */
+    const again = () => (hasGone ? onCanvas(made, { ...fit(), x: made.x, y: made.y }, canvasSize()) : fit());
     if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, chosenSize: texts.asChosen(made).size, again }];
   }
 
@@ -137,7 +143,7 @@ export function createTextPanel(
       fitOnScreen(text);
       return text;
     }
-    return changeText([text], text.id, { x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y, width: fitted.width, size: fitted.size })[0]!;
+    return asUnmovedAs(text, changeText([text], text.id, { x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y, width: fitted.width, size: fitted.size })[0]!);
   }
 
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
@@ -149,7 +155,7 @@ export function createTextPanel(
     const { texts } = editing.choices;
     if (texts.some(isBlank)) editing.change(gesture.label, { texts: texts.filter((text) => !isBlank(text)) });
     editing.endDrag();
-    if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words));
+    if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words), typed.hasGone);
   }
 
   function pauseTyping(): boolean {
@@ -225,8 +231,10 @@ export function createTextPanel(
       if (!drawn) continue;
       const text = texts.asChosen(drawn);
       const again = () => withFont(text, name, canvasSize());
-      texts.change("Font", changesOf(again()), id);
-      noteEarlyFit(text, textWith(id)!, again);
+      const next = again();
+      const placed = texts.apart(next, text);
+      texts.change("Font", changesOf(placed), id);
+      noteEarlyFit(text, textWith(id)!, again, hasGone(next, placed));
     }
   }
   /** The text whose font was chosen after all steps there are, and is still on its way. */
@@ -391,6 +399,8 @@ export const isTyping = (label: string | undefined) => label !== undefined && ["
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
+
+const hasGone = (from: CollageText, to: CollageText) => from.x !== to.x || from.y !== to.y;
 
 function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> {
   return changes;
