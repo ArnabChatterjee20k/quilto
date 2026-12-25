@@ -487,6 +487,11 @@ describe("the slider for the size of the large photos", () => {
       expect(slide(input, canvases[canvas]!, { kind: "feature", at }, 1).longest, `${at}, ${count} photos, seed ${seed}`).toBeLessThan(30);
     }
   });
+
+  it("looks harder for a size in between before the large photos jump", () => {
+    for (const [count, large, seed, canvas, most] of [[14, 1, 2, { width: 2000, height: 2000 }, 1.55], [21, 3, 2, { width: 2000, height: 2000 }, 1.45], [100, 3, 1, { width: 1000, height: 4000 }, 1.5], [60, 1, 1, { width: 1000, height: 4000 }, 2]] as const)
+      expect(slide(photos(count, 3 / 4, seed * 7919 + count), canvas, { kind: "feature", at: "center", large }, large).growth, `${large} of ${count}`).toBeLessThan(most);
+  });
 });
 
 it.each([["corner", 2.4], ["center", 2.4], ["spread", 2.1]] as const)("four large photos of 300 at the %s leave the others large enough on a poster of 50 x 70 cm", (at, least) => {

@@ -252,7 +252,8 @@ const LEAST_EVEN = 0.5;
 const JUMP = 1.25;
 const IN_BETWEEN = [0.5, 0.3, 0.7];
 const MOST_IN_BETWEEN = 12;
-/** Where nothing changes for more than this on the slider, it looks harder. */
+/** Where the large photos still grow by more than this at once, or nothing changes for more than this on the slider, it looks harder. */
+const LARGE_JUMP = 1.4;
 const LONG_WAY = 25;
 const IN_BETWEEN_FAR = [0.5, 0.3, 0.7, 0.2, 0.12];
 /** Spread among many, they have so many sizes that fewer look just as smooth, and are found sooner. */
@@ -396,7 +397,7 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
   for (const onTheWay of IN_BETWEEN_FAR)
     for (let i = 1; i < shown.length; i++) {
       const [before, after] = [shown[i - 1]!, shown[i]!];
-      if (after.place - before.place <= LONG_WAY || more++ >= MOST_IN_BETWEEN) continue;
+      if ((after.part / before.part <= LARGE_JUMP && after.place - before.place <= LONG_WAY) || more++ >= MOST_IN_BETWEEN) continue;
       const size = lookAt(before.part * (after.part / before.part) ** onTheWay, (look) => look.part > before.part && look.part < after.part && isClear(look) && isEven(look) && shown.every((other) => isStep(look, other)));
       yield;
       if (size) shown = shown.toSpliced(i, 0, { ...size, place: (before.place + after.place) / 2 });
