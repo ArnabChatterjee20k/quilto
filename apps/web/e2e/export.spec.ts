@@ -29,6 +29,7 @@ let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
+  page.on("console", (m) => m.text().startsWith("LOOK") && console.log(m.text()));
   await page.goto("/");
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
@@ -1835,6 +1836,20 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
     let different = 0;
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
+    const cells = new Map<string, number>(); const seen: string[] = []; let [l, t, r, b] = [1e9, 1e9, -1, -1];
+    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) {
+      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)]; const key = `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
+      cells.set(key, (cells.get(key) ?? 0) + 1); [l, t, r, b] = [Math.min(l, x), Math.min(t, y), Math.max(r, x), Math.max(b, y)];
+      if (seen.length < 400) seen.push(`${x},${y} ${[...shown.slice(i, i + 3)]}/${[...written.slice(i, i + 3)]}`);
+    }
+    // Is it only shifted by part of a pixel?
+    let near = 0;
+    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(shown[i + c]! - written[i + c]!) > 40)) {
+      const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => i + 4 * (dx + dy * width)));
+      const isBetween = [0, 1, 2].every((c) => { const v = around.map((at) => written[at + c] ?? 0); return shown[i + c]! >= Math.min(...v) - 12 && shown[i + c]! <= Math.max(...v) + 12; });
+      if (isBetween) near++;
+    }
+    console.log("LOOK export", `${width}x${height}`, "different", different, "of them edges", near, "box", l, t, r, b, "most", [...cells].sort((a, b) => b[1] - a[1]).slice(0, 8).map((e) => e.join(":")).join(" "), "e.g.", seen.filter((_, i) => i % 50 === 0).join(" | "));
     return different / (width * height);
   }, { screen, saved, place });
   expect(share).toBeLessThan(edges);
