@@ -1323,6 +1323,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await expect(page.locator("#keeping")).toHaveText("Not kept yet");
     const hideNote = (hides: boolean) => page.locator("#kept-note").evaluate((note, hides) => void (note.style.display = hides ? "none" : ""), hides); // It moves the collage.
     await hideNote(true);
+    await expect(page.locator("#import-progress")).toBeHidden();
     await nextFrame(page);
     const before = await screenshotOf(page);
     await answer();
