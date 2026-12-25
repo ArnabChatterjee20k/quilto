@@ -17,17 +17,24 @@ export interface PhotoPlaces {
 
 /** With at least this part of it off the photos, a sticker was put beside them. */
 const BESIDE = 0.6;
-/** How much more of a photo or a title it can cover than before. */
+/** How much more of a photo or a title it can cover than before, without anybody seeing it. */
 const UNSEEN_PART = 0.05;
+/** To cover nothing more, it goes at most this many times its own size away, and less far for less. */
+const FARTHEST = 3;
+/** With more than this newly on photos, it is better off in a corner. */
+const MOSTLY = 0.5;
 /** Places that are tried, across and down. */
 const STEPS = 24;
 /** Points that are looked at across the canvas, so that a thousand photos are asked only once about each. */
 const POINTS = 400;
 
-/** Where something was before the first of several sizes. */
-interface Origin {
+interface Place {
   readonly place: Point;
   readonly canvas: CanvasSize;
+}
+
+/** Where something was before the first of several sizes. */
+interface Origin extends Place {
   /** Only for a sticker beside the photos. */
   readonly beside?: { readonly part: number; readonly onTitle: number; readonly title: TextFrame | undefined };
 }
@@ -37,14 +44,22 @@ export interface OtherCanvas {
   move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers">;
 }
 
+interface Known {
+  readonly origin: Origin;
+  /** What it was moved among, see `surroundings`. */
+  readonly among: string;
+  /** The places that it had in other sizes, for the way back. */
+  readonly places: readonly Place[];
+}
+
 /**
  * Moves texts and stickers when the collage gets another size. They keep their place on it as a share. What would hang out is moved in, and a
  * sticker that was beside the photos stays beside them. Until the person moves something, each size goes by where it was in the first one,
- * so coming back to a size gives exactly the places it had.
+ * so coming back to a size gives exactly the places it had. When the title or the photos' places are others by then, it goes by what it is among now.
  */
 export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => PhotoPlaces): OtherCanvas {
   /** By what has been moved, where that is now, and the canvas. */
-  const origins = new Map<string, Origin>();
+  const knownThings = new Map<string, Known>();
   const keyOf = (thing: CollageText | CollageSticker, { width, height }: CanvasSize) =>
     JSON.stringify([thing.id, thing.x, thing.y, thing.size, "width" in thing && thing.width, thing.angle, width, height]);
 
@@ -52,13 +67,15 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
     move(before, size) {
       const [from, canvas] = [canvasOf(before.size), canvasOf(size)];
       let { texts, stickers } = before;
-      const known = (thing: CollageText | CollageSticker) => origins.get(keyOf(thing, from));
-      const isBack = ({ canvas: { width, height } }: Origin) => width === canvas.width && height === canvas.height;
+      const among = surroundings(before);
+      const find = (thing: CollageText | CollageSticker) => knownThings.get(keyOf(thing, from));
+      const note = (moved: CollageText | CollageSticker, origin: Origin, places: readonly Place[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
+      const backIn = (places: readonly Place[]) => places.find((place) => isSameCanvas(place.canvas, canvas))?.place;
       for (const text of before.texts) {
-        const origin = known(text) ?? { place: placeOf(text), canvas: from };
-        texts = changeText(texts, text.id, isBack(origin) ? origin.place
-          : placeOnCanvas(textFrame({ ...text, ...origin.place }, origin.canvas), origin.canvas, textFrame({ ...text, ...origin.place }, canvas), canvas));
-        origins.set(keyOf(texts.find(({ id }) => id === text.id)!, canvas), origin);
+        const { origin, places } = find(text) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from }] };
+        const start = { ...text, ...origin.place };
+        texts = changeText(texts, text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas));
+        note(texts.find(({ id }) => id === text.id)!, origin, places);
       }
       if (stickers.length === 0) return { texts, stickers };
 
@@ -71,21 +88,33 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
       let isFree: ((point: Point) => boolean) | undefined;
       const placed: TextFrame[] = [];
       for (const sticker of before.stickers) {
-        const origin = known(sticker) ?? originOf(sticker, from, photosBefore, titleBefore);
+        const last = find(sticker);
+        const here = { place: placeOf(sticker), canvas: from };
+        const isAsBefore = last?.among === among;
+        const origin = isAsBefore ? last.origin : originOf(sticker, from, photosBefore, titleBefore);
+        const places = [...(last?.places ?? []).filter((place) => isAsBefore || !isSameCanvas(place.canvas, from)), ...(isAsBefore ? [] : [here])];
         const start = { ...sticker, ...origin.place };
-        const natural = placeOnCanvas(stickerFrame(start, origin.canvas), origin.canvas, stickerFrame(start, canvas), canvas);
-        let place = isBack(origin) ? origin.place : natural;
-        if (origin.beside && !isBack(origin)) {
-          place = placeBeside(stickerFrame({ ...start, ...natural }, canvas), origin, origin.beside, canvas, (isFree ??= freePoints(photoPlaces(after), canvas)), titleAfter, placed);
+        const back = backIn(places);
+        let place = back ?? placeOnCanvas(stickerFrame(start, origin.canvas), origin.canvas, stickerFrame(start, canvas), canvas);
+        if (origin.beside && !(back && isSameCanvas(origin.canvas, canvas))) {
+          place = placeBeside(stickerFrame({ ...start, ...place }, canvas), origin, origin.beside, canvas, (isFree ??= freePoints(photoPlaces(after), canvas)), titleAfter, placed);
         }
         stickers = changeSticker(stickers, sticker.id, place);
         const moved = stickers.find(({ id }) => id === sticker.id)!;
-        origins.set(keyOf(moved, canvas), origin);
+        note(moved, origin, places);
         if (origin.beside) placed.push(stickerFrame(moved, canvas));
       }
       return { texts, stickers };
     },
   };
+}
+
+const isSameCanvas = (one: CanvasSize, other: CanvasSize) => one.width === other.width && one.height === other.height;
+
+/** What decides where the photos and the title are, apart from the size. */
+function surroundings({ photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, arrangement, gap, margin, texts }: CollageChoices): string {
+  const title = texts.find(({ titleAt }) => titleAt);
+  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, isFreeform && arrangement, gap, margin, title && { ...title, x: 0, y: 0 }]);
 }
 
 const partOn = (frame: TextFrame, other: TextFrame) => partWhere(frame, ({ x, y }) => isIn(other, x, y));
@@ -113,23 +142,28 @@ function originOf(sticker: CollageSticker, canvas: CanvasSize, { placements, ang
   return { place: placeOf(sticker), canvas, ...(part >= BESIDE && { beside: { part, onTitle: title ? partOn(frame, title) : 0, title } }) };
 }
 
-/** As shares of the canvas. As near as possible to where it was, or to the title that it was beside, and without room in the nearest corner. */
+/** As shares of the canvas. Near to where it was, or to the title that it was beside, with little of it on photos. Without such a place it is in the nearest corner. */
 function placeBeside(frame: TextFrame, origin: Origin, { part, onTitle, title: titleBefore }: NonNullable<Origin["beside"]>, canvas: CanvasSize, isFree: (point: Point) => boolean, title: TextFrame | undefined, others: readonly TextFrame[]): Point {
   const reach = areaOf(0, 0, frame.width, frame.height, frame.angle);
   const wasBesideTitle = titleBefore && Math.abs(origin.place.y * origin.canvas.height - titleBefore.y) < (titleBefore.height + (reach.bottom * 2 * origin.canvas.width) / canvas.width) / 2;
   const edge = EDGE_MARGIN * canvas.width;
   const between = (at: number, size: number, length: number) => (size + edge > length / 2 ? length / 2 : Math.max(size + edge, Math.min(length - size - edge, at)));
   const wanted = title && wasBesideTitle ? { x: frame.x, y: between(title.y + ((origin.place.y * origin.canvas.height - titleBefore.y) * canvas.width) / origin.canvas.width, reach.bottom, canvas.height) } : { x: frame.x, y: frame.y };
-  const isGood = ({ x, y }: Point) => {
-    const there = { ...frame, x, y };
-    return partWhere(toItsEdges(there), isFree) >= part - UNSEEN_PART && (!title || partOn(there, title) <= onTitle + UNSEEN_PART) && others.every((other) => partOn(there, other) <= UNSEEN_PART);
-  };
+  const isOffOthers = (there: TextFrame) => (!title || partOn(there, title) <= onTitle + UNSEEN_PART) && others.every((other) => partOn(there, other) <= UNSEEN_PART);
   const along = (size: number, length: number, first: number) =>
     [first, ...(size + edge > length / 2 ? [] : Array.from({ length: STEPS + 1 }, (_, i) => size + edge + ((length - (size + edge) * 2) * i) / STEPS))];
   const across = along(reach.right, canvas.width, wanted.x);
-  const distance = (one: Point) => Math.hypot(one.x - wanted.x, one.y - wanted.y);
-  const nearest = along(reach.bottom, canvas.height, wanted.y).flatMap((y) => across.map((x) => ({ x, y }))).sort((a, b) => distance(a) - distance(b));
-  const { x, y } = nearest.find(isGood) ?? {
+  const distance = (one: Point) => Math.hypot(one.x - wanted.x, one.y - wanted.y) / Math.max(frame.width, frame.height);
+  const nearest = along(reach.bottom, canvas.height, wanted.y).flatMap((y) => across.map((x) => ({ x, y, away: distance({ x, y }) }))).sort((a, b) => a.away - b.away);
+  let best: { readonly place: Point; readonly cost: number } | undefined;
+  for (const { x, y, away } of nearest) {
+    if (away >= (best?.cost ?? FARTHEST)) break;
+    const there = { ...frame, x, y };
+    const covered = part - partWhere(toItsEdges(there), isFree);
+    const cost = away + (covered <= UNSEEN_PART ? 0 : covered * FARTHEST);
+    if (covered <= MOSTLY && cost < (best?.cost ?? Infinity) && isOffOthers(there)) best = { place: { x, y }, cost };
+  }
+  const { x, y } = best?.place ?? {
     x: between(wanted.x < canvas.width / 2 ? 0 : canvas.width, reach.right, canvas.width), y: between(wanted.y < canvas.height / 2 ? 0 : canvas.height, reach.bottom, canvas.height),
   };
   return { x: x / canvas.width, y: y / canvas.height };
