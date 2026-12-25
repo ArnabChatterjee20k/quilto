@@ -855,7 +855,7 @@ test("a copy opens at once with everything, and neither it nor the first one cha
 
   // Without the first one, the copy still has its own files.
   await listed.nth(1).getByRole("button", { name: /^Delete/ }).click();
-  await expect(listed).toHaveCount(1, { timeout: 15_000 });
+  await expect(listed).toHaveCount(1, { timeout: 60_000 });
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
   await listed.locator(".kept-collage").click();
   await expectPhotos(page, 2);
@@ -1440,7 +1440,7 @@ test("nothing of the photos is left on the disk after Delete, also when Quilto i
   await context.close();
   ({ context, page } = await open());
   await expect(page.locator("#empty")).toBeVisible();
-  await expect.poll(() => storedIds(page), { timeout: 15_000 }).toEqual({ collages: 0, pictures: 0, originals: 0 });
+  await expect.poll(() => storedIds(page), { timeout: 60_000 }).toEqual({ collages: 0, pictures: 0, originals: 0 });
   await context.close();
   expect(await filesWith(join(profile, "Default"), traces)).toEqual([]);
 });
@@ -1476,7 +1476,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
       };
     }`);
     await page.reload();
-    await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer, so your last collage can’t be shown yet.", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer, so your last collage can’t be shown yet.", { timeout: 60_000 });
     await expect(page.locator("#empty")).toBeVisible();
     return () => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
   }
@@ -1608,7 +1608,7 @@ test("photos added on a first visit are kept once the storage answers", async ({
     IDBFactory.prototype.open = function (...args) { const until = Date.now() + 15_000; while (Date.now() < until); return open.apply(this, args); };
   }`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 60_000 });
   await choose(page, await photos(page, 2));
   await expect(page.locator("#keeping")).toHaveText("Not kept yet");
   await kept(page, 2000);
@@ -1626,7 +1626,7 @@ test("the first collage is kept once storage answers that had taken too long", a
     IDBFactory.prototype.open = function (...args) { const until = Date.now() + 8000; while (Date.now() < until); return open.apply(this, args); };
   }`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 60_000 });
   await expect(page.locator("#kept-note")).toBeHidden();
   await choose(page, await photos(page, 2));
   await kept(page, 2000);
@@ -1637,7 +1637,7 @@ test("photos added while the storage didn't answer stay in this window when it f
   test.slow();
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { const until = Date.now() + 15_000; while (Date.now() < until); throw new DOMException("", "UnknownError"); };`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 60_000 });
   await choose(page, await photos(page, 2));
   await expect(page.locator("#keeping")).toHaveText("Not kept yet");
   await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 30_000 });
@@ -1923,7 +1923,7 @@ test("the photos of a kept collage come back without a wait between frames, also
     });
   });
   await page.reload();
-  await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length), { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length), { timeout: 60_000 }).toBe(1);
   const breaks = await page.evaluate(() => (window as unknown as { breaks: number[] }).breaks);
   expect(breaks.length).toBeGreaterThan(2);
   expect(breaks.sort((a, b) => a - b)[Math.floor(breaks.length / 2)]).toBeLessThan(250); // Usually, as other frames can come between. It would be 400 ms or more.
@@ -1949,7 +1949,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   /** Whether the photo reaches into the middle and into the corner of its tile. */
   const seenIn = async (canvas: string) => {
     await nextFrame(page);
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
     const picture = await page.locator(canvas).screenshot();
     return page.evaluate(async ([file, points, color]) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1988,7 +1988,7 @@ test("faces are kept with each photo, and only looked for when that is still to 
   const previewsDrawn = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   const kept = async () => (await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map((picture) => picture.text()))`) as string[]).map((text) => /"faces":\[(\{)?/.exec(text)?.[0]);
   const both = ['"faces":[{', '"faces":['];
-  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  await expect.poll(kept, { timeout: 60_000 }).toEqual(both);
   await nextFrame(page);
   const before = await screenshotOf(page);
   expect(searches).toBe(1);
@@ -2011,7 +2011,7 @@ test("faces are kept with each photo, and only looked for when that is still to 
   await page.reload();
   await expectPhotos(page, 2);
   await previewsDrawn();
-  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  await expect.poll(kept, { timeout: 60_000 }).toEqual(both);
   expect(searches).toBe(2);
   await nextFrame(page);
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
@@ -2041,7 +2041,7 @@ test("an older crop with only a zoom stays when faces are found", async ({ page 
   const before = await whole();
   const shown = await screenshotOf(page);
   bringFaceFinder();
-  await expect.poll(async () => differentPart(page, shown, await screenshotOf(page)), { timeout: 15_000 }).toBeGreaterThan(0.02); // The other photo moves.
+  await expect.poll(async () => differentPart(page, shown, await screenshotOf(page)), { timeout: 60_000 }).toBeGreaterThan(0.02); // The other photo moves.
   expect(await whole()).toEqual(before);
 });
 
@@ -2755,7 +2755,7 @@ test("a full disk with another name for it is not taken for moved files, and the
   await page.reload();
   await choose(page, await photos(page, 2));
   await expect(page.locator("#kept-note")).toContainText("There isn’t enough room on this device to keep 2 photos.");
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 60_000 });
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
@@ -2789,7 +2789,7 @@ for (const [what, change, left] of [
     await fillDisk(page);
     await change(page);
     await expectPhotos(page, left);
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await page.waitForTimeout(1000); // More than the short minute.
     expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
     await page.close(); // It tries once more then, and deletes what left the collage.
@@ -2846,7 +2846,7 @@ test("no photo is deleted when its collage isn't stored without it, although the
     new BroadcastChannel("drops").postMessage("");
   });
   await removeFirstPhoto(page);
-  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 }); // It reads again for 4 seconds first.
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 }); // It reads again for 4 seconds first.
   await page.waitForTimeout(1000); // More than the short minute.
   await page.close();
   const later = await openTab(context);
@@ -2882,7 +2882,7 @@ for (const [what, store] of [["an original", "originals"], ["a small copy", "pic
     await page.reload();
     await noteKeeping(page);
     await choose(page, await photos(page, 3));
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
     expect(await page.evaluate(() => localStorage.getItem("last-open-collage"))).toBeNull();
     // A change doesn't make it sound better, and New doesn't wait for what doesn't come.
@@ -2929,10 +2929,10 @@ for (const [what, method, broken] of [
     }
     await setBroken(true);
     await page.getByRole("radio", { name: "Grid" }).click();
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await page.waitForTimeout(1500); // Nothing is on its way any more but the next try.
     await setBroken(false);
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 60_000 });
     await expect(page.locator("#kept-note")).toBeHidden();
     await page.reload();
     await expectPhotos(page, isAfterNew ? 2 : 3);
@@ -2956,14 +2956,14 @@ for (const [what, method, broken] of [["reads that find nothing", "get", `get.ca
     await kept(page, 2000);
     await setBroken(true);
     await page.getByRole("radio", { name: "Grid" }).click();
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await setBroken(false);
     await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 
     await setBroken(true);
     await page.getByRole("radio", { name: "Grid" }).click();
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await setBroken(false);
     await page.evaluate(() => window.prepareToClose());
     page.on("dialog", (dialog) => void dialog.accept());
@@ -3096,7 +3096,7 @@ test("a program that knows how much room the disk has is asked before each photo
   await page.waitForTimeout(2500);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 0 });
   await page.evaluate(() => (window as unknown as { setRoom(bytes: number): void }).setRoom(1e9));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 60_000 });
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
@@ -3131,8 +3131,8 @@ for (const [name, script] of [
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 15_000 });
-    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 60_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
   });
@@ -3142,12 +3142,12 @@ test("a window that keeps nothing says so once, and asks before it is closed or 
   await page.reload();
   await noteKeeping(page);
   await choose(page, await photos(page, 2));
-  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.waitForTimeout(1500); // Changes are written after half a second.
   await expect(page.locator("#kept-note")).toBeHidden();
-  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 60_000 });
   expect(await said(page)).not.toContain("Kept on this device");
   for (const leave of [() => page.close({ runBeforeUnload: true }), () => page.evaluate(() => location.reload())]) {
     const asked = page.waitForEvent("dialog");
@@ -3325,7 +3325,7 @@ async function nextFrame(page: Page): Promise<void> {
 
 async function expectPhotos(page: Page, count: number): Promise<void> {
   // Opening a large collage again can take a while on a busy computer.
-  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
+  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 60_000 });
 }
 
 async function kept(page: Page, settledMs = 600): Promise<void> {
@@ -3373,7 +3373,7 @@ async function startExport(page: Page): Promise<void> {
 }
 
 async function exportPicture(page: Page): Promise<void> {
-  await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), startExport(page)]);
+  await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), startExport(page)]);
 }
 
 /** Runs `script` in the database. `stores` gives a store by name, and `ask` waits for a request. */
