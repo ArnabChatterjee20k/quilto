@@ -807,6 +807,12 @@ test("a copy opens at once with everything, and neither it nor the first one cha
   await page.locator("#new-collage").click();
   await copyButton(page).press("Enter");
   await expectPhotos(page, 3);
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("This is the copy. The first one stays in “Your collages”.");
+  await kept(page);
+  await page.reload(); // By now the person knows.
+  await expectPhotos(page, 3);
+  await expect(note).toBeHidden();
   await kept(page);
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.001);
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 6, originals: 6 });
@@ -918,6 +924,21 @@ test("while a copy is made, another tab leaves it alone, and new photos keep the
   await page.locator("#new-collage").click();
   await expect(listed).toHaveCount(3);
   expect((await listed.locator(".note").allTextContents()).map((line) => line.split(",")[0]).sort()).toEqual(["1 photo", "3 photos", "3 photos"]);
+});
+
+test("on a phone, the buttons below a collage stay where they are while it is copied", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await beforeKeepingWorker(page, SLOW_DISK);
+  await page.reload();
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000);
+  await page.locator("#new-collage").click();
+  await expect(page.locator("#kept-collages li img")).toBeVisible();
+  const before = await copyButton(page).boundingBox();
+  await fillDisk(page);
+  await copyButton(page).click();
+  await expect(page.locator("#kept-collages li")).toContainText("Copying…");
+  expect(await copyButton(page).boundingBox()).toEqual(before);
 });
 
 test("another collage that is opened while a copy is made waits for it, and a program that closes doesn't", async ({ page, context }) => {
