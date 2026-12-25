@@ -1943,19 +1943,14 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
       await expect(page.locator("#frame-width")).toBeVisible();
     }
-    if (layout === "Freeform") {
-      await page.locator("#collage").focus();
-      await page.keyboard.press("Escape"); // Lets go of the text.
-      await page.keyboard.press("Enter");
-    } else if (layout === "Rows") {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape"); // Lets go of the text or sticker.
+    if (layout === "Freeform") await page.keyboard.press("Enter");
+    else if (layout === "Rows") {
       await page.locator("#add-text").click();
       await page.keyboard.type("Summer");
       await page.keyboard.press("Escape");
     } else if (layout === "Columns") await page.getByRole("button", { name: "Add heart", exact: true }).click();
-    else if (layout === "Photomosaic") {
-      await page.locator("#collage").focus();
-      await page.keyboard.press("Escape"); // Lets go of the sticker.
-    }
     // The ends of this slider are only looked for while it is in sight, and again after each change.
     const largeSizeSettled = async () => {
       if (layout !== "Large photos") return;
