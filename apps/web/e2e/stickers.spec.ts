@@ -55,6 +55,26 @@ test("a mouse moves, resizes and turns a sticker, each as one step", async ({ pa
   await expect(page.locator("#text-ring")).toBeHidden();
 });
 
+test("the stickers that fit the preset come first, also after its look was changed", async ({ page }) => {
+  const groups = page.locator("#sticker-group ui-segmented-control-item");
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await page.locator("#sticker-section > summary").click();
+  await expect(groups).toHaveText(["Hearts", "Party", "Holidays", "Travel", "Seasons", "Everyday", "Words"]);
+  await preset("Travel").click();
+  await expect(groups).toHaveText(["Travel", "Hearts", "Party", "Holidays", "Seasons", "Everyday", "Words"]);
+  await expect(page.locator("#sticker-group").getByRole("radio", { name: "Travel" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Add plane" })).toBeVisible();
+  // The person's own choice stays while the preset does.
+  await page.locator("#sticker-group").getByText("Words").click();
+  await page.locator("#sticker-drawings button").first().click();
+  await expect(page.locator("#sticker-summary")).not.toHaveText("None");
+  await expect(page.locator("#sticker-group").getByRole("radio", { name: "Words" })).toBeChecked();
+  await expect(groups.first()).toHaveText("Travel");
+  await preset("Gallery").click();
+  await expect(groups.first()).toHaveText("Hearts");
+  await expect(page.locator("#sticker-group").getByRole("radio", { name: "Words" })).toBeChecked();
+});
+
 test("a sticker is added, picked, moved, resized and removed with the keyboard", async ({ page }) => {
   await page.locator("#sticker-section > summary").press("Enter");
   await page.getByRole("button", { name: "Add star" }).press("Enter");
