@@ -307,6 +307,11 @@ export class ModelPage {
     if (worker) this.browser.later(undefined, 20, () => worker.end());
   }
 
+  kill(): void {
+    this.#worker?.end();
+    this.end();
+  }
+
   end(): void {
     this.isGone = true;
     this.browser.letGo(this);

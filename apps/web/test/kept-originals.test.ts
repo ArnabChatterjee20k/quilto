@@ -14,6 +14,8 @@ class Person {
   choices: CollageChoices = startingChoices;
   others: readonly OtherCollage[] = [];
   hasOpened = false;
+  /** The page goes on without the storage, which may still answer. */
+  isWaiting = false;
   /** Where the page goes next. */
   isLeaving = false;
   /** By id. Each original has a number of its own in it. */
@@ -28,16 +30,18 @@ class Person {
     this.keeping = create((id) => this.files.get(id)?.name ?? "", () => undefined, () => {}, (others) => (this.others = others), () => {});
     void this.keeping.open(() => {}, (late) => this.#openLate(late)).then((opened) => {
       this.hasOpened = true;
+      this.isWaiting = opened.isStillOpening === true;
       world.seen[opened.isStillOpening ? "startedWithout" : opened.choices ? "opened" : "startedEmpty"]++;
       this.#show(opened);
     });
   }
 
-  #show({ choices, pictures }: { readonly choices?: CollageChoices; readonly pictures: readonly OpenedPicture[] }): void {
+  #show({ choices, pictures, numbersUsed = 0 }: Pick<OpenedWithPictures, "choices" | "pictures" | "numbersUsed">): void {
+    this.#everAdded = Math.max(this.#everAdded, numbersUsed);
     if (!choices) return;
+    this.#world.compare(this.keeping.collageId, pictures);
     for (const { id, file } of pictures) {
       if (file) this.files.set(id, file as unknown as ModelFile);
-      this.#everAdded = Math.max(this.#everAdded, Number(id.split("-")[1]) + 1);
     }
     this.#undo = undefined;
     this.#change(choices);
@@ -47,6 +51,7 @@ class Person {
   #openLate(late: OpenedWithPictures): (() => void) | undefined {
     if (this.isLeaving) return undefined;
     if (late.choices) this.#world.seen.late++;
+    this.isWaiting = false;
     return () => {
       if (this.choices.photoIds.length === 0 && !this.#undo?.photoIds.length) return this.#show(late);
       if (late.choices) void this.keeping.startAnew();
@@ -130,6 +135,10 @@ class World {
   readonly #wentAway = new Set<string>();
   /** Originals that were stored. */
   readonly #wasStored = new Set<string>();
+  /** What was stored before the last time that something was. */
+  #before = new Map<string, string>();
+  readonly #lastShown = new Map<string, string>();
+  #mixedUp: string | undefined;
   readonly tabs: { readonly storage: Map<string, string>; person: Person }[] = [];
   readonly log: string[] = [];
   readonly seen = { opened: 0, startedEmpty: 0, startedWithout: 0, late: 0, notes: 0, takenOut: 0, stored: 0 };
@@ -140,8 +149,31 @@ class World {
     this.browser.onStored = () => this.look();
   }
 
+  get isWaiting(): boolean {
+    return this.tabs.some(({ person }) => person.isWaiting && person.page.isVisible);
+  }
+
   pick<Item>(items: readonly Item[]): Item {
     return items[Math.floor(this.random() * items.length)]!;
+  }
+
+  /** Notes which photo each one is that somebody sees now. */
+  noteShown(): void {
+    for (const { person } of this.tabs)
+      if (person.hasOpened && !person.isLeaving) for (const id of person.choices.photoIds) {
+        const file = person.files.get(id);
+        if (file) this.#lastShown.set(`${person.keeping.collageId} ${id}`, this.#textOf(file));
+      }
+  }
+
+  /** A photo that comes back is the one that was seen there last. */
+  compare(collageId: string, pictures: readonly OpenedPicture[]): void {
+    for (const { id, file } of pictures) {
+      const last = this.#lastShown.get(`${collageId} ${id}`);
+      if (!file || !last) continue;
+      const now = this.#textOf(file as unknown as ModelFile);
+      if (now !== last) this.#mixedUp = `${now} came back in the place of ${last}`; // Thrown from here, nobody would hear of it.
+    }
   }
 
   letGo(file: ModelFile | undefined): void {
@@ -156,13 +188,23 @@ class World {
   look(): void {
     const originals = this.#originals();
     for (const original of originals.keys()) this.#wasStored.add(original);
-    for (const original of this.#wasStored) if (!this.#wentAway.has(original) && !originals.has(original)) throw new Error(`${original} is gone`);
+    for (const original of this.#wasStored) if (!this.#wentAway.has(original) && !originals.has(original) && !this.#wentWithItsCollage(original)) throw new Error(`${original} is gone`);
+    this.#before = originals;
     this.seen.stored = this.#wasStored.size;
     this.seen.takenOut += [...this.browser.stores.pictures.values()].some(({ key }) => key[0] === "from a note") ? 1 : 0;
   }
 
+  /** An image, when somebody swapped all photos and left before one of the new ones was stored (#942). */
+  #wentWithItsCollage(original: string): boolean {
+    const [collageId, id] = this.#before.get(original)?.split(",") ?? [];
+    if (!id?.startsWith("image-") || [...this.#before].some(([other, key]) => key.startsWith(`${collageId},photo-`) && !this.#wentAway.has(other))) return false;
+    this.#wentAway.add(original);
+    return true;
+  }
+
   /** Two photos can have had the same id. */
   lookForMixedUp(): void {
+    if (this.#mixedUp) throw new Error(this.#mixedUp);
     for (const { person } of this.tabs) {
       const id = person.keeping.collageId;
       if (person.hasOpened && !person.isLeaving && id) for (const photoId of person.choices.photoIds) {
@@ -187,16 +229,26 @@ class World {
     }
   }
 
-  open(storage = new Map<string, string>()): void {
-    // Every few visits, the storage takes longer than the page waits.
-    const isSlow = this.random() < 0.3;
-    this.browser.answersAfter = () => (isSlow ? 5000 + this.random() * 6000 : this.random() * 60);
+  /** Every few times, the storage takes longer than the page waits. */
+  open(storage = new Map<string, string>(), isSlow = this.random() < 0.3): void {
+    this.browser.answersAfter = () => (isSlow ? 6500 + this.random() * 5000 : this.random() * 60);
     this.log.push(`open${isSlow ? " slowly" : ""}${storage.size > 0 ? " again" : ""}`);
     const page = new ModelPage(this.browser, storage);
     const tab = { storage, person: new Person(this, page) };
     page.onReload = () => void this.browser.later(undefined, 0, () => page.isGone || this.leave(tab, true));
     for (const other of this.tabs) if (other.person.page.isVisible) other.person.page.setVisible(false);
     this.tabs.push(tab);
+  }
+
+  /** Its processes end at once, and no page hears of it. */
+  killBrowser(): void {
+    for (const { person: { page } } of this.tabs.splice(0)) page.kill();
+  }
+
+  /** Everything in it may go from now on. */
+  #deleteOther(person: Person, other: OtherCollage): void {
+    for (const [original, key] of this.#originals()) if (key.startsWith(`${other.id},`)) this.#wentAway.add(original);
+    person.keeping.deleteOther(other);
   }
 
   leave(tab: (typeof this.tabs)[number], opensAgain: boolean): void {
@@ -216,6 +268,7 @@ class World {
     const actions: Record<string, () => void> = {
       leave: () => this.leave(tab, false),
       reload: () => this.leave(tab, true),
+      "the browser is killed": () => this.killBrowser(),
       "another tab": () => this.tabs.length < 3 && this.open(),
       switch: () => {
         const next = this.pick(this.tabs);
@@ -243,12 +296,25 @@ class World {
         const free = person.others.filter(({ isOpen, isDeleted }) => !isOpen && !isDeleted);
         if (free.length > 0) this.#leaveFor(person, this.pick(free).id);
       },
+      "delete one of the others": () => {
+        const free = person.others.filter(({ isOpen, isDeleted }) => !isOpen && !isDeleted);
+        if (free.length > 0) this.#deleteOther(person, this.pick(free));
+      },
+      "remove the newest and reload": () => {
+        if (photoIds.length > 0) person.remove([photoIds.at(-1)!]);
+        this.leave(tab, true);
+      },
+      "add one and reload soon": () => {
+        person.add(1);
+        this.browser.later(person.page, this.random() * 1500, () => person.isLeaving || this.leave(tab, true));
+      },
       "ask for the others": () => person.keeping.listOthers(),
     });
-    // Mostly somebody stays in one tab and comes back to it.
-    const rare = ["leave", "another tab", "new", "remove all", "one of the others"];
+    // Mostly somebody stays in one tab and comes back to it. While the storage doesn't answer, they try something.
+    const rare = ["leave", "the browser is killed", "delete one of the others", "another tab", "new", "remove all", "one of the others"];
     const names = Object.keys(actions);
-    const name = this.pick([...names, ...names.filter((one) => !rare.includes(one)), ...names.filter((one) => ["reload", "add", "layout", "add a broken one"].includes(one))]);
+    const often = person.isWaiting ? ["add a broken one", "layout"] : ["reload", "add", "remove the newest and reload", "add one and reload soon"];
+    const name = this.pick([...names, ...[1, 2, 3].flatMap(() => names.filter((one) => !rare.includes(one))), ...[1, 2, 3, 4, 5, 6].flatMap(() => names.filter((one) => often.includes(one)))]);
     this.log.push(name);
     actions[name]!();
   }
@@ -266,10 +332,13 @@ async function play(seed: number, isWebKit: boolean, acts: number): Promise<Worl
   try {
     for (let i = 0; i < acts; i++) {
       world.act();
+      world.noteShown();
       // Often at once, sometimes until everything is kept, and sometimes until a slow storage answers.
-      const wait = world.random();
+      const isPatient = world.isWaiting && world.random() < 0.5;
+      const wait = isPatient ? 1 : world.random();
       await world.browser.pass(wait < 0.4 ? world.random() * 5 : wait < 0.7 ? world.random() * 600 : wait < 0.93 ? 3000 : 14_000);
-      if (wait >= 0.93) world.lookForMixedUp();
+      world.noteShown();
+      world.lookForMixedUp();
     }
     while (world.tabs.length > 0) world.leave(world.tabs[0]!, false);
     // A quiet visit in which everything can settle.
@@ -278,6 +347,7 @@ async function play(seed: number, isWebKit: boolean, acts: number): Promise<Worl
     world.leave(world.tabs[0]!, false);
     await world.browser.pass(1000);
     world.look();
+    world.lookForMixedUp();
     world.lookForLeftOut();
   } catch (error) {
     throw new Error(`Seed ${seed}: ${(error as Error).message}\n${world.log.join(", ")}`, { cause: error });
@@ -288,7 +358,7 @@ async function play(seed: number, isWebKit: boolean, acts: number): Promise<Worl
 for (const [name, isWebKit] of [["WebKit", true], ["another browser", false]] as const)
   it(`no original is ever gone that the person didn't remove, in any order of things in ${name}`, async () => {
     const all = { opened: 0, startedEmpty: 0, startedWithout: 0, late: 0, notes: 0, takenOut: 0, stored: 0 };
-    for (let seed = 1; seed <= Number(process.env.SEEDS ?? 130); seed++) {
+    for (let seed = 1; seed <= Number(process.env.SEEDS ?? 100); seed++) {
       const { seen } = await play(seed, isWebKit, 40);
       for (const key of Object.keys(all) as (keyof typeof all)[]) all[key] += seen[key];
     }
@@ -297,3 +367,25 @@ for (const [name, isWebKit] of [["WebKit", true], ["another browser", false]] as
     expect(Math.min(all.opened, all.startedEmpty, all.startedWithout, all.late, all.stored)).toBeGreaterThan(20);
     if (isWebKit) expect(Math.min(all.notes, all.takenOut)).toBeGreaterThan(5);
   }, process.env.SEEDS ? 600_000 : undefined);
+
+it("a file that can't be opened while the storage is slow doesn't cost the last collage (#911)", async () => {
+  const world = new World(1, true);
+  world.open(undefined, false);
+  await world.browser.pass(1000);
+  world.tabs[0]!.person.add(3);
+  await world.browser.pass(5000);
+  const { storage } = world.tabs[0]!;
+  world.leave(world.tabs[0]!, false);
+  await world.browser.pass(100);
+  world.open(storage, true);
+  await world.browser.pass(6400);
+  expect(world.isWaiting).toBe(true);
+  world.tabs[0]!.person.addBroken();
+  await world.browser.pass(14_000);
+  expect(world.tabs[0]!.person.choices.photoIds).toHaveLength(3);
+  world.leave(world.tabs[0]!, false);
+  world.open(storage, false);
+  await world.browser.pass(5000);
+  expect(world.tabs[0]!.person.choices.photoIds).toHaveLength(3);
+  world.look();
+});

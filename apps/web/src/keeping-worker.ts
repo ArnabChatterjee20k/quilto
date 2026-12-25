@@ -3,7 +3,7 @@ import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } f
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { textsForName, withoutPhotos } from "./collage-choices.ts";
-import { isDate, KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
+import { isDate, KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -131,6 +131,8 @@ export interface OpenedCollage {
   /** Undefined when there is nothing to bring back. */
   readonly choices?: CollageChoices;
   readonly places?: KeptPlaces | undefined;
+  /** New photos and images count from here. */
+  readonly numbersUsed?: number;
   /** What the last collage file has of it. */
   readonly inFile?: "nothing" | "this" | "earlier";
   /** Names of photos of which nothing is left. An empty name is one that isn't known. */
@@ -239,6 +241,8 @@ let isChanged = false;
 const heldBack = new Set<string>();
 let areHeldBack = true;
 let hasRemovedEmptied = false;
+/** New photos and images of this collage count from here. */
+let numbersUsed = 0;
 /** The collage as it was opened or last changed. */
 let latest: KeptCollage | undefined;
 /** Of the collage with its last choices. */
@@ -287,8 +291,6 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
-      // The page doesn't know of these, so it can give a new photo the same id.
-      if (heldBack.delete(data.id)) forget([data.id]);
       // Reading these from the disk can wait for it, so the page doesn't do it.
       const faces = known.get(data.id)?.picture.faces;
       known.set(data.id, { picture: { ...(faces && { faces }), ...data.picture, fileSize: data.file.size, fileDate: data.file.lastModified }, file: data.file });
@@ -476,10 +478,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
   ({ copiedWords, inFileAt } = read);
+  // Files can still be there that the collage doesn't need any more.
+  numbersUsed = Math.max(read.numbersUsed, numbersUsedBy([...pictureIdsOf(read.choices), ...storedPictures, ...storedOriginals]));
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
   const places = placesWithout(read.places, read.choices, choices);
-  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt };
+  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt, numbersUsed };
   needed = pictureIdsOf(choices);
   const unneeded = [...storedPictures, ...storedOriginals].filter((id) => !needed.has(id));
   if ((await notedCollages()).has(collageId)) for (const id of unneeded) heldBack.add(id);
@@ -503,8 +507,8 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   // So it is said only once.
   if (missing.length > 0 || read.isRepaired) waitingChoices = latest;
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
-  if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
-  return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
+  if (choices.photoIds.length === 0) return { ...found, numbersUsed, missing: missingNames, isRepaired: false };
+  return { ...found, numbersUsed, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
 }
 
 /** The last changed first. Without reading what is in them, because there can be many. */
@@ -800,6 +804,7 @@ async function startAnew(): Promise<void> {
   const lettingGo = letGo();
   collageId = crypto.randomUUID();
   copiedWords = inFileAt = undefined;
+  numbersUsed = 0;
   needed = new Set();
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
@@ -830,7 +835,8 @@ function removeCollage(id: string): Promise<void> {
 function keepChoices({ choices, photoNames, places, number, isChange }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
-  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt };
+  numbersUsed = Math.max(numbersUsed, numbersUsedBy(needed));
+  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt, numbersUsed };
   choicesNumber = number;
   if (isChange) {
     isChanged = true;
