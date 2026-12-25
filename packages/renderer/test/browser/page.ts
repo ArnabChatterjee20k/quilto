@@ -1372,6 +1372,30 @@ const checks: Record<string, () => Promise<void>> = {
     expectEqual(calls.createTexture, 0, "textures for a new blur");
   },
 
+  async "says when drawing would change nothing"() {
+    const stage = openStage(200, 100);
+    const { renderer } = stage;
+    const original = detailedOriginal(1600, 1600, 40);
+    await setOriginal(stage, "a", original);
+    const collage = collageOf(200, 100);
+    const show = () => renderer.setCollage(collage, ["a"], Float32Array.of(0, 0, 200, 100));
+    const changes: Record<string, () => unknown> = {
+      collage: show, view: () => renderer.setView({ scale: 0.9, offsetX: 3, offsetY: 0 }), size: () => renderer.resize(200, 100, 4),
+      background: () => renderer.setBackground([1, 0, 0, 1]), copies: () => sharpen(stage, () => original), thumbnail: () => setOriginal(stage, "a", original),
+      "no photo": () => renderer.removeThumbnail("a"),
+    };
+    for (const [name, change] of Object.entries(changes)) {
+      await change();
+      expectEqual(renderer.isUpToDate, false, `after another ${name}, isUpToDate`);
+      stage.pixels();
+      expectEqual(renderer.isUpToDate, true, `isUpToDate once the other ${name} is drawn`);
+    }
+    renderer.setView({ scale: 0.9, offsetX: 3, offsetY: 0 });
+    renderer.updateSharperCopies();
+    await renderer.drawApart(20, 10, collage, ["a"], Float32Array.of(0, 0, 200, 100));
+    expectEqual(renderer.isUpToDate, true, "isUpToDate after the same view and a small picture");
+  },
+
   async "dispose frees every GPU object"() {
     const getContext = HTMLCanvasElement.prototype.getContext;
     const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer", "Query"];

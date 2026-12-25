@@ -109,6 +109,8 @@ export interface Renderer {
   prepareBlur(): Promise<void>;
   /** The same for a background that is more than one color. */
   prepareBackgrounds(): Promise<void>;
+  /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
+  readonly isUpToDate: boolean;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
@@ -233,6 +235,7 @@ export function createRenderer(
   let pixelRatio = 1;
   let placementsChanged = false;
   let cropsChanged = false;
+  let isUpToDate = false;
   let drawCalls = 0;
   let drawMs = 0;
   /** What is drawn to, when it isn't the element. */
@@ -270,6 +273,7 @@ export function createRenderer(
   function dropBackgroundPhoto(photoId: string): void {
     if (requestedPicture?.photoId === photoId) requestedPicture = undefined;
     backgroundDrawing.releasePictureOf("photo", photoId);
+    isUpToDate = false;
   }
 
   function releaseSharperTexture(): void {
@@ -583,6 +587,7 @@ export function createRenderer(
       }
     }
     drawMs = performance.now() - startedAt;
+    isUpToDate ||= apart === undefined && levelToDraw === undefined && !gl!.isContextLost();
   }
 
   function resourcesFor(kind: PhotoProgram): Resources {
@@ -748,6 +753,7 @@ export function createRenderer(
     tints = nextTints;
     photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, nextCollage);
     placementsChanged = cropsChanged = true;
+    isUpToDate = false;
   }
 
   /**
@@ -775,12 +781,12 @@ export function createRenderer(
 
   const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-    const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs };
+    const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
-    ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs } = before);
+    ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
     return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
@@ -820,6 +826,7 @@ export function createRenderer(
     hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
+    isUpToDate = false;
     options.onRestored();
   }
 
@@ -844,6 +851,7 @@ export function createRenderer(
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
       cropsChanged = true;
+      isUpToDate = false;
       return true;
     },
 
@@ -862,6 +870,7 @@ export function createRenderer(
 
     setBackground(nextBackground) {
       background = asBackground(nextBackground);
+      isUpToDate = false;
     },
 
     requestBackgroundPicture() {
@@ -877,10 +886,12 @@ export function createRenderer(
       if (picture && (picture.request !== requestedPicture?.request || picture.kind !== background.kind
         || picture.id !== pictureIdOf(background))) return false;
       backgroundDrawing.setPicture(picture);
+      isUpToDate = false;
       return true;
     },
 
     setView(nextView) {
+      isUpToDate &&= nextView.scale === view.scale && nextView.offsetX === view.offsetX && nextView.offsetY === view.offsetY;
       view = nextView;
     },
 
@@ -893,6 +904,7 @@ export function createRenderer(
         : new Map<string, ShownPhoto>();
       const sides = shareTexture(shown, sharperTextureSize);
       let freeArea = [...sides.values()].reduce((area, side) => area - side * side, sharperTextureSize ** 2);
+      const before = [...sharperCopies.values()];
       for (const [photoId, placed] of sharperCopies) {
         const side = sides.get(photoId);
         if (side === undefined) {
@@ -907,6 +919,7 @@ export function createRenderer(
         }
       }
       cropsChanged = true;
+      isUpToDate &&= before.every((placed) => sharperCopies.get(placed.copy.photoId) === placed);
       if (sharperCopies.size === 0 && sides.size === 0) releaseSharperTexture();
       else sharper ??= createSharperTexture();
       if (!sharper) return [];
@@ -950,10 +963,12 @@ export function createRenderer(
       makeSharperMipmaps(sharper, square, copyWidth, copyHeight);
       sharperCopies.set(photoId, { copy, ...square });
       cropsChanged = true;
+      isUpToDate = false;
     },
 
     resize(width, height, nextPixelRatio) {
       if (disposed) return;
+      isUpToDate = false;
       pixelRatio = nextPixelRatio;
       const widthPx = Math.max(1, Math.round(width * pixelRatio));
       const heightPx = Math.max(1, Math.round(height * pixelRatio));
@@ -967,6 +982,10 @@ export function createRenderer(
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
+
+    get isUpToDate() {
+      return isUpToDate;
+    },
 
     draw,
 

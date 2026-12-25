@@ -72,6 +72,7 @@ export function openStage(
   renderer.resize(width, height, pixelRatio);
   const gl = element.getContext("webgl2")!;
   openContext = gl;
+  let shown: Uint8Array | undefined;
   return {
     element, renderer, gl, restored,
     async set(photoId, bitmap, photoSize) {
@@ -79,6 +80,7 @@ export function openStage(
       return renderer.setThumbnail(photoId, await bitmap, photoSize);
     },
     pixels() {
+      const { isUpToDate } = renderer;
       renderer.draw();
       const stride = element.width * 4;
       const bottomFirst = new Uint8Array(stride * element.height);
@@ -87,6 +89,8 @@ export function openStage(
       for (let y = 0; y < element.height; y++) {
         topFirst.set(bottomFirst.subarray(y * stride, (y + 1) * stride), (element.height - 1 - y) * stride);
       }
+      if (isUpToDate && shown) expectSame(topFirst, shown);
+      shown = renderer.isUpToDate ? topFirst.slice() : undefined;
       return topFirst;
     },
   };
