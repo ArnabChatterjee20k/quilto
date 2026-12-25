@@ -516,7 +516,8 @@ export function createRenderer(
       const bottom = offsetY + collage.canvas.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // A saved picture ends with the canvas anyway. Firefox on a Mac leaves out some shadows and frames with a scissor.
-      const isCropped = levelToDraw === undefined;
+      const mode = (globalThis as unknown as { yyCut?: string }).yyCut ?? "now";
+      const isCropped = levelToDraw === undefined && mode === "now";
       if (isCropped) gl!.enable(gl!.SCISSOR_TEST);
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
@@ -536,6 +537,12 @@ export function createRenderer(
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
       const used = photoCount > 0 ? preparePhotos(collage, photoCount, { scale, offsetX, offsetY }) : undefined;
+      if (used && mode === "viewport") {
+        const [x0, y0, x1, y1] = [Math.max(0, left), Math.max(0, Math.floor(offsetY)), Math.min(widthPx, Math.ceil(right)), Math.min(heightPx, lowest)];
+        gl!.viewport(x0, heightPx - y1, x1 - x0, y1 - y0);
+        gl!.uniform2f(used.uniforms.elementPx, x1 - x0, y1 - y0);
+        gl!.uniform3f(used.uniforms.viewPx, scale, offsetX - x0, offsetY - y0);
+      }
       if (used) drawInstances(used, 0, tileInstanceCount);
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
