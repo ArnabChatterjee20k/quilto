@@ -112,8 +112,10 @@ export const textChecks: Record<string, () => Promise<void>> = {
         return context.getImageData(0, 0, CANVAS.width, CANVAS.height).data;
       };
       pixelsNow(text);
-      const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }, text]).then(() => false, () => true);
-      await document.fonts.load(cssFont("shantell-sans"), "sea").catch(() => undefined); // The file that can be read. Firefox fails for the other one here, too.
+      // Each by itself: the next try asks for no file again that is still on its way.
+      const tries = await Promise.allSettled([{ font: "caveat", words: "Żółć" } as const, text].map((text) => loadTextFonts([text])));
+      const failed = tries.every(({ status }) => status === "rejected");
+      await document.fonts.load(cssFont("shantell-sans"), "sea"); // The file that can be read.
       // The space can't be seen, but nothing is kept for these words.
       expect(different(pixelsNow(text), pixelsNow({ ...text, words: `${text.words} ` }), 8) === 0, "the lines are still those of the device's font");
       window.FontFace = RealFont;
