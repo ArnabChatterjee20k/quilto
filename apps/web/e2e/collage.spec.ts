@@ -234,23 +234,41 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 });
 
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
+  const start = Date.now(); const say = (what: string) => console.log(`STEP ${Date.now() - start} ${what}`);
+  page.on("load", () => say("load")).on("dialog", (d) => say(`dialog ${d.type()}`)).on("console", (m) => say(m.text())).on("pageerror", (e) => say(e.message)).on("framenavigated", (f) => say(`navigated ${f.url()}`)).on("worker", (w) => say(`worker ${w.url().slice(-40)}`)).on("requestfailed", (r) => say(`failed ${r.url().slice(-40)}`));
+  say("> const [photo] = await solidPhotos(page, [[60, 60]]);");
   const [photo] = await solidPhotos(page, [[60, 60]]);
+  say("> await watchPictures(page); // Nothing is decoded until letFilesDecode().");
   await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  say("> const heading = page.getByRole(\"heading\", { name: \"Make a collage from your phot");
   const heading = page.getByRole("heading", { name: "Make a collage from your photos" });
+  say("> await heading.click(); // Browsers only ask after the person has done something ");
   await heading.click(); // Browsers only ask after the person has done something on the page.
+  say("> expect(await asksBeforeReload(page)).toBe(false);");
   expect(await asksBeforeReload(page)).toBe(false);
 
+  say("> await heading.click();");
   await heading.click();
+  say("> await choose(page, [photo!]);");
   await choose(page, [photo!]);
+  say("> await expect(page.locator(\"#photo-count\")).toHaveText(\"1 photo\");");
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  say("> expect(await asksBeforeReload(page), \"while adding\").toBe(true);");
   expect(await asksBeforeReload(page), "while adding").toBe(true);
+  say("> await page.evaluate(() => window.letFilesDecode());");
   await page.evaluate(() => window.letFilesDecode());
+  say("> await importFinished(page, \"1 photo\"); // Staying keeps everything going.");
   await importFinished(page, "1 photo"); // Staying keeps everything going.
+  say("> expect(await asksBeforeReload(page), \"with a collage\").toBe(true);");
   expect(await asksBeforeReload(page), "with a collage").toBe(true);
 
+  say("> await removeAllPhotos(page);");
   await removeAllPhotos(page);
+  say("> await expect(heading).toBeVisible();");
   await expect(heading).toBeVisible();
+  say("> expect(await asksBeforeReload(page), \"after removing it\").toBe(false);");
   expect(await asksBeforeReload(page), "after removing it").toBe(false);
+  say("END");
 });
 
 test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {
