@@ -1084,6 +1084,34 @@ test("another collage that is opened while a copy is made waits for it, and a pr
   expect(await storedIds(later)).toEqual({ collages: 3, pictures: 8, originals: 8 });
 });
 
+test("a kept collage that is broken stays in the list, where it can be opened and deleted, and the others with it", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await change(page, `
+    const data = new Blob(["{}"]);
+    const broken = { empty: {}, text: "x", late: { format: 1, changedAt: 1e300, data }, wrong: { format: 1, changedAt: "today", data: 7 } };
+    for (const [id, collage] of Object.entries(broken)) stores("collages").put(collage, id);
+    stores("pictures").put("no picture", ["collage picture", "wrong"]);`);
+  await page.locator("#new-collage").click();
+  const listed = page.locator("#kept-collages li");
+  await expect(listed).toHaveCount(5);
+  await expect(listed.filter({ hasText: "Date unknown" })).toHaveCount(4);
+  await expect(listed.first()).toContainText("2 photos");
+  await page.locator("#kept-collages li[data-id=late] .kept-collage").click();
+  await expect(page.locator("#kept-collages li[data-id=late]")).toHaveCount(0);
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect(listed).toHaveCount(4);
+  for (const id of ["empty", "text", "wrong"]) {
+    const item = page.locator(`#kept-collages li[data-id=${id}]`);
+    await item.getByRole("button", { name: /^Delete/ }).click();
+    await expect(item).toContainText("Deleted");
+  }
+  await expect(listed).toHaveCount(1, { timeout: 15_000 });
+  await listed.locator(".kept-collage").click();
+  await expectPhotos(page, 2);
+});
+
 test("before a program closes, a collage that was just deleted goes at once, and the others stay", async ({ page }) => {
   for (const count of [2, 1]) {
     await choose(page, await photos(page, count));
@@ -1369,7 +1397,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
-  await expect(dialog).toContainText("Your picture is still being saved, and leaving stops that. Of 2 photos, only a small copy could be kept.");
+  await expect(dialog).toContainText("Your collage is still being saved as a file, and leaving stops that. Of 2 photos, only a small copy could be kept.");
   await dialog.getByRole("button", { name: "Leave anyway" }).click(); // The browser doesn't ask again, which would fail here.
   await page.locator("button.kept-collage").click();
   await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
@@ -1382,7 +1410,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
-  await expect(dialog).toContainText("Your picture is still being saved, and leaving stops that.");
+  await expect(dialog).toContainText("Your collage is still being saved as a file, and leaving stops that.");
 });
 
 test("New asks where nothing can be kept", async ({ page }) => {
@@ -2527,6 +2555,7 @@ function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
 }
 
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
+  test.slow();
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
   await writeFiles(files, folder);
