@@ -27,7 +27,8 @@ const BREAK_MS = 50;
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
  * The fonts of its texts have to be there. It draws one band of the picture at a time.
- * A photo that reaches into the next band is cut out as a whole and stays until its last band, so its original is decoded once. When there is no room, it is decoded again.
+ * A photo that reaches into the next band is cut out as a whole and stays until its last band, so its original is decoded once. When there is no room, it is decoded again,
+ * and so is a see-through one that fills whole pixels.
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
@@ -65,6 +66,7 @@ export async function drawPicture(
   const mostCutPixels = Math.max(0, Math.min(MOST_CUT_PIXELS, MOST_DECODED_PIXELS - largest));
   /** Photos that started in an earlier band. */
   const cutOuts = new Map<number, CutOut>();
+  const seeThrough = new Set<number>();
   const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
   try {
     for (const { top, bottom, indexes } of bands) {
@@ -85,7 +87,7 @@ export async function drawPicture(
         }
         const part = partToDraw(box, size.width, top, size.height);
         const pixels = Math.max(0, part.right - part.left) * (part.bottom - part.top);
-        if (pixels === 0 || box.bottom <= bottom || bottom === size.height || cutPixels + pixels > mostCutPixels) continue;
+        if (pixels === 0 || seeThrough.has(i) || box.bottom <= bottom || bottom === size.height || cutPixels + pixels > mostCutPixels) continue;
         cutWhole.add(i);
         cutPixels += pixels;
         mostHeld = Math.max(mostHeld, cutPixels);
@@ -114,6 +116,7 @@ export async function drawPicture(
         context.setTransform(1, 0, 0, 1, 0, -top);
         const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
         if (cutOut) cutOuts.set(i, cutOut);
+        else if (cutWhole.has(i)) seeThrough.add(i);
         context.resetTransform();
         advance(photoSteps);
       });
@@ -204,8 +207,18 @@ interface CutOut {
 }
 
 /** Frees it now instead of at some later moment. */
-function free({ canvas }: CutOut): void {
+function free({ canvas }: Pick<CutOut, "canvas">): void {
   canvas.width = canvas.height = 0;
+}
+
+/** In this part of its canvas, or as much of it as there is. */
+function isOpaque(context: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number): boolean {
+  const left = Math.max(0, x), right = Math.min(context.canvas.width, x + width), bottom = Math.min(context.canvas.height, y + height);
+  for (let top = Math.max(0, y); top < bottom; top += STRIP_ROWS) {
+    const { data } = context.getImageData(left, top, right - left, Math.min(STRIP_ROWS, bottom - top));
+    for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) return false;
+  }
+  return true;
 }
 
 /** A few rows more than asked for: smoothing comes out a little different where a shape leaves its canvas. */
@@ -220,11 +233,12 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
   const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
   const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
-  if (!isKept && !amounts && !tint && fillsWholePixels) {
+  const isPlain = !amounts && !tint && fillsWholePixels;
+  const drawAtOnce = () => {
     context.imageSmoothingQuality = "high";
     drawShrunk(bitmap, timesSmaller, (source, scale) => context.drawImage(source, ...scaled(crop, scale), x, y, width, height));
-    return;
-  }
+  };
+  if (isPlain && !isKept) return void drawAtOnce();
   // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
   // large on a canvas of its own, and the shape is cut out of it.
   const { left, right, top, bottom } = partToDraw(box, context.canvas.width, firstRow, endRow);
@@ -251,6 +265,11 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
     shape.restore();
   });
+  // A see-through photo comes out a little different when it is drawn in two steps.
+  if (isPlain && !isOpaque(shape, x - left, y - top, width, height)) {
+    free({ canvas: cutOut });
+    return void drawAtOnce();
+  }
   // At the file's size, as the screen does it after shrinking the photo.
   if (tint) {
     const pixels = shape.getImageData(0, 0, cutOut.width, cutOut.height);
@@ -269,9 +288,8 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     shape.fill();
   }
   context.drawImage(cutOut, left, top);
-  const drawn = { canvas: cutOut, left, top };
-  if (isKept) return drawn;
-  free(drawn);
+  if (isKept) return { canvas: cutOut, left, top };
+  free({ canvas: cutOut });
 }
 
 const scaled = (part: readonly [number, number, number, number], scale: number) => part.map((side) => side * scale) as [number, number, number, number];

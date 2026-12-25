@@ -271,7 +271,8 @@ const checks: Record<string, () => Promise<void>> = {
       opened = 0;
       const inBands = await drawn(picture, 1, 64 * CANVAS.width);
       const files = new Set(picture.photos.map(({ file }) => file)).size;
-      expect(opened === files, `${name}: ${opened} originals were opened for ${files} photos`);
+      // The see-through one is opened in each of its bands.
+      expect(name === "whole pixels" ? opened > files && opened < files * 2 : opened === files, `${name}: ${opened} originals were opened for ${files} photos`);
       expect(open.size === before, `${name}: ${open.size - before} photos were not closed`);
       const { count, most } = compare(whole, inBands, 0);
       expect(count === 0, `${name}: ${count} pixels are off, most ${most}`);
