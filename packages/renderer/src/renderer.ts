@@ -775,7 +775,7 @@ export function createRenderer(
     const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
+    const isBuilt = true;
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
     ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
