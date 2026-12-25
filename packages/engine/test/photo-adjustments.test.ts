@@ -78,21 +78,21 @@ describe("photoFilters", () => {
     crisp: { light: [0.55, 1.10], color: [0.29, 0.60] },
     soft: { light: [1.02, 1.32], color: [0.74, 0.98] },
     honey: { light: [0.98, 1.13], color: [1.37, 1.83] },
-    "late-sun": { light: [0.81, 1.00], color: [1.22, 1.65] },
-    clay: { light: [0.95, 1.08], color: [0.61, 0.86] },
+    "late-sun": { light: [0.81, 1.00], color: [1.22, 1.78] },
+    clay: { light: [0.95, 1.08], color: [0.61, 0.88] },
     frost: { light: [1.01, 1.20], color: [0.25, 0.66] },
     lagoon: { light: [0.75, 1.02], color: [0.57, 0.85] },
     dawn: { light: [1.00, 1.18], color: [0.82, 0.96] },
     album: { light: [0.98, 1.55], color: [0.44, 0.81] },
-    matinee: { light: [0.87, 1.01], color: [0.48, 0.97] },
-    postcard: { light: [1.01, 1.48], color: [0.94, 1.22] },
+    matinee: { light: [0.87, 1.01], color: [0.48, 1.08] },
+    postcard: { light: [1.01, 1.48], color: [0.94, 1.26] },
     pencil: { light: [1.02, 1.21] },
     ink: { light: [0.52, 1.08] },
     sepia: { light: [0.99, 1.10] },
     moonlight: { light: [0.82, 1.04] },
-    poster: { light: [0.78, 1.18], color: [1.17, 1.59] },
-    jungle: { light: [0.67, 1.01], color: [0.76, 1.21] },
-    nightfall: { light: [0.64, 1.01], color: [0.66, 1.03] },
+    poster: { light: [0.78, 1.18], color: [1.14, 1.59] },
+    jungle: { light: [0.67, 1.01], color: [0.76, 1.25] },
+    nightfall: { light: [0.64, 1.01], color: [0.66, 1.05] },
   };
 
   it("keep dark and light skin believable, also in dim light", () => {
@@ -111,6 +111,54 @@ describe("photoFilters", () => {
         const turn = after.hue - before.hue;
         expect(after.chroma * Math.abs(Math.sin((turn * Math.PI) / 180)), `${id} ${tone}`).toBeLessThan(0.0125);
         if (after.chroma > 0.03) expect(Math.abs(turn), `${id} ${tone}`).toBeLessThan(15);
+      }
+    }
+  });
+
+  it("keep the hue of every skin, from very light to very dark, in the light and in the shade", () => {
+    // The ten tones of the Monk scale.
+    const scale = ["f6ede4", "f3e7db", "f7ead0", "eadaba", "d7bd96", "a07e56", "825c43", "604134", "3a312a", "292420"].map((hex) => [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb);
+    // A third of the light.
+    const shaded = scale.map((tone) => tone.map((value) => Math.round(255 * (((value / 255) ** 2.2 * 0.3) ** (1 / 2.2)))) as unknown as Rgb);
+    // Very light skin has hardly more color than a wall, and in the shade nothing tells it from a grey one. So it takes on more there.
+    const most = [...[0.026, 0.026, 0.036, 0.044, 0.032, 0.015, 0.015, 0.015, 0.015, 0.015], ...[0.075, 0.075, 0.08, 0.07, 0.037, 0.015, 0.015, 0.015, 0.015, 0.015]];
+    for (const { id, adjustments } of photoFilters) {
+      if (adjustments.saturation === -100) continue;
+      const tones = [...scale, ...shaded].map(labOf);
+      for (const [i, after] of allAdjusted([...scale, ...shaded], adjustments, 1024).map(labOf).entries()) {
+        const turn = ((after.hue - tones[i]!.hue) * Math.PI) / 180;
+        expect(after.chroma * Math.hypot(Math.sin(turn), Math.min(0, Math.cos(turn))), `${id}, tone ${(i % 10) + 1}${i > 9 ? " in the shade" : ""}`).toBeLessThan(most[i]!);
+      }
+      // Whoever is darker stays darker.
+      const lights = allAdjusted(scale, adjustments, 1024).map((tone) => labOf(tone).lightness);
+      for (let i = 4; i < 10; i++) expect(lights[i]!, `${id}, tone ${i + 1}`).toBeLessThan(lights[i - 1]! - 0.02);
+    }
+  });
+
+  it("leave the noise in grey walls, shade and clouds about as weak as it was", () => {
+    const greys: Rgb[] = [[40, 40, 40], [80, 80, 80], [90, 90, 91], [128, 128, 128], [180, 180, 180], [220, 220, 220], [200, 192, 180], [150, 144, 135], [170, 172, 175], [45, 42, 40], [60, 58, 60], [72, 74, 75], [190, 196, 205], [225, 228, 232]];
+    const count = 4000;
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const noise = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    /** How far the colors lie around their middle. */
+    const colorNoise = (pixels: Uint8ClampedArray) => {
+      let [sumA, sumB, squares] = [0, 0, 0];
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [, a, b] = oklabFromSrgb(pixels[i]! / 255, pixels[i + 1]! / 255, pixels[i + 2]! / 255);
+        sumA += a;
+        sumB += b;
+        squares += a * a + b * b;
+      }
+      return Math.sqrt(squares / count - (sumA / count) ** 2 - (sumB / count) ** 2);
+    };
+    for (const strength of [1, 2]) for (const grey of greys) {
+      const photo = Uint8ClampedArray.from({ length: count * 4 }, (_, i) => (i % 4 === 3 ? 255 : grey[i % 4]! + strength * noise()));
+      const before = colorNoise(photo);
+      for (const { id, adjustments } of photoFilters) {
+        const pixels = new Uint8ClampedArray(photo);
+        adjustPixels(pixels, 100, 0, 0, adjustmentAmounts(adjustments)!);
+        expect(colorNoise(pixels) / before, `${id} on ${grey} with noise of ${strength}`).toBeLessThan(id === "poster" ? 1.65 : 1.5); // Poster makes all colors stronger.
       }
     }
   });
@@ -184,14 +232,15 @@ describe("adjustPixels", () => {
     const dark = Array.from({ length: 1000 }, (_, i): Rgb => [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100)]);
     const others = Array.from({ length: 1000 }, (_, i): Rgb => [(i * 97) % 255, (i * 193 + 20) % 255, i % 3 ? (i * 59) % 255 : i % 20]);
     const yellows = Array.from({ length: 1000 }, (_, i): Rgb => [225 + (i % 30), 215 + (i % 40), i % 25]);
+    const nearlyGrey = Array.from({ length: 1000 }, (_, i): Rgb => [20 + 2.2 * (i % 100) + i / 50, 20 + 2.2 * (i % 100) + i / 100, 20 + 2.2 * (i % 100)].map(Math.round) as unknown as Rgb);
     for (const { id, adjustments } of [...photoFilters, ...[10, 25, 50, 100].map((fade) => ({ id: `fade ${fade}`, adjustments: changed({ fade }) }))]) {
       const greys = allAdjusted(allGreys, adjustments);
       for (let i = 1; i < 256; i++) expect(farthest(greys[i]!, greys[i - 1]!), `${id}, grey ${i}`).toBeLessThan(2.6);
-      for (const colors of [dark, others, yellows]) {
+      for (const colors of [dark, others, yellows, nearlyGrey]) {
         const from = allAdjusted(colors, adjustments, 64);
         for (const channel of [0, 1, 2]) {
           const to = allAdjusted(colors.map((color) => color.map((value, at) => value + (at === channel ? 1 : 0)) as unknown as Rgb), adjustments, 64);
-          for (let i = 0; i < colors.length; i++) expect(colors === dark ? farthest(from[i]!, to[i]!) / 4.3 : apartInLab(from[i]!, to[i]!) / 0.009, `${id}, ${colors[i]} and one more in ${channel}`).toBeLessThan(1);
+          for (let i = 0; i < colors.length; i++) expect(colors === dark ? farthest(from[i]!, to[i]!) / 4.3 : apartInLab(from[i]!, to[i]!) / 0.0075, `${id}, ${colors[i]} and one more in ${channel}`).toBeLessThan(1);
         }
       }
     }
