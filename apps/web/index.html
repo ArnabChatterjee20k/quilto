@@ -112,7 +112,7 @@
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" /></svg>
         </button></div></div>
       </section>
-      <section id="photo-look" role="dialog" aria-labelledby="look-title" tabindex="-1" hidden>
+      <section id="photo-look" role="dialog" aria-labelledby="look-title" aria-description="Plus and minus zoom. Shift and the arrow keys move a zoomed photo." tabindex="-1" hidden>
         <div id="look-head">
           <button type="button" id="look-back" class="quiet" aria-label="Back to all photos" title="Back to all photos">
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
@@ -120,8 +120,16 @@
           <span id="look-title"></span>
         </div>
         <div id="look-photos">
-          <canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas>
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <span id="look-hint" aria-hidden="true" hidden>Pinch to zoom</span>
+          <span id="look-no-more" hidden>This photo has no more detail</span>
           <span id="look-note" hidden>The original can’t be read now. This is its small copy.</span>
+        </div>
+        <div id="look-zoom" role="group" aria-label="Zoom">
+          <button type="button" id="look-zoom-out" class="quiet" aria-label="Zoom out" title="Zoom out">&minus;</button>
+          <button type="button" id="look-zoom-in" class="quiet" aria-label="Zoom in" title="Zoom in">+</button>
         </div>
         <div id="look-buttons">
           <button type="button" id="look-before" class="icon" aria-label="Photo before" title="Photo before"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></svg></button>
@@ -390,7 +398,7 @@
               <rect x="321" y="101" width="119" height="109" rx="15" />
               <rect x="198" y="239" width="122" height="101" rx="15" />
               <rect x="350" y="239" width="90" height="101" rx="15" />
-            </svg>Mosaic</ui-segmented-control-item>
+            </svg>Patchwork</ui-segmented-control-item>
             <ui-segmented-control-item value="feature"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="0" y="0" width="284" height="217" rx="15" />
               <rect x="314" y="0" width="126" height="93" rx="15" />
@@ -588,14 +596,14 @@
             </div>
             <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
           </ui-segmented-control>
-          <div id="size-sides">
+          <div id="size-sides" data-only-turn>
             <span aria-hidden="true">Width</span>
             <span aria-hidden="true">Height</span>
             <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="next" /></ui-number-input-control></ui-number-input>
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
             <button type="button" id="turn-size">Turn</button>
           </div>
-          <ui-segmented-control id="size-unit" class="tabs" aria-label="Unit" default-value="px">
+          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
             <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
             <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
             <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
@@ -658,62 +666,65 @@
             </details>
           </ui-color-picker>
           <p id="background-note"></p>
-          <div id="background-adjustments">
-            <ui-slider id="background-angle" min="0" max="360" default-value="0">
-              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Angle"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="background-spread" min="20" max="200" default-value="100">
-              <div class="row"><span>Spread</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Spread"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="background-spacing" min="10" max="200" default-value="40">
-              <div class="row"><span>Spacing</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Spacing"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
-              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="background-blur" min="0" max="100" default-value="35">
-              <div class="row"><span>Blur</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Blur"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-slider id="background-grain" min="0" max="100" default-value="0">
-              <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-          </div>
+          <details id="background-adjustments" class="adjust">
+            <summary>Adjust<span></span></summary>
+            <div>
+              <ui-slider id="background-angle" min="0" max="360" default-value="0">
+                <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Angle"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-spread" min="20" max="200" default-value="100">
+                <div class="row"><span>Spread</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Spread"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-spacing" min="10" max="200" default-value="40">
+                <div class="row"><span>Spacing</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Spacing"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
+                <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-blur" min="0" max="100" default-value="35">
+                <div class="row"><span>Blur</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Blur"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-grain" min="0" max="100" default-value="0">
+                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+            </div>
+          </details>
         </div>
       </details>
 
@@ -787,52 +798,57 @@
           <p id="own-colors-note" hidden></p>
           <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
           <button type="button" id="same-colors" hidden>Same as the collage</button>
-          <ui-slider id="brightness" min="-100" max="100" default-value="0">
-            <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Brightness"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <ui-slider id="contrast" min="-100" max="100" default-value="0">
-            <div class="row"><span>Contrast</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Contrast"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <ui-slider id="saturation" min="-100" max="100" default-value="0">
-            <div class="row"><span>Saturation</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Saturation"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <ui-slider id="warmth" min="-100" max="100" default-value="0">
-            <div class="row"><span>Warmth</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Warmth"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <p id="no-warmth" hidden>Black and white photos have no warmth to change.</p>
-          <ui-slider id="fade" min="0" max="100" default-value="0">
-            <div class="row"><span>Fade</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
+          <details id="photo-adjustments" class="adjust">
+            <summary>Adjust<span></span></summary>
+            <div>
+              <ui-slider id="brightness" min="-100" max="100" default-value="0">
+                <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Brightness"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="contrast" min="-100" max="100" default-value="0">
+                <div class="row"><span>Contrast</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Contrast"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="saturation" min="-100" max="100" default-value="0">
+                <div class="row"><span>Saturation</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Saturation"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="warmth" min="-100" max="100" default-value="0">
+                <div class="row"><span>Warmth</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Warmth"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <p id="no-warmth" hidden>Black and white photos have no warmth to change.</p>
+              <ui-slider id="fade" min="0" max="100" default-value="0">
+                <div class="row"><span>Fade</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+            </div>
+          </details>
         </div>
       </details>
 
