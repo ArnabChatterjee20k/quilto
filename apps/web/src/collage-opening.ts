@@ -124,7 +124,8 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     if (file) void openFile(file);
   };
   input.addEventListener("change", takeFile);
-  if (input.files?.length) queueMicrotask(takeFile); // Chosen before this was loaded.
+  if (input.files?.length) queueMicrotask(takeFile); // Chosen after `earlyFiles` stopped.
+  for (const { source, items } of window.earlyFiles?.given ?? []) if (source === "collage-file") queueMicrotask(() => void openFile(items[0]!.file!));
   if (window.takeCollageFile) {
     window.openCollageFile = () => void openGiven();
     void openGiven();

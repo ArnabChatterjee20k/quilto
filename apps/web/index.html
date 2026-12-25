@@ -1085,7 +1085,7 @@
     <input type="file" id="choose-folder" webkitdirectory hidden />
     <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
     <script>
-      // With a slow connection the rest takes many seconds, and someone can choose photos meanwhile. The inputs hold them until it is there.
+      // With a slow connection the rest takes many seconds, and someone can choose photos meanwhile. This holds them until it is there.
       (function () {
         if (!document.getElementById("too-old").hidden) return;
         var body = document.body;
@@ -1099,14 +1099,54 @@
           var button = event.target.closest("[data-choose]");
           if (button) document.getElementById("choose-" + button.getAttribute("data-choose")).click();
         });
-        document.addEventListener("change", function (event) {
-          if (body.hasAttribute("data-opening") && /^choose-(photos|folder|collage-file)$/.test(event.target.id) && event.target.files.length > 0) say("Quilto is still loading. It opens what you chose right after that.");
+        var hasFailed = false;
+        var until = new AbortController();
+        var early = (window.earlyFiles = { given: [], stop: function () { until.abort(); } });
+        var listen = function (type, answer) {
+          addEventListener(type, answer, { signal: until.signal });
+        };
+        var sayFailed = function () {
+          say("Quilto couldn’t be loaded completely. Check your connection, then load the page again" + (early.given.length > 0 ? " and choose your files once more." : "."));
+        };
+        var hold = function (source, items) {
+          early.given.push({ source: source, items: items });
+          if (hasFailed) sayFailed();
+          else say("Quilto is still loading. It opens what you chose right after that.");
+        };
+        listen("change", function (event) {
+          var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
+          if (!source || event.target.files.length === 0) return;
+          hold(source[1], Array.from(event.target.files, function (file) { return { entry: null, file: file }; }));
+          event.target.value = ""; // The next choice would replace it.
+        });
+        // Otherwise the browser would leave this page to show a dropped photo.
+        var acceptDrag = function (event) {
+          if (event.dataTransfer.types.indexOf("Files") < 0) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        };
+        var take = function (event) {
+          var items = Array.from((event.dataTransfer || event.clipboardData).items).filter(function (item) { return item.kind === "file"; });
+          if (items.length === 0) return;
+          event.preventDefault();
+          // They can only be read now. What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
+          hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
+        };
+        listen("dragenter", acceptDrag);
+        listen("dragover", acceptDrag);
+        listen("drop", take);
+        listen("paste", take);
+        listen("keydown", function (event) {
+          if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          document.getElementById("choose-collage-file").click();
         });
         // A module that doesn't arrive says so here, also one that the main one needs.
         addEventListener("error", function (event) {
           if (event.target.tagName !== "SCRIPT") return;
+          hasFailed = true;
           body.setAttribute("data-first-visit", "");
-          say("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
+          sayFailed();
         }, true);
         try {
           if (localStorage.getItem("last-open-collage") || sessionStorage.getItem("collage")) return;
