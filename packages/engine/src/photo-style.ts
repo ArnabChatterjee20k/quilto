@@ -1,6 +1,6 @@
 import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
-import type { Outline } from "./collage.ts";
+import type { Collage, Outline } from "./collage.ts";
 
 /*
  * Lengths are in canvas pixels, as for the gap and the corner radius. On small photos they are held back to a share of
@@ -45,6 +45,15 @@ export function visiblePhotoStyle({ shadow, frame }: PhotoStyle = {}): PhotoStyl
   return { ...(shadow && shadow.strength > 0 ? { shadow } : {}), ...(frame && frame.width > 0 ? { frame } : {}) };
 }
 
+/** The style that is drawn. Strips for captions without a frame are in one that takes no room itself. */
+export function drawnPhotoStyle({ photoStyle, captionStrips }: Pick<Collage, "photoStyle" | "captionStrips">): PhotoStyle {
+  const visible = visiblePhotoStyle(photoStyle);
+  return captionStrips && !visible.frame ? { ...visible, frame: { kind: "border", width: 0, color: captionStrips.color } } : visible;
+}
+
+/** How high the strip under a photo is. */
+export const stripUnder = ({ captionStrips }: Pick<Collage, "captionStrips">, index: number) => captionStrips?.heights[index] ?? 0;
+
 /** What parsePhotoStyle accepts. */
 export const photoStyleLimits = {
   maxShadowSoftness: 1000,
@@ -81,10 +90,10 @@ export interface PhotoArea {
  * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop`, and
  * `photoInTile` to what moves the photo or shows all of it. Its corners have the same center as the tile's, unless it is too small for that.
  * In a hexagon or circle the photo has the same outline as the tile, and paper has no wider lower edge: it would not
- * look like an instant photo. Give a circle its corner radius as well: see `cornerRadiusOf`.
+ * look like an instant photo. Give a circle its corner radius as well: see `cornerRadiusOf`. `strip` is what `stripUnder` gives.
  */
 export function photoArea(
-  tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline,
+  tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, strip = 0,
 ): PhotoArea {
   const radius = Math.max(0, Math.min(tileCornerRadius, tileWidth / 2, tileHeight / 2)) || 0;
   const edge = frame ? shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) : 0;
@@ -93,17 +102,17 @@ export function photoArea(
     const upperEdge = edge > 0 ? (edge * Math.hypot(tileWidth, tileHeight / 2)) / tileWidth : 0;
     return { x: edge, y: upperEdge, width: tileWidth - edge * 2, height: tileHeight - upperEdge * 2, cornerRadius: 0 };
   }
-  const lowerEdge = frame?.kind === "paper" && outline === "rectangle" ? edge * PAPER_LOWER_EDGE : edge;
+  const lowerEdge = outline === "rectangle" ? Math.max(strip, frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : edge) : edge;
   const width = tileWidth - edge * 2, height = tileHeight - edge - lowerEdge;
   return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
 }
 
 /** The placement of the photo in a tile, from the placement of the tile. Like that one, it is given as it lies before turning around its own middle. */
 export function photoInTile(
-  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline,
+  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, strip = 0,
 ): [number, number, number, number] {
   const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
-  const { x, y, width, height } = photoArea(tileWidth, tileHeight, tileCornerRadius, frame, outline);
+  const { x, y, width, height } = photoArea(tileWidth, tileHeight, tileCornerRadius, frame, outline, strip);
   const fromMiddle = turned(x + (width - tileWidth) / 2, y + (height - tileHeight) / 2, angle);
   return [tileX + (tileWidth - width) / 2 + fromMiddle.x, tileY + (tileHeight - height) / 2 + fromMiddle.y, width, height];
 }

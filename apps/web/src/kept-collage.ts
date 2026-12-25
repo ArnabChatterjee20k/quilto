@@ -1,8 +1,8 @@
-import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
-import type { CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
@@ -89,6 +89,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   captions: (value) => entriesOf(value) as CollageChoices["captions"],
+  captionLook: (value) => (value === null ? null : captionLook(value)),
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
@@ -191,6 +192,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     crops,
     ownAdjustments,
     captions,
+    captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
     placesTaken,
     replacedShapes,
     largePhotoIds: largeInFront(choices.photoIds, madeLarge.slice(0, mostLarge(MOST_PHOTOS))),
@@ -233,6 +235,15 @@ function caption(value: unknown): PhotoCaption {
   const usable = typeof words === "string" ? usableCaption(words) : "";
   if (usable === "") throw new Unreadable();
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
+}
+
+/** Another version can have other fonts and places. */
+function captionLook(value: unknown): CaptionLook {
+  const fields = fieldsOf(value);
+  if (!fields) throw new Unreadable();
+  const place = (["photo", "under"] as const).find((one) => one === fields.place);
+  const font = textFonts.find((one) => one === fields.font);
+  return { ...(place && { place }), ...(font && { font }) };
 }
 
 /** A broken one costs only itself. */

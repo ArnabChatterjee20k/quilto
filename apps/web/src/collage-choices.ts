@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
@@ -13,6 +13,14 @@ export interface PhotoCaption {
   readonly words: string;
   /** Only when the person chose one, which then wins over faces. */
   readonly side?: CaptionSide;
+}
+
+/** How all captions look. */
+export interface CaptionLook {
+  /** Until the person chooses, they are under photos with a frame of paper, and on the others. */
+  readonly place?: "photo" | "under";
+  /** Until the person chooses, it is that of the title. */
+  readonly font?: TextFont;
 }
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -64,6 +72,8 @@ export interface CollageChoices {
   readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
   readonly captions: Readonly<Record<string, PhotoCaption>>;
+  /** Presets and Shuffle leave it alone. Null in a collage with captions from before there was this choice, whose captions stay as they were. */
+  readonly captionLook: CaptionLook | null;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -174,6 +184,7 @@ export const startingChoices: CollageChoices = {
   adjustments: noAdjustments,
   ownAdjustments: {},
   captions: {},
+  captionLook: {},
   background: solid("#ffffff"),
   texts: [],
   stickers: [],
@@ -426,6 +437,11 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
   if (isUsual ? !before : before?.zoom === crop.zoom && before.x === crop.x && before.y === crop.y) return crops;
   const { [photoId]: _, ...others } = crops;
   return isUsual ? others : { ...others, [photoId]: crop };
+}
+
+/** Whether captions go under photos that have the shape for it. */
+export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
+  return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */
