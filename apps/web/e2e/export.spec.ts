@@ -428,10 +428,10 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
     await page.getByRole("button", { name: "Export" }).click();
   };
   await openAt("Photo 3:2");
-  await expect(notes).toHaveText(["1620 × 1080", "2400 × 1600", "4800 × 3200"]);
+  await expect(notes).toHaveText(["1620 × 1080, about 4 MB", "2400 × 1600, about 8 MB", "4800 × 3200, about 30 MB"]);
   await choice("Quick share").click();
 
-  for (const [size, expected] of [["Post 4:5", ["1080 × 1350", "2160 × 2700"]], ["Story 9:16", ["1080 × 1920", "2160 × 3840"]]] as const) {
+  for (const [size, expected] of [["Post 4:5", [/^1080 × 1350, /, /^2160 × 2700, /]], ["Story 9:16", [/^1080 × 1920, /, /^2160 × 3840, /]]] as const) {
     await openAt(size);
     await expect(notes).toHaveText(expected);
     await expect(choice("Quick share")).toBeHidden();
@@ -446,6 +446,28 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
   await expect(choice("Large print")).toBeChecked();
   await openAt("Photo 3:2");
   await expect(choice("Large print")).toBeChecked();
+});
+
+test("with many photos, full quality is large enough to zoom in, and the usual size is one to post", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, Array.from({ length: 130 }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 900, height: i % 3 ? 900 : 1200, color: "#3060d0" }))));
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("#export-scale span:first-child").filter({ visible: true })).toHaveText(["Quick share, for messages", "Smaller, to post", "Full quality, to zoom in on every photo"]);
+  await expect(dialog.getByRole("radio", { name: "Full quality" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "JPEG" })).toBeChecked();
+  await expect(dialog.locator("#print-note")).toHaveText("Zoomed in, a small photo is about 250 pixels wide.");
+  const text = await dialog.locator("[value=full-quality] .note").textContent();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), dialog.getByRole("button", { name: "Save image" }).click()]);
+  const bytes = await readFile(await download.path());
+  const frame = bytes.findIndex((byte, i) => byte === 0xff && (bytes[i + 1] === 0xc0 || bytes[i + 1] === 0xc2));
+  const [height, width] = [bytes.readUInt16BE(frame + 5), bytes.readUInt16BE(frame + 7)];
+  expect(text).toMatch(new RegExp(`^${width} × ${height}, about \\d+ MB$`));
+  expect(width).toBeGreaterThan(4500);
+  await page.getByRole("button", { name: "Export" }).click();
+  await dialog.getByRole("radio", { name: "Smaller, to post" }).click();
+  await expect(dialog.getByRole("radio", { name: "PNG" })).toBeChecked();
 });
 
 test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
@@ -530,7 +552,7 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
   await page.getByRole("button", { name: "Turn" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
-  await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
+  await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText([/^4961 × 3508, /, /^9922 × 7016, /, /^2481 × 1754, /]); // The one for printing comes first.
   await expect(dialog.getByRole("radio", { name: "For printing, A3 landscape" })).toBeChecked();
   await expect(dialog.getByText("Independent JPEG Group")).toBeHidden();
   await dialog.getByRole("radio", { name: "JPEG" }).click();

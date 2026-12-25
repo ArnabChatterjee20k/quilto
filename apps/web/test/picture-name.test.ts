@@ -28,6 +28,7 @@ test("the small, the full and the large picture have different names, and only t
   expect(namesOf({ width: 8, height: 10, unit: "in" })).toEqual(["Summer, small", "Summer, 8 x 10 in", "Summer, 16 x 20 in"]);
   expect(namesOf("Story 9:16")).toEqual(["Summer, small", "Summer, story", "Summer, story large print"]);
   expect(namesOf({ width: 1501, height: 1201, unit: "px" })).toEqual(["Summer, small", "Summer, 1501 x 1201 px", "Summer, 3002 x 2402 px"]);
+  expect(pictureName("Photo 3:2", "smaller-print", 1, [], day)).toMatch(/^Quilto photo smaller \d/);
   const half = (size: ChosenSize) => pictureName(size, "smaller-print", pictureScales["smaller-print"](canvasOf(size)), [{ words: "Summer" } as CollageText], day);
   expect(half("70 × 100 cm")).toBe("Summer, 35 x 50 cm");
   expect(half({ width: 10_000, height: 8000, unit: "px" })).toBe("Summer, 5000 x 4000 px");

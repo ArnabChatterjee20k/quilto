@@ -46,6 +46,7 @@ function sizeOfFile(size: ChosenSize, choice: keyof typeof pictureScales, scale:
   if (choice === "quick-share") return "small";
   if (choice === "full-quality") return sizeName(size);
   if (sheetOf(size)) return paperOf(size, scale);
+  if (typeof size === "string" && scale <= 1) return `${size.replace(/ \d+:\d+$/, "")} smaller`;
   if (typeof size === "string") return `${size.replace(/ \d+:\d+$/, "")} large print`;
   return sizeName({ ...size, width: Math.round(size.width * scale), height: Math.round(size.height * scale) });
 }

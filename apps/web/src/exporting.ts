@@ -9,12 +9,12 @@ import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
-import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
-import type { Picture, PictureFormat } from "./picture.ts";
+import { isOffered, paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
+import type { Picture, PictureFormat, PictureSize } from "./picture.ts";
 import { withoutNames } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { collageFileName, pictureName } from "./picture-name.ts";
-import { textNote, printNote, purposeOf } from "./print-note.ts";
+import { textNote, printNote, purposeOf, zoomNote } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
 import type { PackedCollageFile } from "./collage-keeping.ts";
 import type { EmptiedChosenFile, SavedCollageFile } from "./save-collage-file.ts";
@@ -27,6 +27,7 @@ import { captionsAsText } from "./captions.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
+import { sizeToZoomIn } from "./zoom-size.ts";
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -113,6 +114,9 @@ const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> =
 /** A file isn’t written again by itself. */
 export const LATER_CHANGES = "Later changes stay on this device until you save the file again.";
 
+/** A PNG with more is slow to send, and hard to open for some apps. */
+const MOST_PIXELS_AS_PNG = 15_000_000;
+
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
 /** The same with Share in it, which takes a moment to decide, or with more to read. */
@@ -142,8 +146,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
-  /** The same for the file type, once the person picked it. A picture for messages is a JPEG until then. */
-  const chosenFormats: { message?: PictureFormat; other: PictureFormat } = { other: "png" };
+  /** The same for the file type, once the person picked it. A picture for messages, or with many pixels and not for paper, is a JPEG until then. */
+  const chosenFormats: { message?: PictureFormat; other?: PictureFormat } = {};
+  const zoomOf = (picture: Picture) => sizeOfZoom(picture, collage.size);
+  const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](picture.collage.canvas, zoomOf(picture).scale);
   const isForMessages = () => scale.value === "quick-share";
   const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
   const saving = element("saving");
@@ -197,13 +203,25 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return background !== undefined && "kind" in background && background.kind === "transparent";
   };
   const useFormatForScale = () => {
-    format.value = isForMessages() ? chosenFormats.message ?? (isSeeThrough() ? "png" : "jpeg") : chosenFormats.other;
+    const picture = kindOfSize() === "print" ? undefined : collage.picture();
+    const pixels = picture ? pixelsIn(pictureSize(picture.collage, scaleOf(picture, scale.value as PictureScale))) : 0;
+    format.value = chosenFormats[isForMessages() ? "message" : "other"] ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
     showForFormat();
   };
   const showForFormat = () => {
     element("jpeg-note").textContent = format.value === "jpeg" && isSeeThrough() ? "A JPEG can’t be see-through, so the background turns white." : "";
     element("jpeg-credit").hidden = format.value !== "jpeg";
+    showSizes();
     element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
+  };
+
+  const showSizes = () => {
+    const picture = collage.picture();
+    if (!picture) return;
+    for (const [name, item] of Object.entries(scaleItems)) {
+      const size = pictureSize(picture.collage, scaleOf(picture, name as PictureScale));
+      item.lastElementChild!.textContent = `${size.width} × ${size.height}, about ${sizeText(roughSize(pixelsIn(size), format.value as PictureFormat))}`;
+    }
   };
 
   const showFileSize = async () => {
@@ -218,14 +236,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const showPrintNote = () => {
     const picture = collage.picture();
     if (!picture) return;
-    const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
+    const zoom = zoomOf(picture);
+    const isToZoomIn = scale.value === "full-quality" && zoom.scale > 1;
+    const factor = isToZoomIn ? 1 : scaleOf(picture, scale.value as PictureScale); // How it prints is told as always.
     const paperScale = paperScaleOf(scale.value as PictureScale, factor);
     const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScale);
     const soft = softPhotos(picture, factor, dpi);
     blurThatHides = blurForSoftBackground(picture, factor, dpi);
     const hasSoftBackground = blurThatHides !== undefined;
     const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale);
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale) || (isToZoomIn ? zoomNote(zoom.pixelsAcross) : "");
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
@@ -305,12 +325,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const kind = kindOfSize();
     for (const name of scaleOrder[kind]) {
       const item = scaleItems[name];
-      const factor = pictureScales[name](picture.collage.canvas);
-      const { width, height } = pictureSize(picture.collage, factor);
-      item.firstElementChild!.textContent = purposeOf(collage.size, name, factor);
-      item.lastElementChild!.textContent = `${width} × ${height}`;
-      // Small canvases are shared at full quality already, and very large ones have no more than that for printing.
-      item.hidden = name !== "full-quality" && factor === 1;
+      item.firstElementChild!.textContent = purposeOf(collage.size, name, scaleOf(picture, name));
+      item.hidden = !isOffered(name, picture.collage.canvas, zoomOf(picture).scale);
       item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
     }
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
@@ -402,7 +418,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const stopsBefore = collage.graphicsStops;
     const { format } = choices;
     const saveAt = (scale: PictureScale) => {
-      const factor = pictureScales[scale](canvas);
+      const factor = scaleOf(picture, scale);
       return savePicture(picture, { format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), pictureName(collage.size, scale, factor, picture.texts, new Date()), showPart, noteTryingAgain);
     };
     let drawnScale = choices.scale;
@@ -416,7 +432,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const reasons: string[] = [];
     while (drawn.kind === "unknown" && drawn.hasStarted && collage.graphicsStops === stopsBefore) {
       reasons.push(drawn.reason);
-      const smaller = nextSmaller(drawnScale, canvas);
+      const smaller = nextSmaller(drawnScale, canvas, zoomOf(picture).scale);
       if (!smaller) break;
       drawnScale = smaller;
       noteTryingAgain();
@@ -431,7 +447,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
-    const { width, height } = pictureSize(picture.collage, pictureScales[drawnScale](canvas));
+    const { width, height } = pictureSize(picture.collage, scaleOf(picture, drawnScale));
     const smallerSize = drawnScale === choices.scale ? undefined : `${width} × ${height}`;
     const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
     if (writing.signal.aborted) return drawn.release();
@@ -444,7 +460,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
     else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
-    else showResult({ kind: "ready", picture: drawn, isSmallest: pictureScales[drawnScale](canvas) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize });
+    else showResult({ kind: "ready", picture: drawn, isSmallest: scaleOf(picture, drawnScale) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize });
   }
 
   function begin(cancel: () => void): void {
@@ -691,10 +707,18 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-/** The largest of the other sizes that has fewer pixels. */
-function nextSmaller(than: PictureScale, canvas: CanvasSize): PictureScale | undefined {
-  const factorOf = (scale: PictureScale) => pictureScales[scale](canvas);
-  return (Object.keys(pictureScales) as PictureScale[]).filter((scale) => factorOf(scale) < factorOf(than)).sort((a, b) => factorOf(b) - factorOf(a))[0];
+/** Only for a size in pixels: on paper, more of them would show nothing. */
+const sizeOfZoom = (picture: Picture, size: ChosenSize) => (sheetOf(size) ? { scale: 1, pixelsAcross: 0 } : sizeToZoomIn(picture));
+
+const pixelsIn = ({ width, height }: PictureSize) => width * height;
+
+/** From collages of photos from cameras. Drawings and plain photos need less, and very detailed ones more. */
+const roughSize = (pixels: number, format: PictureFormat) => pixels * (format === "jpeg" ? 0.5 : 1.9);
+
+/** The largest of the other sizes in the dialog that has fewer pixels. */
+function nextSmaller(than: PictureScale, canvas: CanvasSize, zoomScale: number): PictureScale | undefined {
+  const factorOf = (scale: PictureScale) => pictureScales[scale](canvas, zoomScale);
+  return (Object.keys(pictureScales) as PictureScale[]).filter((scale) => isOffered(scale, canvas, zoomScale) && factorOf(scale) < factorOf(than)).sort((a, b) => factorOf(b) - factorOf(a))[0];
 }
 
 /** For a report. */
