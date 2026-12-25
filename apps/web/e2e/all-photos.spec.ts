@@ -1381,6 +1381,8 @@ test.describe("on a phone with three pixels per point", () => {
     await expect(title).toContainText("1000");
     await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
     const whole = await photoInSight(page);
+    expect(whole.width * 3).toBeGreaterThan(1100); // Larger than its own pixels already.
+    await expect(noMore).toBeHidden();
     const touch = await page.context().newCDPSession(page);
     const spread = async (from: number, to: number) => {
       const fingers = (span: number) => [{ x: 195 - span, y: 350, id: 1 }, { x: 195 + span, y: 350, id: 2 }];
@@ -1404,6 +1406,11 @@ test.describe("on a phone with three pixels per point", () => {
     await expect(noMore).toBeHidden();
     await spread(40, 48);
     await expect.poll(async () => (await photoInSight(page)).width / whole.width).toBeCloseTo(1.2, 1);
+    await expect(noMore).toBeHidden();
+    await page.locator(other === "#look-before" ? "#look-after" : "#look-before").tap();
+    await expect(title).toContainText("1000");
+    await expect(noMore).toBeVisible();
+    await spread(160, 20);
     await expect(noMore).toBeHidden();
   });
 });

@@ -142,7 +142,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     zoomOutButton.disabled = zoomNow() <= 1;
     zoomInButton.disabled = !inSight || zoomNow() >= largestFactor(sizeOf(inSight), room);
     if ((focused === zoomOutButton && zoomOutButton.disabled) || (focused === zoomInButton && zoomInButton.disabled)) section.focus({ preventScroll: true }); // The keys go on.
-    element("look-no-more").hidden = !inSight?.original || !isBeyondDetail(inSight.original, room, zoom);
+    // Without zooming, it would only make people doubt a fine photo.
+    element("look-no-more").hidden = !inSight?.original || zoomNow() <= 1 || !isBeyondDetail(inSight.original, room, zoom);
     if (inSight?.part) tellToPinch();
   }
 
