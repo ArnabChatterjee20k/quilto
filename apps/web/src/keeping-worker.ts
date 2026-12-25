@@ -688,6 +688,7 @@ async function startAnew(): Promise<void> {
   writeAgainAt = undefined;
   for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
+  toldState = ""; // The page didn't take it for the next collage.
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
 }

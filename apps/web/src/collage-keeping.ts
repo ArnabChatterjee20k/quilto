@@ -19,6 +19,10 @@ const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
 const LAST_OPEN_ID = "last-open-collage";
+/** The same one, as long as it has photos. Only a message needs it. */
+const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
+/** The copy that was just made. Only the page that starts for it says so. */
+const NEW_COPY_ID = "new-copy";
 
 declare global {
   interface Window {
@@ -30,7 +34,7 @@ declare global {
   }
 }
 
-export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[] };
+export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy: boolean };
 
 /** What the page starts with. */
 export type StartedWith = OpenedWithPictures & {
@@ -84,7 +88,7 @@ export interface CollageKeeping {
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
   whenKept(isMoreComing: () => boolean): Promise<void>;
   /** Starts the page again with this kept collage, or with a new one. */
-  leaveFor(collageId?: string): void;
+  leaveFor(collageId?: string, isNewCopy?: boolean): void;
   /** For the list of kept collages. `draw` draws the collage as it is now. */
   keepPicture(draw: () => Promise<Blob | undefined>): Promise<void>;
   readonly state: KeepingState;
@@ -117,11 +121,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
   let opened: CollageChoices | undefined;
+  let newCopyId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
-  /** Until the worker tells the next id, thumbnails are of the collage that was left. The photos of both can have the same ids. */
+  /** Until the worker tells the next id, thumbnails and states are of the collage that was left. The photos of both can have the same ids. */
   let isLettingGo = false;
   let onCopied = (_copied: CopiedCollage) => {};
   let onKept = () => {};
@@ -143,7 +148,20 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function show(news: KeepingState): void {
     state = news;
     if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
+    if (state.kind === "empty") forgetPhotosOf(collageId);
     onState(news);
+  }
+
+  function notePhotosOf(id: string): void {
+    try {
+      localStorage.setItem(LAST_WITH_PHOTOS_ID, id);
+    } catch {}
+  }
+
+  function forgetPhotosOf(id: string): void {
+    try {
+      if (localStorage.getItem(LAST_WITH_PHOTOS_ID) === id) localStorage.removeItem(LAST_WITH_PHOTOS_ID);
+    } catch {}
   }
 
   function write(): void {
@@ -205,11 +223,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     try {
       localStorage.setItem(LAST_OPEN_ID, collageId);
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
+    if (written?.photoIds.length) notePhotosOf(collageId);
   }
 
   return {
     open: (onComing, onLate) => new Promise((resolve) => {
-      const nothing = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, pictures: [] };
+      const nothing = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, pictures: [], isNewCopy: false };
       const goOnWithout = (isStillOpening: boolean) => {
         clearTimeout(waiting);
         hasGivenUp = true;
@@ -223,7 +242,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       };
       const wait = () => {
         goOnWithout(true);
-        const waiting = { wasUsed: lastOpenId !== undefined, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
+        const waiting = { wasUsed: hasPhotosComing, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
         show({ kind: "not kept", waiting: { ...waiting, isLong: false } });
         setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
@@ -253,7 +272,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
-          else if ("opened" in data) openLate({ ...data.opened, pictures });
+          else if ("opened" in data) openLate({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
           return;
         }
         if ("isReading" in data || "isComing" in data || "pictures" in data) {
@@ -271,7 +290,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           clearTimeout(waiting);
           noteOpened(data.opened);
           noteOpen();
-          resolve({ ...data.opened, pictures });
+          resolve({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((bytes) => worker.postMessage({ task: "tell part", bytes } satisfies KeepingRequest, bytes ? [bytes] : []));
@@ -283,14 +302,19 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("copied" in data) onCopied(data.copied);
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
-        else show(data.state);
+        else if (!isLettingGo) show(data.state);
       };
       worker.onerror = breakDown;
       let wantedId: string | undefined;
       let lastOpenId: string | undefined;
+      let hasPhotosComing = false;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
+        newCopyId = sessionStorage.getItem(NEW_COPY_ID);
+        sessionStorage.removeItem(NEW_COPY_ID);
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
+        const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
+        hasPhotosComing = withPhotosId !== null && withPhotosId === (wantedId ?? lastOpenId);
       } catch {}
       ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
     }),
@@ -327,7 +351,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       return !hasGivenUp;
     },
     listOthers: () => ask({ task: "list other collages" }),
-    deleteOther: (other) => ask({ task: "delete other collage", other }),
+    deleteOther(other) {
+      forgetPhotosOf(other.id);
+      ask({ task: "delete other collage", other });
+    },
     bringBackOther: (id) => ask({ task: "bring back other collage", id }),
     copyOther(id) {
       ask({ task: "copy other collage", id });
@@ -364,8 +391,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     // One wait for all who ask, or they would take each other's answers.
     whenKept: (isMoreComing) => (untilKept ??= waitUntilKept(isMoreComing).finally(() => (untilKept = undefined))),
-    leaveFor(id = crypto.randomUUID()) {
-      rememberId(id);
+    leaveFor(otherId, isNewCopy = false) {
+      if (otherId) notePhotosOf(otherId);
+      written = undefined; // What is noted now is the next one.
+      rememberId(otherId ?? crypto.randomUUID());
+      try {
+        if (otherId && isNewCopy) sessionStorage.setItem(NEW_COPY_ID, otherId);
+      } catch {} // Turned off. Then nothing says that it is the copy.
       noteOpen(true);
       location.reload();
     },
