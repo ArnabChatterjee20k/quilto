@@ -301,7 +301,7 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
   const isTaken = new Uint8Array(chosen.length); // By a new photo that suits it better.
   for (const { photo, cell, by } of closer) {
     const there = chosen[cell]!;
-    if (isTaken[cell] || uses[photo]! >= mostUses || uses[there]! < 2 || copiesNear(chosen, columns, apart, photo, cell, cell, 1) > 0) continue;
+    if (isTaken[cell] || uses[there]! < 2 || copiesNear(chosen, columns, apart, photo, cell, cell, 1) > 0) continue;
     if (touchingCost(chosen, photo, cell, cell) - touchingCost(chosen, there, cell, cell) >= by) continue;
     put(photo, cell);
     isTaken[cell] = 1;
