@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "@playwright/test";
-import type { BrowserType } from "@playwright/test";
+import type { BrowserContext, BrowserType } from "@playwright/test";
 
 /** Makes the tests for Chromium work in Firefox and WebKit. Those that need what only Chromium has are skipped. */
 export function fitTestsTo(browserType: BrowserType): void {
@@ -15,6 +15,7 @@ export function fitTestsTo(browserType: BrowserType): void {
       const context = browserType.name() === "webkit"
         ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
+      if (browserType.name() === "webkit") await emptyPrivateFolder(context, ofTest?.baseURL);
       // The tests read the choices as a file, but in WebKit they are bytes.
       await context.addInitScript(() => Object.assign(Uint8Array.prototype, { text: async function (this: Uint8Array) { return new TextDecoder().decode(this); } }));
       context.newCDPSession = async () => {
@@ -25,4 +26,18 @@ export function fitTestsTo(browserType: BrowserType): void {
     };
     return browser;
   };
+}
+
+/** On a Mac, the private files of a page are the same ones in each new profile of Playwright's WebKit, so those of the last test are still there. */
+async function emptyPrivateFolder(context: BrowserContext, baseURL = "http://localhost:4183"): Promise<void> {
+  const page = await context.newPage();
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await page.goto(baseURL);
+  await page.evaluate(async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names: string[] = [];
+    for await (const name of folder.keys()) names.push(name);
+    for (const name of names) await folder.removeEntry(name).catch(() => {}); // The last test can still have it open.
+  });
+  await page.close();
 }

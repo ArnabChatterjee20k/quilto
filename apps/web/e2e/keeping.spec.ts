@@ -3162,8 +3162,9 @@ for (const [width, height] of [[390, 844], [844, 390]] as const)
     await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
     await expect(next.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
     await next.waitForTimeout(500);
-    const places = await next.evaluate(() => (window as unknown as { places: string[] }).places);
-    expect(places.length).toBeGreaterThan(3);
+    const placesSoFar = () => next.evaluate(() => (window as unknown as { places: string[] }).places);
+    await expect.poll(async () => (await placesSoFar()).length).toBeGreaterThan(3); // A Mac without a graphics card draws a few a second.
+    const places = await placesSoFar();
     expect([...new Set(places)]).toHaveLength(1);
   });
 
