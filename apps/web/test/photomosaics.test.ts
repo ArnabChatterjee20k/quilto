@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FLOATS_PER_TINT, photomosaicGrid } from "@quilto/engine";
+import { FLOATS_PER_TINT, photomosaicGrid, photoZoomLimits } from "@quilto/engine";
 import type { FaceBox, Photo, PhotoCrop, PhotomosaicLayout, Thumbnail } from "@quilto/engine";
 import { collageFrom, cornersFor, drawnLayout, gapFor, mostSpacing, photoReplaced, startingChoices, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -418,12 +418,18 @@ describe("the photo that is proposed", () => {
 });
 
 describe("a photo that is cut by the shape of the collage", () => {
-  const cut = (width: number, height: number, changed: Partial<CollageChoices> = {}) => cutByShape({ width, height }, { ...choices, margin: 0, ...changed }, 40);
+  const cut = (width: number, height: number, changed: Partial<CollageChoices> = {}, crop?: PhotoCrop) => cutByShape({ width, height }, crop, { ...choices, margin: 0, ...changed }, 40);
   it("counts when more than a third is gone and turning the collage shows clearly more", () => {
     expect(cut(400, 600)).toBeCloseTo(5 / 9); // On 3:2.
     expect(cut(900, 1200)).toBeCloseTo(1 / 2);
     expect(cut(600, 400, { size: "Story 9:16" })).toBeCloseTo(1 - 9 / 16 / 1.5);
     expect(cut(600, 400, { size: { width: 30, height: 60, unit: "cm" } })).toBeCloseTo(2 / 3);
+  });
+  it("counts with the person's own crop", () => {
+    expect(cut(400, 600, {}, { zoom: 1.5, x: 0, y: 1 })).toBeCloseTo(1 - 4 / 9 / 1.5 ** 2);
+    expect(cut(400, 600, {}, { zoom: 1, y: 0.2 }), "only moved").toBeCloseTo(5 / 9);
+    expect(cut(600, 400, {}, { zoom: 3 }), "the shape cuts nothing").toBeUndefined();
+    expect(cut(400, 600, {}, { zoom: photoZoomLimits.max }), "turned, nearly all is cut off too").toBeUndefined();
   });
   it("doesn't count when it is little, or turning helps little or not at all", () => {
     for (const [width, height] of [[600, 400], [1000, 1000], [1040, 1000], [3000, 1000]] as const) expect(cut(width, height), `${width} x ${height}`).toBeUndefined();

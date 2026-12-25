@@ -33,7 +33,7 @@ async function isMade(page: Page): Promise<void> {
 /** Also says so. */
 async function isReady(page: Page): Promise<void> {
   await isMade(page);
-  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await expect(page.locator("#status")).toHaveText(/^The photomosaic is ready/);
 }
 
 /** No face is found until the returned function is called. */
@@ -288,6 +288,34 @@ test("a person low in an upright photo can be recognized without Shuffle, also w
   expect((await halves(page))[0]).toBeGreaterThan(180);
 });
 
+test("how much of the photo is cut off counts an own crop, and is said once for each photo", async ({ page }) => {
+  test.slow();
+  await add(page, [upright, { ...upright, name: "tall.jpg", height: 700 }, ...specs(30, 1)], 32);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter"); // The first photo.
+  await page.locator("#photo-toolbar [data-photo=crop]").click();
+  await page.locator("#crop-toolbar").getByRole("slider").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("PageUp"); // About 1.6 times.
+  await page.locator("#crop-done").click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+
+  const [offer, status] = [page.locator("#cut-by-shape"), page.locator("#status")];
+  await layoutButton(page).click();
+  await formed(page, "upright.jpg").check();
+  await isMade(page);
+  await expect(offer).toHaveText(/^About 80% is cut off/);
+  await expect(status).toHaveText(/^(The photomosaic is ready\. )?About 80% is cut off\.$/);
+  await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
+  await formed(page, "photo-1.jpg").check(); // As wide as the collage.
+  await isMade(page);
+  await expect(offer).toBeHidden();
+  await expect(status).toHaveText("The photomosaic is ready");
+  await formed(page, "tall.jpg").check();
+  await isMade(page);
+  await expect(status).toHaveText(/^(The photomosaic is ready\. )?About 60% is cut off\.$/);
+});
+
 for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
   test(`an upright photo that is cut to a strip offers to turn the collage, and nothing else does, at ${width} x ${height}`, async ({ page }) => {
     test.slow();
@@ -307,6 +335,9 @@ for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
     await isMade(page);
     await expect(offer).toHaveText(/^About \d0% is cut off\. Turn the collage$/);
     await expect(offer).toBeInViewport({ ratio: 1 });
+    // Also for a person who only hears it: once, and again with the button.
+    await expect(page.locator("#status")).toHaveText("About 60% is cut off."); // It was made before.
+    await expect(offer.getByRole("button")).toHaveAccessibleDescription("About 60% is cut off.");
     expect((await offer.boundingBox())!.height, "one line").toBeLessThan(50);
     await expect(page.locator("#size-summary")).toHaveText("Photo 3:2"); // Never by itself.
     await offer.getByRole("button", { name: "Turn the collage" }).press("Enter");

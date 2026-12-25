@@ -1675,10 +1675,11 @@ function placeAll(): void {
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
-  photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
-  if (wasDue && !isMosaicDue && mosaic && isSameCount) announce("The photomosaic is ready");
+  const isReady = wasDue && !isMosaicDue && mosaic;
+  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
   keepFocus(showScreen);
 }
 
