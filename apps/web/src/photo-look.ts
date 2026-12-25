@@ -245,13 +245,13 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   }
 
   async function showSmall(slot: Slot, photoId: string): Promise<void> {
-    const isWaiting = () => slot.photoId === photoId && !slot.part;
+    const isWaiting = () => slot.photoId === photoId;
     const image = await photos.smallPictureOf(photoId);
     if (!image || !isWaiting()) return;
     const bitmap = await createImageBitmap(image);
     if (!isWaiting()) return bitmap.close();
     transfer(slot.small, bitmap);
-    slot.element.dataset.photo = "small";
+    slot.element.dataset.photo ??= "small"; // The large one can be there first, but only with a part of the photo.
     noteSeen();
     place();
   }

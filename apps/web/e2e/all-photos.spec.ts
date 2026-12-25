@@ -655,6 +655,33 @@ function photoInSight(page: Page): Promise<{ x: number; y: number; width: number
   });
 }
 
+test("the small copy of a large photo is under it also when it comes later", async ({ page }) => {
+  await page.evaluate(() => {
+    const make = createImageBitmap;
+    const waiting: (() => void)[] = [];
+    Object.assign(window, {
+      giveSmallCopies: () => waiting.forEach((give) => give()),
+      createImageBitmap: async (...of: Parameters<typeof make>) => {
+        if (of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
+        return make(...of);
+      },
+    });
+  });
+  await addPhotos(page, 1);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const slot = page.locator("#look-photos [data-photo]");
+  await expect(slot).toHaveAttribute("data-photo", "large");
+  const small = page.locator("#look-photos .slot canvas:first-child:not([hidden])");
+  await expect(small).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { giveSmallCopies(): void }).giveSmallCopies());
+  await expect(small).toHaveCount(1);
+  await expect(small).toBeHidden(); // The large one covers all of it.
+  await expect(slot).toHaveAttribute("data-photo", "large");
+});
+
 test("a photo shown large is zoomed and moved, sharp, and the next one shows the same place", async ({ page }) => {
   const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 4500, height: 3000, color: "#2050d0" }]);
   await page.locator("#choose-photos").setInputFiles([0, 1, 2].map((i) => ({ ...large!, name: `photo-${i}.jpg` })));
@@ -666,6 +693,7 @@ test("a photo shown large is zoomed and moved, sharp, and the next one shows the
   const title = page.locator("#look-title");
   const now = () => photoInSight(page);
   await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
+  await expect(page.locator("#look-photos canvas:first-child:not([hidden])")).toHaveCount(2); // They can come later.
   const area = (await page.locator("#look-photos").boundingBox())!;
   const whole = await now();
   expect(whole.sharpness).toBeCloseTo(1, 1);
@@ -908,6 +936,7 @@ test.describe("on a phone", () => {
     const session = await page.context().newCDPSession(page);
     const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number][]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const title = page.locator("#look-title");
+    await expect(page.locator("#look-photos canvas:first-child:not([hidden])")).toHaveCount(2); // They can come later.
     const now = () => photoInSight(page);
     const whole = await now();
     await fingers("touchStart", [150, 400]);
