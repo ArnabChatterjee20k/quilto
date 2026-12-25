@@ -18,8 +18,10 @@
   --accent: #ff8a66;
   --on-accent: #24100a;
   --accent-text: #ffb29a;
+  /* For a bar with one line of words on a narrow phone. */
+  --in-one-line: min(0.9375rem, 5cqw);
   color-scheme: dark;
-  font: 15px/1.4 "Instrument Sans", system-ui, sans-serif;
+  font-size: clamp(16px, 100%, 24px); /* What the browser's settings say. All letters go by it, so none has a size in pixels. */
   color: var(--text);
   background: var(--stage);
 }
@@ -38,6 +40,23 @@ body {
   height: 100dvh;
   margin: 0;
   overflow: hidden;
+  font: 0.9375rem/1.4 "Instrument Sans", system-ui, sans-serif;
+}
+
+header,
+#panel-choice,
+#all-photos-bar,
+#ticked-actions,
+#look-buttons,
+:is(#crop-toolbar, #text-toolbar) {
+  font-size: var(--in-one-line);
+}
+
+/* It has the size and more buttons in it there. */
+@media (width >= 480px) {
+  header {
+    font-size: clamp(15px, 2.3vw, 0.9375rem);
+  }
 }
 
 /* The start screen has no settings, and only shows undo and redo when there is something to bring back. */
@@ -158,7 +177,7 @@ header {
 
 header > strong {
   margin-right: 8px;
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
 }
 
@@ -195,7 +214,7 @@ header > strong {
   flex-shrink: 20; /* It can take two lines, so that the chosen size stays readable. */
   margin-right: 8px;
   color: var(--quiet);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #keeping[data-problem] {
@@ -207,14 +226,14 @@ header > strong {
   margin: 0;
   padding: 16px 20px;
   color: var(--quiet);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .small-copies {
   margin: 0;
   max-width: 520px;
   color: var(--quiet);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #keeping-where ~ .small-copies {
@@ -241,7 +260,7 @@ header > strong {
   place-items: center;
   margin: 0;
   color: #b9b7b3;
-  font-size: 17px;
+  font-size: 1.0625rem;
   animation: appear 0.3s; /* So one that goes again at once is no flash. */
 }
 
@@ -277,6 +296,7 @@ ui-dialog-content {
   width: min(460px, calc(100% - 32px));
   height: fit-content;
   max-height: calc(100% - 32px);
+  font-size: 0.9375rem;
   margin: auto;
   padding: 26px 26px 0;
   overflow-y: auto;
@@ -289,7 +309,7 @@ ui-dialog-content {
 
 ui-dialog-title {
   display: block;
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -335,7 +355,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 .note {
   color: #b9b7b3;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -355,7 +375,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 #text-note {
   margin: 0;
   color: #b9b7b3;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #show-soft-photo,
@@ -368,7 +388,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 #jpeg-credit {
   margin: 0;
   color: var(--quiet);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 #collage-file {
@@ -435,7 +455,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 h1 {
   margin: 0 0 10px;
-  font-size: 40px;
+  font-size: 2.5rem;
   font-weight: 600;
   line-height: 1.1;
 }
@@ -443,7 +463,7 @@ h1 {
 :is(#empty, .no-drawing) p {
   margin: 0;
   color: #b9b7b3;
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 
 /* It covers the collage that was drawn last. */
@@ -482,13 +502,13 @@ canvas[data-is-lost] {
 #kept-collages h2 {
   margin: 0;
   padding: 0 10px;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 
 #kept-collages #kept-collages-hint {
   padding: 0 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #kept-collages ul {
@@ -514,6 +534,7 @@ canvas[data-is-lost] {
   }
 
   #kept-collages li > div:not(.kept-collage) {
+    flex-wrap: wrap;
     width: 100%;
     margin: -12px 0 0 74px;
   }
@@ -645,11 +666,11 @@ button.kept-collage:hover {
   }
 
   #graphics-stopped h1 {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   #graphics-stopped p {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 }
 
@@ -670,7 +691,7 @@ button.kept-collage:hover {
   min-height: 52px;
   padding: 0 22px;
   border-radius: 12px;
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 
 .choices .primary {
@@ -685,7 +706,7 @@ button.kept-collage:hover {
     & button {
       min-height: 44px;
       padding: 0 16px;
-      font-size: 15px;
+      font-size: 0.9375rem;
     }
   }
 }
@@ -819,7 +840,7 @@ button.kept-collage:hover {
   width: 100%;
   height: calc(100% - 60px);
   color: var(--soft);
-  font-size: 13px;
+  font-size: 0.8125rem;
   pointer-events: none;
 }
 
@@ -840,7 +861,7 @@ button.kept-collage:hover {
 
   & h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: 1rem;
   }
 
   & #photo-size {
@@ -881,7 +902,7 @@ button.kept-collage:hover {
 }
 
 #ticked-actions small {
-  font-size: 13px;
+  font-size: min(0.8125rem, 4.4cqw);
   font-weight: 400;
 }
 
@@ -890,7 +911,7 @@ button.kept-collage:hover {
 }
 
 /* What is done with the ticked photos lies over the end of the list there, where a thumb reaches it. The list stays at its place. */
-@container (width < 960px) {
+@container (width < 60rem) {
   #ticked-actions {
     position: absolute;
     right: 12px;
@@ -912,11 +933,11 @@ button.kept-collage:hover {
 
   #ticked-actions :is(span, small) {
     display: block;
-    line-height: 17px;
+    line-height: 1.0625rem;
   }
 }
 
-@container (width < 440px) {
+@container (width < 27.5rem) {
   #all-photos-bar .more {
     display: none;
   }
@@ -930,7 +951,7 @@ button.kept-collage:hover {
   }
 }
 
-@container (width < 360px) {
+@container (width < 22.5rem) {
   #all-photos-bar {
     gap: 4px;
 
@@ -946,13 +967,13 @@ button.kept-collage:hover {
 }
 
 /* No room beside the order. It comes with the first tick. */
-@container (width < 380px) {
+@container (width < 23.75rem) {
   #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #tick-all {
     display: none;
   }
 }
 
-@container (width < 520px) {
+@container (width < 32.5rem) {
   #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
     display: none;
   }
@@ -1001,7 +1022,7 @@ button.kept-collage:hover {
 #look-title {
   overflow: hidden;
   color: var(--soft);
-  font-size: 14px;
+  font-size: 0.875rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1011,6 +1032,7 @@ button.kept-collage:hover {
 }
 
 #look-tick {
+  flex: none;
   min-width: 84px;
 }
 
@@ -1067,7 +1089,7 @@ button.kept-collage:hover {
   padding: 6px 12px;
   border-radius: 10px;
   background: var(--floating);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #look-hint,
@@ -1100,7 +1122,7 @@ button.kept-collage:hover {
     & button {
       min-width: 40px;
       padding: 0;
-      font-size: 18px;
+      font-size: 1.125rem;
     }
   }
 }
@@ -1129,7 +1151,7 @@ button.kept-collage:hover {
   color: var(--quiet);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #photo-list {
@@ -1207,8 +1229,8 @@ button.kept-collage:hover {
   border-radius: 9px;
   background: rgb(22 22 23 / 0.75);
   color: #fff;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 0.75rem;
+  line-height: 1rem;
   white-space: nowrap;
   transform: translate(-50%, 50%);
 }
@@ -1492,7 +1514,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* Above them. */
-@container (width < 700px) {
+@container (width < 43.75rem) {
   #nothing-new-note {
     bottom: 74px;
     max-width: none;
@@ -1750,7 +1772,7 @@ details.names ul {
   place-items: center;
   border: 3px solid var(--accent);
   background: rgb(22 22 23 / 94%);
-  font-size: 28px;
+  font-size: 1.75rem;
   font-weight: 600;
   opacity: 0;
   pointer-events: none;
@@ -1788,7 +1810,7 @@ details.names ul {
     padding: 10px 16px;
     border-radius: 10px;
     background: rgb(22 22 23 / 94%);
-    font-size: 16px;
+    font-size: 1rem;
   }
 
   & .add {
@@ -1825,7 +1847,7 @@ details.names ul {
 
 #presets-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -1888,8 +1910,8 @@ ui-checkbox svg {
   min-width: 60px;
   border-radius: 8px;
   color: #c9c7c3;
-  font-size: 14px;
-  line-height: 20px; /* A canvas area of whole pixels keeps the collage sharp. */
+  font-size: 0.875rem;
+  line-height: 1.25rem; /* A canvas area of whole pixels keeps the collage sharp. */
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1955,6 +1977,7 @@ aside > details > summary:focus-visible {
 }
 
 .summary {
+  font-size: min(0.9375rem, 18px); /* It shares the line with the title. */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1980,6 +2003,7 @@ aside > details > summary:focus-visible {
 
 .controls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   padding: 4px 20px 22px;
 }
@@ -2092,7 +2116,7 @@ ui-checkbox svg {
   border: 1.5px solid transparent;
   border-radius: 10px;
   background: var(--tile);
-  font-size: 13px;
+  font-size: min(0.8125rem, 16px); /* So that a long name stays inside. */
   text-align: center;
   cursor: pointer;
 }
@@ -2145,7 +2169,7 @@ ui-checkbox svg {
     --share: calc((100cqi + 2px) / 3.5);
     --between: 1px;
     display: grid;
-    font-size: 12px;
+    font-size: 0.75rem;
     grid-template-columns: repeat(5, max-content);
     gap: 6px;
     margin: 0 -20px;
@@ -2159,7 +2183,7 @@ ui-checkbox svg {
   #layout ui-segmented-control-item {
     gap: var(--between);
     padding-block: 4px 3px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   #layout ui-segmented-control-item:focus-visible {
@@ -2413,7 +2437,7 @@ ui-slider,
   background: var(--stage);
   color: inherit;
   font: inherit;
-  font-size: 16px; /* A smaller one makes phones zoom in. */
+  font-size: 1rem; /* A smaller one makes phones zoom in. */
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2588,7 +2612,7 @@ ui-color-picker-input input {
   background: var(--stage);
   color: inherit;
   font: inherit;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 /* Background */
@@ -2596,7 +2620,7 @@ ui-color-picker-input input {
 .controls h2 {
   margin: 0;
   color: var(--quiet);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -2613,7 +2637,7 @@ ui-color-picker-input input {
 .controls p {
   margin: 0;
   color: var(--quiet);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #background-problem {
@@ -2651,8 +2675,8 @@ ui-color-picker-input input {
   border-radius: 0 0 9px 9px;
   background: rgb(0 0 0 / 72%);
   color: #fff;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: min(0.6875rem, 13px);
+  line-height: 1rem;
   text-align: center;
 }
 
@@ -2689,6 +2713,7 @@ ui-color-picker-input input {
 #text-controls,
 #text-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -2720,7 +2745,6 @@ ui-color-picker-input input {
 
 /* The five names fit beside each other on the narrowest phones. */
 #sticker-group {
-  flex-wrap: nowrap;
   justify-content: space-between;
 }
 
@@ -2787,7 +2811,7 @@ ui-color-picker-input input {
   border-radius: 10px;
   background: #fff;
   color: #1b1b1c;
-  line-height: 44px;
+  line-height: 2.75rem;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2812,7 +2836,7 @@ ui-color-picker-input input {
   background: var(--stage);
   color: inherit;
   font: inherit;
-  font-size: 16px; /* A smaller one makes phones zoom in. */
+  font-size: 1rem; /* A smaller one makes phones zoom in. */
   resize: none;
 }
 
@@ -2854,7 +2878,7 @@ body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
   min-height: 44px;
   padding: 0 10px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -2981,7 +3005,7 @@ body[data-keyboard] {
     justify-content: space-between;
     gap: 8px;
     padding: 0 12px;
-    font-size: 14px;
+    font-size: min(0.875rem, 4.7vw);
   }
 
   #preset-controls :is(h2, #preset-name, .spacer) {
@@ -3019,8 +3043,8 @@ body[data-keyboard] {
   header #show-size {
     grid-area: 1 / 1;
     padding: 0 12px;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
 
   #photo-count {
@@ -3031,7 +3055,7 @@ body[data-keyboard] {
 
   header #show-size {
     min-height: 48px;
-    padding-top: 22px;
+    padding-top: calc(1.25rem + 2px);
     border: 0;
     background: none;
     text-align: start;
@@ -3047,7 +3071,7 @@ body[data-keyboard] {
   }
 
   h1 {
-    font-size: 34px;
+    font-size: 2.125rem;
   }
 }
 
@@ -3176,7 +3200,7 @@ body[data-keyboard] {
 
   /* On the narrowest phones, in two lines. */
   #preset-controls label {
-    line-height: 18px;
+    line-height: 1.125rem;
     white-space: normal;
   }
 }
@@ -3226,7 +3250,7 @@ body[data-keyboard] {
   }
 
   ui-dialog-title {
-    font-size: 20px;
+    font-size: 1.25rem;
   }
 
   .dialog-buttons {
@@ -3247,7 +3271,7 @@ body[data-keyboard] {
     padding: 2px 4px;
 
     & button {
-      line-height: 17px;
+      line-height: 1.0625rem;
       white-space: normal;
     }
   }
@@ -3284,7 +3308,7 @@ body[data-keyboard] {
 @media (480px <= width < 740px) and (height <= 520px) {
   #preset-controls label {
     width: min-content;
-    line-height: 18px;
+    line-height: 1.125rem;
     white-space: normal;
   }
 }
@@ -3335,7 +3359,7 @@ body[data-keyboard] {
 }
 
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */
-@container (width < 1000px) {
+@container (width < 62.5rem) {
   .message {
     max-width: calc(100% - 216px);
     margin: 0;
@@ -3343,13 +3367,13 @@ body[data-keyboard] {
 }
 
 /* So that Done doesn't get a row of its own. */
-@container (width < 1470px) {
+@container (width < 91.875rem) {
   [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
     display: none; /* The text is longer while the person picks the other photo. */
   }
 }
 
-@container (width < 1230px) {
+@container (width < 76.875rem) {
   #photo-toolbar {
     column-gap: 0;
   }
@@ -3359,7 +3383,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 1110px) {
+@container (width < 69.375rem) {
   #photo-toolbar {
     max-width: calc(100% - 216px);
     margin: 0;
@@ -3367,7 +3391,7 @@ body[data-keyboard] {
 }
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
-@container (width < 1350px) {
+@container (width < 84.375rem) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     column-gap: 0;
 
@@ -3381,14 +3405,14 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 1190px) {
+@container (width < 74.375rem) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 }
 
-@container (width < 870px) {
+@container (width < 54.375rem) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -3400,7 +3424,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons are in one row. */
-@container (width < 810px) {
+@container (width < 50.625rem) {
   #photo-toolbar {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -3411,7 +3435,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 995px) {
+@container (width < 62.1875rem) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -3423,7 +3447,7 @@ body[data-keyboard] {
 
 /* From the list of all photos, there is one button more beside those. */
 #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
-  @container (width < 1430px) {
+  @container (width < 89.375rem) {
     column-gap: 0;
 
     & button {
@@ -3435,32 +3459,32 @@ body[data-keyboard] {
     }
   }
 
-  @container (870px <= width < 1270px) {
+  @container (54.375rem <= width < 79.375rem) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 
-  @container (600px <= width < 1070px) {
+  @container (37.5rem <= width < 66.875rem) {
     & button {
       padding: 0 6px;
     }
   }
 }
 
-@container (810px <= width < 995px) {
+@container (50.625rem <= width < 62.1875rem) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) button {
     padding: 0 6px;
   }
 }
 
 /* Letters are a few percent wider on some devices, so each of these rows has some room to spare. */
-@container (600px <= width < 720px) {
+@container (37.5rem <= width < 45rem) {
   #photo-toolbar button {
     padding: 0 4px;
   }
 }
 
-@container (width < 600px) {
+@container (width < 37.5rem) {
   .message,
   #zoom {
     bottom: 8px;
@@ -3575,22 +3599,22 @@ body[data-keyboard] {
 }
 
 /* Beside the settings of a phone held sideways. All buttons in one line. */
-@container (width < 380px) and (height < 400px) {
+@container (width < 23.75rem) and (height < 25rem) {
   #everybody-note {
     column-gap: 0;
   }
 
   :is(#everybody-note, #photo-round) button {
     padding-inline: 5px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 }
 
-@container (width < 600px) {
+@container (width < 37.5rem) {
   #photo-toolbar button {
     min-width: 42px;
     padding: 0 3px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   [data-photo="remove"] span {
@@ -3603,14 +3627,15 @@ body[data-keyboard] {
 }
 
 /* So that all buttons fit from 390 pixels on. On narrower phones the others scroll below Remove and Done, and show it by one that is cut off. */
-@container (width < 520px) {
+@container (width < 32.5rem) {
   #photo-toolbar {
+    --done-width: max(34px, 2.1rem);
     right: 6px;
     left: 6px;
     width: auto;
     max-width: none;
     padding-inline: 4px;
-    scroll-padding-right: 74px;
+    scroll-padding-right: calc(var(--done-width) + 40px);
   }
 
   /* They share the room that is left. */
@@ -3618,7 +3643,7 @@ body[data-keyboard] {
     flex: 1 0 auto;
     min-width: 34px;
     padding: 0 1px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   #photo-toolbar :is([data-photo="remove"], [data-photo="done"]) {
@@ -3630,8 +3655,12 @@ body[data-keyboard] {
     box-shadow: -4px 0 4px var(--floating);
   }
 
+  #photo-toolbar [data-photo="done"] {
+    width: var(--done-width);
+  }
+
   #photo-toolbar [data-photo="remove"] {
-    right: 30px;
+    right: calc(var(--done-width) - 4px);
   }
 
   #photo-toolbar [data-photo="done"] {
@@ -3640,17 +3669,18 @@ body[data-keyboard] {
 }
 
 /* With room for Unlock, which is longer than Lock. */
-@container (388px <= width < 410px) {
+@container (24.25rem <= width < 25.625rem) {
   #photo-toolbar button {
     min-width: 32px;
-    font-size: 11.25px;
+    font-size: 0.70312rem;
   }
 }
 
 /* Here the row scrolls anyway, so nothing is gained by narrow buttons. */
-@container (width < 388px) {
+@container (width < 24.25rem) {
   #photo-toolbar {
-    scroll-padding-right: 78px;
+    --done-width: max(36px, 2.1rem);
+    scroll-padding-right: calc(var(--done-width) + 42px);
   }
 
   #photo-toolbar button {
@@ -3658,20 +3688,17 @@ body[data-keyboard] {
     padding: 0 2px;
   }
 
-  #photo-toolbar :is([data-photo="remove"], [data-photo="done"]) {
-    width: 36px;
-  }
-
   #photo-toolbar [data-photo="remove"] {
-    right: 32px;
+    width: 36px;
   }
 }
 
 /* People who come from the list of all photos mostly remove some. So the way back, Remove and Done are always in sight, and the others scroll between them. */
-@container (width < 600px) {
+@container (width < 37.5rem) {
   #photo-toolbar:has(#back-to-all-photos:not([hidden])) {
+    --done-width: max(44px, 2.1rem);
     padding-inline: 4px;
-    scroll-padding: 0 96px 0 48px;
+    scroll-padding: 0 calc(var(--done-width) + 52px) 0 48px;
 
     & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
       position: sticky;
@@ -3692,18 +3719,20 @@ body[data-keyboard] {
     }
 
     & [data-photo="remove"] {
-      right: 40px;
+      right: calc(var(--done-width) - 4px);
       box-shadow: -4px 0 4px var(--floating);
     }
 
     & [data-photo="done"] {
       right: -4px;
+      width: var(--done-width);
+      min-width: 0;
       box-shadow: none;
     }
   }
 }
 
-@container (width < 400px) {
+@container (width < 25rem) {
   #ticked-photos {
     gap: 4px;
 

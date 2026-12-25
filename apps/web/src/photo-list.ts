@@ -11,6 +11,9 @@ export function photoCountText(count: number): string {
   return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;
 }
 
+/** For the names below photos, with the browser's usual size of letters. */
+export const USUAL_LINE = 18;
+
 /** Of the circle that ticks a photo, in its top left corner. */
 export const TICK_SIZE = 24;
 const TICK_INSET = 6;
@@ -31,14 +34,14 @@ export interface PhotoList {
   readonly height: number;
 }
 
-/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. */
-export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false): PhotoList {
+/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. `lineHeight` goes by the size of the letters. */
+export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false, lineHeight = USUAL_LINE): PhotoList {
   const isNarrow = width < NARROW;
   const [side, gap, smallest] = isSmall ? (isNarrow ? [7, 4, SMALLEST] : [28, 10, 100]) : isNarrow ? [12, 10, 96] : [28, 20, 170];
   const columns = Math.max(1, Math.floor((width - side * 2 + gap) / (smallest + gap)));
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
   const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
-  const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * 18) + gap;
+  const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * lineHeight) + gap;
   return { columns, cellWidth, photoHeight, rowHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
 }
 
