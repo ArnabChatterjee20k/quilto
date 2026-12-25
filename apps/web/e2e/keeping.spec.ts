@@ -1422,6 +1422,18 @@ test("the first collage is kept once storage answers that had taken too long", a
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
+test("photos added while the storage didn't answer stay in this window when it fails after all, and that is said", async ({ page }) => {
+  test.slow();
+  await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { const until = Date.now() + 15_000; while (Date.now() < until); throw new DOMException("", "UnknownError"); };`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("hasn’t answered yet", { timeout: 15_000 });
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 30_000 });
+  await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
+  await expectPhotos(page, 2);
+});
+
 for (const [where, breakIt] of [
   ["the worker", (page: Page) => beforeKeepingWorker(page, `Blob.prototype.text = () => Promise.reject(new Error("no"));`)],
   ["the page", (page: Page) => page.addInitScript(() => {

@@ -678,7 +678,8 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
       void keeping.startAnew().then(() => keeping.listOthers());
       announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
     } else {
-      announce(keepingNotes.showOpened(opened) || "Your photos are kept from now on");
+      const isKeeping = opened.collageId !== ""; // Otherwise the storage failed, which the next state tells.
+      if (isKeeping) announce(keepingNotes.showOpened(opened) || "Your photos are kept from now on");
       keeping.listOthers();
     }
     noteChange();
