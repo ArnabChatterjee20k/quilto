@@ -1295,7 +1295,9 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   // The list notices that a tab closes.
   await page.locator("#new-collage").click();
   const listed = page.locator("#kept-collages li:not(.coming)");
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  // The page starts anew first. For one that another tab has, it also waits 3 seconds, in case that tab is just closing.
+  const starting = { timeout: 15_000 };
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
 
@@ -1303,7 +1305,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   const third = await openTab(context);
   await expectPhotos(third, 4);
   await listed.first().locator(".kept-collage").click();
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await expect(page.locator("#collage")).toBeHidden();
   await expectPhotos(third, 4);
 
@@ -1312,7 +1314,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await listed.nth(1).locator(".kept-collage").click();
   await expectPhotos(page, 2);
   const fourth = await openTab(context);
-  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"]);
+  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"], starting);
   await expect(fourth.locator("#collage")).toBeHidden();
   await fourth.close();
 
