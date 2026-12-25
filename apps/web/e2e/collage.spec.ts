@@ -2441,7 +2441,9 @@ test("only the collage is drawn while a slider is held, and previews and the bac
   await page.goto("/?stats");
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
-  const openSectionOf = (id: string) => page.locator(`#${id}`).evaluate((control) => { control.closest("details")!.open = true; });
+  const openSectionOf = (id: string) => page.locator(`#${id}`).evaluate((control) => {
+    for (let details = control.closest("details"); details; details = details.parentElement!.closest("details")) details.open = true; // Adjust is one in a section.
+  });
   await openSectionOf("background-tab");
   await page.locator("#background-tab").getByRole("radio", { name: "Gradient" }).click();
   await page.locator("#background-choices input").first().check();
@@ -2474,7 +2476,6 @@ test("only the collage is drawn while a slider is held, and previews and the bac
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Colors", exact: true }).click();
     }
-    await page.locator(`#${name}`).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
     const track = page.locator(`#${name} ui-slider-control`);
     await track.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await track.boundingBox())!;
