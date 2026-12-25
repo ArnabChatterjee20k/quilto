@@ -28,8 +28,8 @@ export type DecodedPhoto =
 /** Comes a little after the thumbnail, so that doesn't wait for it. */
 export interface SmallCopy {
   readonly photoId: string;
-  /** The thumbnail as a JPEG or PNG file. */
-  readonly small: Uint8Array<ArrayBuffer>;
+  /** The thumbnail as a JPEG or PNG file. Undefined when it couldn't be made. Then the original has to do. */
+  readonly small: Uint8Array<ArrayBuffer> | undefined;
   readonly width: number;
   readonly height: number;
   readonly sample: Thumbnail;
@@ -38,6 +38,9 @@ export interface SmallCopy {
   /** It was not made now. */
   readonly wasKept: boolean;
 }
+
+/** WebKit stops every reading of files when the page is about to go, and can still bring the page back (#934). */
+const ENCODE_AGAIN_MS = [500, 2000];
 
 /**
  * WebKit on Linux sends a whole decoded photo to the graphics card and back to shrink it, so there it is shrunk while it is
@@ -64,9 +67,21 @@ async function makeAnew(request: PhotoRequest): Promise<void> {
   canvas.getContext("2d", { willReadFrequently: true })!.drawImage(bitmap, 0, 0); // Encoding reads it.
   postMessage(decoded, { transfer: [bitmap] });
   const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
-  const small = await canvas.convertToBlob(isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  const small = await encoded(canvas, isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
   const facePicture = await larger.convertToBlob({ type: "image/jpeg", quality: 0.9 }).catch(() => undefined);
-  postMessage({ photoId, small: new Uint8Array(await small.arrayBuffer()), width, height, sample, facePicture, wasKept: false } satisfies SmallCopy);
+  postMessage({ photoId, small, width, height, sample, facePicture, wasKept: false } satisfies SmallCopy);
+}
+
+async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  for (const waitMs of [0, ...ENCODE_AGAIN_MS]) {
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    try {
+      return new Uint8Array(await (await canvas.convertToBlob(options)).arrayBuffer());
+    } catch (error) {
+      console.warn("The small copy can’t be made:", error);
+    }
+  }
+  return undefined;
 }
 
 /** Along with a thumbnail comes the larger copy that it was made from. */

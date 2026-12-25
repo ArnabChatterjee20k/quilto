@@ -1,24 +1,26 @@
+import type { Thumbnail } from "@quilto/engine";
 import type { SharperCopy } from "@quilto/renderer";
 import { beforeEach, expect, test, vi } from "vitest";
 import { createPhotoDecoder } from "../src/photo-decoder.ts";
-import type { DecodedPhoto, PhotoRequest } from "../src/photo-worker.ts";
+import type { DecodedPhoto, PhotoRequest, SmallCopy } from "../src/photo-worker.ts";
 
 const file = new File([], "photo.jpg");
 const thumbnail = (photoId: string) => ({ photoId, file });
 const sharper = (photoId: string, request: number) => ({ photoId, file, copy: { photoId, request } as SharperCopy });
 
 /** What the workers were asked for and have not answered, oldest first. */
-let decoding: { name: string; answer(): void; fail(): void; crash(): void }[];
+let decoding: { name: string; answer(sample?: Thumbnail): void; sendSmallCopy(sample: Thumbnail): void; fail(): void; crash(): void }[];
 let leavingPage: EventTarget;
 
 class FakeWorker {
-  onmessage?: (event: { data: DecodedPhoto }) => void;
+  onmessage?: (event: { data: DecodedPhoto | SmallCopy }) => void;
   onerror?: () => void;
   terminate() {}
   postMessage({ photoId, copy }: PhotoRequest) {
     const entry = {
       name: copy ? `copy ${copy.request}` : photoId,
-      answer: () => (remove(), this.onmessage!({ data: { photoId, bitmap: {} as ImageBitmap, width: 1, height: 1 } })),
+      answer: (sample?: Thumbnail) => (remove(), this.onmessage!({ data: { photoId, bitmap: {} as ImageBitmap, width: 1, height: 1, ...(sample && { sample }) } })),
+      sendSmallCopy: (sample: Thumbnail) => this.onmessage!({ data: { photoId, small: new Uint8Array(1), width: 1, height: 1, sample, facePicture: undefined, wasKept: false } }),
       fail: () => (remove(), this.onmessage!({ data: { photoId, bitmap: null } })),
       crash: () => (remove(), this.onerror!()),
     };
@@ -117,6 +119,26 @@ test("files that stop right before the page goes are opened again after Back, or
     decode("c");
     decoding[0]!.fail();
     expect(decoded).toEqual([["a", true], ["b", true], ["c", false]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a photo whose small copy never comes goes on without it after a while", () => {
+  vi.useFakeTimers();
+  try {
+    const small: [string, boolean][] = [];
+    const decoder = createPhotoDecoder(({ photoId, small: copy }) => small.push([photoId, copy !== undefined]));
+    const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
+    const workers = [..."ab"].map((photoId) => {
+      decoder.makeThumbnails([thumbnail(photoId)], () => {});
+      return decoding.at(-1)!;
+    });
+    for (const worker of workers) worker.answer(sample);
+    workers[1]!.sendSmallCopy(sample);
+    expect(small).toEqual([["b", true]]);
+    vi.advanceTimersByTime(60_000);
+    expect(small).toEqual([["b", true], ["a", false]]);
   } finally {
     vi.useRealTimers();
   }

@@ -206,11 +206,11 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, copy, file);
-  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
+  if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   library.findFacesIn(photoId, facePicture ?? file);
 }, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {

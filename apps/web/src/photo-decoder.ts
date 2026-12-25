@@ -9,6 +9,8 @@ export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
 }
 
+/** The small copy comes right after the thumbnail. Without it, the photo would wait to be kept for good (#934). */
+const SMALL_COPY_WITHIN_MS = 30_000;
 /** After the page was about to go. If it is still there then, somebody stays. */
 const STAYS_AFTER_MS = 1000;
 
@@ -39,6 +41,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   /** Request numbers. */
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
+  /** By photo id. */
+  const smallCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** What the workers are doing now. */
   const requestsUnderway = new Set<PhotoRequest>();
   /**
@@ -107,8 +111,21 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       decodeWaiting();
     };
     worker.onmessage = ({ data }: MessageEvent<DecodedPhoto | SmallCopy>) => {
-      if ("small" in data) return onSmallCopy(data);
+      const { photoId } = data;
+      if ("small" in data) {
+        clearTimeout(smallCopyTimers.get(photoId));
+        smallCopyTimers.delete(photoId);
+        return onSmallCopy(data);
+      }
       idleWorkers.push(worker);
+      if (data.bitmap && data.sample) {
+        const { width, height, sample } = data;
+        clearTimeout(smallCopyTimers.get(photoId));
+        smallCopyTimers.set(photoId, setTimeout(() => {
+          smallCopyTimers.delete(photoId);
+          onSmallCopy({ photoId, small: undefined, width, height, sample, facePicture: undefined, wasKept: false });
+        }, SMALL_COPY_WITHIN_MS));
+      }
       finish(data);
     };
     // A worker that crashed or failed to start never answers again, so it isn't reused.

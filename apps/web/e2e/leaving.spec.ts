@@ -287,6 +287,27 @@ test("a change right before leaving is kept with an image behind the collage, an
   await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
 });
 
+for (const [how, times] of [["once, when the page is about to go", 1], ["always", 1e6]] as const)
+  test(`photos are kept although reading their small copies fails ${how}`, async ({ page }) => {
+    await page.route(/photo-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
+        const { arrayBuffer } = Blob.prototype;
+        let left = ${times};
+        Blob.prototype.arrayBuffer = function () { return this.type === "image/jpeg" && !(this instanceof File) && left-- > 0 ? Promise.reject(new DOMException("The I/O read operation failed.", "NotReadableError")) : arrayBuffer.call(this); };
+      }\n${await answer.text()}` });
+    });
+    await page.reload();
+    await choose(page, 2);
+    await kept(page, 2);
+    const smallCopies = () => read(page, `ask(all.objectStore("pictures").getAll()).then((all) => Promise.all(all.filter((one) => one instanceof Blob).map((one) => one.text()))).then((texts) => texts.filter((text) => text.includes('"hasSmall":true')).length)`);
+    expect(await smallCopies()).toBe(times === 1 ? 2 : 0);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await kept(page, 2);
+    await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
+  });
+
 /** Adds photos while their files take long to store, and hides the tab before they are kept. */
 async function addAndHide(page: Page, count: number, beforeItHears = async () => {}): Promise<void> {
   await choose(page, count);
