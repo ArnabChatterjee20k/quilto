@@ -34,10 +34,7 @@ export function parseTexts(value: unknown): ParsedTexts {
         const read = text(value[i], `texts[${i}]`);
         if (ids.has(read.id)) throw new InvalidValue(`texts[${i}].id is used by another text.`);
         ids.add(read.id);
-        const { titleAt, ...untitled } = read;
-        const isSecondTitle = titleAt !== undefined && texts.some((other) => other.titleAt);
-        if (isSecondTitle) problems.push(`texts[${i}] is a second title.`);
-        texts.push(isSecondTitle ? untitled : read);
+        texts.push(read);
       });
     }
     if (length > limits.texts) problems.push(`Only the first ${limits.texts} texts can be kept.`);

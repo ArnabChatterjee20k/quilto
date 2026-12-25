@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
-import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titleIn } from "./collage-choices.ts";
+import type { Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
+import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
@@ -52,7 +52,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
     toKeep(photos, choices) {
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
-        const titleRoom = titleIn(choices)?.room;
+        const titleRoom = titlesIn(choices)?.room;
         return { canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
       };
       if (photomosaicIn(choices)) {
@@ -76,19 +76,23 @@ const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / 
 
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin, titleIn(choices)?.room];
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin, titlesIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
-    && isSameRoom(places.titleRoom, titleIn(choices)?.room)
+    && isSameRoom(places.titleRoom, titlesIn(choices)?.room)
     && isSame([places.canvas, places.layout], [canvasOf(choices.size), drawnLayout(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 
 function isSameRoom(one: TitleRoom | undefined, other: TitleRoom | undefined): boolean {
-  return one?.side === other?.side && one?.keepsCornersOut === other?.keepsCornersOut && Math.abs((one?.height ?? 0) - (other?.height ?? 0)) < UNSEEN;
+  return one?.side === other?.side && isSameStrip(one, other) && isSameStrip(one?.other, other?.other);
+}
+
+function isSameStrip(one: TitleStrip | undefined, other: TitleStrip | undefined): boolean {
+  return one?.keepsCornersOut === other?.keepsCornersOut && Math.abs((one?.height ?? 0) - (other?.height ?? 0)) < UNSEEN;
 }
 
 function isAsPlaced(kept: KeptPlaces, { placements, angles }: TilePlacements): boolean {

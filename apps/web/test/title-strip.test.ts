@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import type { CollageText } from "@quilto/engine";
+import type { CanvasSize, CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coveredByApps, noteOpenedTitle, placeTitle, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coveredByApps, forgetEarlyRooms, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -22,6 +22,18 @@ const older: CollageText = {
   backing: { kind: "none" }, titleAt: "top",
 };
 const title: CollageText = { ...older, clearOfApps: true };
+const details: CollageText = { ...title, id: "details", words: "Saturday 14 March, 7 pm\nGarden house\nBring an umbrella", size: 0.045, titleAt: "bottom" };
+
+/** One text alone in its strip. */
+function placeTitle(one: CollageText, canvas: CanvasSize, margin: number) {
+  const { texts, room } = placeTitles([one], canvas, margin);
+  return { text: texts[0]!, room };
+}
+
+const edgesOf = (text: CollageText, canvas: CanvasSize) => {
+  const { y, height } = textFrame(text, canvas);
+  return { top: y - height / 2, bottom: y + height / 2 };
+};
 
 it("puts a new title in a story below what apps cover, and above it at the bottom", () => {
   for (const canvas of [story, { width: 2160, height: 3840 }, { width: 1081, height: 1920 }])
@@ -80,7 +92,7 @@ it("keeps the room that a kept title had, in whatever font it is drawn now", () 
     const natural = placeTitle({ ...opened }, canvas, 60);
     for (const height of [natural.room.height * 0.7, natural.room.height, natural.room.height + 90]) {
       const room = { ...natural.room, height };
-      noteOpenedTitle(opened, canvas, 60, room);
+      noteOpenedTitles([opened], canvas, 60, room);
       for (const same of [{ ...opened }, { ...opened, color: [1, 0, 0, 1] as const, align: "left" as const }]) {
         const { text, room: now } = placeTitle(same, canvas, 60);
         expect(now).toEqual(room);
@@ -96,6 +108,55 @@ it("keeps the room that a kept title had, in whatever font it is drawn now", () 
       expect(placeTitle({ ...opened }, canvas, 80).room.height).toBeCloseTo(placeTitle({ ...opened, id: "never kept" }, canvas, 80).room.height);
     }
   }
-  noteOpenedTitle(title, story, 60, { side: "bottom", height: 5, keepsCornersOut: true });
+  noteOpenedTitles([title], story, 60, { side: "bottom", height: 5, keepsCornersOut: true });
   expect(placeTitle({ ...title }, story, 60).room.side).toBe("top");
+});
+
+it("gives texts at both edges a strip each, without moving the one at the top", () => {
+  for (const canvas of [story, { width: 1600, height: 1600 }, { width: 4000, height: 1000 }, { width: 1000, height: 4000 }])
+    for (const texts of [[title, details], [details, title]]) {
+      const { texts: placed, room } = placeTitles(texts, canvas, 40);
+      expect(placed.map(({ id }) => id)).toEqual(texts.map(({ id }) => id));
+      const alone = placeTitle({ ...title }, canvas, 40);
+      expect(placed.find(({ id }) => id === "title")).toEqual(alone.text);
+      expect(room).toMatchObject({ ...alone.room, side: "top" });
+      const { top } = edgesOf(placed.find(({ id }) => id === "details")!, canvas);
+      expect(canvas.height - top).toBeLessThan(room.other!.height + 40);
+      expect(room.height + room.other!.height).toBeLessThanOrEqual((canvas.height - 80) * 0.6 + 0.01);
+    }
+});
+
+it("puts texts at the same edge below each other, in their order, with nothing in common", () => {
+  for (const canvas of [story, { width: 1600, height: 1600 }, { width: 4000, height: 1000 }])
+    for (const titleAt of ["top", "bottom"] as const)
+      for (const words of ["When", "When\nand where\n".repeat(4)]) {
+        const texts = [{ ...title, titleAt }, { ...details, words, titleAt }, { ...details, id: "more", titleAt }];
+        const { texts: placed, room } = placeTitles(texts, canvas, 40);
+        const edges = placed.map((text) => edgesOf(text, canvas));
+        for (const [i, { bottom }] of edges.slice(0, -1).entries()) expect(edges[i + 1]!.top).toBeGreaterThan(bottom);
+        const [near, far] = titleAt === "top" ? [edges[0]!.top, edges[2]!.bottom] : [canvas.height - edges[2]!.bottom, canvas.height - edges[0]!.top];
+        expect(near).toBeGreaterThanOrEqual(coveredByApps(canvas) - 0.01);
+        expect(room.other).toBeUndefined();
+        expect(far).toBeLessThan(room.height + 40);
+        expect(room.height).toBeLessThanOrEqual((canvas.height - 80) * 0.4 + 0.01);
+      }
+});
+
+it("keeps the room at both edges that a kept collage had, and gives new room only at the edge that changes", () => {
+  const natural = placeTitles([{ ...title }, { ...details }], story, 60).room;
+  const room = { ...natural, height: natural.height + 30, other: { ...natural.other!, height: natural.other!.height * 0.9 } };
+  noteOpenedTitles([title, details], story, 60, room);
+  expect(placeTitles([{ ...title }, { ...details }], story, 60).room).toEqual(room);
+  expect(placeTitles([{ ...title }, { ...details, words: "Saturday" }], story, 60).room.height).toBe(room.height);
+  expect(placeTitles([{ ...title, words: "Mira" + "\nand all" }, { ...details }], story, 60).room.other!.height).toBe(room.other.height);
+  noteOpenedTitles([], story, 60, undefined);
+});
+
+it("lays photos out with the first places until they are forgotten, also with two texts", () => {
+  const texts = [{ ...title }, { ...details, font: "pacifico" as const }];
+  const early = placeTitles(texts, story, 50);
+  expect(withEarlyRooms(() => placeTitles(texts, story, 50))).toBe(early);
+  forgetEarlyRooms([texts[1]!]);
+  const later = placeTitles([...texts], story, 50);
+  expect(withEarlyRooms(() => placeTitles(texts, story, 50))).toEqual(later);
 });
