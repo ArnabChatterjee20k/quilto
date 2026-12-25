@@ -1332,10 +1332,10 @@ test("New waits for a photo that came after everything before it was kept", asyn
     };
   }`);
   await page.reload();
-  await page.unroute(/keeping-worker/); // Not for the page after New.
   await page.evaluate(() => void (new BroadcastChannel("held").onmessage = () => document.body.setAttribute("data-held", "")));
   await choose(page, await photos(page, 2));
   await kept(page);
+  await page.unroute(/keeping-worker/); // Not for the page after New. Only now, because Firefox loads the worker late.
   const [late] = await photos(page, 1);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
