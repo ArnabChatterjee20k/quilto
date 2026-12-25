@@ -5,6 +5,7 @@ import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
+import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
 import { runInFrame } from "./worker-in-frame.ts";
 
 /** How long nothing must change before the choices are written, except for the first change after such a time. */
@@ -21,6 +22,8 @@ const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
 const LAST_OPEN_ID = "last-open-collage";
+/** When that was. A tab that is still storing something in the background must not take the place of one that came to the front later. */
+const LAST_OPEN_AT = "last-open-at";
 /** The same one, as long as it has photos. Only a message needs it. */
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
 /** The copy that was just made. Only the page that starts for it says so. */
@@ -132,6 +135,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   /** Of this tab. */
   let collageId = "";
   let state: KeepingState = { kind: "empty" };
+  /** The choices that were sent last, and how many were before them. */
+  let sent: Omit<Extract<KeepingRequest, { task: "keep choices" }>, "task"> | undefined;
+  let sentCount = 0;
+  let areSentStored = true;
+  /** When this tab was in front last. Undefined when it never was. */
+  let inFrontUntil = document.visibilityState === "visible" ? Infinity : undefined;
+  /** In WebKit, its frame ended with `pagehide`. */
+  let hasEnded = false;
   /** Whether `state` is from before the last choices were sent. */
   let isStateOld = false;
   let unwritten: CollageChoices | undefined;
@@ -168,7 +179,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function show(news: KeepingState): void {
     state = news;
     isStateOld = false;
-    if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
+    if (state.kind === "kept") noteOpenIfLast();
     if (state.kind === "empty") forgetPhotosOf(collageId);
     onState(news);
   }
@@ -188,27 +199,50 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function write(): void {
     clearTimeout(timer);
     if (!unwritten) return;
-    ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
+    sent = { choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten), number: ++sentCount };
+    areSentStored = false;
+    ask({ task: "keep choices", ...sent });
     written = unwritten;
     unwritten = undefined;
     // From these two, the worker always tells a new one.
     isStateOld = !hasGivenUp && (state.kind === "empty" || state.kind === "kept");
   }
 
+  /**
+   * What WebKit begins to write to the database while the page goes is never there afterwards (#779). So what isn't stored by now is
+   * noted where it is written at once, and the next start stores it.
+   */
+  function noteWhatIsLeft(): void {
+    if (IS_WEBKIT && sent && !areSentStored && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, sent);
+  }
+
   // The first can still be a tab in the background, the second is the last sign of life.
-  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") {
+      inFrontUntil = Infinity;
+      return noteOpen();
+    }
+    if (inFrontUntil === Infinity) inFrontUntil = Date.now();
+    write();
+    noteWhatIsLeft(); // An iPhone can end it any time from now on.
+  });
   // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
   addEventListener("focus", () => noteOpen());
   addEventListener("pagehide", ({ persisted }) => {
     write();
+    noteWhatIsLeft();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
     ask({ task: "finish", mayComeBack: persisted && !IS_WEBKIT }); // WebKit's Back loads the page again, without Undo.
     // When WebKit ends it itself in the middle of writing, the database may not answer until the browser is started anew (#739).
-    if (IS_WEBKIT) worker.terminate();
+    // As long as it doesn't answer, nothing is written, and photos that wait for it are only in this page (#778).
+    if (IS_WEBKIT && !hasGivenUp) {
+      worker.terminate();
+      hasEnded = true;
+    }
   });
   // Back shows this page again, but its worker is gone.
   addEventListener("pageshow", ({ persisted }) => {
-    if (persisted && IS_WEBKIT) location.reload();
+    if (persisted && hasEnded) location.reload();
   });
 
   async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
@@ -246,8 +280,18 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     if (state.kind === "not kept" || isLettingGo || (!isAskedFor && !written?.photoIds.length)) return;
     try {
       localStorage.setItem(LAST_OPEN_ID, collageId);
+      localStorage.setItem(LAST_OPEN_AT, String(Math.min(Date.now(), inFrontUntil ?? Infinity)));
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
     if (written?.photoIds.length) notePhotosOf(collageId);
+  }
+
+  /** When this tab is in front, or was until it was hidden and no other one was after it. */
+  function noteOpenIfLast(): void {
+    if (inFrontUntil === undefined) return;
+    try {
+      if (Number(localStorage.getItem(LAST_OPEN_AT)) > inFrontUntil) return;
+    } catch {}
+    noteOpen();
   }
 
   return {
@@ -295,6 +339,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       };
       let waiting = setTimeout(wait, ANSWER_MS);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
+        if ("leftAreDone" in data) return data.leftAreDone.forEach(forgetLeftChoices);
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
           else if ("opened" in data) openLate({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
@@ -317,7 +362,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           noteOpen();
           resolve({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
-        else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
+        else if ("storedChoices" in data) {
+          if (data.storedChoices !== sentCount || isLettingGo) return;
+          areSentStored = true;
+          if (IS_WEBKIT) forgetLeftChoices(ownId);
+          noteOpenIfLast(); // The photos can take much longer, and before that the tab may go to the background or be closed.
+        } else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part ? [part] : []));
         else if ("packed" in data) {
           onPacked.get(data.number)?.(data.packed);
@@ -344,7 +394,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
         hasPhotosComing = withPhotosId !== null && withPhotosId === (wantedId ?? lastOpenId);
       } catch {}
-      ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
+      ask({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {
@@ -424,7 +474,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     removeKeptFile: (id) => ask({ task: "remove kept file", id }),
     startAnew() {
       write();
-      written = opened = choicesInFile = undefined;
+      written = opened = choicesInFile = sent = undefined;
       collageId = ""; // What changes before the worker tells the next one doesn't belong to this collage.
       isLettingGo = true;
       ask({ task: "start anew" });
