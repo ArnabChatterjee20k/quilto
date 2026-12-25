@@ -10,14 +10,15 @@ export type KeepingRequest =
   /**
    * `wantedId` is the collage this tab had before a reload, or the one the person chose. When it isn't stored, the tab starts with an
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
-   * collage. With `asksForRoom`, only the page can find out how much room there is.
+   * collage. With `asksForRoom`, only the page can find out how much room there is. With `isWebKit`, the choices are kept as bytes.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean }
+  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean; readonly isWebKit: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
   /** The page may be gone in a moment. */
-  | { readonly task: "finish" }
+  /** The browser may keep the page in memory, and Back shows it again. Then Undo still needs the files of removed photos. */
+  | { readonly task: "finish"; readonly mayComeBack: boolean }
   /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
   | { readonly task: "prepare to close" }
   | { readonly task: "keep picture"; readonly id: string; readonly picture: Omit<KeptPicture, "fileSize" | "fileDate">; readonly file: File }
@@ -196,16 +197,17 @@ let isAskedWhenSettled = false;
 const watched = new Set<string>();
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
+let isWebKit = false;
 let onRoom = (_bytes: number | undefined) => {};
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
-      asksForRoom = data.asksForRoom;
+      ({ asksForRoom, isWebKit } = data);
       return void open(data.wantedId, data.lastOpenId);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
-    case "finish": return finish();
+    case "finish": return finish(data.mayComeBack);
     case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
@@ -593,11 +595,11 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
 }
 
 /** Without waiting for an original that is being copied. */
-function finish(): void {
+function finish(mayComeBack: boolean): void {
   if (!database) return;
   if (withoutFaces.size > 0) void writeFaces().catch(() => {});
-  if (waitingChoices) void writeChoices([...removeAt.keys()]).catch(() => {});
-  else void removeUnneeded(Infinity).catch(() => {});
+  if (waitingChoices) void writeChoices(mayComeBack ? [] : [...removeAt.keys()]).catch(() => {});
+  else if (!mayComeBack) void removeUnneeded(Infinity).catch(() => {});
 }
 
 /** What is being written now ends first, so nothing comes after the removing. Originals that wait are not begun any more. */
@@ -733,7 +735,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const owner = collageId;
   const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
-  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing, isWebKit)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
@@ -929,7 +931,9 @@ async function lookFor(name: StoreName, key: IDBValidKey, value: Blob | PackedCo
 function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined {
   if (written instanceof Blob) return found instanceof Blob && found.size === written.size ? found : undefined;
   const { changedAt, data } = (found ?? {}) as Partial<PackedCollage>;
-  return changedAt === written.changedAt && data instanceof Blob && data.size === written.data.size ? data : undefined;
+  if (changedAt !== written.changedAt) return undefined;
+  const file = data instanceof Uint8Array ? new Blob([data]) : data;
+  return file instanceof Blob && file.size === (written.data instanceof Blob ? written.data.size : written.data.length) ? file : undefined;
 }
 
 /** All of it or nothing. */

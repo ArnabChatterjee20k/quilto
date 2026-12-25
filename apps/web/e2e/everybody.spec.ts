@@ -122,7 +122,11 @@ async function savedPicture(page: Page): Promise<Buffer> {
 test("Show everybody takes a caption along with its photo", async ({ page }) => {
   await start(page, "Snapshots");
   await page.locator("#text-section > summary").click();
-  await note(page).getByRole("button", { name: "Look at them" }).click(FACE_WAIT);
+  const lookAtThem = note(page).getByRole("button", { name: "Look at them" });
+  await expect(lookAtThem).toBeVisible(FACE_WAIT);
+  const zoom = page.locator("#zoom-level");
+  const fitted = (await zoom.textContent())!;
+  await lookAtThem.click();
   const status = page.locator("#status");
   await expect(status).toHaveText(/^Photo \d+ of 12: \d+\.jpg$/);
   const [, name] = (await status.textContent())!.split(": ");
@@ -131,6 +135,7 @@ test("Show everybody takes a caption along with its photo", async ({ page }) => 
   const before = (await captionInk(page))!;
   await round(page).getByRole("button", { name: "Show everybody" }).click();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Show everybody");
+  await expect(zoom).toHaveText(fitted); // A frame after the buttons below it are gone, the collage gets larger again.
   const caption = (await captionInk(page))!;
   expect(Math.hypot(caption.x - before.x, caption.y - before.y)).toBeGreaterThan(5);
   await page.mouse.click(caption.x, caption.y);
