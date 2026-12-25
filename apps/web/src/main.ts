@@ -239,6 +239,7 @@ const preparation = createGraphicsPreparation([
     void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
     return renderer.prepareStyles();
   },
+  () => renderer.prepareBackgrounds(),
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
@@ -653,8 +654,9 @@ const everybodyNote = createEverybodyNote({
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
     requestFrame();
   },
-  betterLayout() {
-    const layout = layoutForEverybody(editing.choices);
+  async betterLayout() {
+    const { choices } = editing;
+    const layout = await layoutForEverybody(choices, () => editing.choices === choices);
     const name = layout && layoutNames[layout.layout.kind];
     return layout && { name: name!, use: () => editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept }) };
   },

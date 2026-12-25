@@ -146,10 +146,12 @@ test("which photos look alike moves nothing once it is known, but the same photo
   await expect(page.locator("#export")).toBeEnabled();
   const apart = await collagePicture(page);
   expect(await changedTiles(page, early, apart)).toBeGreaterThan(50);
+  // Each step makes the photomosaic again, which takes a slow computer more than a moment.
+  const isAgain = (picture: Buffer) => expect.poll(async () => changedTiles(page, picture, await collagePicture(page)), { timeout: 15_000 }).toBe(0);
   await undo(page).click();
-  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+  await isAgain(early);
   await page.getByRole("button", { name: "Redo" }).click();
-  expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
+  await isAgain(apart);
   await chosen.click(); // Nothing more is known, so this is no step.
   await undo(page).click();
   await layoutButton(page).locator("xpath=preceding-sibling::*[1]").click();

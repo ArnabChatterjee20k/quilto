@@ -5,7 +5,7 @@ import { photoAdjustmentChecks } from "./photo-adjustments.ts";
 import { photoStyleChecks } from "./photo-styles.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage,
-  photo, RED, WHITE, YELLOW, type Color, type Stage,
+  photo, RED, turnsOf, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
 
 export interface CheckResult {
@@ -1308,6 +1308,7 @@ const checks: Record<string, () => Promise<void>> = {
     const stage = openStage(40, 30);
     await stage.set("a", photo(4, 4, () => RED));
     stage.renderer.setCollage(collageOf(40, 30), ["a"], new Float32Array([4, 4, 20, 20]));
+    await stage.renderer.prepareBackgrounds();
     const gl = stage.gl as unknown as Record<string, (...input: unknown[]) => unknown>;
     let asked: string[] = [];
     for (const name of ["drawArraysInstanced", "texSubImage3D", "fenceSync", "getBufferSubData"]) {
@@ -1327,6 +1328,7 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "drawApart gives nothing for a lost context, and frees what it made"() {
     const stage = openStage(40, 30);
+    await stage.renderer.prepareBackgrounds();
     const kinds = ["Buffer", "Framebuffer", "Renderbuffer"];
     const calls = countCalls(stage.gl, ["fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
     const collage = collageOf(40, 30);
@@ -1341,6 +1343,17 @@ const checks: Record<string, () => Promise<void>> = {
     await loseAndRestore(stage, async () => expectEqual(await drawApart(), undefined, "while lost"));
     expectEqual(await reading, undefined, "begun before the loss");
     expectEqual((await drawApart())?.width, 40, "width after the context returned");
+  },
+
+  async "drawApart builds what is missing first, a program at a time, and the graphics are free in between"() {
+    const stage = openStage(40, 30);
+    await stage.set("a", photo(4, 4, () => RED));
+    const look = { background: { kind: "pattern", shape: "dots", color: [1, 1, 1, 1], shapeColor: [0, 0, 1, 1], spacing: 8, size: 0.5, angle: 0, grain: 0 }, photoStyle: { shadow: { strength: 0.5, softness: 16, distance: 6 } } } as const;
+    const drawApart = () => stage.renderer.drawApart(40, 30, collageOf(40, 30, look), ["a"], new Float32Array([4, 4, 20, 20]));
+    const asked = turnsOf(stage.gl);
+    const [first, second] = [(await drawApart())!, (await drawApart())!];
+    expectEqual(asked().join(), "background,background,photos,background photos,background photos", "drawn before each wait");
+    expectSame(new Uint8Array(first.data), new Uint8Array(second.data));
   },
 
   async "drawApart keeps the element's blurred background"() {

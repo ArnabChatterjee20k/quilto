@@ -5,6 +5,9 @@
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
 
+  /** They come as a list of numbers once a request to the app has failed, see page_bytes.rs. */
+  const bytesOf = (answer) => answer instanceof ArrayBuffer ? answer : Uint8Array.from(answer).buffer;
+
   /** The app rejects with the name of the exception that the page expects. */
   const ask = (command, input, options) => invoke(command, input, options).catch((name) => {
     throw new DOMException("The file was not saved", name);
@@ -20,7 +23,7 @@
 
   window.smallCopies = {
     // Async, because a name that is no proper text can't be encoded. Then there is no copy.
-    read: async (key) => invoke("read_small_copy", { key: encodeURIComponent(key) }),
+    read: async (key) => bytesOf(await invoke("read_small_copy", { key: encodeURIComponent(key) })),
     keep: async (key, copy) => invoke("keep_small_copy", copy, { headers: { key: encodeURIComponent(key) } }),
     size: () => invoke("small_copies_size"),
     removeAll: () => invoke("remove_small_copies"),
@@ -30,7 +33,7 @@
     const taken = await invoke("take_collage_file");
     if (taken === null) return undefined;
     const { file, size, name } = taken;
-    return { size, name, read: (start, end) => invoke("read_collage_file", { file, start, end }) };
+    return { size, name, read: async (start, end) => bytesOf(await invoke("read_collage_file", { file, start, end })) };
   };
 
   window.saveFile = async (file, name, signal, onProgress = () => {}) => {
@@ -49,10 +52,10 @@
       }
       signal.throwIfAborted();
       for (let start = 0; start < made.size; start += PART_BYTES) {
-        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture), start: String(start) } });
         onProgress(Math.min(1, (start + PART_BYTES) / made.size));
       }
-      await ask("finish_picture", { picture });
+      await ask("finish_picture", { picture, size: made.size });
     } catch (error) {
       await discard();
       throw error;
