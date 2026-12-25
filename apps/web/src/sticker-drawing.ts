@@ -1,13 +1,20 @@
 import { stickerDrawings, stickerSides, stickerTones } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, Color, StickerDrawingId, StickerPart, View } from "@quilto/engine";
+import type { TextFrame } from "./text-drawing.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** How far the white edge reaches out, in the units of the drawings. */
-const EDGE = 4.5;
+export const EDGE = 4.5;
 
 /** With their paths read. */
 const readParts = new Map<StickerDrawingId, readonly (Omit<StickerPart, "path"> & { readonly path: Path2D })[]>();
+
+/** Where a sticker is, in canvas pixels. */
+export function stickerFrame(sticker: CollageSticker, canvas: CanvasSize): TextFrame {
+  const [width, height] = stickerSides(sticker);
+  return { x: sticker.x * canvas.width, y: sticker.y * canvas.height, width: width * canvas.width, height: height * canvas.width, angle: sticker.angle };
+}
 
 /** Draws stickers, the first one at the bottom. `view` maps canvas pixels to the context's own pixels. The screen and the saved picture both use this. */
 export function drawStickers(context: Context, stickers: readonly CollageSticker[], canvas: CanvasSize, view: View): void {

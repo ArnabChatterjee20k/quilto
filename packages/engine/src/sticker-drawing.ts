@@ -18,6 +18,8 @@ export interface StickerDrawing {
   /** For the panel, and for people who can't see it. */
   readonly name: string;
   readonly group: (typeof stickerGroups)[number];
+  /** What a new one has, as "#rrggbb". */
+  readonly color: string;
   /** What it fills, in the units of its paths. */
   readonly box: readonly [x: number, y: number, width: number, height: number];
   /** The first one is at the bottom. */

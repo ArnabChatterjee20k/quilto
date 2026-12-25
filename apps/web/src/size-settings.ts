@@ -6,7 +6,7 @@ import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, turned, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { JoinDrags } from "./settings.ts";
-import { onOtherCanvas } from "./text-fitting.ts";
+import { onOtherCanvas, stickersOnOtherCanvas } from "./text-fitting.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
 import { writtenNumber } from "./written-number.ts";
@@ -149,8 +149,9 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   }
 
   function resize(label: string, size: ChosenSize): void {
-    const { size: before, texts } = editing.choices;
-    editing.change(label, { size, texts: onOtherCanvas(texts, canvasOf(before), canvasOf(size)) });
+    const { size: before, texts, stickers } = editing.choices;
+    const [from, to] = [canvasOf(before), canvasOf(size)];
+    editing.change(label, { size, texts: onOtherCanvas(texts, from, to), stickers: stickersOnOtherCanvas(stickers, from, to) });
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
