@@ -1623,7 +1623,7 @@ test.describe("small photos on a phone", () => {
     await addPhotos(page, 200);
     await page.getByRole("button", { name: "All photos" }).tap();
     await list(page).evaluate((element) => element.scrollTo(0, 3000));
-    const { pinch } = await fingersOn(page);
+    const { pinch, rest } = await fingersOn(page);
     const button = (name: string) => page.getByRole("button", { name });
     await pinch(400, 150, 40);
     await expect(button("Larger photos")).toBeVisible();
@@ -1637,6 +1637,21 @@ test.describe("small photos on a phone", () => {
     await expect(page.locator("#ticked-photos")).toBeHidden();
     await expect(list(page)).toBeVisible();
     expect(Math.abs(await scrolled(page) - 3000)).toBeLessThan(150); // The photo between the fingers stayed.
+
+    // Also when the second finger comes so late that the first one has ticked a photo.
+    const ticks = page.locator("#ticked-photos");
+    await pinch(400, 150, 40, () => expect(ticks).toBeVisible());
+    await expect(button("Larger photos")).toBeVisible();
+    await expect(ticks).toBeHidden();
+    // What was ticked before stays.
+    await rest(250);
+    const remove = page.getByRole("button", { name: "Remove 1 photo" });
+    await expect(remove).toBeVisible();
+    for (const [from, to] of [[40, 150], [150, 40]] as const) {
+      await pinch(400, from, to, () => page.waitForTimeout(700));
+      await expect(button(to < from ? "Larger photos" : "Smaller photos")).toBeVisible();
+      await expect(remove).toBeVisible();
+    }
   });
 });
 
@@ -1791,8 +1806,15 @@ async function fingersOn(page: Page) {
   const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: number[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((y, id) => ({ x: 195, y, id })) });
   return {
     session,
-    async pinch(middle: number, from: number, to: number) {
+    async rest(y: number) {
+      await fingers("touchStart", y);
+      await page.waitForTimeout(700);
+      await fingers("touchEnd");
+      await page.waitForTimeout(500);
+    },
+    async pinch(middle: number, from: number, to: number, beforeSecond?: () => Promise<void>) {
       await fingers("touchStart", middle - from);
+      await beforeSecond?.();
       await fingers("touchStart", middle - from, middle + from);
       for (let i = 1; i <= 8; i++) await fingers("touchMove", middle - from - (to - from) * i / 8, middle + from + (to - from) * i / 8);
       await fingers("touchEnd");
