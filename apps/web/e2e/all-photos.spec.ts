@@ -2061,3 +2061,28 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
     });
   });
+
+test("when the dates can't be read, the list says so, and tries again after another order", async ({ page }) => {
+  const isWorker = /date-worker/;
+  await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));
+  const photos = await photosOf(page, 3);
+  await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `20${40 - i}:01:01 12:00:00`)));
+  await expect(status(page)).toHaveText("Added 3 photos");
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.getByRole("radio", { name: "By date" }).click();
+  const note = page.locator("#photo-order-note");
+  await expect(note).toHaveText("No dates could be read. Switch the order to try again.");
+  await expect(status(page)).toHaveText("No dates could be read. Switch the order to try again.");
+  for (const [width, height] of [[1200, 800], [900, 700], [360, 640], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(note).toBeInViewport({ ratio: 1 });
+    expect(await note.evaluate((text) => [text.scrollWidth - text.clientWidth, text.scrollHeight - text.clientHeight])).toEqual([0, 0]); // Nothing is cut off.
+    await page.screenshot({ path: test.info().outputPath(`dates-${width}.png`) });
+  }
+  await page.context().unroute(isWorker);
+  await page.getByRole("radio", { name: "As in the collage" }).click();
+  await expect(note).toBeHidden();
+  await page.getByRole("radio", { name: "By date" }).click();
+  await expect(status(page)).toHaveText("Photos are in the order of their dates");
+  await expect(note).toBeHidden();
+});
