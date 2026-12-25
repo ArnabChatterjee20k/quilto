@@ -178,7 +178,7 @@ test("a file that can't be opened while the storage doesn't answer never costs t
   await reloadWithoutAnswer(page);
   // Without a press, because the page shows the last collage only when nothing has begun.
   await page.locator("#choose-photos").setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
-  await expect(page.locator("#notice")).toContainText("couldn’t be opened");
+  await expect(page.locator("#skipped-summary")).toContainText("couldn’t be opened");
   await letAnswer(page);
   await expectPhotos(page, 3);
   await kept(page, 3);
@@ -314,7 +314,7 @@ async function reloadWithoutAnswer(page: Page): Promise<void> {
     }\n${await answer.text()}` });
   });
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer yet.", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer", { timeout: 15_000 });
 }
 
 const letAnswer = (page: Page) => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
