@@ -214,11 +214,11 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, copy, file);
-  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
+  if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
   if (known) keeping.addFaces(photoId, faces);
   else library.findFacesIn(photoId, facePicture ?? file);
@@ -719,11 +719,15 @@ function showFolderNote(text: string): void {
 let foldersBeingRead = 0;
 listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
+  askBeforeLosing();
   if (isFolder) {
     foldersBeingRead++;
     showFolderNote("Reading the folder…");
   }
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+    choicesBeingRead--;
+    askBeforeLosing();
+  });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) {
@@ -1066,7 +1070,10 @@ function finishReplacing(): void {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
-    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    if (!editing.choices.photoIds.includes(goneId)) { // Removed meanwhile.
+      askBeforeLosing();
+      continue;
+    }
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
@@ -1841,8 +1848,9 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
