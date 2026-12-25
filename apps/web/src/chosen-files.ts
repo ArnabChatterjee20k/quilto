@@ -3,6 +3,19 @@ import { COLLAGE_TYPE } from "./collage-file.ts";
 /** Asking whether a dropped item is a folder takes about 0.1 ms, so 1,000 photos would hold up the page. */
 const MOST_ITEMS_ASKED = 100;
 
+/** A dropped or pasted item, read while the browser allows it. */
+interface GivenItem {
+  readonly entry: FileSystemEntry | null;
+  readonly file: File | null;
+}
+
+declare global {
+  interface Window {
+    /** The page itself holds what is chosen, dropped or pasted before the scripts are there, until `stop`. `source` is the input's. */
+    readonly earlyFiles?: { readonly given: readonly { readonly source: "photos" | "folder" | "collage-file" | undefined; readonly items: readonly GivenItem[] }[]; stop(): void };
+  }
+}
+
 /** A photo that a single file can be dropped on. */
 export interface DropTargets {
   photoAt(event: DragEvent): string | undefined;
@@ -14,21 +27,32 @@ export interface DropTargets {
 type Dragged = "one photo" | "more" | "collage" | "unknown";
 
 /**
- * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them.
+ * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them. The page itself opens
+ * the choice, so that it works before the scripts are there.
  * One file that is dropped on a photo comes with that photo's id. `isFolder` if there are folders among them, which take a while.
  */
 export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<File[]>, chosen: { readonly droppedOn?: string | undefined; readonly isFolder?: boolean }) => void): void {
+  const takePicked = (source: string, picked: readonly File[]) => {
+    const files = picked.filter((file) => !pathInPickedFolder(file).some(isHidden));
+    if (source === "folder") files.sort((a, b) => byName(a.webkitRelativePath, b.webkitRelativePath));
+    onFiles(Promise.resolve(files), { isFolder: source === "folder" });
+  };
   for (const source of ["photos", "folder"]) {
     const input = document.querySelector<HTMLInputElement>(`#choose-${source}`)!;
-    for (const button of document.querySelectorAll(`[data-choose=${source}]`))
-      button.addEventListener("click", () => input.click());
     input.addEventListener("change", () => {
-      const files = [...(input.files ?? [])].filter((file) => !pathInPickedFolder(file).some(isHidden));
-      if (source === "folder") files.sort((a, b) => byName(a.webkitRelativePath, b.webkitRelativePath));
+      const files = [...(input.files ?? [])];
       input.value = ""; // So choosing the same files again counts as a change.
-      onFiles(Promise.resolve(files), { isFolder: source === "folder" });
+      takePicked(source, files);
     });
   }
+
+  const early = window.earlyFiles;
+  early?.stop();
+  for (const { source, items } of early?.given ?? []) if (source !== "collage-file") queueMicrotask(() => {
+    if (source) return takePicked(source, items.map(({ file }) => file!));
+    const { files, isFolder } = filesOfItems(items);
+    onFiles(files, { isFolder });
+  });
 
   addEventListener("paste", (event) => {
     const files = [...(event.clipboardData?.files ?? [])];
@@ -70,21 +94,29 @@ export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<Fi
   });
 }
 
-function droppedFiles(dropped: DataTransfer): { readonly files: Promise<File[]>; readonly isFolder: boolean } {
+interface GivenFiles {
+  readonly files: Promise<File[]>;
+  readonly isFolder: boolean;
+}
+
+function droppedFiles(dropped: DataTransfer): GivenFiles {
   const items = [...dropped.items].filter((item) => item.kind === "file");
   // Only a folder named like a photo has a type, so in a big drop an item with a type is taken for a file.
   const isTakenForFile = (item: DataTransferItem) => items.length > MOST_ITEMS_ASKED && item.type !== "";
   // Items are only readable before the first await.
-  const sources = items.map((item) => (isTakenForFile(item) ? null : item.webkitGetAsEntry()) ?? item.getAsFile());
-  const files = sources
-    .filter((source) => source !== null)
-    .filter((source) => isFolder(source) || !isHidden(source.name))
-    .map((source) => (source instanceof File ? source : filesIn(source)));
-  return { files: Promise.all(files).then((all) => all.flat()), isFolder: sources.some((source) => source !== null && isFolder(source)) };
+  return filesOfItems(items.map((item) => {
+    const entry = isTakenForFile(item) ? null : item.webkitGetAsEntry();
+    return { entry, file: !entry || entry.isFile ? item.getAsFile() : null };
+  }));
 }
 
-function isFolder(source: File | FileSystemEntry): boolean {
-  return !(source instanceof File) && source.isDirectory;
+function filesOfItems(items: readonly GivenItem[]): GivenFiles {
+  const files = items.map(({ entry, file }) => {
+    if ((!entry && !file) || (!entry?.isDirectory && isHidden((entry ?? file)!.name))) return [];
+    // In WebKit, the entry of a file that isn't on the disk can't be read, but the file can.
+    return entry ? filesIn(entry, entry.isFile ? file : null) : [file!];
+  });
+  return { files: Promise.all(files).then((all) => all.flat()), isFolder: items.some(({ entry }) => entry?.isDirectory) };
 }
 
 /** The folders and name that lead to a chosen file, without the folder the person picked: they want that one even if it is hidden. */
@@ -92,10 +124,10 @@ function pathInPickedFolder(file: File): string[] {
   return file.webkitRelativePath === "" ? [file.name] : file.webkitRelativePath.split("/").slice(1);
 }
 
-/** Every file in a dropped file or folder, except hidden ones inside a folder. Folders are read in name order. */
-async function filesIn(entry: FileSystemEntry): Promise<File[]> {
+/** Every file in a dropped file or folder, except hidden ones inside a folder. Folders are read in name order. `otherwise` is for a file whose entry can't be read. */
+async function filesIn(entry: FileSystemEntry, otherwise: File | null = null): Promise<File[]> {
   if (entry.isFile)
-    return new Promise((resolve) => (entry as FileSystemFileEntry).file((file) => resolve([file]), () => resolve([unreadable(entry)])));
+    return new Promise((resolve) => (entry as FileSystemFileEntry).file((file) => resolve([file]), () => resolve([otherwise ?? unreadable(entry)])));
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   const entries: FileSystemEntry[] = [];
   for (;;) {
@@ -106,7 +138,7 @@ async function filesIn(entry: FileSystemEntry): Promise<File[]> {
     entries.push(...batch);
   }
   const shown = entries.filter(({ name }) => !isHidden(name)).sort((a, b) => byName(a.name, b.name));
-  return (await Promise.all(shown.map(filesIn))).flat();
+  return (await Promise.all(shown.map((one) => filesIn(one)))).flat();
 }
 
 /** An empty file, so the import lists it by name with the others it couldn't open. */

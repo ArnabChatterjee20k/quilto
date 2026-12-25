@@ -41,6 +41,7 @@ import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
+import { hasLittleMemory } from "./saving-memory.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
@@ -230,7 +231,7 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, smal
   if (known !== "now" || faces?.length === 0) return;
   timesFacesCame++;
   cropsChanged = true; // Its thumbnail comes right after this.
-}, window.smallCopies && readSmallCopy);
+}, window.smallCopies && readSmallCopy, hasLittleMemory());
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
@@ -532,7 +533,7 @@ const captionField = createCaptionField(editing, {
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
-}, createCaptionPhoto(renderer, createPhotoDecoder(), (photoId) => {
+}, createCaptionPhoto(renderer, createPhotoDecoder(undefined, undefined, hasLittleMemory()), (photoId) => {
   const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];
   if (!photo || index === undefined) return undefined;
   const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
@@ -875,6 +876,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
@@ -897,6 +899,7 @@ async function bringBack(): Promise<void> {
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
+  element("before-start").textContent = "";
   if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
   bringBackOpened(opened, hasSaidSo);
 }
