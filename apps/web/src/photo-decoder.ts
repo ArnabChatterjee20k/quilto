@@ -117,15 +117,17 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       onDecoded(decoded);
       decodeWaiting();
     };
+    let hasSmallCopy = false; // One from an earlier import comes before the thumbnail.
     worker.onmessage = ({ data }: MessageEvent<DecodedPhoto | SmallCopy>) => {
       const { photoId } = data;
       if ("small" in data) {
         clearTimeout(smallCopyTimers.get(photoId));
         smallCopyTimers.delete(photoId);
+        hasSmallCopy ||= photoId === request.photoId; // It can be of the photo before.
         return onSmallCopy(data);
       }
       idleWorkers.push(worker);
-      if (data.bitmap && data.sample) {
+      if (data.bitmap && data.sample && !hasSmallCopy) {
         const { width, height, sample } = data;
         clearTimeout(smallCopyTimers.get(photoId));
         smallCopyTimers.set(photoId, setTimeout(() => {

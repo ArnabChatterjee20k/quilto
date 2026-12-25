@@ -51,10 +51,14 @@ export interface PictureSize {
   readonly height: number;
 }
 
+/** The longest side of a picture for messages. As a JPEG it has a few MB at most, which every messenger and mail takes. */
+const LONGEST_FOR_MESSAGES = 2560;
+
 /** What each choice in the export dialog gives, in pixels of the file per canvas pixel. */
 export const pictureScales = {
-  /** Half, but at least the 1080 pixels that social apps show, and never more than full quality. */
-  "quick-share": ({ width, height }: CanvasSize) => Math.min(1, Math.max(0.5, 1080 / Math.min(width, height))),
+  "quick-share": scaleForMessages,
+  /** Half. Nothing less than full quality where the one for messages has as many pixels. */
+  "smaller-print": (canvas: CanvasSize) => (scaleForMessages(canvas) < 0.5 ? 0.5 : 1),
   "full-quality": () => 1,
   /** Double, or as much as a file can have. The largest sheets have about that at full quality, so for them it is the same. */
   "large-print"({ width, height }: CanvasSize) {
@@ -63,11 +67,21 @@ export const pictureScales = {
   },
 } satisfies Record<string, (canvas: CanvasSize) => number>;
 
+/** Half, but at least the 1080 pixels that social apps show, and never more than full quality. */
+function scaleForMessages({ width, height }: CanvasSize): number {
+  return Math.min(1, Math.max(0.5, 1080 / Math.min(width, height)), LONGEST_FOR_MESSAGES / Math.max(width, height));
+}
+
+/** How many times as wide as the chosen size the paper for a choice is. The picture for messages is the whole poster with fewer pixels. */
+export function paperScaleOf(choice: keyof typeof pictureScales, scale: number): number {
+  return choice === "quick-share" ? 1 : scale;
+}
+
 export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
 
-/** A picture for a `sheet`, in cm, keeps its size on paper when it has fewer pixels. With more of them, and for other sizes, it prints larger. */
-export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined): number {
-  return sheet ? Math.round((canvas.width * Math.min(1, scale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
+/** For a `sheet`, in cm, on paper that is `paperScale` times as wide. Unless told, more pixels are for larger paper, and fewer for the same. */
+export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined, paperScale = Math.max(1, scale)): number {
+  return sheet ? Math.round((canvas.width * (scale / paperScale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
 }

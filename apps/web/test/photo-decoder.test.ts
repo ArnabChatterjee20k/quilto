@@ -163,3 +163,20 @@ test("a photo whose small copy never comes goes on without it after a while", ()
     vi.useRealTimers();
   }
 });
+
+test("a photo whose small copy from an earlier import came before its thumbnail keeps it", () => {
+  vi.useFakeTimers();
+  try {
+    const small: boolean[] = [];
+    const decoder = createPhotoDecoder(({ small: copy }) => small.push(copy !== undefined));
+    const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
+    decoder.makeThumbnails([thumbnail("a")], () => {});
+    const [worker] = decoding;
+    worker!.sendSmallCopy(sample);
+    worker!.answer(sample);
+    vi.advanceTimersByTime(60_000);
+    expect(small).toEqual([true]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -64,7 +64,7 @@ describe("isSameChoice", () => {
 describe("tabOf and nameOf", () => {
   it.each<[Background, string, string]>([
     [solid("#ffffff"), "color", "White"],
-    [solid("#123456", 0.5), "color", "#123456"],
+    [solid("#123456", 0.5), "color", "Dark blue"],
     [gradients[0]!.background, "gradient", gradients[0]!.name],
     [fromPhotos[0]!.background, "photo-colors", "From your photos"],
     [fromPhotos[1]!.background, "photo-colors", "From your photos"],

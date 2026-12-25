@@ -26,13 +26,11 @@ export type DecodedPhoto =
   | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
   | { readonly photoId: string; readonly bitmap: null };
 
-/** Comes a little after the thumbnail, so that doesn't wait for it. */
-export interface SmallCopy {
+/** One that is made now comes a little after the thumbnail, so that doesn't wait for it. */
+export interface SmallCopy extends Omit<KeptCopy, "small"> {
   readonly photoId: string;
-  /** The thumbnail as a JPEG or PNG file. Undefined when it couldn't be made. Then the original has to do. */
+  /** Undefined when it couldn't be made. Then the original has to do. */
   readonly small: Uint8Array<ArrayBuffer> | undefined;
-  readonly width: number;
-  readonly height: number;
   readonly sample: Thumbnail;
   /** A larger copy, to find faces in. Compressed, because the copies of many photos can wait for their turn. Undefined when only the original has more pixels. */
   readonly facePicture: Blob | undefined;
@@ -51,10 +49,11 @@ const shrinksWhileDecoding = !hasWebGL();
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
   const bitmap = data.kept && (await openCopy(data.kept));
   if (data.kept && bitmap) {
-    const { photoId, kept: { small, width, height } } = data;
+    const { photoId, kept: { width, height } } = data;
     const sample = sampleOf(bitmap);
-    postMessage({ photoId, bitmap, width, height, sample } satisfies DecodedPhoto, { transfer: [bitmap] });
-    return postMessage({ photoId, small, width, height, sample, facePicture: undefined, wasKept: true } satisfies SmallCopy);
+    // First, so that the photo is at its faces from the first frame.
+    postMessage({ ...data.kept, photoId, sample, facePicture: undefined, wasKept: true } satisfies SmallCopy);
+    return postMessage({ photoId, bitmap, width, height, sample } satisfies DecodedPhoto, { transfer: [bitmap] });
   }
   await makeAnew(data);
 });

@@ -493,16 +493,17 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);
     const stored = fileOf.get(id);
-    const original = stored instanceof Blob && isWhole(stored.size, picture?.fileSize) ? stored : undefined;
+    const seen = picture ?? unreadable.get(id);
+    const original = stored instanceof Blob && isWhole(stored.size, seen?.fileSize) ? stored : undefined;
     if (!original) storedOriginals.delete(id); // Its file can be added again.
     const name = picture?.name ?? (nameOf.get(id) || "photo");
     // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
-    const lastModified = original instanceof File ? original.lastModified : ((picture ?? unreadable.get(id))?.fileDate ?? 0);
+    const lastModified = original instanceof File ? original.lastModified : (seen?.fileDate ?? 0);
     const file = original ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
-    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { ...unreadable.get(id), isUnreadable: true }) };
+    return { ...rest, id, small: small !== undefined, name, ...unreadable.get(id), ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
