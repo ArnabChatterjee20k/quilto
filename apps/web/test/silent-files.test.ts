@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createFileChecks } from "../src/silent-files.ts";
+import { createFileChecks, unlessSilent } from "../src/silent-files.ts";
 import type { FileChecks } from "../src/silent-files.ts";
 
 type Answer = "at once" | "never" | "gone";
@@ -101,4 +101,35 @@ test("in a hurry each gets only a few seconds", async () => {
   const { knownAt } = follow([one], true);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(knownAt.get(one)).toBe(3);
+});
+
+/** Three pieces, of which only the first ones come, each after some seconds. */
+function largeFile(pieces: number, seconds: number): Blob {
+  const large = { size: 2_500_000, slice: (start: number) => ({ arrayBuffer: () => new Promise((resolve) => start / 1_000_000 < pieces && setTimeout(resolve, seconds * 1000)) }) };
+  return large as unknown as Blob;
+}
+
+/** What came of the reading, and after how many seconds. */
+async function read(file: Blob, seconds: number, hurries = false): Promise<unknown> {
+  const start = Date.now();
+  let outcome: unknown;
+  void unlessSilent(file, new Promise((resolve) => setTimeout(resolve, seconds * 1000, "read")), hurries).then((what) => (outcome = [what, (Date.now() - start) / 1000]));
+  await vi.advanceTimersByTimeAsync(200_000);
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(seconds > 200 ? 1 : 0);
+  return outcome;
+}
+
+test("a photo that takes long isn't taken for a silent one while its file goes on answering", async () => {
+  expect(await read(largeFile(0, 0), 2)).toEqual(["read", 2]);
+  expect(await read(largeFile(3, 2), 25, true)).toEqual(["read", 25]);
+  expect(await read(largeFile(3, 20), 80)).toEqual(["read", 80]);
+});
+
+test("a file that answers no more is silent, soon when there is another one", async () => {
+  expect(await read(largeFile(1, 1), 1000, true)).toEqual(["silent", 7]);
+  expect(await read(largeFile(1, 1), 1000)).toEqual(["silent", 34]);
+});
+
+test("a file that can be read, but of which nothing comes, is given up too", async () => {
+  expect(await read(largeFile(3, 1), 1000, true)).toEqual(["silent", 36]);
 });

@@ -98,7 +98,31 @@ export async function readableOnes(files: readonly File[], hurries = false): Pro
   }
 }
 
-/** The same, but false when it takes long. */
+const PIECE_BYTES = 1_000_000;
+
+/**
+ * What comes of `reading` the file, or "silent" when the file answers no more. A large photo can take long on a slow phone. So after a
+ * while the file is read here too, piece by piece, and only one that gives no next piece is silent, or one of which
+ * nothing comes long after all was read. With `hurries`, a piece gets less time.
+ */
+export async function unlessSilent<Value>(file: Blob, reading: Promise<Value>, hurries: boolean): Promise<Value | "silent"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let isDone = false;
+  const done = reading.then(() => (isDone = true), () => (isDone = true));
+  const within = (answer: Promise<unknown>, time: number) => {
+    clearTimeout(timer);
+    return Promise.race([answer.then(() => true, () => true), new Promise<boolean>((resolve) => (timer = setTimeout(resolve, time, false)))]);
+  };
+  const untilSilent = async () => {
+    if (await within(done, SHORT_MS)) return reading;
+    for (let start = 0; start < file.size && !isDone; start += PIECE_BYTES)
+      if (!(await within(Promise.race([done, file.slice(start, start + PIECE_BYTES).arrayBuffer()]), hurries ? SHORT_MS : LONGEST_MS))) return "silent";
+    return (await within(done, LONGEST_MS)) ? reading : "silent";
+  };
+  return untilSilent().finally(() => clearTimeout(timer));
+}
+
+/** The same as `canRead`, but false when it takes long. */
 export function canReadSoon(file: Blob): Promise<boolean> {
   return Promise.race([canRead(file), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHORT_MS))]);
 }
