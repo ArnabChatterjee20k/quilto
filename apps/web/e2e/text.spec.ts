@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
@@ -557,6 +557,26 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-words")).toBeFocused();
   });
 
+  test("a tap right after a flick counts", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const start = await ring(page);
+    const [done, undo] = [await middleOf(page.locator("[data-text=done]")), await middleOf(page.locator("#undo"))];
+    await flickAndTap(page, start, { x: start.x, y: start.y - 60 }, done);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await expect(page.locator("#text-ring")).toBeHidden();
+
+    await page.touchscreen.tap(start.x, start.y - 60);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    const slider = page.locator("#text-size ui-slider-control");
+    await slider.scrollIntoViewIfNeeded();
+    const middle = await middleOf(slider);
+    await flickAndTap(page, middle, { x: middle.x + 60, y: middle.y }, undo);
+    await expect(page.locator("#redo")).toHaveAttribute("title", "Redo: Text size");
+  });
+
   test("a text picked up by mistake goes back when a late move says that the finger didn't rest", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
     await page.locator("#add-text").tap();
@@ -1063,6 +1083,74 @@ test("in Freeform, no photo moves when the usual font of a title that was typed 
   await expect(redo).toBeDisabled();
 });
 
+/** In its own font it takes two lines at size 5, in the device's font one. */
+const WIDER_IN_ITS_FONT = "WWW MMM ".repeat(3).trim();
+
+for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes late in the second visit", "comes"], ["came late in the first visit, too", "is late"], ["never came in the first visit", "fails"]] as const)
+  test(`no photo of a kept collage in ${layout} moves when the font of its title ${when}`, async ({ page }) => {
+    test.slow();
+    let letIn = first === "is late" ? await holdFont(page, /montserrat.*woff2/) : () => {};
+    if (first === "fails") await page.route(/montserrat.*woff2/, (route) => route.abort());
+    await startTitle(page);
+    await page.keyboard.type(WIDER_IN_ITS_FONT);
+    await page.keyboard.press("Escape");
+    await page.locator("#text-size").getByRole("slider").focus();
+    await page.keyboard.press("Home"); // 2
+    for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    await page.locator("summary", { hasText: "Layout" }).click();
+    await page.getByRole("radio", { name: layout }).click();
+    if (first === "is late") {
+      await page.waitForTimeout(1200); // It is kept in the device's font first.
+      letIn();
+    }
+    if (first !== "fails") await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    const before = await photoFrame(page);
+
+    await page.unrouteAll();
+    letIn = await holdFont(page, /montserrat.*woff2/);
+    await page.reload();
+    await expect(page.locator("#text-summary")).toHaveText(WIDER_IN_ITS_FONT);
+    await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    expect(await photoFrame(page)).toEqual(before);
+    expect(await hasFont(page, "montserrat")).toBe(false);
+    letIn();
+    await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
+    await nextFrame(page);
+    expect(await photoFrame(page)).toEqual(before);
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  });
+
+test("the places that photos get when a title's font arrives after a change are kept", async ({ page }) => {
+  test.slow();
+  const reload = async () => {
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await page.unrouteAll();
+    const letIn = await holdFont(page, /montserrat.*woff2/);
+    await page.reload();
+    await expect(page.locator("#text-summary")).toHaveText(WIDER_IN_ITS_FONT);
+    return letIn;
+  };
+  await startTitle(page);
+  await page.keyboard.type(WIDER_IN_ITS_FONT);
+  await page.keyboard.press("Escape");
+  await page.locator("#text-size").getByRole("slider").focus();
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+  const letIn = await reload();
+  await page.locator("#margin").getByRole("slider").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(1200); // It is kept in the device's font first.
+  const early = await photoFrame(page);
+  letIn();
+  await expect.poll(() => photoFrame(page)).not.toEqual(early);
+  const before = await photoFrame(page);
+  await reload();
+  expect(await photoFrame(page)).toEqual(before);
+});
+
 test("Undo and Redo give up a font that is still on its way, and what can be redone stays", async ({ page }) => {
   test.slow();
   const letIn = await holdFont(page, /caveat.*woff2/);
@@ -1205,6 +1293,18 @@ async function startTitle(page: Page): Promise<void> {
   await nextFrame(page);
 }
 
+/** Picks a photo, whose frame is part of the page. Pictures of the page would wait for fonts. */
+async function photoFrame(page: Page): Promise<string[]> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape"); // Lets go of a picked text.
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#picked-ring")).toBeVisible();
+  await nextFrame(page);
+  const frame = await page.locator("#picked-ring").evaluate(({ style }: HTMLElement) => [style.transform, style.width, style.height]);
+  await page.keyboard.press("Escape");
+  return frame;
+}
+
 /** Where the colorful photos begin and end in the window, seen near the left edge of a white collage. No short title is there. */
 async function photosOf(page: Page): Promise<{ top: number; bottom: number }> {
   const { x, y, width, height } = await edge(page);
@@ -1291,6 +1391,27 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
   // All at once, because a finger that seems to rest before it moves picks up what is under it.
   const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
   await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
+}
+
+async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
+  const { x, y, width, height } = (await locator.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+/** With the times of a real finger, however busy the machine is. */
+async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, tapAt: { x: number; y: number }): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  let time = Date.now();
+  const send = async (type: "touchStart" | "touchMove" | "touchEnd", after: number, at?: { x: number; y: number }) => {
+    time += after;
+    await new Promise((resolve) => setTimeout(resolve, time - Date.now()));
+    await client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [], timestamp: time / 1000 });
+  };
+  await send("touchStart", 0, from);
+  for (let i = 1; i <= 8; i++) await send("touchMove", 12, { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+  await send("touchEnd", 4);
+  await send("touchStart", 100, tapAt);
+  await send("touchEnd", 60);
 }
 
 /** Browsers for tests have no keyboard on the screen, so this only says that one covers the bottom. */
