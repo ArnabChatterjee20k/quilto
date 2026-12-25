@@ -166,6 +166,25 @@ describe("changing the canvas size", () => {
     ]) expectSamePoint(drawnPoint(changed, portrait, 4, 0, 0), inPortrait);
   });
 
+  it("keeps its place in the band while a move or another size only goes along the edge or further out", () => {
+    const { x, y } = inBand.tiles[4]!;
+    const nudged = moveTile(pickUp(inBand, "p4"), inBand, 1, 0, 0).arrangement.tiles[4]!;
+    expect(nudged.x).toBeCloseTo(x + 1, 9);
+    expect(nudged.y).toBe(y);
+    for (const snapDistance of [0, 8]) {
+      expect(moveTile(pickUp(inBand, "p4"), inBand, 0, 50, snapDistance).arrangement, "nothing moves, so nothing to undo").toEqual(inBand);
+      expect(moveTile(pickUp(inBand, "p4"), inBand, 60, 50, snapDistance).arrangement.tiles[4]!.y).toBe(y);
+      expect(resizeTile(pickUp(inBand, "p4"), inBand, "s", 0, 50, snapDistance).arrangement).toEqual(inBand);
+    }
+    const wider = resizeTile(pickUp(inBand, "p4"), inBand, "e", 40, 0, 0).arrangement.tiles[4]!;
+    expect(wider.width).toBeGreaterThan(inBand.tiles[4]!.width);
+    expect(wider.y).toBe(y);
+    const quarter = setTileShape(inBand, canvas, "p4", { angle: 90 });
+    expect(resizeTile(pickUp(quarter, "p4"), quarter, "n", 40, 0, 0).arrangement.tiles[4]!.y, "turned by a quarter").toBe(y);
+    // Away from the edge it is where it is shown, on both axes that moved.
+    expect(moveTile(pickUp(inBand, "p4"), inBand, 0, -1, 0).arrangement.tiles[4]!.y).toBeCloseTo(499, 9);
+  });
+
   it("drags, snaps to and stacks such a tile from where it is shown", () => {
     const shown = drawnPoint(inBand, canvas, 4, 0, 0);
     const moved = moveTile(pickUp(inBand, "p4"), inBand, 30, -40, 0).arrangement;
