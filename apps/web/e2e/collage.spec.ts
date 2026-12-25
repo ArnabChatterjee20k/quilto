@@ -3265,6 +3265,32 @@ test("the large photos spread over the collage and get larger and smaller, also 
   await expect(shownSize).toHaveText(smallest);
 });
 
+test("the large photo is back in the place and size it had last, also when the steps are faster than the drawing", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
+  await importFinished(page, "7 photos");
+  await showSettings(page);
+  const layout = (name: string) => page.locator("#layout").getByRole("radio", { name });
+  await layout("Large photos").click();
+  await page.getByRole("slider", { name: "Size of the large photos" }).press("End");
+  await page.getByRole("radio", { name: "In the middle" }).click();
+  await nextFrame(page);
+  const chosen = async () => ({ place: await page.locator("#large-at").getByRole("radio", { checked: true }).textContent(), size: await page.locator("#large-size ui-slider-value").textContent() });
+  const middle = await chosen();
+  await page.getByRole("radio", { name: "In the corner" }).click();
+  await page.getByRole("slider", { name: "Size of the large photos" }).press("Home");
+  await nextFrame(page);
+  expect(await chosen()).not.toEqual(middle);
+
+  // All in one go, so nothing is drawn in between: back to the middle, to another layout, and to the large photo again.
+  await page.evaluate(() => {
+    const press = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+    for (const step of ["#undo", "#undo", '#layout [value="grid"]', '#layout [value="feature"]']) press(step);
+  });
+  await nextFrame(page);
+  await expect(layout("Large photos")).toBeChecked();
+  expect(await chosen()).toEqual(middle);
+});
+
 test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array.from({ length: 9 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
   await importFinished(page, "9 photos");
@@ -3884,11 +3910,13 @@ test("the second half of a double click never says that a preset changes nothing
   expect(await saidNothingNew()).toBe(2);
 });
 
-for (const { layout, count, isFreeform, from } of [
+for (const { layout, count, isFreeform, from, keepsBackground = true } of [
   { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
   { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" }, { layout: "Rows", count: 1, isFreeform: true, from: "Daydream" },
+  // The photo hides the background.
+  { layout: "Rows", count: 1, isFreeform: true, from: "Edge to edge", keepsBackground: false },
 ])
-  test(`with both Keep boxes on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
+  test(`with ${keepsBackground ? "both Keep boxes" : "only Keep layout"} on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
     test.slow();
     await page.addInitScript(() => {
       let state = 5;
@@ -3901,7 +3929,7 @@ for (const { layout, count, isFreeform, from } of [
     await page.getByRole("radio", { name: layout }).click();
     if (isFreeform) await page.getByRole("radio", { name: "Freeform" }).click();
     else await page.getByRole("checkbox", { name: "Keep layout" }).click();
-    await page.getByRole("checkbox", { name: "Keep background" }).click();
+    if (keepsBackground) await page.getByRole("checkbox", { name: "Keep background" }).click();
 
     await page.evaluate(() => {
       const canvas = document.createElement("canvas");
@@ -3928,7 +3956,7 @@ for (const { layout, count, isFreeform, from } of [
     };
     await changedPart();
     const parts: number[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (keepsBackground ? 8 : 14); i++) {
       await page.getByRole("button", { name: "Shuffle" }).click();
       parts.push(await changedPart());
     }
@@ -4227,6 +4255,36 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.press("Shift+Enter");
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
+});
+
+test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  const turn = async (name: string) => {
+    await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
+    await expect(page.locator("#size-summary")).toHaveText(name);
+    await nextFrame(page);
+  };
+  await drag(page, first, { x: first.x + 20, y: first.y + 20 }); // From here on, there is empty room below in an upright one.
+  await turn("Photo 2:3");
+  const ring = page.locator("#picked-ring");
+  const middle = async () => {
+    const { x, y, width, height } = (await ring.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  const upright = await wholeCanvas(page);
+  await drag(page, await middle(), { x: upright.x + upright.width / 2, y: upright.y + upright.height - 15 });
+  const low = await middle();
+
+  await turn("Photo 3:2");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowDown"); // It is at the edge already.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
+  await turn("Photo 2:3");
+  const after = await middle();
+  expect(after.y).toBeCloseTo(low.y, 0);
+  expect(after.x).toBeGreaterThan(low.x);
 });
 
 test("a photo covers another, goes behind it and trades places with it", async ({ page }) => {
@@ -4683,7 +4741,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await expect(angle).toHaveValue("-90°");
   await expect(page.getByRole("slider", { name: "Angle" })).toHaveAttribute("aria-valuetext", "-90°");
   await expect(page.getByRole("slider", { name: "Photo height" })).toHaveAttribute("aria-valuetext", "2%");
-  for (const [typed, shown] of [["450", "90°"], ["-1090", "-10°"]] as const) {
+  for (const [typed, shown] of [["450", "90°"], ["326.7", "-33.3°"], ["33.3", "33.3°"], ["-1090", "-10°"]] as const) {
     await angle.fill(typed);
     await page.keyboard.press("Enter");
     await expect(angle).toHaveValue(shown);
@@ -4698,7 +4756,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await angle.fill("-12,5"); // The comma is all that many phones offer.
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-12.5°");
-  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
+  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
     await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
     await page.keyboard.press("Control+z");
   }

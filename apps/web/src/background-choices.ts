@@ -1,5 +1,6 @@
 import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
 import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PhotoColor, Thumbnail } from "@quilto/engine";
+import { colorName } from "./color-name.ts";
 
 /** The kinds of background to choose from, as the panel groups them. */
 export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
@@ -43,7 +44,7 @@ export function photoColorChoices(colors: readonly PhotoColor[]): BackgroundChoi
   return [
     { name: "Gradient from your photos", background: photoGradient(colors) },
     { name: "Color mix from your photos", background: photoMesh(colors) },
-    ...colors.map(({ color }) => ({ name: `${hexOf(color)} from your photos`, background: solid(hexOf(color)) })),
+    ...colors.map(({ color }, i) => ({ name: `Color ${i + 1} from your photos`, background: solid(hexOf(color)) })),
   ];
 }
 
@@ -100,7 +101,7 @@ export function unadjusted(background: Background): Background {
 /** The value next to the closed section's title. */
 export function nameOf(background: Background, nameOfColor: (hex: string) => string | undefined): string {
   switch (background.kind) {
-    case "solid": return nameOfColor(hexOf(background.color)) ?? hexOf(background.color);
+    case "solid": return nameOfColor(hexOf(background.color)) ?? colorName(background.color);
     case "transparent": return "Transparent";
     case "image": return "Your image";
     case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";

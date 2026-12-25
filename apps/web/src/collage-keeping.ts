@@ -492,7 +492,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("copied" in data) onCopied(data.copied);
         else if ("takenIn" in data) {
           if (data.takenIn.isSecondEmpty) localStorage.removeItem(HAS_SECOND);
-          if (data.takenIn.count + data.takenIn.leftOutCount > 0) onStorage(data.takenIn);
+          if (data.takenIn.count + data.takenIn.leftOutCount + data.takenIn.failedCount > 0) onStorage(data.takenIn);
         }
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();

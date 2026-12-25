@@ -194,10 +194,18 @@ class World {
     this.seen.takenOut += [...this.browser.stores.pictures.values()].some(({ key }) => key[0] === "from a note") ? 1 : 0;
   }
 
-  /** An image, when somebody swapped all photos and left before one of the new ones was stored (#942). */
+  #choicesOf(collageId: string): CollageChoices {
+    const data = (this.browser.stores.collages.get(JSON.stringify(collageId))?.value as { data: Uint8Array | ModelFile } | undefined)?.data;
+    if (!data) return startingChoices;
+    return (JSON.parse(new TextDecoder().decode(data instanceof Uint8Array ? data : data.bytes)) as { choices: CollageChoices }).choices;
+  }
+
+  /** An image, when somebody swapped all photos and left before one of the new ones was stored (#942). Then nothing of its collage can be shown. */
   #wentWithItsCollage(original: string): boolean {
     const [collageId, id] = this.#before.get(original)?.split(",") ?? [];
-    if (!id?.startsWith("image-") || [...this.#before].some(([other, key]) => key.startsWith(`${collageId},photo-`) && !this.#wentAway.has(other))) return false;
+    const stored = new Set(this.#before.values());
+    if (!id?.startsWith("image-") || this.#choicesOf(collageId!).photoIds.some((photoId) => stored.has(`${collageId},${photoId}`))) return false;
+    if ([...this.#before].some(([other, key]) => key.startsWith(`${collageId},photo-`) && !this.#wentAway.has(other))) return false;
     this.#wentAway.add(original);
     return true;
   }
@@ -222,8 +230,7 @@ class World {
     for (const [original, key] of this.#originals()) {
       if (this.#wentAway.has(original)) continue;
       const [collageId, id] = key.split(",");
-      const data = (this.browser.stores.collages.get(JSON.stringify(collageId))?.value as { data: Uint8Array | ModelFile } | undefined)?.data;
-      const { choices } = JSON.parse(new TextDecoder().decode(data instanceof Uint8Array ? data : data?.bytes ?? new TextEncoder().encode(`{"choices":{"photoIds":[]}}`))) as { choices: CollageChoices };
+      const choices = this.#choicesOf(collageId!);
       const isThere = choices.photoIds.includes(id!) || (choices.background.kind === "image" && choices.background.imageId === id);
       if (!isThere || taken.has(collageId)) throw new Error(`${original} is stored, but no collage shows it`);
     }

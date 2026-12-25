@@ -77,10 +77,11 @@ export type KeepingNews =
   /** Of these collages, nothing is left to store. */
   | { readonly leftAreDone: readonly string[] }
   /**
-   * From the second storage, this many collages are among the others now. There was no room for `leftOutCount`, so they stay there.
+   * From the second storage, this many collages are among the others now. There was no room for `leftOutCount`, and `failedCount` couldn't be
+   * copied, so they stay there.
    * `isSecondEmpty` when nothing is there any more.
    */
-  | { readonly takenIn: { readonly count: number; readonly leftOutCount: number; readonly isSecondEmpty: boolean } }
+  | { readonly takenIn: { readonly count: number; readonly leftOutCount: number; readonly failedCount: number; readonly isSecondEmpty: boolean } }
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
   | { readonly needsRoom: true }
@@ -200,6 +201,13 @@ const UNNEEDED = "unneeded";
  * stays as it is, but nobody sees it.
  */
 const FROM_NOTE = "from a note";
+/**
+ * Among the pictures, `[TAKEN_IN, id]` says what that collage of the second storage was like when it was copied. When it still is, it only
+ * wasn't removed there. Otherwise the person went on with it, and it is copied again.
+ */
+const TAKEN_IN = "taken in";
+/** Among the pictures, these are in the place of a collage's id. */
+const MARKS: ReadonlySet<string> = new Set([DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE, TAKEN_IN]);
 const LISTED_PHOTOS = 4;
 const FIRST_STORAGE = "quilto";
 /**
@@ -399,45 +407,64 @@ async function takeInSecond(): Promise<void> {
   const collageIds = () => stored<string[]>("collages", (collages) => collages.getAllKeys(), second);
   const ownersIn = async (name: "pictures" | "originals") => (await stored<[string, string][]>(name, (files) => files.getAllKeys(), second)).map(([owner]) => owner);
   /** Also those of which only files are there, because a page went before it stored the collage. */
-  const allIds = async () => new Set([...(await collageIds()), ...(await ownersIn("pictures")), ...(await ownersIn("originals"))].filter((id) => ![DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].includes(id)));
+  const allIds = async () => new Set([...(await collageIds()), ...(await ownersIn("pictures")), ...(await ownersIn("originals"))].filter((id) => !MARKS.has(id)));
   const deletedIds = new Set((await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(DELETED)), second)).map(([, id]) => id));
-  let count = 0;
-  let leftOutCount = 0;
+  const counts = { count: 0, leftOutCount: 0, failedCount: 0 };
   // One that is open in another tab stays until a later start.
   for (const id of await allIds()) await whileFree(id, async () => {
     const packed = await stored<PackedCollage | undefined>("collages", (collages) => collages.get(id), second);
-    // One that is here already was only not removed there.
-    if (packed && !deletedIds.has(id) && !(await lookAt(id))) {
-      if (!(await takeIn(second, id, packed))) return void leftOutCount++;
-      count++;
+    if (packed && !deletedIds.has(id)) {
+      const result = await takeIn(second, id, packed).catch((error): "failedCount" => {
+        noteProblem(error);
+        return "failedCount";
+      });
+      if (result) counts[result]++;
+      if (result === "leftOutCount" || result === "failedCount") return;
     }
     await removeCollage(id, second);
+    await write(["pictures"], (stores) => stores("pictures").delete([TAKEN_IN, id]));
   }).catch(noteProblem);
-  tell({ takenIn: { count, leftOutCount, isSecondEmpty: (await allIds()).size === 0 } });
+  if (isClosing) return;
+  tell({ takenIn: { ...counts, isSecondEmpty: (await allIds()).size === 0 } });
   second.close();
-  if (count > 0) await tellOthers();
+  if (counts.count > 0) await tellOthers();
 }
 
-/** The collage comes last. Before that, the next start deletes what is there. Returns whether there was room. */
-async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): Promise<boolean> {
+/** The collage comes last. Before that, the next start deletes what is there. Returns what to count it as. Undefined when it was here already. */
+async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): Promise<"count" | "leftOutCount" | undefined> {
   const filesIn = async (name: "pictures" | "originals") => {
     const keys = await stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)), second);
     const files = await stored<Blob[]>(name, (all) => all.getAll(ofCollage(id)), second);
     return keys.map((key, i) => [key, files[i]!] as const);
   };
   const [pictures, originals] = [await filesIn("pictures"), await filesIn("originals")];
-  if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return false;
+  // An original can come without a change of the collage.
+  const likeness = `${packed.changedAt} ${pictures.length} ${originals.length}`;
+  if ((await stored<unknown>("pictures", (all) => all.get([TAKEN_IN, id]))) === likeness) return undefined;
+  if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return "leftOutCount";
   const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as const));
   const copy = (name: "pictures" | "originals", files: typeof pictures) => {
     if (isClosing) throw new Error("Quilto is closing");
-    return keep(name, files);
+    return keep(name, files.map(([[, fileId], file]) => [[newId, fileId], file]));
   };
-  for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
-  for (const original of originals) await copy("originals", [original]);
-  await keep("collages", [[id, packed]], (stores) => {
-    for (const [mark, value] of marks) if (value !== undefined) stores("pictures").put(value, [mark, id]);
-  });
-  return true;
+  // The one that is here may have been changed as well, so it stays beside this one.
+  const newId = (await lookAt(id)) ? crypto.randomUUID() : id;
+  const copyAll = async () => {
+    try {
+      for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
+      for (const original of originals) await copy("originals", [original]);
+      await keep("collages", [[newId, packed]], (stores) => {
+        for (const [mark, value] of marks) if (value !== undefined) stores("pictures").put(value, [mark, newId]);
+        stores("pictures").put(likeness, [TAKEN_IN, id]);
+      });
+    } catch (error) {
+      await removeCollage(newId).catch(noteProblem);
+      throw error;
+    }
+  };
+  // Another tab that starts now would delete files without a collage, if nobody had the new one.
+  await (newId === id ? copyAll() : navigator.locks.request(lockName(newId), copyAll));
+  return "count";
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
@@ -671,7 +698,7 @@ async function removeOrphans(): Promise<void> {
   // The lock only for these, or a collage would seem open to a tab that looks for one now.
   const withOwner = (await stillThere()).add(collageId);
   for (const id of new Set(keys.map(([owner]) => owner)))
-    if (!withOwner.has(id) && ![DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].includes(id) && !noted.has(id)) await whileFree(id, async () => {
+    if (!withOwner.has(id) && !MARKS.has(id) && !noted.has(id)) await whileFree(id, async () => {
       if (!(await stillThere()).has(id)) await removeCollage(id);
     });
 }
