@@ -263,7 +263,7 @@ test("graphics that stop while a collage is left or another one opens bring back
   await page.goto("/");
   await addOne("teal");
   await page.locator("#new-collage").click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(1);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(1);
   await addOne("maroon");
   await restartGraphics();
   await expect.poll(() => colorInMiddle(page)).toEqual(maroon);

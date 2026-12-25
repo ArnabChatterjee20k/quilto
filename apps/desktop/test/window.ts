@@ -64,7 +64,9 @@ const expect = (isRight: boolean, problem: string) => void (isRight || problems.
 
 try {
   await driverAnswers();
+  const saysThatItStarts = once(spawn("python3", [join(import.meta.dirname, "see-start.py"), "60"], { stdio: "inherit" }), "exit");
   await open();
+  expect((await saysThatItStarts)[0] === 0, "the window doesn't say that Quilto is starting");
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];

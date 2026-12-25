@@ -9,13 +9,15 @@ import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
-/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for at most about so long, 100 ms if not given. */
+/** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
+const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
+const USUAL_MS = 100;
+
+/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for about so long, `USUAL_MS` if not given, but gives few photos a fair chance. */
 export type ShowEverybody = (choices: CollageChoices, mostMs?: number) => CollageChoices;
 
 /** Layouts that can be better, with the ones first that cut off least. */
 const otherLayouts: readonly Layout[] = [{ kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 }, { kind: "grid", columns: "auto" }];
-/** Looking for swaps stops after about this time. */
-const MOST_SWAPS_MS = 100;
 /** Looking for a better layout stops after about so much work. */
 const MOST_LAYOUTS_MS = 300;
 /** Between two parts of about this length, the page is free for something else. */
@@ -65,7 +67,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       if (layout.kind === choices.layout.kind) continue;
       yield;
       if (workedMs() > MOST_LAYOUTS_MS) return undefined;
-      const end = workedMs() + MOST_SWAPS_MS;
+      const end = workedMs() + USUAL_MS;
       const next = yield* searchSwaps({ ...choices, layout }, () => workedMs() < end);
       const { photoIds, placesTaken, largePhotoIds } = next;
       if (photosCuttingFaces(placedIn(next, undefined)).length === 0) return { layout, photoIds, placesTaken, largePhotoIds };
@@ -74,9 +76,10 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return {
-    showEverybody(choices, mostMs = MOST_SWAPS_MS) {
-      const end = performance.now() + mostMs;
-      return inOneGo(searchSwaps(choices, () => performance.now() < end));
+    showEverybody(choices, mostMs = USUAL_MS) {
+      const start = performance.now();
+      let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
+      return inOneGo(searchSwaps(choices, () => performance.now() - start < (triesLeft-- > 0 ? Math.max(mostMs, USUAL_MS) : mostMs)));
     },
     async layoutForEverybody(choices, isWanted) {
       if (choices.isFreeform) return undefined;

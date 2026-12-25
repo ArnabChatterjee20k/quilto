@@ -294,9 +294,9 @@ export function createPresetStrip(
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
-      const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
+      const texts = textsOf(choices);
       const { stickers } = choices;
-      const drawnFor = JSON.stringify([collage, title, stickers, devicePixelRatio, (title.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
+      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -319,7 +319,7 @@ export function createPresetStrip(
         behind?.close();
         const view = { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 };
         if (stickers.length > 0) drawStickers(preview.picture.getContext("2d")!, stickers, collage.canvas, view);
-        if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, view);
+        if (texts.length > 0) drawTexts(preview.picture.getContext("2d")!, texts, collage.canvas, view);
       });
       return;
     }

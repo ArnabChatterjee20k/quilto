@@ -50,11 +50,11 @@ test("a collage saved as a file opens again with everything, and once more witho
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#status")).toHaveText("This collage is open already");
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(2); // The other one was kept first.
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2); // The other one was kept first.
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(2);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2);
 });
 
 test("a collage file opens when it is dropped, and when the program was started with it", async ({ page }) => {
@@ -250,7 +250,7 @@ test("a file that is opened while another collage is copied opens, and the copy 
   await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 30_000 });
   await kept(page);
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(3);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(3);
 });
 
 test.describe("while the storage doesn't answer", () => {
@@ -445,6 +445,13 @@ test("a long file name stays inside the window that opens it, and Cancel in sigh
   await expect(page.locator("#open-file-title")).toHaveText(`Opening ${name}…`);
   expect(await page.locator("#open-file-title").evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
   await expect(page.locator("#stop-opening-file")).toBeInViewport({ ratio: 1 });
+
+  // A press beside it doesn't stop it, unlike Escape.
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(300);
+  await expect(page.locator("#open-file-title")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#open-file-title")).toBeHidden();
 });
 
 test("a file with many photos opens in a browser that keeps them on the disk", async ({ page, browser, baseURL, launchOptions }, testInfo) => {

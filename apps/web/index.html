@@ -989,6 +989,7 @@
               <button type="button" data-to="front">To front</button>
               <button type="button" data-to="back">To back</button>
             </div>
+            <p id="sticker-under-text" class="note" hidden>Texts are always in front of stickers.</p>
             <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
@@ -1019,7 +1020,7 @@
       <p id="credits">Faces are found with <a href="./licenses/yunet.txt" target="_blank" rel="noopener">YuNet</a>, on this device only.</p>
     </aside>
 
-    <div id="drop-hint" aria-hidden="true"><span>Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span></div>
+    <div id="drop-hint" aria-hidden="true"><span class="add">Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span><span class="collage">Drop to open this collage</span><span class="unknown">Drop to add photos or to open a collage<span>. A photo replaces the one you drop it on</span></span></div>
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
