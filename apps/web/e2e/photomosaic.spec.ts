@@ -149,6 +149,30 @@ test("a face that is found later leaves the small photos where they are, also af
   expect(await changedTiles(page, withFace, await collagePicture(page))).toBe(0);
 });
 
+for (const isLate of [false, true]) {
+  test(`a person low in an upright photo can be recognized without Shuffle${isLate ? ", also when the face is found late" : ""}`, async ({ page }) => {
+    test.slow();
+    const findFaces = isLate ? await holdFaceSearch(page) : undefined;
+    // Its middle shows the dark wall, and only the part around the face is light everywhere.
+    const upright: PhotoSpec = { name: "upright.jpg", width: 400, height: 600, color: "#f0e0c0", topColor: "#102040", face: [0.5, 0.8, 0.2] };
+    await add(page, [upright, ...specs(70, 1)], 71);
+    await layoutButton(page).click();
+    await formed(page, "upright.jpg").check();
+    await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+    if (findFaces) {
+      await expect.poll(async () => (await halves(page))[0]).toBeLessThan(120);
+      await findFaces();
+    }
+    await expect.poll(async () => (await halves(page))[0]).toBeGreaterThan(180); // With other tints alone it gets to 151.
+    await expect(page.locator("#export")).toBeEnabled();
+    const person = await collagePicture(page);
+    await page.locator("#formed-photos").getByRole("radio").nth(3).check();
+    await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+    await undo(page).click();
+    expect(await changedTiles(page, person, await collagePicture(page))).toBe(0);
+  });
+}
+
 test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
   test.slow();
   await open(page, 40);

@@ -29,6 +29,7 @@ export interface Photomosaics {
 export interface MosaicPhotos {
   fileOf(photoId: string): File;
   pictureOf(photoId: string): { readonly sample: Thumbnail } | undefined;
+  findFacesFirst(photoId: string): Promise<void> | undefined;
 }
 
 interface Mosaic extends PhotomosaicGrid {
@@ -36,6 +37,8 @@ interface Mosaic extends PhotomosaicGrid {
   readonly madeFor: string;
   /** The part of it that has to be the same for mending one instead of making another. */
   readonly forms: string;
+  /** The part of the formed photo that it shows: left, top, width and height. Missing in one from an earlier visit. */
+  readonly shown?: readonly number[];
   readonly locks: string;
   /** Sorted. */
   readonly photoIds: readonly string[];
@@ -49,6 +52,8 @@ interface Mosaic extends PhotomosaicGrid {
 const MOST_REMEMBERED = 20;
 /** If more of the photos are new or gone than this part, all are matched anew. */
 const MOST_MENDED = 0.25;
+/** For the faces in the formed photo, in milliseconds. */
+const LONGEST_WAIT = 2000;
 /** The area's shape counts in steps of so much, so that its margin can follow a slider. The picture is stretched by half of it at most. */
 const SHAPE_STEP = Math.log(1.03);
 
@@ -85,10 +90,9 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const crop = cropOf(formedId);
     const { width, height } = photos.find(({ id }) => id === formedId)!;
     const shown = coverCrop(width, height, grid.columns, grid.rows, crop, "rectangle").map(Math.round);
-    // A face that is found later moves the picture. Then only the tints follow: thousands of photos that jump by themselves would be odd, also after Undo.
     const forms = JSON.stringify([formedId, choices.crops[formedId], layout.seed, grid]);
     const lockedCells = lockedCellsIn(photoIds, choices, layout, grid);
-    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, madeFor: JSON.stringify([forms, shown, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
+    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, shown, madeFor: JSON.stringify([forms, shown, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
   }
   type Plan = ReturnType<typeof makePlan>;
 
@@ -123,7 +127,8 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   /** Where the photos of now were in the last one of the same picture, if most of them are in it. */
   function cellsBefore(plan: Plan, choices: CollageChoices): Int32Array | undefined {
     // Not only the last one: Undo leads to an earlier one, and a face can have been found since. And at first, a title without its font can need another grid than the kept one.
-    const former = made.findLast(({ colors, forms }) => colors && forms === plan.forms) ?? openedFor(plan, choices);
+    // A small move of the picture leaves the photos where they are, and only the tints follow. After a large one they would form the wrong part.
+    const former = made.findLast(({ colors, forms, shown }) => colors && forms === plan.forms && isAboutThere(shown!, plan)) ?? openedFor(plan, choices);
     if (!former) return undefined;
     const places = new Map(plan.photoIds.map((id, i) => [id, i]));
     const staying = former.photoIds.filter((id) => places.has(id)).length;
@@ -131,12 +136,37 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     return former.cells.map((photo) => places.get(former.photoIds[photo]!) ?? -1);
   }
 
+  /** The formed photo whose faces are awaited. */
+  let waitingFor: string | undefined;
+  const waitedInVain = new Set<string>();
+  /** Most faces are found long after the import. Those in the formed photo should be there before, because they decide which part of it shows. */
+  function isWaitingForFaces(formedId: string): boolean {
+    if (waitingFor === formedId) return true;
+    waitingFor = undefined;
+    const searched = waitedInVain.has(formedId) ? undefined : photosOf.findFacesFirst(formedId);
+    if (!searched) return false;
+    waitingFor = formedId;
+    const goOn = () => {
+      if (waitingFor !== formedId) return;
+      waitingFor = undefined;
+      start();
+    };
+    void searched.then(goOn);
+    setTimeout(() => {
+      waitedInVain.add(formedId);
+      goOn();
+    }, LONGEST_WAIT);
+    return true;
+  }
+
   function start(): void {
     if (underway || !next) return;
     const { photos, choices } = next;
+    const { formedId: waitsFor } = planFor(photos, choices);
+    if (!choices.crops[waitsFor] && isWaitingForFaces(waitsFor)) return;
     next = undefined;
     const plan = planFor(photos, choices);
-    const { photoIds, formedId, crop, grid, shaped, lockedCells, madeFor, forms, locks, layout } = plan;
+    const { photoIds, formedId, crop, grid, shaped, lockedCells, madeFor, forms, shown, locks, layout } = plan;
     worker ??= startWorker();
     const places = new Map(photoIds.map((id, i) => [id, i]));
     const alike = photoIds.map((id) => {
@@ -152,7 +182,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       })),
     };
     sentIds = new Set(photoIds.filter((id) => sentIds.has(id) || request.newSamples.has(id)));
-    underway = { madeFor, forms, locks, photoIds, ...grid, cells: new Int32Array() };
+    underway = { madeFor, forms, shown, locks, photoIds, ...grid, cells: new Int32Array() };
     worker.postMessage(request);
   }
 
@@ -224,6 +254,14 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       return madeCount;
     },
   };
+}
+
+/** At most about a cell away from what is to show now. */
+function isAboutThere([left, top, width, height]: readonly number[], { shown, grid }: { readonly shown: readonly number[]; readonly grid: PhotomosaicGrid }): boolean {
+  const [nowLeft, nowTop, nowWidth, nowHeight] = shown as [number, number, number, number];
+  const isNear = (one: number, other: number, cell: number) => Math.abs(one - other) <= cell;
+  return isNear(left!, nowLeft, nowWidth / grid.columns) && isNear(left! + width!, nowLeft + nowWidth, nowWidth / grid.columns)
+    && isNear(top!, nowTop, nowHeight / grid.rows) && isNear(top! + height!, nowTop + nowHeight, nowHeight / grid.rows);
 }
 
 /** From an earlier visit. */
