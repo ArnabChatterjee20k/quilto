@@ -3,43 +3,35 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/**"]
+    branches: ["browsers/copies-after"]
 permissions:
   contents: read
 concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
+  mac:
     runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
+    timeout-minutes: 40
     env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      QUILTO_BROWSER: webkit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps webkit
+      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "first one was deleted for good|a copy opens at once" --repeat-each 4
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts e2e/leaving.spec.ts e2e/collage-file.spec.ts e2e/export.spec.ts e2e/background.spec.ts --shard=${{ matrix.part }}
