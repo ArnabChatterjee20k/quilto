@@ -116,7 +116,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
   preset("birthday", "Birthday", "Occasions", oneLarge("center", -40), 16, 60, 26, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
-  preset("wedding", "Wedding", "Occasions", columns, 18, 92, 0, builtIn("linen"), ["Neutral"], { frame: border(2, "#b99a5f") }),
+  preset("wedding", "Wedding", "Occasions", columns, 16, 106, 0, builtIn("linen"), ["Neutral"], { frame: border(2, "#b99a5f") }),
   preset("travel", "Travel", "Occasions", rows, 22, 66, 0, builtIn("shore"), ["Soft", "Cool", "Neutral"], { frame: { kind: "paper", width: 8 }, shadow: shadow(0.35, 26, 8) }),
   preset("baby", "Baby", "Occasions", { kind: "circles" }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
   preset("holidays", "Holidays", "Occasions", mosaic(4), 16, 72, 8, pattern("dots", 46, 0.1, 27, "#dfe9d8", "#17483a"), ["Dark", "Cool"], { frame: border(4, "#e3cf9b"), shadow: shadow(0.45, 24, 6) }),
