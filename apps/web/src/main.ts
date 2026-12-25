@@ -568,6 +568,9 @@ const exporting = createExporting({
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
     return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
   },
+  get smallCopyCount() {
+    return editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id))).length;
+  },
   get graphicsStops() {
     return graphicsStops;
   },
