@@ -61,7 +61,7 @@ function alikeSideBySide({ photoIds, placements }: TilePlacements, alikeTo: (id:
 }
 
 // Like Shuffle, it tries several orders of few photos and takes the one that counts as best.
-test.each([[9, 3, 16, 0.2], [17, 3, 1, 0.03], [60, 5, 1, 0]])("%i photos of mixed shapes, in series of %i, are rarely side by side with one like them in any preset", (photoCount, length, tries, most) => {
+test.each([[9, 3, 8, 0.2], [17, 3, 1, 0.03], [60, 5, 1, 0]])("%i photos of mixed shapes, in series of %i, are rarely side by side with one like them in any preset", (photoCount, length, tries, most) => {
   const { ids, place, alikeTo } = photosInSeries(photoCount, length);
   const failed = collagePresets.flatMap(({ id, layout }) => Array.from({ length: 12 }, (_, shuffle) => {
     const tried = Array.from({ length: tries }, (_, i) => photosKeptApart(shuffledPhotos(ids, [], randomFrom(shuffle * tries + i + 1)), place(layout), alikeTo, new Set()));
