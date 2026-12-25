@@ -1,10 +1,10 @@
 import "@ui-sdk/web/segmented-control";
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoLooks } from "@quilto/engine";
-import type { PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoFilters } from "@quilto/engine";
+import type { FilterGroup, PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { sayAdjusted, showFromTop, showWithin, slider, summarize } from "./settings.ts";
+import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface PhotoColorsPanel {
@@ -14,12 +14,15 @@ export interface PhotoColorsPanel {
   putBack(): void;
 }
 
-const original = { id: "original", name: "Original", adjustments: noAdjustments };
-const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "Saturation", warmth: "Warmth", fade: "Fade" } as const satisfies Record<keyof PhotoAdjustments, string>;
+const original = { id: "original", name: "Original", group: undefined, adjustments: noAdjustments };
+/** The other values only come with a filter. */
+const sliders = {
+  brightness: "Brightness", contrast: "Contrast", highlights: "Highlights", shadows: "Shadows", saturation: "Saturation", warmth: "Warmth", tint: "Tint", fade: "Fade",
+} as const satisfies Partial<Record<keyof PhotoAdjustments, string>>;
 
 /**
- * The colors of all photos or of the picked one: ready looks, and sliders to go on from there. `sampleOf` gives a small
- * copy of a photo, which the looks are shown on, and `cropOf` what the collage shows of it. `openSettings` shows the settings where they aren't always in sight.
+ * The colors of all photos or of the picked one: ready filters in groups, how strong they are, and sliders to go on from there. `sampleOf` gives a small
+ * copy of a photo, which the filters are shown on, and `cropOf` what the collage shows of it. `openSettings` shows the settings where they aren't always in sight.
  */
 export function createPhotoColorsPanel(
   editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, sampleOf: (photoId: string) => Thumbnail | undefined,
@@ -29,11 +32,12 @@ export function createPhotoColorsPanel(
 ): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
   const colorsFor = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#colors-for")!;
+  const groups = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#filter-groups")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
   const sameButton = section.querySelector<HTMLButtonElement>("#same-colors")!;
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
-  const tiles = [original, ...photoLooks].map((look) => {
+  const tiles = [original, ...photoFilters].map((look) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = look.id;
     const picture = document.createElement("canvas");
@@ -41,9 +45,13 @@ export function createPhotoColorsPanel(
     return { look, item, picture };
   });
   looks.append(...tiles.map(({ item }) => item));
+  let group: FilterGroup = "natural";
+  let lastGroup: FilterGroup | undefined;
   let picked: string | undefined;
   let isForOne = false;
-  let drawnSample: Thumbnail | undefined;
+  /** What each tile was last drawn from. */
+  const drawnFrom = new Map<HTMLCanvasElement, Thumbnail>();
+  let marked: string | undefined;
   /** What the controls were last set for. Most frames change nothing of it, and each write to the page would cost them time. */
   let last: readonly unknown[] = [];
 
@@ -68,9 +76,15 @@ export function createPhotoColorsPanel(
     show();
     colorsFor.querySelector<HTMLElement>("[data-checked]")?.focus(); // The button can't be used now.
   });
+  groups.addEventListener("valuechange", (event) => {
+    group = event.detail.value as FilterGroup;
+    show();
+  });
   joinDrags(looks, "Photo colors");
   looks.addEventListener("valuechange", (event) => editing.change("Photo colors", changedTo(tiles.find(({ item }) => item.value === event.detail.value)!.look.adjustments)));
-  const controls = (Object.keys(sliders) as (keyof PhotoAdjustments)[]).map((name) => {
+  const strength = slider("filter-strength");
+  changesInDrags(strength, "Strength", (value) => changedTo({ ...shownNow(), strength: value }));
+  const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
     const control = slider(name);
     changesInDrags(control, sliders[name], (value) => changedTo({ ...shownNow(), [name]: value }));
     return { name, control };
@@ -97,16 +111,28 @@ export function createPhotoColorsPanel(
     note.textContent = ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`;
 
     const shown = shownNow();
-    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, colors))?.look;
+    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100 }))?.look;
     const current = nameOf(shown);
+    // The group follows the filter, but not while somebody looks through the others.
+    if (current?.id !== marked && current?.group) group = current.group;
+    marked = current?.id;
+    if (groups.value !== group) groups.value = group;
+    if (section.open && group !== lastGroup) {
+      scrollInRow(groups, groups.querySelector<HTMLElement>(`[value="${group}"]`)!);
+      lastGroup = group;
+    }
+    for (const { look, item } of tiles) if (item.hidden !== (look !== original && look.group !== group)) item.hidden = !item.hidden;
     if (looks.value !== (current?.id ?? null)) looks.value = current?.id ?? null;
-    const isGrey = shown.saturation === -100;
+    strength.disabled = false; // A disabled slider ignores a new value.
+    showWithin(strength, shown.strength, 100);
+    strength.disabled = current === original && shown.strength === 100;
+    const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
     for (const { name, control } of controls) {
-      control.disabled = false; // A disabled slider ignores a new value.
+      control.disabled = false;
       showWithin(control, shown[name], 100);
       control.style.setProperty("--place", `${50 + shown[name] / 2}%`);
-      control.disabled = name === "warmth" && isGrey;
+      control.disabled = (name === "warmth" || name === "tint") && isGrey;
     }
     // A look that is marked says it all.
     sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
@@ -132,10 +158,10 @@ export function createPhotoColorsPanel(
   }
 
   function drawLooks(sample: Thumbnail): void {
-    if (sample === drawnSample) return;
-    drawnSample = sample;
     const { width, height, pixels } = sample;
-    for (const { look, picture } of tiles) {
+    for (const { look, item, picture } of tiles) {
+      if (item.hidden || drawnFrom.get(picture) === sample) continue;
+      drawnFrom.set(picture, sample);
       const colors = new Uint8ClampedArray(pixels);
       const amounts = adjustmentAmounts(look.adjustments);
       if (amounts) adjustPixels(colors, width, 0, 0, amounts);

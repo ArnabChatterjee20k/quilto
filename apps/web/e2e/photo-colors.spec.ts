@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { photoLooks } from "@quilto/engine";
+import { photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -22,7 +22,7 @@ test("a closed Adjust says which sliders were moved, but not again what a look s
   const adjust = page.locator("#photo-adjustments > summary");
   await adjust.press("Enter");
   await expect(slider(page, "Fade")).toBeHidden();
-  await look(page, "Warm").click();
+  await choose(page, "Warm");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Warm");
   await expect(adjust).toHaveText("Adjust");
   await look(page, "Original").click();
@@ -63,13 +63,13 @@ test("a look changes all photos and can be changed further, each in one undo ste
   const summary = page.locator("#photo-colors-summary");
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(summary).toHaveText("Original");
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await expect(summary).toHaveText("Black and white");
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await expect(slider(page, "Saturation")).toHaveValue("-100");
 
   await expect(slider(page, "Warmth")).toBeDisabled(); // It would change nothing.
-  await expect(page.locator("#no-warmth")).toHaveText("Black and white photos have no warmth to change.");
+  await expect(page.locator("#no-warmth")).toHaveText("Black and white photos have no warmth or tint to change.");
 
   await slider(page, "Fade").focus();
   await page.keyboard.down("ArrowRight");
@@ -89,7 +89,7 @@ test("a look changes all photos and can be changed further, each in one undo ste
 
 test("a preset and Shuffle keep the colors of the photos, and so does the next visit", async ({ page }) => {
   test.slow();
-  await look(page, "Vivid").click();
+  await choose(page, "Vivid");
   await expect(page.locator("#preset-name")).toHaveText("Gallery"); // It is still that preset.
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await expect(look(page, "Vivid")).toBeChecked();
@@ -113,7 +113,7 @@ test("one photo has its own colors, whatever the others get, until it is the sam
   await expect(scope(page, "This photo")).toBeChecked();
   const same = page.getByRole("button", { name: "Same as the collage" });
   await expect(same).toBeDisabled();
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original"); // Of the collage.
   // The previews show it too.
@@ -133,7 +133,7 @@ test("one photo has its own colors, whatever the others get, until it is the sam
   await scope(page, "All photos").click();
   await expect(look(page, "Original")).toBeChecked();
   await expect(page.locator("#own-colors-note")).toHaveText("One photo has its own colors and keeps them.");
-  await look(page, "Vivid").click();
+  await choose(page, "Vivid");
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await scope(page, "This photo").click();
   await expect(look(page, "Black and white")).toBeChecked();
@@ -160,7 +160,7 @@ test("one photo has its own colors, whatever the others get, until it is the sam
   await expect(look(page, "Original")).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.locator("#colors-for")).toBeHidden();
-  await look(page, "Faded").click();
+  await choose(page, "Faded");
   await undo.click();
   await expect.poll(() => colorsOf(page)).toEqual(["grey", "green", "blue"]);
 });
@@ -169,7 +169,7 @@ test("a photo's own colors go along when it is swapped, are there in the next vi
   test.slow();
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await page.locator("[data-photo=swap]").click();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
@@ -198,7 +198,7 @@ test("a photo keeps its own colors when it is made large, when another one is, a
   await pickFirst(page);
   await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Colors", exact: true }).click();
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await expect.poll(seen, { timeout: 15_000 }).toEqual(["green", "grey", "red"]);
   await page.getByRole("button", { name: "Make large" }).click();
   await expect.poll(pickedPart).toBeGreaterThan(0.4);
@@ -224,7 +224,7 @@ test("on a small phone, the colors of one photo open under the collage", async (
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(scope(page, "This photo")).toBeInViewport({ ratio: 1 });
-  await expect(look(page, "Cool")).toBeInViewport({ ratio: 1 });
+  await expect(look(page, "Soft")).toBeInViewport({ ratio: 1 });
   const [photo, toolbar] = await Promise.all(["#picked-ring", "#photo-toolbar"].map(async (id) => (await page.locator(id).boundingBox())!));
   expect(photo!.y).toBeGreaterThan(50);
   expect(photo!.y + photo!.height).toBeLessThan(toolbar!.y); // It stays in sight while its colors change.
@@ -257,12 +257,12 @@ test("a look that is undone before the page is drawn again isn't marked", async 
     document.querySelector<HTMLElement>("#undo")!.click();
   });
   await expect(look(page, "Original")).toBeChecked();
-  await look(page, "Black and white").click(); // It isn't taken for the chosen one.
+  await choose(page, "Black and white"); // It isn't taken for the chosen one.
   await expect(page.locator("#photo-colors-summary")).toHaveText("Black and white");
 });
 
 test("moving the collage leaves the settings alone, because each write to the page would cost every frame time", async ({ page }) => {
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await expect(page.locator("#no-warmth")).toBeVisible();
   await expect(slider(page, "Saturation")).toHaveValue("-100");
   const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -285,14 +285,71 @@ test("moving the collage leaves the settings alone, because each write to the pa
   expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([]);
 });
 
-test("every look is shown on the person's own photo", async ({ page }) => {
-  const middles = () => page.locator("#photo-looks canvas").evaluateAll((canvases) =>
-    (canvases as HTMLCanvasElement[]).map((canvas) => [...canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data]));
-  // They are drawn just after the section opens. The first photo is red.
-  await expect.poll(async () => { const [red, green, blue] = (await middles())[0]!; return red! - Math.max(green!, blue!); }).toBeGreaterThan(100);
-  const pictures = await middles();
-  expect(pictures).toHaveLength(photoLooks.length + 1);
-  expect(new Set(pictures.map(String)).size).toBe(pictures.length);
+test("every filter is shown on the person's own photo, in groups", async ({ page }) => {
+  test.slow();
+  const seen = new Map<string, string>();
+  for (const group of await page.locator("#filter-groups").getByRole("radio").all()) {
+    await group.click();
+    const names = await page.locator("#photo-looks").getByRole("radio").allTextContents();
+    expect(names[0]).toBe("Original");
+    expect(names.length).toBeGreaterThan(3);
+    const middles = () => page.locator("#photo-looks canvas:visible").evaluateAll((canvases) =>
+      (canvases as HTMLCanvasElement[]).map((canvas) => [...canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data]));
+    // They are drawn just after the section opens. The first photo is red.
+    await expect.poll(async () => { const [red, green, blue] = (await middles())[0]!; return red! - Math.max(green!, blue!); }).toBeGreaterThan(100);
+    (await middles()).forEach((color, i) => seen.set(names[i]!, `${color}`));
+  }
+  expect([...seen.keys()].sort()).toEqual(["Original", ...photoFilters.map(({ name }) => name)].sort());
+  expect(new Set(seen.values()).size).toBe(seen.size);
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Original"); // Looking changes nothing.
+});
+
+test("the group follows the filter, also after Undo, and the arrow keys stay in it", async ({ page }) => {
+  await choose(page, "Honey");
+  await page.keyboard.press("ArrowRight");
+  await expect(look(page, "Late sun")).toBeChecked();
+  await choose(page, "Jungle");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(look(page, "Late sun")).toBeChecked();
+  await group(page, "Film").click();
+  await expect(look(page, "Album")).toBeVisible();
+  await expect(look(page, "Late sun")).toBeHidden();
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Late sun");
+});
+
+test("Strength goes from the photo as it is to the whole filter, in one undo step, and is there in the next visit", async ({ page }) => {
+  test.slow();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(slider(page, "Strength")).toBeDisabled();
+  await choose(page, "Ink");
+  await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
+  await expect(slider(page, "Warmth")).toBeDisabled();
+  await slider(page, "Strength").focus();
+  await page.keyboard.down("Home");
+  await page.keyboard.up("Home");
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await expect(slider(page, "Warmth")).toBeEnabled(); // There is color again.
+  await expect(look(page, "Ink")).toBeChecked();
+  await undo.click();
+  await expect(slider(page, "Strength")).toHaveValue("100");
+  await expect.poll(() => mostColor(page)).toBeLessThan(6);
+
+  await slider(page, "Strength").focus();
+  await page.keyboard.down("ArrowLeft");
+  for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowLeft");
+  await page.keyboard.up("ArrowLeft");
+  await slider(page, "Highlights").press("ArrowLeft");
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Your own");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await open(page);
+  await expect(slider(page, "Strength")).toHaveValue("95");
+  await expect(slider(page, "Highlights")).toHaveValue("-1");
+  // Another filter starts with all of it.
+  await choose(page, "Vivid");
+  await expect(slider(page, "Strength")).toHaveValue("100");
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {
@@ -331,7 +388,7 @@ test("opening the section gets the graphics ready for the first change of the co
   // One photo's own colors are drawn with the same programs, also after all others are as they were.
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
-  await look(page, "Black and white").click();
+  await choose(page, "Black and white");
   await scope(page, "All photos").click();
   await look(page, "Original").click();
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
@@ -345,6 +402,11 @@ async function open(page: Page): Promise<void> {
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
 }
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
+const group = (page: Page, name: string) => page.locator("#filter-groups").getByRole("radio", { name, exact: true });
+async function choose(page: Page, name: string): Promise<void> {
+  await group(page, photoFilters.find((filter) => filter.name === name)!.group.replace(/^./, (first) => first.toUpperCase())).click();
+  await look(page, name).click();
+}
 const slider = (page: Page, name: string) => page.locator("#photo-colors-section").getByRole("slider", { name });
 
 const scope = (page: Page, name: string) => page.locator("#colors-for").getByRole("radio", { name });

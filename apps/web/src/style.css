@@ -2305,7 +2305,7 @@ ui-checkbox svg {
 }
 
 /* 0 is in the middle here, where a bar from the left would look half full. */
-#photo-colors-section ui-slider:not(#fade) {
+#photo-colors-section ui-slider:not(#fade, #filter-strength) {
   & ui-slider-indicator {
     background: none;
   }
@@ -3305,9 +3305,9 @@ body[data-keyboard] {
   }
 }
 
-/* With little room, the kinds of background are in one row that scrolls and the sliders come after the choices, so that some of those are in sight. */
+/* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  #background-tab {
+  :is(#background-tab, #filter-groups) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3318,11 +3318,11 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  #background-tab ui-segmented-control-item {
+  :is(#background-tab, #filter-groups) ui-segmented-control-item {
     flex: none;
   }
 
-  #background-tab ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
@@ -3341,8 +3341,12 @@ body[data-keyboard] {
     min-height: 44px;
   }
 
-  .controls:has(#background-tab) {
+  .controls:has(#background-tab, #filter-groups) {
     gap: 10px;
+  }
+
+  #photo-looks canvas {
+    height: 30px;
   }
 
   .swatch-group:has(#suggested-backgrounds) h2 {

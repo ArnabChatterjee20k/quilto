@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
@@ -611,7 +611,7 @@ checks["is the same when the page draws for a worker without WebGL2"] = async ()
   await loadTextFonts(mixedTexts);
   const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
   const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
-  for (const { name, adjustments } of photoLooks) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
+  for (const { name, adjustments } of photoFilters) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
   for (const [name, picture] of pictures) {
     // See-through shadows can be rounded differently. In the other browsers a border can start one column later.
     const { count, most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), isChromium ? 0 : 2);
@@ -717,9 +717,9 @@ for (const [name, photoStyle] of Object.entries(styles))
 for (const layout of ["Grid", "Freeform"])
   checks[`looks like the preview: ${layout} with adjusted colors`] = async () => {
     for (const [adjustments, photoStyle, cornerRadius, gap, scale, rows] of [
-      [photoLooks[3]!.adjustments, undefined, 0, 13.3, 1, 301],
-      [{ brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
-      [{ brightness: -40, contrast: 90, saturation: 100, warmth: -50, fade: 0 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
+      [photoFilters[3]!.adjustments, undefined, 0, 13.3, 1, 301],
+      [{ ...noAdjustments, brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
+      [{ ...photoFilters.find(({ id }) => id === "nightfall")!.adjustments, brightness: -40, contrast: 90, saturation: 100, warmth: -50 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
       [undefined, undefined, 20, 13.3, 1, 500],
     ] as const) {
       const changes: Partial<Collage> = { cornerRadius, gap, ...(adjustments ? { adjustments } : {}), ...(photoStyle ? { photoStyle } : {}) };
@@ -736,7 +736,7 @@ for (const layout of ["Grid", "Freeform"])
     }
   };
 checks["adjusted colors are the same whatever the height of the bands"] = async () => {
-  const picture = await pictureOf({ gap: 0, adjustments: photoLooks[1]!.adjustments });
+  const picture = await pictureOf({ gap: 0, adjustments: photoFilters[1]!.adjustments });
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
     // Rounded by place, so a wrong place shows as many pixels that are one step off.
@@ -745,7 +745,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
   }
 };
 checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
-  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoLooks[3]!.adjustments })), adjustments: ownAdjustments };
+  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoFilters[3]!.adjustments })), adjustments: ownAdjustments };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
   const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -964,7 +964,7 @@ window.runChecks = async (only) => {
   return results;
 };
 /** On a plain color, which needs no graphics card by itself. */
-const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoLooks[4]!.adjustments })), crops: chosenCrops });
+const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoFilters[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
 async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
   const outcome = await savePicture(picture, choices, 300, "test", () => {}).result;

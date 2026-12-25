@@ -2,7 +2,7 @@ import { adjustmentLimits as limits, noAdjustments } from "./photo-adjustments.t
 import type { PhotoAdjustments } from "./photo-adjustments.ts";
 
 /**
- * Copies the known values out of something saved, such as a photo's own. A value that can't be used becomes 0 and costs
+ * Copies the known values out of something saved, such as a photo's own. A value that can't be used does nothing and costs
  * only itself, and one outside its limits goes to the nearest. Undefined when it is not an object at all. Never throws.
  */
 export function parsePhotoAdjustments(value: unknown): PhotoAdjustments | undefined {
@@ -16,7 +16,7 @@ export function parsePhotoAdjustments(value: unknown): PhotoAdjustments | undefi
       continue;
     }
     if (typeof from !== "number" || Number.isNaN(from)) continue;
-    parsed[name] = Math.max(name === "fade" ? limits.minFade : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
+    parsed[name] = Math.max(name === "fade" || name === "strength" ? limits.minFade : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
   }
   return parsed;
 }
