@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, presetGroups, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -60,6 +60,7 @@ const MOST_BETTERING_MS = 50;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
+const ALL = "All";
 /** Of 255. */
 const SEE_THROUGH = 240;
 
@@ -88,6 +89,32 @@ export function createPresetStrip(
     return { preset, item, picture, drawnFor: "" };
   });
   strip.append(...previews.map(({ item }) => item));
+
+  const groups = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-groups");
+  groups.append(...[ALL, ...presetGroups].map((group) => {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = item.textContent = group;
+    return item;
+  }));
+  groups.addEventListener("valuechange", (event) => {
+    const group = String(event.detail.value);
+    for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
+    strip.scrollLeft = 0;
+    previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    isOutdated = true;
+    showBusy();
+    requestFrame();
+  });
+  /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
+  function previewsInTurn(): typeof previews {
+    const shown = previews.filter(({ item }) => !item.hidden);
+    const { left, right } = strip.getBoundingClientRect();
+    const isInSight = ({ item }: (typeof previews)[number]) => {
+      const box = item.getBoundingClientRect();
+      return box.right > left && box.left < right;
+    };
+    return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
+  }
 
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
@@ -301,7 +328,7 @@ export function createPresetStrip(
     if (pause !== undefined) return;
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
-    for (const preview of previews) {
+    for (const preview of previewsInTurn()) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };

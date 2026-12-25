@@ -2099,6 +2099,36 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
 });
 
+test("presets are found by group, by mouse and by keys, and the collage stays as it is", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await previewsDrawn(page);
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
+  await expect(shown).toHaveCount(collagePresets.length);
+  await groups.getByRole("radio", { name: "Occasions" }).click();
+  const names = (group: string) => collagePresets.filter((preset) => preset.group === group).map(({ name }) => name);
+  await expect(shown).toHaveText(names("Occasions"));
+  await expect(page.locator("#preset-name")).toHaveText("Gallery"); // Only the list is another.
+  expect(await undoTitle(page)).not.toBe("Undo: Preset");
+
+  await page.keyboard.press("Tab");
+  await expect(preset(page, "Birthday")).toBeFocused(); // Though the chosen one isn't in this group.
+  await page.keyboard.press("ArrowLeft"); // Around to the last one that shows.
+  await expect(preset(page, names("Occasions").at(-1)!)).toBeFocused();
+  await preset(page, "Year in review").click();
+  await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
+  await openSection(page, "Background");
+  await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#preset-name")).toHaveText("Gallery");
+
+  await groups.getByRole("radio", { name: "Occasions" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(shown).toHaveCount(collagePresets.length);
+  await expect(preset(page, "Gallery")).toBeChecked();
+});
+
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
