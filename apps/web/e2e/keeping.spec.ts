@@ -3897,7 +3897,7 @@ async function setSlider(page: Page, name: string, presses: number): Promise<voi
 
 /** Without the messages that lie over the collage. */
 async function screenshotOf(page: Page): Promise<Buffer> {
-  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } #collage { visibility: visible !important; }" });
+  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; }" });
 }
 
 /** Part of the pixels that differ by more than 40 of 255. */
