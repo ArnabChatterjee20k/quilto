@@ -271,7 +271,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
   "captions: in a drag a photo keeps its caption under it in the same size, on a strip as high as its lines": async () => {
     const photos = withStrips(captioned({ captions: ["The three brothers at the lake", "Mia"], placements: Float32Array.from([...big, 750, 100, 400, 300]), hasOneSize: true }));
     const [caption, other] = await placed(photos);
-    for (const [width, height, lines] of [[600, 600, 1], [230, 500, 2]] as const) {
+    for (const [width, height, lines] of [[600, 600, 1], [330, 500, 2]] as const) {
       const tile = { x: 500, y: 400, width, height, angle: 90 };
       const { heights } = stripsInDrag(photos, 0, tile);
       const moved = captionInDrag(photos, caption!, tile)!;
