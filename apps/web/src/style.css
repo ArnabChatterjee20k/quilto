@@ -112,6 +112,7 @@ button.icon svg,
 #show-all-photos svg,
 #back-to-all-photos svg,
 #look-back svg,
+#photo-size svg,
 [data-photo="remove"] svg {
   display: block;
   width: 20px;
@@ -842,7 +843,10 @@ button.kept-collage:hover {
     font-size: 16px;
   }
 
-  & #all-photos-done {
+  & #photo-size {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: auto;
   }
 
@@ -3381,8 +3385,16 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2 {
+    & h2,
+    & #photo-size span {
       display: none;
+    }
+
+    & #photo-size {
+      flex: none;
+      justify-content: center;
+      width: 44px;
+      padding: 0;
     }
   }
 

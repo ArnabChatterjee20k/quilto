@@ -1,5 +1,7 @@
 import type { Collage, Color, Photo, Placements } from "@quilto/engine";
 
+/** Large enough for a finger, also without a name below. */
+const SMALLEST = 72;
 /** Below this width, photos are smaller, so that three fit beside each other on a phone. */
 const NARROW = 600;
 
@@ -29,19 +31,25 @@ export interface PhotoList {
   readonly height: number;
 }
 
-/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo. */
-export function placeList(count: number, width: number, top: number, bottom: number, lines: number): PhotoList {
+/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo, but not below small ones. */
+export function placeList(count: number, width: number, top: number, bottom: number, lines: number, isSmall = false): PhotoList {
   const isNarrow = width < NARROW;
-  const [side, gap, smallest] = isNarrow ? [12, 10, 96] : [28, 20, 170];
+  const [side, gap, smallest] = isSmall ? (isNarrow ? [7, 4, SMALLEST] : [28, 10, 100]) : isNarrow ? [12, 10, 96] : [28, 20, 170];
   const columns = Math.max(1, Math.floor((width - side * 2 + gap) / (smallest + gap)));
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
-  const photoHeight = Math.round(cellWidth * 0.85);
-  const rowHeight = photoHeight + 6 + lines * 18 + gap;
+  const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
+  const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * 18) + gap;
   return { columns, cellWidth, photoHeight, rowHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
 }
 
 export function cellAt({ columns, cellWidth, rowHeight, left, top, gap }: PhotoList, index: number): { readonly x: number; readonly y: number } {
   return { x: left + (index % columns) * (cellWidth + gap), y: top + Math.floor(index / columns) * rowHeight };
+}
+
+/** Where `after` is scrolled to so that a photo stays at the height that it has in `before`, as far as the list goes. */
+export function scrollToSame(before: PhotoList, after: PhotoList, index: number, scroll: number, windowHeight: number): number {
+  const middleIn = (list: PhotoList) => cellAt(list, index).y + list.photoHeight / 2;
+  return Math.max(0, Math.min(after.height - windowHeight, middleIn(after) - middleIn(before) + scroll));
 }
 
 /** The photo at a point of the list, with its name. Undefined between photos. */

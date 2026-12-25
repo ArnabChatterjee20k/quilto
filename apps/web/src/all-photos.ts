@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
+import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, scrollToSame, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 
@@ -59,6 +59,10 @@ const SCROLL_SPEED = 1.2;
 const SMALL_PICTURE = 256;
 /** Two of them, that point away from each other. */
 const ARROWS = "M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5";
+/** In `localStorage`, while the person wants to see more photos at once. */
+const SMALL_PHOTOS = "small-photos-in-list";
+/** Four squares, and nine. */
+const SIZE_ICONS = { large: "M3.5 3.5h5.5v5.5H3.5zM11 3.5h5.5v5.5H11zM3.5 11h5.5v5.5H3.5zM11 11h5.5v5.5H11z", small: "M3 3h3.4v3.4H3zM8.3 3h3.4v3.4H8.3zM13.6 3h3.4v3.4h-3.4zM3 8.3h3.4v3.4H3zM8.3 8.3h3.4v3.4H8.3zM13.6 8.3h3.4v3.4h-3.4zM3 13.6h3.4v3.4H3zM8.3 13.6h3.4v3.4H8.3zM13.6 13.6h3.4v3.4h-3.4z" };
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
@@ -128,12 +132,17 @@ export function createAllPhotos(
   let range: { readonly from: string; readonly before: ReadonlySet<string> } | undefined;
   /** Where Shift and a click begin. */
   let lastTicked: string | undefined;
+  let isSmall = wantsSmall();
+  /** Stays at its height when the size changes, also back and forth until the list is scrolled. */
+  let steady: { readonly id: string; readonly scrollTop: number } | undefined;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
 
   const indexOf = (photoId: string | undefined) => photos.findIndex(({ id }) => id === photoId);
   const isByDate = () => order.value === "date";
+
+  const placed = (count: number) => placeList(count, scroller.clientWidth, 8, listed.roomBelow, isByDate() ? 2 : 1, isSmall);
 
   function placeAnew(): void {
     isDue = true;
@@ -169,7 +178,7 @@ export function createAllPhotos(
     }
     currentId ??= photos[0]?.id;
     const width = scroller.clientWidth;
-    list = placeList(photos.length, width, 8, listed.roomBelow, isByDate() ? 2 : 1);
+    list = placed(photos.length);
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
     const asCollage = listAsCollage(list, photos, width, listed.pageColor);
@@ -341,6 +350,48 @@ export function createAllPhotos(
     showTicked();
     saidWithoutDate = undefined;
     announce(onlyIds ? `Only ${photoCountText(photos.length)}, the ticked ones` : `All ${photoCountText(photos.length)}`);
+    requestFrame();
+  }
+
+  function showSize(): void {
+    const button = element("photo-size");
+    const text = isSmall ? "Larger photos" : "Smaller photos";
+    button.ariaLabel = button.title = button.querySelector("span")!.textContent = text;
+    button.querySelector("path")!.setAttribute("d", SIZE_ICONS[isSmall ? "large" : "small"]);
+  }
+  showSize();
+
+  /** The one that the keys are at if it is in sight, or else one in the middle. */
+  function steadyPhoto(): number {
+    const { scrollTop, clientHeight } = scroller;
+    if (steady?.scrollTop === scrollTop && indexOf(steady.id) >= 0) return indexOf(steady.id);
+    const at = usesKeys ? indexOf(currentId) : -1;
+    const middle = at < 0 ? -1 : cellAt(list, at).y + list.photoHeight / 2 - scrollTop;
+    if (middle > 0 && middle < clientHeight) return at;
+    return Math.min(photos.length - 1, shownBetween(list, scrollTop + clientHeight / 2, 0)[0] + (list.columns >> 1));
+  }
+
+  function changeSize(): void {
+    if (isDue) placePhotos();
+    if (photos.length === 0) return;
+    const [index, { scrollTop, clientHeight }] = [steadyPhoto(), scroller];
+    const { id } = photos[index]!;
+    const [before, allBefore] = [list, placed(allInOrder.length)];
+    isSmall = !isSmall;
+    rememberSmall(isSmall);
+    showSize();
+    if (onlyIds) {
+      const allAfter = placed(allInOrder.length);
+      const first = shownBetween(allBefore, scrollOfAll + clientHeight / 2, 0)[0];
+      scrollOfAll = scrollToSame(allBefore, allAfter, Math.min(allInOrder.length - 1, first), scrollOfAll, clientHeight);
+    }
+    scrollTo = scrollToSame(before, placed(photos.length), index, scrollTop, clientHeight);
+    placePhotos();
+    steady = { id, scrollTop: scroller.scrollTop };
+    hoveredId = undefined;
+    hasScrolled = true;
+    saidWithoutDate = undefined;
+    announce(`The photos are ${isSmall ? "smaller" : "larger"}`);
     requestFrame();
   }
 
@@ -595,7 +646,7 @@ export function createAllPhotos(
   scroller.addEventListener("click", (event) => {
     const photo = photoAt(event);
     if (!photo) return;
-    if (hasTouch && photo.isOnLook) return lookAt(photo.id);
+    if (hasTouch && !isSmall && photo.isOnLook) return lookAt(photo.id);
     if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
     else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
     else {
@@ -671,11 +722,13 @@ export function createAllPhotos(
     ignoreSecondTap();
     close();
   });
-  // This one stays under the finger, so a second press means something.
-  element("show-ticked").addEventListener("click", () => {
-    showAllOrTicked();
-    scroller.focus({ preventScroll: true });
-  });
+  // These stay under the finger, so a second press means something.
+  for (const [id, act] of [["show-ticked", showAllOrTicked], ["photo-size", changeSize]] as const) {
+    element(id).addEventListener("click", () => {
+      act();
+      scroller.focus({ preventScroll: true });
+    });
+  }
   /** Something else is in their place when they have done their work. */
   for (const [id, act] of Object.entries({ "remove-ticked": () => remove([...ticked]), "keep-ticked": keepTicked, "tick-all": tickAll, "untick-photos": tickNone })) {
     element(id).addEventListener("click", () => {
@@ -760,11 +813,11 @@ export function createAllPhotos(
         const { id } = photos[i]!;
         const { x, y } = cellAt(list, i);
         const middle = x + list.cellWidth / 2;
-        let name = shortNames.get(id);
+        let name = isSmall ? "" : shortNames.get(id);
         if (name === undefined) shortNames.set(id, name = shortNameOf(listed.fileOf(id).name, list.cellWidth, (text) => context.measureText(text).width));
         context.fillStyle = color;
-        context.fillText(name, middle, y + list.photoHeight + 19);
-        const date = isByDate() ? dateOf(id) : undefined;
+        if (name) context.fillText(name, middle, y + list.photoHeight + 19);
+        const date = isByDate() && !isSmall ? dateOf(id) : undefined;
         if (date) {
           context.globalAlpha = 0.75;
           context.fillText(date, middle, y + list.photoHeight + 37);
@@ -774,18 +827,36 @@ export function createAllPhotos(
         const isTicked = ticked.has(id);
         if (isTicked) drawFrame(context, placement, accent);
         drawTick(context, placement, isTicked, accent);
-        if (hasTouch) drawLookButton(context, arrows, placement);
-        if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + 6, TICK_SIZE);
+        if (hasTouch && !isSmall) drawLookButton(context, arrows, placement);
+        // Below the tick if there is no room beside it.
+        const lockTop = placement[2] < TICK_SIZE * 2 + 16 ? placement[3] - TICK_SIZE - 6 : 6;
+        if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + lockTop, TICK_SIZE);
         const isCurrent = showsCurrent && id === currentId;
         if (id !== marked && !isCurrent) continue;
         context.strokeStyle = isCurrent ? color : accent;
         context.lineWidth = 2;
         context.beginPath();
-        context.roundRect(x - 4, y - 4, list.cellWidth + 8, list.rowHeight - list.gap + 8, 8);
+        const around = Math.min(4, list.gap / 2);
+        context.roundRect(x - around, y - around, list.cellWidth + around * 2, list.rowHeight - list.gap + around * 2, 8);
         context.stroke();
       }
     },
   };
+}
+
+function wantsSmall(): boolean {
+  try {
+    return localStorage.getItem(SMALL_PHOTOS) !== null;
+  } catch {
+    return false; // Turned off.
+  }
+}
+
+function rememberSmall(isSmall: boolean): void {
+  try {
+    if (isSmall) localStorage.setItem(SMALL_PHOTOS, "yes");
+    else localStorage.removeItem(SMALL_PHOTOS);
+  } catch {} // Turned off. Then it lasts until the page is closed.
 }
 
 /** For fingers. A mouse has a real button on the photo under it. */
