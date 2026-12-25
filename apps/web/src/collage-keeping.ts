@@ -116,8 +116,8 @@ export interface PackedCollageFile {
 export interface ReadableCollageFile {
   readonly name: string;
   readonly size: number;
-  /** A part of a file that the browser itself can read is a blob. Its bytes then go from file to file without passing through the page. */
-  read(start: number, end: number): Promise<ArrayBuffer | Blob | undefined>;
+  /** Never a slice of a file: WebKit stores the whole file for it. */
+  read(start: number, end: number): Promise<ArrayBuffer | undefined>;
 }
 
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
@@ -318,7 +318,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           resolve({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
-        else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part instanceof ArrayBuffer ? [part] : []));
+        else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part ? [part] : []));
         else if ("packed" in data) {
           onPacked.get(data.number)?.(data.packed);
           onPacked.delete(data.number);

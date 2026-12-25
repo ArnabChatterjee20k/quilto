@@ -503,6 +503,64 @@ test("in WebKit, a collage from a file is kept as bytes like any other", async (
   }))).toEqual([true]);
 });
 
+test("the page only gives bytes of a collage file to be kept, because WebKit stores the whole file for a part of it", async ({ page }) => {
+  await addPhotos(page, 2);
+  await kept(page);
+  const file = await saveFile(page);
+  await deleteAll(page);
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
+      if (message[0].task === "tell part") sessionStorage.setItem("parts", `${sessionStorage.getItem("parts") ?? ""}${message[0].part instanceof ArrayBuffer ? "bytes " : "other "}`);
+      postMessage.apply(this, message);
+    } as typeof postMessage;
+  });
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  expect(await page.evaluate(() => sessionStorage.getItem("parts"))).toMatch(/^(bytes ){6}$/); // The start, the text, and two parts of each photo.
+});
+
+test("a photo that is kept with the bytes of another file counts as missing, and its collage file brings it back", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 2);
+  await kept(page);
+  const originals = await storedOriginals(page);
+  const file = await saveFile(page);
+  // As WebKit did it: with the whole collage file.
+  await page.evaluate(async (bytes) => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const opening = indexedDB.open("quilto");
+      opening.onsuccess = () => resolve(opening.result);
+    });
+    await new Promise<void>((resolve) => {
+      const changing = database.transaction("originals", "readwrite");
+      const all = changing.objectStore("originals").openCursor();
+      all.onsuccess = () => all.result?.update(new File([new Uint8Array(bytes)], "", { type: "image/jpeg" }));
+      changing.oncomplete = () => resolve();
+    });
+    database.close();
+  }, [...await readFile(file)]);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 1 photo was kept");
+
+  // It says so before a good file is replaced, and what is saved is no broken photo.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.locator("#collage-file-size")).toContainText("Of 1 photo it has only a small copy.");
+  await page.keyboard.press("Escape");
+  const poorFile = await saveFile(page);
+  await expect(page.locator("#saving-result-text")).toContainText("Of photo-0.jpg it has only a small copy");
+  expect((await readFile(poorFile)).length).toBeLessThan((await readFile(file)).length);
+
+  // The good file is not taken for this collage.
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#kept-note")).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await kept(page);
+  const now = await storedOriginals(page);
+  for (const original of originals) expect(now).toContain(original);
+});
+
 test("photos whose files were moved are named, and come back as small copies", async ({ page }, testInfo) => {
   test.slow();
   await page.addInitScript(() => {

@@ -130,7 +130,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     void openGiven();
   }
 
-  const openFile = (file: File) => open({ name: file.name, size: file.size, read: async (start, end) => file.slice(start, end) });
+  const openFile = (file: File) => open({ name: file.name, size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
   return openFile;
 }
 
