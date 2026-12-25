@@ -114,8 +114,8 @@ export type KeepingState =
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
   | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
-  /** Not even the choices can be written. */
-  | { readonly kind: "not kept" };
+  /** Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before. */
+  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean } };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
 const REMOVE_AFTER_MS = 60_000;
@@ -276,11 +276,13 @@ async function open(wantedId: string | undefined, lastOpenId: string | undefined
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
+  const sentFor = collageId;
   for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
     const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
       const bytes = known.get(id)?.picture.small;
       return { id, bitmap: bytes ? await createImageBitmap(imageOf(bytes)).catch(() => null) : null };
     }));
+    if (collageId !== sentFor) return thumbnails.forEach(({ bitmap }) => bitmap?.close());
     postMessage({ thumbnails } satisfies KeepingNews, { transfer: thumbnails.flatMap(({ bitmap }) => bitmap ?? []) });
   }
 }

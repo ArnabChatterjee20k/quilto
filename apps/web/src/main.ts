@@ -13,7 +13,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
-import type { OpenedWithPictures } from "./collage-keeping.ts";
+import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -199,9 +199,13 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
+  noteChange();
+});
+
+function noteChange(): void {
   const { gesture } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
-});
+}
 
 function showChange(before: CollageChoices): void {
   photosAddedTwice.noteChange(before, picking.pickedId);
@@ -663,23 +667,26 @@ async function bringBack(): Promise<void> {
 /** Since the page started without waiting any longer for the storage, the person pressed something. */
 let hasBegun = false;
 
-/** The storage answered after all. What the person has begun meanwhile stays. */
+/** The storage answered after all. What the person has begun meanwhile stays, and is kept from now on, beside the last collage. */
 function openLate(opened: OpenedWithPictures): (() => void) | undefined {
-  const offer = () => announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
-  // The worker never got these photos.
-  if (isLeaving || keeping.hasMissedPictures || reachablePhotoIds(editing.history).size > 0) {
-    if (opened.choices) offer();
-    return undefined;
-  }
+  if (isLeaving) return undefined;
   return () => {
     keepingNotes.hideWaiting();
-    if (!opened.choices || !(hasBegun || choicesBeingRead > 0)) return bringBackOpened(opened, true);
-    void keeping.startAnew().then(() => keeping.listOthers());
-    offer();
+    const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
+    if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
+    if (opened.choices) {
+      void keeping.startAnew().then(() => keeping.listOthers());
+      announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+    } else {
+      const isKeeping = opened.collageId !== ""; // Otherwise the storage failed, which the next state tells.
+      if (isKeeping) announce(keepingNotes.showOpened(opened) || "Your photos are kept from now on");
+      keeping.listOthers();
+    }
+    noteChange();
   };
 }
 
-function bringBackOpened(opened: OpenedWithPictures & { readonly isStillOpening?: boolean }, hasSaidSo: boolean): void {
+function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
   try {
     showOpened(opened);
   } catch (error) {
