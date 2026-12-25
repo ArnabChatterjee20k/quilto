@@ -8,7 +8,7 @@ The page can do four things more than in a browser: write one file, a picture or
 
 ## Collage files
 
-"Save collage file" in Export writes the whole collage with its photos to one `.quilto` file (`apps/web/src/collage-file.ts`). Opening one copies it among the kept collages, so the file itself is never changed. It opens with a double click, dropped on the window or the app's icon, or with "Open a collage file". The app itself only reads a file that the system handed it, never one that the page names (`src-tauri/src/collage_file.rs`). On Linux, only the `.deb` package tells the system about the ending.
+"Save as a file…" in Export writes the whole collage with its photos to one `.quilto` file (`apps/web/src/collage-file.ts`). Opening one copies it among the kept collages, so the file itself is never changed. It opens with a double click, dropped on the window or the app's icon, or with "Open a collage file". The app itself only reads a file that the system handed it, never one that the page names (`src-tauri/src/collage_file.rs`). On Linux, only the `.deb` package tells the system about the ending.
 
 ## Build it
 

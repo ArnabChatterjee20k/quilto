@@ -124,7 +124,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     void openGiven();
   }
 
-  const openFile = (file: File) => open({ size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
+  const openFile = (file: File) => open({ size: file.size, read: async (start, end) => file.slice(start, end) });
   return openFile;
 }
 
@@ -135,6 +135,6 @@ function explanationOf(problem: FileProblem, size: number): string {
     case "newer": return `It was saved with a newer Quilto. ${window.takeCollageFile ? "Update Quilto" : "Load this page again"} to open it.`;
     case "unreadable": return "It can’t be read now. It may have been moved, deleted or changed.";
     case "no room": return `There isn’t enough room on this device: it needs ${sizeText(size)}. Free some space, then open it again.`;
-    case "not kept": return "Quilto can’t keep collages on this device now, and it needs that to open one. Close Quilto and open it again.";
+    case "not kept": return `Quilto can’t keep collages on this device now, and it needs that to open one. ${window.takeCollageFile ? "Close Quilto and open it again" : "Load this page again"}.`;
   }
 }

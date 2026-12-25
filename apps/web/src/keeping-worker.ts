@@ -47,8 +47,8 @@ export type KeepingRequest =
   | { readonly task: "check file"; readonly size: number }
   | { readonly task: "keep file" }
   | { readonly task: "remove kept file"; readonly id: string }
-  /** The answer to `needsPart`. Without bytes when the file can't be read, or the person canceled. */
-  | { readonly task: "tell part"; readonly bytes: ArrayBuffer | undefined }
+  /** The answer to `needsPart`. Without a part when the file can't be read, or the person canceled. */
+  | { readonly task: "tell part"; readonly part: ArrayBuffer | Blob | undefined }
   /** The page couldn't show what was opened. It stays stored, and the next collage is another one. Answered with `othersAfterStart`. */
   | { readonly task: "start anew" };
 
@@ -245,7 +245,7 @@ let isWebKit = false;
 const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
 let toldRoom: Promise<number | undefined> | undefined;
-let onPart = (_bytes: ArrayBuffer | undefined) => {};
+let onPart = (_part: ArrayBuffer | Blob | undefined) => {};
 let checkedFile: CollageInFile | undefined;
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
@@ -300,7 +300,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "check file": return void checkFile(data.size).catch(problemWithFile).then((checked) => tell({ checked }));
     case "keep file": return void keepFile().catch(problemWithFile).then((keptFile) => tell({ keptFile }));
     case "remove kept file": return void removeCollage(data.id).catch(noteProblem).then(tellOthers);
-    case "tell part": return onPart(data.bytes);
+    case "tell part": return onPart(data.part);
     case "start anew": return void startAnew().then(otherCount).catch(() => 0).then((count) => tell({ otherCountAfterStart: count }));
   }
 });
@@ -1031,7 +1031,9 @@ async function keepFile(): Promise<{ keptId: string }> {
       await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt }), id));
     } catch (error) {
       await removeCollage(id);
-      throw error instanceof UnusableFile ? error : new UnusableFile("no room"); // Browsers have several names for a full disk.
+      if (error instanceof UnusableFile) throw error;
+      const isUnreadable = await partOf(0, 1).then((part) => part.arrayBuffer()).then(() => false, () => true);
+      throw new UnusableFile(isUnreadable ? "unreadable" : "no room"); // Browsers have several names for a full disk.
     }
   });
   return { keptId: id };
@@ -1054,12 +1056,13 @@ async function partOf(start: number, end: number): Promise<Blob> {
   const parts: Blob[] = []; // The browser can put these on the disk, so a large photo is never whole in memory.
   for (let from = start; from < end; from += PART_BYTES) {
     const to = Math.min(end, from + PART_BYTES);
-    const bytes = await new Promise<ArrayBuffer | undefined>((resolve) => {
+    const part = await new Promise<ArrayBuffer | Blob | undefined>((resolve) => {
       onPart = resolve;
       tell({ needsPart: { start: from, end: to } });
     });
-    if (bytes?.byteLength !== to - from) throw new UnusableFile("unreadable");
-    parts.push(new Blob([bytes]));
+    const blob = part instanceof ArrayBuffer ? new Blob([part]) : part;
+    if (blob?.size !== to - from) throw new UnusableFile("unreadable");
+    parts.push(blob);
   }
   return new Blob(parts);
 }
