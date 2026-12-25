@@ -993,9 +993,11 @@ test.describe("on a phone", () => {
     await expect(title).toContainText("2 of 3");
     expect((await now()).width).toBeCloseTo(closer.width, 0);
 
-    for (let i = 0; i < 2; i++) {
-      await fingers("touchStart", [200, 400]);
-      await fingers("touchEnd");
+    // With their own times, because a busy machine can take longer from one to the next than two taps may.
+    const start = Date.now() / 1000;
+    for (const at of [0, 0.15]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 400 }], timestamp: start + at });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + at + 0.05 });
     }
     await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
     await fingers("touchStart", [300, 400]);
@@ -1740,6 +1742,7 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 4));
   await twoFrames();
   for (let i = 0; i < 2; i++) await page.locator("#photo-size").click();
+  await twoFrames();
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
   await twoFrames();
   const before = photoNumber(await nameInMiddle(page));
@@ -1748,6 +1751,30 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
     await twoFrames();
   }
   expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), "after another size").toBeLessThan(7);
+
+  // Also when the window was so low that nothing was left of the list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const beforeLow = photoNumber(await nameInMiddle(page));
+  await page.setViewportSize({ width: 390, height: 60 });
+  await twoFrames();
+  expect(await list(page).evaluate((element) => element.clientHeight)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - beforeLow), "after a very low window").toBeLessThan(7);
+
+  // And when only the height is another one, as far as it goes.
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const middle = () => list(page).evaluate((element) => element.scrollTop + element.clientHeight / 2);
+  const beforeHeight = await middle();
+  for (const height of [560, 844, 700, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await twoFrames();
+    expect(Math.abs(await middle() - beforeHeight), `${height} px high`).toBeLessThan(60); // Half a row.
+  }
 
   // At the start, it stays there.
   await list(page).evaluate((element) => element.scrollTo(0, 0));
@@ -1904,10 +1931,11 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await addPhotos(page, 60);
       const session = await page.context().newCDPSession(page);
       const twice = async (x: number, y: number) => {
+        const start = Date.now() / 1000; // Fingers have their own times, because a busy machine can take longer than two quick taps may.
         for (let i = 0; i < 2; i++) {
           if (hasTouch) {
-            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }], timestamp: start + i * 0.1 });
+            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + i * 0.1 + 0.03 });
           } else await page.mouse.click(x, y, { clickCount: i + 1 });
           await page.waitForTimeout(60);
         }
