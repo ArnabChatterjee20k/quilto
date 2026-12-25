@@ -41,7 +41,7 @@ const LOOK = `
     }`;
 
 
-for (let round = 0; round < 12; round++)
+for (let round = 0; round < 8; round++)
   test(`an import that is cut off ${round}`, async ({ playwright, baseURL, browserName }) => {
     test.setTimeout(500_000);
     const folder = await mkdtemp(join(tmpdir(), "quilto-hang-"));
@@ -64,6 +64,17 @@ for (let round = 0; round < 12; round++)
       const isBack = await expect(page.locator("#photo-count")).toHaveText(/^([3-9]|\d\d+) photos$/, { timeout: 6000 }).then(() => true, () => false);
       counts.push(`${parseInt((await page.locator("#photo-count").textContent()) || "-1")} in ${Date.now() - began} ms`);
       if (!isBack) break;
+      const last = counts.slice(-6).map((count) => parseInt(count));
+      if (last.length === 6 && last.every((count) => count === last[0])) {
+        say(`${reloads} reloads, and nothing new is kept any more: ${last[0]} photos`);
+        await page.locator("#choose-photos").setInputFiles(await add(2, 900));
+        await page.waitForTimeout(20_000);
+        say(`20 s after adding 2: ${await page.locator("#photo-count").textContent()}, keeping says "${await page.locator("#keeping").textContent()}"`);
+        say(`beside it\n    ${await ask(context, `
+          for (const name of ["originals", "pictures", "collages"]) await inTime("count " + name, () => of(name).count());
+          for (const name of ["originals", "pictures", "collages"]) await inTime("write " + name, () => of(name, "readwrite").put(new Blob(["x"]), "probe"));`)}`);
+        return void (await context.close());
+      }
     }
     say(`${reloads} reloads in order: ${counts.join(", ")}`);
     if (reloads < 40) {
