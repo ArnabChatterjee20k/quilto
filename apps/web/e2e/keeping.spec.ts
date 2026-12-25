@@ -1879,6 +1879,10 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.type("Summer");
       await page.keyboard.press("Escape");
     } else if (layout === "Columns") await page.getByRole("button", { name: "Add heart", exact: true }).click();
+    else if (layout === "Photomosaic") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the sticker.
+    }
     for (const end of ["End", "Home"]) {
       const all = await sliders.all();
       // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
