@@ -443,7 +443,7 @@ test.describe("above a phone's keyboard", () => {
       await page.keyboard.press("Enter");
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await page.keyboard.type("Mia");
-      await page.getByText("Look of all captions").tap();
+      await page.getByText("Font and place of all captions").tap();
       await page.getByRole("radio", { name: "Under the photo" }).tap();
       await page.locator("#caption-words").tap();
       await openKeyboard(page, 300);
