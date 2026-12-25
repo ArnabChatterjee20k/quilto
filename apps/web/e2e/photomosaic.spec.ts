@@ -49,6 +49,36 @@ async function add(page: Page, photos: readonly PhotoSpec[], total: number): Pro
   await expect(page.locator("#status")).toContainText(`Added ${photos.length} photo`);
 }
 
+/** Notes when the program for the tints is built, and when the page has drawn that the mosaic is being made. */
+async function watchTints(page: Page): Promise<() => Promise<{ readonly builtAt?: number; readonly saidAt?: number }>> {
+  await page.addInitScript(() => {
+    const times: { builtAt?: number; saidAt?: number } = {};
+    Object.assign(window, { times });
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      if (source.includes("#define TINTED") && !source.includes("#define ADJUSTED")) times.builtAt ??= performance.now();
+      shaderSource.call(this, shader, source);
+    };
+    const look = () => {
+      if (document.querySelector("#photomosaic-note")?.checkVisibility()) setTimeout(() => (times.saidAt = performance.now()));
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.reload();
+  return () => page.evaluate(() => (window as unknown as { times: { builtAt?: number; saidAt?: number } }).times);
+}
+/** No photomosaic is made until the returned function is called. */
+async function holdMosaics(page: Page): Promise<() => void> {
+  let make = () => {};
+  const untilMade = new Promise<void>((resolve) => (make = resolve));
+  await page.context().route(/photomosaic-worker/, async (route) => {
+    await untilMade;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  return () => make();
+}
+
 const layoutButton = (page: Page) => page.locator('#layout [value="photomosaic"]');
 const formed = (page: Page, name: string) => page.locator("#formed-photos").getByRole("radio", { name });
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
@@ -139,7 +169,7 @@ test("many small photos form one of them, more so with the slider, and undo brin
   expect(lower - upper).toBeGreaterThan(60);
   const first = await collagePicture(page);
 
-  await page.getByRole("slider", { name: "Likeness" }).press("End");
+  await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
   const [moreUpper, moreLower] = await halves(page);
   expect(moreLower - moreUpper).toBeGreaterThan(lower - upper + 5);
   await expect(page.locator("#export")).toBeEnabled(); // Nothing is matched again.
@@ -315,4 +345,27 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   await page.waitForTimeout(3000);
   expect(await changed()).toBeLessThan(100); // Only the photo itself shows its face now, where it is one of the small ones.
   await expect(formed(page, "formed.jpg")).toBeChecked();
+});
+
+test("choosing it right after opening is answered before the graphics get ready for it, and nobody who presses is held up", async ({ page }) => {
+  test.slow();
+  const makeMosaics = await holdMosaics(page);
+  const times = await watchTints(page);
+  await add(page, specs(20), 20);
+  await layoutButton(page).hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await page.mouse.down(); // Beside the collage. It is held for longer than the preparation waits after a click.
+  await expect(page.locator("#photomosaic-note")).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect((await times()).saidAt).toBeDefined();
+  expect((await times()).builtAt).toBeUndefined();
+  await page.mouse.up();
+  await expect.poll(async () => (await times()).builtAt).toBeDefined(); // The mosaic doesn't have to wait for it later.
+  const { builtAt, saidAt } = await times();
+  expect(builtAt).toBeGreaterThan(saidAt!);
+  await expect(page.locator("#export")).toBeDisabled(); // It is still being made.
+  makeMosaics();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
 });

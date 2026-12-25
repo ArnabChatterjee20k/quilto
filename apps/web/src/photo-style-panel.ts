@@ -6,7 +6,7 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import { canvasOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { hidesShadows, shadowChoiceOf, widestUsefulFrame, withFrame, withShadow } from "./photo-style-choices.ts";
+import { hidesShadows, isLostOn, shadowChoiceOf, widestUsefulFrame, withFrame, withShadow } from "./photo-style-choices.ts";
 import type { FrameChoice, ShadowChoice } from "./photo-style-choices.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
@@ -23,6 +23,7 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   const width = slider("frame-width");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("frame-color");
   const note = element("shadow-note");
+  const lostNote = element("frame-note");
   /** The last frame of each kind, so that going back to one brings its width and color along. */
   const earlier = new Map<FrameChoice, PhotoFrame>();
   /** Shadows that came with a frame and go with it. Undo and redo bring back the same objects, so a chosen one is never among them. */
@@ -64,6 +65,9 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
       if (shadow.value !== shadowChoice) shadow.value = shadowChoice;
       if (frame.value !== frameChoice) frame.value = frameChoice;
       note.hidden = shadowChoice === "none" || shown !== undefined || !hidesShadows(background);
+      lostNote.hidden = !isLostOn(background, photoStyle);
+      const help = [...(shown?.kind === "border" ? ["another color"] : []), ...(hidesShadows(background) ? [] : ["a shadow"])].join(" or ");
+      lostNote.textContent = `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
       width.hidden = !shown;
       if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
       picker.hidden = shown?.kind !== "border";
