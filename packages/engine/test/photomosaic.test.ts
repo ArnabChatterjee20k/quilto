@@ -208,6 +208,48 @@ describe("matchPhotomosaic", () => {
     }
   });
 
+  describe("with photos that look alike", () => {
+    const grid = { columns: 60, rows: 40 };
+    /** Series of so many photos of nearly the same colors. */
+    const seriesOf = (length: number): PhotomosaicMatch => {
+      const match = matchOf(grid, 300);
+      for (let photo = 0; photo < 300; photo++) match.photos.copyWithin(photo * VALUES, Math.floor(photo / length) * length * VALUES, (Math.floor(photo / length) * length + 1) * VALUES);
+      const alike = Array.from({ length: 300 }, (_, photo) => new Set(Array.from({ length }, (_, i) => Math.floor(photo / length) * length + i).filter((other) => other !== photo)));
+      return { ...match, alike };
+    };
+    const touching = (chosen: Int32Array, { alike }: PhotomosaicMatch) => [...chosen].filter((photo, cell) => [1, 59, 60, 61].some((step) => {
+      const [other, columns] = [cell + step, ((cell + step) % 60) - (cell % 60)];
+      return other < 2400 && Math.abs(columns) <= 1 && alike![photo]!.has(chosen[other]!);
+    })).length;
+
+    it("keeps them from touching, and copies as far apart as ever", () => {
+      const match = seriesOf(10);
+      expect(touching(matchPhotomosaic({ ...match, alike: [] }), match)).toBeGreaterThan(300);
+      const chosen = matchPhotomosaic(match);
+      expect(touching(chosen, match)).toBe(0);
+      expect(new Set(chosen).size).toBe(300);
+      expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
+    });
+
+    it("comes as close to the picture as without that when all are of one series", () => {
+      const match = { ...matchOf(grid, 300), alike: Array.from({ length: 300 }, (_, photo) => new Set(Array.from({ length: 300 }, (_, other) => other).filter((other) => other !== photo))) };
+      const chosen = matchPhotomosaic(match);
+      expect(new Set(chosen).size).toBe(300);
+      expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
+      expect(difference(match, chosen)).toBeLessThan(difference(match, matchPhotomosaic({ ...match, alike: [] })) * 1.1);
+    });
+
+    it("moves nothing in a mosaic from before, and puts a new photo beside one like it only if it must", () => {
+      const match = seriesOf(10);
+      const before = matchPhotomosaic({ ...match, alike: [] });
+      expect(matchPhotomosaic({ ...match, before })).toEqual(before);
+      const apart = matchPhotomosaic(match);
+      const without = matchPhotomosaic({ ...match, before: apart.map((photo) => (photo === 7 ? -1 : photo)) });
+      expect(touching(without, match)).toBe(0);
+      expect([...without.keys()].filter((cell) => without[cell] !== apart[cell]).every((cell) => apart[cell] === 7)).toBe(true);
+    });
+  });
+
   describe("with a mosaic from before", () => {
     it("has no photo far too often after many photos came in groups", () => {
       const { columns, rows, cells, photos, seed } = matchOf({ columns: 60, rows: 40 }, 1000);
