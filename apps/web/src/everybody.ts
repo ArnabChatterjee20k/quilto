@@ -3,27 +3,31 @@ import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
 import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
+import { inOneGo, photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
-/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for about so long, 100 ms if not given. */
+/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for at most about so long, 100 ms if not given. */
 export type ShowEverybody = (choices: CollageChoices, mostMs?: number) => CollageChoices;
 
 /** Layouts that can be better, with the ones first that cut off least. */
 const otherLayouts: readonly Layout[] = [{ kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 }, { kind: "grid", columns: "auto" }];
-/** Looking for a better one stops after about this time. */
+/** Looking for swaps stops after about this time. */
+const MOST_SWAPS_MS = 100;
+/** Looking for a better layout stops after about so much work. */
 const MOST_LAYOUTS_MS = 300;
+/** Between two parts of about this length, the page is free for something else. */
+const PART_MS = 12;
 
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
-  /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. */
-  layoutForEverybody(choices: CollageChoices): LayoutForEverybody | undefined;
+  /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
+  layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
 }
 
 export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, library: PhotoLibrary, cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined): ShowingEverybody {
@@ -42,33 +46,51 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     };
   }
 
-  const showEverybody: ShowEverybody = (choices, mostMs = 100) => {
+  function* searchSwaps(choices: CollageChoices, hasTime: () => boolean): Generator<void, CollageChoices> {
     if (photomosaicIn(choices)) return choices; // The colors say where its photos go.
     const { photoIds, lockedPhotoIds, largePhotoIds, crops } = choices;
     const staying = new Set([...lockedPhotoIds, ...largeInFront(photoIds, largePhotoIds), ...Object.keys(crops)]);
     const arrangement = choices.isFreeform ? freeform.arrangement : undefined; // It has exactly the photos of now.
-    const end = performance.now() + mostMs;
     const after = (swaps: readonly Swap[]) => withSwaps(choices, swaps, arrangement);
-    const swaps = swapsToShowFaces(placedIn(choices, arrangement), staying, (swaps) => {
+    const swaps = yield* swapsToShowFaces(placedIn(choices, arrangement), staying, (swaps) => {
       const next = after(swaps);
       return placedIn(next, arrangement && next.arrangement!);
-    }, () => performance.now() < end);
+    }, hasTime);
     return swaps.length > 0 ? after(swaps) : choices;
-  };
+  }
+
+  /** `workedMs` tells how long it has worked, without the pauses. */
+  function* searchLayouts(choices: CollageChoices, workedMs: () => number): Generator<void, LayoutForEverybody | undefined> {
+    for (const layout of otherLayouts) {
+      if (layout.kind === choices.layout.kind) continue;
+      yield;
+      if (workedMs() > MOST_LAYOUTS_MS) return undefined;
+      const end = workedMs() + MOST_SWAPS_MS;
+      const next = yield* searchSwaps({ ...choices, layout }, () => workedMs() < end);
+      const { photoIds, placesTaken, largePhotoIds } = next;
+      if (photosCuttingFaces(placedIn(next, undefined)).length === 0) return { layout, photoIds, placesTaken, largePhotoIds };
+    }
+    return undefined;
+  }
 
   return {
-    showEverybody,
-    layoutForEverybody(choices) {
+    showEverybody(choices, mostMs = MOST_SWAPS_MS) {
+      const end = performance.now() + mostMs;
+      return inOneGo(searchSwaps(choices, () => performance.now() < end));
+    },
+    async layoutForEverybody(choices, isWanted) {
       if (choices.isFreeform) return undefined;
-      const end = performance.now() + MOST_LAYOUTS_MS;
-      for (const layout of otherLayouts) {
-        if (layout.kind === choices.layout.kind) continue;
-        if (performance.now() > end) return undefined;
-        const next = showEverybody({ ...choices, layout });
-        const { photoIds, placesTaken, largePhotoIds } = next;
-        if (photosCuttingFaces(placedIn(next, undefined)).length === 0) return { layout, photoIds, placesTaken, largePhotoIds };
+      let [before, startedAt] = [0, performance.now()];
+      const search = searchLayouts(choices, () => before + performance.now() - startedAt);
+      while (true) {
+        const step = search.next();
+        if (step.done) return step.value;
+        if (performance.now() - startedAt < PART_MS) continue;
+        before += performance.now() - startedAt;
+        await new Promise((resolve) => setTimeout(resolve));
+        if (!isWanted()) return undefined;
+        startedAt = performance.now();
       }
-      return undefined;
     },
   };
 }

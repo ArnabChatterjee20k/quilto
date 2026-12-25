@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { arrangementFrom, placeTiles } from "@quilto/engine";
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
@@ -7,6 +7,10 @@ import { createShowEverybody } from "../src/everybody.ts";
 import { createFreeform } from "../src/freeform.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
 import type { PhotoLibrary } from "../src/photo-library.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const face = (x: number): FaceBox => ({ x: x - 0.07, y: 0.26, width: 0.14, height: 0.28 });
 /** The first one shows three people side by side. */
@@ -69,4 +73,42 @@ it("does the same after a photo was removed and after another was added", () => 
   editing.change("Add photo", { photoIds: [...editing.choices.photoIds, "3"] });
   expect(show().map(({ photoId }) => photoId).sort()).toEqual(["0", "1", "2", "3"]);
   expect(placeOf("0")).toEqual(wide);
+});
+
+/** 40 photos in a grid. The clock only moves when it looks where the photos are, by a twentieth of a millisecond for each. */
+function inGrid(faces: readonly FaceBox[]) {
+  const many: Photo[] = Array.from({ length: 40 }, (_, i) => ({ id: `${i}`, width: [1200, 800, 1000][i % 3]!, height: [800, 1200, 1000][i % 3]! }));
+  const choices = { ...startingChoices, photoIds: many.map(({ id }) => id), layout: { kind: "grid", columns: "auto" } } as const;
+  const clock = { now: 0, longest: 0, partFrom: 0 };
+  vi.spyOn(performance, "now").mockImplementation(() => clock.now);
+  const { layoutForEverybody } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => many } as Partial<PhotoLibrary> as PhotoLibrary, () => {
+    clock.now += 0.05;
+    clock.longest = Math.max(clock.longest, clock.now - clock.partFrom);
+    return { zoom: 1, faces };
+  });
+  /** How often something else had its turn. */
+  let turns = 0;
+  const timer = setInterval(() => {
+    turns++;
+    clock.partFrom = clock.now;
+  });
+  const look = (isWanted = () => true) => layoutForEverybody(choices, isWanted).finally(() => clearInterval(timer));
+  return { look, clock, turns: () => turns };
+}
+
+it("looks for another layout in short parts, and for as long as it did in one go", async () => {
+  // At opposite edges, so that nobody can be shown but in a photo's own shape.
+  const { look, clock, turns } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
+  expect(await look()).toBeUndefined();
+  expect(turns()).toBeGreaterThan(3);
+  expect(clock.longest).toBeLessThan(20);
+  expect(clock.now).toBeGreaterThan(50);
+  expect(clock.now).toBeLessThan(420);
+});
+
+it("finds a layout, and stops once nobody wants one", async () => {
+  expect(await inGrid([face(0.5)]).look()).toMatchObject({ layout: { kind: "justified" } });
+  const { look, clock } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
+  expect(await look(() => false)).toBeUndefined();
+  expect(clock.now).toBeLessThan(20);
 });
