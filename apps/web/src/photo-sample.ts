@@ -1,4 +1,5 @@
 import type { Thumbnail } from "@quilto/engine";
+import { SHRINKING } from "./picture-shrinking.ts";
 
 /** Longest side of a sample. Enough for a photo's colors and a blurred swatch, and 1,000 take at most 9 MB. */
 const SAMPLE_SIZE = 48;
@@ -9,7 +10,7 @@ export function sampleOf(picture: ImageBitmap): Thumbnail {
   const width = Math.max(1, Math.round(picture.width * scale));
   const height = Math.max(1, Math.round(picture.height * scale));
   const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
-  context.imageSmoothingQuality = "high";
+  context.imageSmoothingQuality = SHRINKING;
   context.drawImage(picture, 0, 0, width, height);
   return { width, height, pixels: context.getImageData(0, 0, width, height).data };
 }
