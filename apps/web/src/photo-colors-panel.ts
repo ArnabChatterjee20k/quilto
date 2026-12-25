@@ -58,6 +58,7 @@ export function createPhotoColorsPanel(
   let lastGroup: FilterGroup | undefined;
   let picked: string | undefined;
   let isForOne = false;
+  let reading: Promise<unknown> = Promise.resolve();
   let sharper: { readonly id: string; copy: Thumbnail | undefined } | undefined;
   /** What each tile was last drawn from. */
   const drawnFrom = new Map<HTMLCanvasElement, readonly unknown[]>();
@@ -188,14 +189,16 @@ export function createPhotoColorsPanel(
     return { sample: sharper?.copy ?? sampleOf(id), crop: cropOf(id) };
   }
 
-  /** The sample is too small for a sharp tile, so the photo is read once more. Without it, the tiles keep the sample. */
+  /** The sample is too small for a sharp tile, so the photo is read once more, one at a time. Without it, the tiles keep the sample. */
   function sharpen(id: string): void {
     const asked = (sharper = { id, copy: undefined as Thumbnail | undefined });
-    void smallCopyOf(fileOf(id), TILE_COPY_SIZE).then((copy) => {
+    reading = reading.then(async () => {
+      if (sharper !== asked) return; // Another photo is picked by now.
+      const copy = await smallCopyOf(fileOf(id), TILE_COPY_SIZE);
       if (sharper !== asked) return;
       asked.copy = copy;
       show();
-    }, () => undefined);
+    }).catch(() => undefined);
   }
 
   /** The same part as in a frame of this shape in the collage, so with the faces. Gives where its middle is and half its size, in the sample. */

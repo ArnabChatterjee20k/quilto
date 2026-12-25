@@ -41,8 +41,8 @@ vec4 adjusted(vec4 photo, vec2 inPhoto, float shortSidePx) {
   vec3 cones = pow(max(mat3(
     0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * color, 0.0), vec3(1.0 / 3.0));
   float lightness = dot(cones, vec3(0.2104542553, 0.793617785, -0.0040720468));
-  vec2 ab = vec2(dot(cones, vec3(1.9779984951, -2.428592205, 0.4505937099)), dot(cones, vec3(0.0259040371, 0.7827717662, -0.808675766)))
-    + (vec2(0.018, 0.055) * adjustment.x + vec2(0.045, -0.015) * fadeAndMore.w) * lightness;
+  vec2 ownAb = vec2(dot(cones, vec3(1.9779984951, -2.428592205, 0.4505937099)), dot(cones, vec3(0.0259040371, 0.7827717662, -0.808675766)));
+  vec2 ab = ownAb + (vec2(0.018, 0.055) * adjustment.x + vec2(0.045, -0.015) * fadeAndMore.w) * lightness;
 
   float lift = adjustment.y;
   float outward = min(1.0, dot(inPhoto, inPhoto) * 0.5);
@@ -67,8 +67,8 @@ vec4 adjusted(vec4 photo, vec2 inPhoto, float shortSidePx) {
     ab *= 1.0 + 0.9 * saturation * (1.0 - 0.6 * likeSkin) * max(0.0, 1.0 - chroma / 0.32);
   }
   ab *= 1.0 - 0.25 * fade;
-  float skin = max(0.0, dot(ab, vec2(0.574, 0.819)) - 0.7 * abs(dot(ab, vec2(-0.819, 0.574))));
-  ab += (toning.xy * (1.0 - light) + toning.zw * light) * light * min(1.0, 9.0 * light * light) * (1.0 - light) * (1.0 - 0.94 * min(1.0, skin / (0.6 * length(ab) + 0.016 * light + 0.0001)));
+  float skin = smoothstep(0.008, 0.008 + min(0.072, 0.03 + 0.1 * lightness), (dot(ownAb, vec2(0.574, 0.819)) - 0.5 * abs(dot(ownAb, vec2(-0.819, 0.574)))) / (lightness + 0.0001));
+  ab += (toning.xy * (1.0 - light) + toning.zw * light) * light * min(1.0, 5.0 * light * light) * (1.0 - light) * (1.0 - 0.92 * min(1.0, 4.0 + 4.0 * saturation) * skin);
   if (fade > 0.0) {
     float added = 0.008 * fade * fade * fade;
     float lit = pow(light * light * light * (1.0 - added) + added, 1.0 / 3.0);
