@@ -2144,7 +2144,7 @@ test("a photo whose file never answers holds up nothing else, and is kept once i
   });
   await page.reload();
   await choose(page, await photos(page, 3));
-  await expect(page.locator("#kept-note")).toContainText("1 photo couldn’t be kept in full, because the files can’t be read now.");
+  await expect(page.locator("#kept-note")).toContainText("1 photo hasn’t arrived yet, for example from a cloud. Quilto goes on waiting. If you leave now, only small copies will be here.");
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 2 });
   await page.evaluate(() => new BroadcastChannel("the drive is back").postMessage(""));
   await expect(page.locator("#kept-note")).toBeHidden();
@@ -2178,18 +2178,18 @@ test("while the files of several photos don't answer, the others and new changes
   await expect.poll(() => read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.gap`)).toBe(gap);
   await expect(page.locator("#keeping")).toHaveText("Keeping a copy…"); // They still have time.
   const note = page.locator("#kept-note");
-  await expect(note).toContainText("3 photos couldn’t be kept in full, because the files can’t be read now.", { timeout: 20_000 });
+  await expect(note).toContainText("3 photos haven’t arrived yet, for example from a cloud.", { timeout: 20_000 });
 
   await page.getByRole("button", { name: "Export" }).click();
   const download = page.waitForEvent("download", { timeout: 15_000 }); // The person waited for them already.
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because the files can’t be read now.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because not all files have arrived yet, for example from a cloud.");
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li")).toHaveCount(3);
 });
 
-test("photos that can be read are kept in full behind more silent files than can be asked, and only the asked ones are called unreadable", async ({ page }) => {
+test("photos that can be read are kept in full behind more silent files than can be asked, and none are called unreadable", async ({ page }) => {
   test.setTimeout(180_000);
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
@@ -2207,14 +2207,14 @@ test("photos that can be read are kept in full behind more silent files than can
   await page.reload();
   await choose(page, await photos(page, 110, "cloud"));
   const note = page.locator("#kept-note");
-  await expect(note).toContainText(/\b10[12] photos couldn’t be kept in full, because the files can’t be read now\. They may have been moved or changed\. [89] more wait for these files to answer\./, { timeout: 90_000 });
+  await expect(note).toContainText("110 photos haven’t arrived yet, for example from a cloud.", { timeout: 90_000 });
   await choose(page, await photos(page, 5, "disk"));
   await expect.poll(() => storedIds(page), { timeout: 30_000 }).toEqual({ collages: 1, pictures: 115, originals: 5 });
   await page.getByRole("button", { name: "Export" }).click();
   const download = page.waitForEvent("download", { timeout: 40_000 });
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because too many files don’t answer now.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because not all files have arrived yet, for example from a cloud.");
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li", { hasText: "disk" })).toHaveCount(0);
 });

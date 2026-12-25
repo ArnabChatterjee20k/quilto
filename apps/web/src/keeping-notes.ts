@@ -223,12 +223,13 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
   }
   if (state.kind === "not kept") return "This window doesn’t keep your collage. Save the picture before you close it.";
   if (state.partlyKept === 0) return "";
-  const unreadable = state.partlyKept - state.heldUp;
-  const next = "Next time, only small copies will be here.";
-  if (!state.hasNoRoom && unreadable === 0) return `${photos(state.heldUp)} couldn’t be kept in full yet, because too many other files don’t answer. ${next}`;
-  return state.hasNoRoom
-    ? `There isn’t enough room on this device to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.${state.hasRoomLater ? " Photos you removed still take up room. Load the page again to free it, then add the same files again." : ""}`
-    : `${photos(unreadable)} couldn’t be kept in full, because the files can’t be read now. They may have been moved or changed.${state.heldUp > 0 ? ` ${state.heldUp} more ${state.heldUp === 1 ? "waits" : "wait"} for these files to answer.` : ""} ${next}`;
+  if (state.hasNoRoom) return `There isn’t enough room on this device to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.${state.hasRoomLater ? " Photos you removed still take up room. Load the page again to free it, then add the same files again." : ""}`;
+  const { stillComing } = state;
+  const unreadable = state.partlyKept - stillComing;
+  return [
+    ...(unreadable > 0 ? [`${photos(unreadable)} couldn’t be kept in full, because the files can’t be read now. They may have been moved or changed. Next time, only small copies will be here.`] : []),
+    ...(stillComing > 0 ? [`${photos(stillComing)} ${stillComing === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud. Quilto goes on waiting. If you leave now, only small copies will be here.`] : []),
+  ].join(" ");
 }
 
 /** What is gone after leaving the collage in this state, or nothing. */

@@ -83,7 +83,7 @@ export type KeepingNews =
   | { readonly collageId: string }
   | { readonly needsRoom: true }
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly areAllAsked: boolean; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
+  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly areStillComing: boolean; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
   /** With an id, a collage that was opened from this file before, or was saved to it, is still kept and hasn't changed since. */
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
@@ -158,12 +158,12 @@ export type KeepingState =
   /** `canBeOpened` as soon as the next visit would find it, with at least one of its photos. */
   | { readonly kind: "keeping"; readonly hasNewPictures: boolean; readonly canBeOpened: boolean }
   /**
-   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. `heldUp` of
-   * them could not even be asked for theirs, because too many other files don't answer. Of `smallPhotoCount`
+   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. The files of
+   * `stillComing` of them didn't answer yet, and are kept when they do. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly heldUp: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly stillComing: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /**
    * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
    * `quittingHelps` when quitting the browser usually makes the storage answer again.
@@ -1010,6 +1010,12 @@ function canStillAnswer(id: string): boolean {
   return file !== undefined && !lost.has(id) && !checks.isSilent(file);
 }
 
+/** Nobody knows yet whether it can be read. */
+function isStillComing(id: string): boolean {
+  const file = known.get(id)?.file;
+  return file !== undefined && !lost.has(id) && (checks.isSilent(file) || checks.isHeldUp(file));
+}
+
 /** Too many others are silent to ask it. */
 const isHeldUp = (id: string) => canStillAnswer(id) && checks.isHeldUp(known.get(id)!.file!);
 
@@ -1162,7 +1168,7 @@ function tellState(): void {
   const smallOnes = [...needed].filter((id) => known.has(id) && !storedOriginals.has(id));
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
-  const small = { partlyKept: smallOnes.length - leftSmall.length, heldUp: smallOnes.filter(isHeldUp).length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
+  const small = { partlyKept: smallOnes.length - leftSmall.length, stillComing: smallOnes.filter(isStillComing).length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
   const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures(), canBeOpened: waitingChoices === undefined && [...needed].some((id) => id.startsWith("photo-") && storedPictures.has(id)) } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && [...removeAt.values()].includes(Infinity), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
@@ -1175,7 +1181,7 @@ function tellState(): void {
 
 // Files
 
-async function packForFile(): Promise<{ file: Blob; incomplete: string[]; areAllAsked: boolean; collageId: string; changedAt: number } | undefined> {
+async function packForFile(): Promise<{ file: Blob; incomplete: string[]; areStillComing: boolean; collageId: string; changedAt: number } | undefined> {
   const collage = latest;
   if (!collage || collage.choices.photoIds.length === 0) return undefined;
   const owner = collageId;
@@ -1200,17 +1206,17 @@ async function packForFile(): Promise<{ file: Blob; incomplete: string[]; areAll
     if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
     return { id, picture: picture && packPicture(picture), original: isReadable ? original : undefined };
   });
-  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, areAllAsked: fromDevice.areAllAsked, collageId: owner, changedAt: collage.changedAt };
+  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, areStillComing: fromDevice.areStillComing, collageId: owner, changedAt: collage.changedAt };
 }
 
 /** Asks each now, because one that could be read before can be gone. */
-async function readableOnes(files: readonly File[], areStored: boolean): Promise<{ readonly readable: ReadonlySet<File>; readonly areAllAsked: boolean }> {
+async function readableOnes(files: readonly File[], areStored: boolean): Promise<{ readonly readable: ReadonlySet<File>; readonly areStillComing: boolean }> {
   let onNews = () => {};
   const checksNow = createFileChecks(() => onNews(), { hurries: files.some((file) => checks.isSilent(file)), areStored }); // The person waited for those already.
   for (;;) {
     const answers = files.map((file) => checksNow.check(file));
     const isDone = files.every((file, i) => answers[i] !== undefined || checksNow.isHeldUp(file));
-    if (isDone) return { readable: new Set(files.filter((_, i) => answers[i] === true)), areAllAsked: !answers.includes(undefined) };
+    if (isDone) return { readable: new Set(files.filter((_, i) => answers[i] === true)), areStillComing: answers.some((answer) => typeof answer !== "boolean") };
     await new Promise<void>((resolve) => (onNews = resolve));
   }
 }
