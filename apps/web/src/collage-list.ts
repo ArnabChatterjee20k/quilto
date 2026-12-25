@@ -64,17 +64,19 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
       if (!canCopy) made.ariaDisabled = "true"; // It can still have the focus.
       return made;
     };
+    const buttons = document.createElement("div");
     if (canOpen) {
       (main as HTMLButtonElement).type = "button";
       main.addEventListener("click", () => actions.open(id));
-      const buttons = document.createElement("div");
       buttons.append(copy(), button("Delete", `Delete ${name}, ${line}`, () => {
         actions.delete(collage);
         announce(`${name} was deleted. Undo is there for 10 seconds.`);
       }));
       item.append(buttons);
-    } else if (isCopying) item.append(copy());
-    else if (isDeleted) item.append(button("Undo", `Undo deleting ${name}, ${line}`, () => {
+    } else if (isCopying) {
+      buttons.append(copy());
+      item.append(buttons);
+    } else if (isDeleted) item.append(button("Undo", `Undo deleting ${name}, ${line}`, () => {
       actions.bringBack(id);
       announce(`${name} is back`);
     }));
