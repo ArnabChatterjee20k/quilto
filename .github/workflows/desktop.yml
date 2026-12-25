@@ -14,7 +14,7 @@ concurrency:
 env:
   LINUX_PACKAGES: libwebkit2gtk-4.1-dev librsvg2-dev
 jobs:
-  check:
+  desktop:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

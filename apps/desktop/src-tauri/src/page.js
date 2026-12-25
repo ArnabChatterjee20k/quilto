@@ -28,8 +28,8 @@
   window.takeCollageFile = async () => {
     const taken = await invoke("take_collage_file");
     if (taken === null) return undefined;
-    const { file, size } = taken;
-    return { size, read: (start, end) => invoke("read_collage_file", { file, start, end }) };
+    const { file, size, name } = taken;
+    return { size, name, read: (start, end) => invoke("read_collage_file", { file, start, end }) };
   };
 
   window.saveFile = async (file, name, signal, onProgress = () => {}) => {
@@ -41,9 +41,15 @@
     signal.addEventListener("abort", discard);
     try {
       signal.throwIfAborted();
-      for (let start = 0; start < file.size; start += PART_BYTES) {
-        await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
-        onProgress(Math.min(1, (start + PART_BYTES) / file.size));
+      const made = typeof file === "function" ? await file() : file; // Making it can take long, so the question comes first.
+      if (!made) {
+        await discard();
+        return undefined;
+      }
+      signal.throwIfAborted();
+      for (let start = 0; start < made.size; start += PART_BYTES) {
+        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+        onProgress(Math.min(1, (start + PART_BYTES) / made.size));
       }
       await ask("finish_picture", { picture });
     } catch (error) {

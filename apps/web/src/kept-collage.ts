@@ -24,6 +24,8 @@ export interface KeptCollage {
   readonly places?: KeptPlaces | undefined;
   /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
   readonly copiedWords?: string | undefined;
+  /** Which `changedAt` the last collage file has. Missing when there is none. */
+  readonly inFileAt?: number | undefined;
 }
 
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
@@ -60,6 +62,7 @@ export type ReadCollage =
     readonly choices: CollageChoices;
     readonly places?: KeptPlaces | undefined;
     readonly copiedWords?: string | undefined;
+    readonly inFileAt?: number | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -216,6 +219,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     kind: "collage",
     places,
     copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
+    inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,

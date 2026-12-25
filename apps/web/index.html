@@ -45,9 +45,10 @@
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
-          <div id="collage-file" hidden>
-            <p>To go on later or on another computer, save the collage itself, with all its photos.</p>
-            <button type="button" id="save-collage-file">Save collage file</button>
+          <div id="collage-file">
+            <p>To go on later or on another device, save the collage itself, with all its photos. <span id="collage-file-size"></span></p>
+            <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
+            <button type="button" id="save-collage-file">Save as a file…</button>
           </div>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
@@ -209,7 +210,7 @@
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
-          <button type="button" id="open-collage-file" hidden>Open a collage file</button>
+          <button type="button" id="open-collage-file">Open a collage file</button>
         </div>
         <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
           <h2 id="kept-collages-title">Your collages</h2>
