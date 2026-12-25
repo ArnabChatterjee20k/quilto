@@ -3632,6 +3632,29 @@ test("a removed photo is deleted together with the change when the page closes r
   await expect.poll(() => storedIds(later)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
+test("a new tab opens the last collage also when the closed one still holds it for a moment, and doesn't wait beside an open one", async ({ page, context }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000);
+  // Another page takes its place, one that isn't Quilto and so says nothing.
+  await context.route("**/holder", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  const holder = await context.newPage();
+  await holder.goto("/holder");
+  await holder.evaluate(async () => {
+    const { held } = await navigator.locks.query();
+    const { name } = held!.find(({ name }) => name!.startsWith("quilto-collage-"))!;
+    void navigator.locks.request(name!, () => new Promise((resolve) => {
+      new BroadcastChannel("open-tabs").onmessage = () => setTimeout(resolve, 500); // The new tab waits.
+      setTimeout(resolve, 8000);
+    }));
+  });
+  const second = await openTab(context);
+  await expect(second.locator("#kept-collages li")).toHaveCount(1, { timeout: 2500 });
+  await expect(second.locator("#photo-count")).toHaveText("0 photos");
+  // The empty one stays, and answers for itself only.
+  await page.close();
+  await expectPhotos(await openTab(context), 3);
+});
+
 test("a text in the browser's small storage never decides which photos stay", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 3));
