@@ -369,7 +369,17 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
-#leave-text {
+#collage-file:not([hidden]) {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+
+#collage-file p,
+#leave-text,
+#open-file-text {
   margin: 0;
   color: #b9b7b3;
 }
@@ -1987,16 +1997,45 @@ ui-checkbox svg {
   fill: #a9a7a3;
 }
 
-/* Lower on phones, where a third row would hide that there is more below. */
+/* On phones one row that scrolls, so that what belongs to the chosen layout is in sight. Half of the next one shows that there are more. */
 @media (width < 600px), (height <= 520px) {
+  #layout {
+    display: flex;
+    margin: 0 -20px;
+    padding: 0 48px 0 20px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  }
+
   #layout ui-segmented-control-item {
+    flex: 0 0 calc((100% + 24px) / 3.5);
+    box-sizing: border-box;
     gap: 3px;
-    padding: 6px 2px 5px;
+    padding: 6px 0 5px;
+    white-space: nowrap;
+  }
+
+  #layout ui-segmented-control-item:focus-visible {
+    outline-offset: -2px;
   }
 
   #layout svg {
     width: 36px;
     height: 28px;
+  }
+}
+
+@media (480px <= width < 600px) and (height > 520px) {
+  #layout ui-segmented-control-item {
+    flex-basis: calc((100% + 16px) / 4.5);
+  }
+}
+
+@media (480px <= width < 620px) and (height <= 520px) {
+  #layout ui-segmented-control-item {
+    flex-basis: calc((100% + 32px) / 2.5);
   }
 }
 
@@ -2037,6 +2076,15 @@ ui-checkbox svg {
 
 #size-sides > span:nth-child(2) {
   grid-column: 2 / -1;
+}
+
+#size-sides[data-only-turn] > :not(#turn-size) {
+  display: none;
+}
+
+#size-sides[data-only-turn] > #turn-size {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 #size-unit ui-segmented-control-item {
@@ -2273,6 +2321,42 @@ ui-color-picker-swatch-item button {
 ui-color-picker-swatch-item button[data-selected] {
   outline: 2.5px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Settings that few people need. Closed, it says which of them are set. */
+.adjust > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--accent-text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.adjust > summary > span {
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adjust[open] > summary > span {
+  display: none;
+}
+
+.adjust > div {
+  display: grid;
+  gap: 18px;
+  padding-top: 4px;
+}
+
+#background-adjustments > div {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+  padding-bottom: 14px;
 }
 
 ui-color-picker details[open] {
@@ -2527,11 +2611,8 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
 #background-adjustments {
   position: sticky;
   bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 20px;
   margin: 0 -20px -22px;
-  padding: 12px 20px 14px;
+  padding: 0 20px;
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
@@ -2888,7 +2969,7 @@ body[data-keyboard] {
 }
 
 /* The presets go below both, so that some are in sight beside Shuffle. */
-@media (480px <= width < 660px) and (height <= 520px) {
+@media (480px <= width < 880px) and (height <= 520px) {
   #presets {
     grid-column: 1 / -1;
   }

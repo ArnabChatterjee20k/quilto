@@ -7,7 +7,7 @@ import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
-import { onCanvas, WIDEST, withFirstWords, withFont, withSize, withWholeWords, withWords } from "./text-fitting.ts";
+import { fitOnScreen, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms } from "./title-strip.ts";
@@ -116,13 +116,7 @@ export function createTextPanel(
     if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, again }];
   }
 
-  /** Nobody can make a frame too narrow for a word, so this only changes one that was made for another font. */
-  function withRoomForWords(text: CollageText): CollageText {
-    if (text.titleAt) return text;
-    return onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
-  }
-
-  /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. */
+  /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. While a file is missing, nothing is fitted: that would be kept, and stay wrong once all are there. */
   function fitToArrivedFonts(): void {
     if (editing.history.gesture) return;
     const arrived = fittedEarly.filter(({ made }) => hasTextFonts([made]));
@@ -141,10 +135,11 @@ export function createTextPanel(
     if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
     // Resized since, so its size is the person's own.
     if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
-    const { x, y, width, size } = text.width === made.width && text.size === made.size
-      ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
-      : withRoomForWords(text);
-    return changeText([text], text.id, { x, y, width, size })[0]!;
+    if (text.width !== made.width || text.size !== made.size) {
+      fitOnScreen(text);
+      return text;
+    }
+    return changeText([text], text.id, { x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y, width: fitted.width, size: fitted.size })[0]!;
   }
 
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
@@ -371,7 +366,10 @@ export function createTextPanel(
     startTyping,
     stopTyping,
     pauseTyping,
-    noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
+    noteOpened(texts) {
+      texts.forEach(fitOnScreen);
+      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, again: () => text })); // For its room.
+    },
     get awaitsFont() {
       return lastAwaited() !== undefined;
     },
