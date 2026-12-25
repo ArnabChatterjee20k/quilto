@@ -54,6 +54,7 @@ test("dragging the angle turns the gradient, as one undo step", async ({ page })
   await openTab(page, "Gradient");
   await choose(page, "Lagoon");
   const lagoon = gradientChoices.flatMap(([, choices]) => choices).find(({ name }) => name === "Lagoon")!.background as GradientBackground;
+  await page.locator("#background-adjustments > summary").click();
   const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
   await page.mouse.move(track.x + track.width * 0.4, track.y + track.height / 2);
   await page.mouse.down();
@@ -83,9 +84,12 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter"); // Opens Adjust.
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("181°");
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(paper).toBeFocused();
   await page.keyboard.press("Control+z");
@@ -170,6 +174,7 @@ test("patterns take the person's colors and size", async ({ page }) => {
     return { navy: pixels.filter((pixel) => isNear(pixel, [0x26, 0x3b, 0x5e])).length, sky: pixels.filter((pixel) => isNear(pixel, [0xa9, 0xcf, 0xe6])).length };
   };
   await expect.poll(async () => Math.min(...Object.values(await seen()))).toBeGreaterThan(70);
+  await page.locator("#background-adjustments > summary").click();
   await page.getByRole("slider", { name: "Size" }).press("Home");
   await expect.poll(async () => (await seen()).navy).toBeLessThan(20);
 });
@@ -458,11 +463,37 @@ test("undo shows a background from earlier photos in its list again", async ({ p
   await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
 });
 
+test("a closed Adjust says what was changed, and Undo leaves it closed", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  const adjust = page.locator("#background-adjustments > summary");
+  await expect(adjust).toHaveText("Adjust");
+  await openTab(page, "Gradient");
+  await choose(page, "Lagoon");
+  await expect(adjust).toHaveText("Adjust"); // It has an angle of its own.
+  await adjust.press("Enter");
+  await page.getByRole("slider", { name: "Angle" }).press("End");
+  await page.getByRole("slider", { name: "Grain" }).press("ArrowRight");
+  await adjust.press("Enter");
+  await expect(page.getByRole("slider", { name: "Grain" })).toBeHidden();
+  await expect(adjust.locator("span")).toHaveText("Angle 360°, Grain 1%");
+  await expect(adjust.locator("span")).toBeVisible();
+  for (const text of ["AdjustAngle 360°", "Adjust"]) {
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(adjust).toHaveText(text);
+    await expect(page.locator("#background-adjustments")).not.toHaveAttribute("open");
+  }
+  await adjust.click();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.locator("#background-angle ui-slider-value")).toHaveText("360°");
+  await expect(page.locator("#background-adjustments")).toHaveAttribute("open");
+});
+
 test("the angle slider goes to its end and back", async ({ page }) => {
   await start(page, ["#d02020"]);
   await openTab(page, "Gradient");
   await choose(page, "Lagoon");
   const [angle, value] = [page.getByRole("slider", { name: "Angle" }), page.locator("#background-angle ui-slider-value")];
+  await page.locator("#background-adjustments > summary").click();
   await angle.press("End");
   await expect(value).toHaveText("360°");
   await angle.press("ArrowLeft");
@@ -579,6 +610,7 @@ test("the photo behind the collage still gets sharp when it is removed while it 
   await page.locator("#background-choices input").first().check();
   // In any other order, a photo removed in between could come back.
   await expect.poll(() => page.evaluate(() => (window as unknown as { steps: string[] }).steps)).toEqual(["set photo", "request", "small picture", "read file"]);
+  await page.locator("#background-adjustments > summary").click();
   await page.getByRole("slider", { name: "Blur" }).press("Home");
   await expect(summary(page)).toHaveText("Photo");
   const edge = async () => (await marginPixels(page, [[0.02, 0.495], [0.02, 0.505]])).map(([, green]) => green!);
@@ -806,6 +838,7 @@ test("the small picture of a background shows its blur after its photo is remove
   const [above, below] = await atLine();
   expect(below! - above!).toBeLessThan(150);
   await first.getByRole("radio").check();
+  await page.locator("#background-adjustments > summary").click();
   await page.getByRole("slider", { name: "Blur" }).press("Home");
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
