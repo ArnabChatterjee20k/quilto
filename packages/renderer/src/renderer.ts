@@ -61,9 +61,9 @@ export interface Renderer {
    */
   setBackground(background: Collage["background"]): void;
   /**
-   * Call it before reading the picture of the current image or photo background, and give the number along with the
-   * picture. Only the latest request counts. It ends when that photo's thumbnail is removed or replaced, so a picture
-   * that was read before can't bring the old photo back.
+   * Call it before reading the picture of an image or photo background, and give the number along with the picture. Only
+   * the latest request counts. It ends for each photo whose thumbnail is removed or replaced, so a picture that was read
+   * before can't bring the old photo back.
    */
   requestBackgroundPicture(): number;
   /**
@@ -208,7 +208,11 @@ export function createRenderer(
   let collage: Collage | undefined;
   let background: Background = { kind: "transparent" };
   /** The background picture asked for last. Undefined once it has ended. */
-  let requestedPicture: { readonly request: number; readonly photoId: string | undefined } | undefined;
+  let requestedPicture: {
+    readonly request: number;
+    /** They were removed or replaced since. */
+    readonly gonePhotoIds: Set<string>;
+  } | undefined;
   let pictureRequestCount = 0;
   let outline: Outline = "rectangle";
   let cornerRadius = 0;
@@ -268,7 +272,7 @@ export function createRenderer(
 
   /** The photo is gone or looks different now. */
   function dropBackgroundPhoto(photoId: string): void {
-    if (requestedPicture?.photoId === photoId) requestedPicture = undefined;
+    requestedPicture?.gonePhotoIds.add(photoId);
     backgroundDrawing.releasePictureOf("photo", photoId);
   }
 
@@ -867,7 +871,7 @@ export function createRenderer(
     requestBackgroundPicture() {
       const request = ++pictureRequestCount;
       if (!disposed && pictureIdOf(background) !== undefined) backgroundDrawing.startBlur();
-      requestedPicture = { request, photoId: background.kind === "photo" ? background.photoId : undefined };
+      requestedPicture = { request, gonePhotoIds: new Set() };
       return request;
     },
 
@@ -875,7 +879,7 @@ export function createRenderer(
       if (!picture) requestedPicture = undefined;
       if (disposed || gl.isContextLost()) return false;
       if (picture && (picture.request !== requestedPicture?.request || picture.kind !== background.kind
-        || picture.id !== pictureIdOf(background))) return false;
+        || picture.id !== pictureIdOf(background) || (picture.kind === "photo" && requestedPicture.gonePhotoIds.has(picture.id)))) return false;
       backgroundDrawing.setPicture(picture);
       return true;
     },
