@@ -3613,19 +3613,19 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice, #everybody-note, #photo-round) button,
-  #added-twice summary {
+  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #photo-round) button,
+  :is(#added-twice, #kept-note) summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
@@ -3639,6 +3639,42 @@ body[data-keyboard] {
   .hint,
   .message:not([hidden], #kept-note) ~ #zoom {
     display: none;
+  }
+}
+
+/* Only with large letters: a phone's width holds about 20 usual ones. */
+@container (width < 17.5rem) {
+  :is(#skipped, #without-room, #saving-result):not([hidden]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 10px 6px 2px 14px;
+  }
+
+  :is(#skipped, #without-room, #saving-result) > span {
+    flex: 1 0 100%;
+    padding: 0 8px 0 0;
+  }
+
+  #skipped-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Beside each other as long as they can be, so that more of the collage stays in sight. */
+  :is(#skipped, #added-twice, #kept-note, #saving-result) {
+    column-gap: 0;
+
+    & :is(button, summary) {
+      padding-inline: 7px;
+      font-size: min(0.9375rem, 17px);
+    }
+  }
+
+  .message .row > :first-child {
+    height: auto;
   }
 }
 
