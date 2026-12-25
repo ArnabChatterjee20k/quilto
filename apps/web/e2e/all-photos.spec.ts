@@ -660,10 +660,11 @@ test("the small copy of a large photo is under it also when it comes later", asy
   await page.evaluate(() => {
     const make = createImageBitmap;
     const waiting: (() => void)[] = [];
+    let isHeld = true; // The small copy may also be asked for only after the large one is there.
     Object.assign(window, {
-      giveSmallCopies: () => waiting.forEach((give) => give()),
+      giveSmallCopies: () => { isHeld = false; waiting.forEach((give) => give()); },
       createImageBitmap: async (...of: Parameters<typeof make>) => {
-        if (of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
+        if (isHeld && of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
         return make(...of);
       },
     });
