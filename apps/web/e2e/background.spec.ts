@@ -1186,3 +1186,44 @@ function countPictures(isWorker: boolean, mustWait = false): void {
     close.call(this);
   };
 }
+
+test("the first preset with a blurred background finds everything built", async ({ page }) => {
+  await page.addInitScript(() => {
+    const ofCollage = (gl: WebGL2RenderingContext) => (gl.canvas as HTMLCanvasElement).id === "collage";
+    const { linkProgram, shaderSource, attachShader, useProgram, drawArrays } = WebGL2RenderingContext.prototype;
+    const [sources, blurs, built] = [new WeakMap<WebGLShader, string>(), new WeakSet<WebGLProgram>(), { linked: 0, blurred: 0 }];
+    let used: WebGLProgram | null = null;
+    Object.assign(window, { built });
+    Object.assign(WebGL2RenderingContext.prototype, {
+      shaderSource(this: WebGL2RenderingContext, shader: WebGLShader, source: string) {
+        sources.set(shader, source);
+        shaderSource.call(this, shader, source);
+      },
+      attachShader(this: WebGL2RenderingContext, program: WebGLProgram, shader: WebGLShader) {
+        if (sources.get(shader)!.includes("lowAt")) blurs.add(program); // The last of those for a blur.
+        attachShader.call(this, program, shader);
+      },
+      linkProgram(this: WebGL2RenderingContext, program: WebGLProgram) {
+        if (ofCollage(this)) built.linked++;
+        linkProgram.call(this, program);
+      },
+      useProgram(this: WebGL2RenderingContext, program: WebGLProgram | null) {
+        if (ofCollage(this)) used = program;
+        useProgram.call(this, program);
+      },
+      drawArrays(this: WebGL2RenderingContext, ...how: [number, number, number]) {
+        if (ofCollage(this) && used && blurs.has(used)) built.blurred++;
+        drawArrays.apply(this, how);
+      },
+    });
+  });
+  await page.goto("/");
+  const built = () => page.evaluate(() => ({ ...(window as unknown as { built: { linked: number; blurred: number } }).built }));
+  await expect.poll(async () => (await built()).blurred, { timeout: 30_000 }).toBe(1); // While nothing else is to do.
+  const { linked } = await built();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c02020", "#20a040", "#2050d0"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos", { timeout: 15_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Daydream" }).click();
+  await expect.poll(async () => (await built()).blurred, { timeout: 15_000 }).toBeGreaterThan(1);
+  expect((await built()).linked).toBe(linked);
+});

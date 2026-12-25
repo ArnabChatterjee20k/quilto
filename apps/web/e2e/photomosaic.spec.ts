@@ -306,7 +306,12 @@ test("how much of the photo is cut off counts an own crop, and is said once for 
   await isMade(page);
   await expect(offer).toHaveText(/^About 80% is cut off/);
   await expect(status).toHaveText(/^(The photomosaic is ready\. )?About 80% is cut off\.$/);
+  await status.evaluate((element) => (element.textContent = ""));
   await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
+  await isMade(page);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Strength of the picture");
+  await expect(offer).toHaveText(/^About 80% is cut off/);
+  await expect(status).toHaveText(/^(The photomosaic is ready)?$/);
   await formed(page, "photo-1.jpg").check(); // As wide as the collage.
   await isMade(page);
   await expect(offer).toBeHidden();
@@ -349,6 +354,16 @@ for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
     await page.keyboard.press("Control+z");
     await expect(offer).toBeVisible();
     await expect(page.locator("#size-summary")).toHaveText("Photo 3:2");
+    await isMade(page);
+    await expect(page.locator("#status")).toHaveText("Undone: Turn collage. About 60% is cut off.");
+    // What was undone belongs only to the sentence right after it.
+    await page.keyboard.press("Control+Shift+z");
+    await isMade(page);
+    await expect(page.locator("#status")).toHaveText("Redone: Turn collage");
+    await page.locator("#turn-size").evaluate((button: HTMLElement) => button.click());
+    await isMade(page);
+    await expect(offer).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("About 60% is cut off.");
   });
 
 for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] as const)

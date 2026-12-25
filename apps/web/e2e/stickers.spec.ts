@@ -292,11 +292,10 @@ test("the keys bring a sticker to the front and back, and stay on the button tha
   }
 });
 
-// In a photomosaic, which is made again for each size, two tests share the sizes.
+// In a photomosaic, which is made again for each size, each size has a test of its own.
 for (const [layout, ...sizes] of [
   ["in rows", "Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"],
-  ["in a photomosaic", "Banner 2:1", "50 × 70 cm"],
-  ["in a photomosaic", "Story 9:16", "Square"],
+  ...(["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"] as const).map((size) => ["in a photomosaic", size] as const),
 ] as const) {
   test(`in other sizes a sticker beside the title stays beside it, and the first size gives back the first places, ${layout}, ${sizes.join(", ")}`, async ({ page }) => {
     const size = async (name: string) => {
@@ -316,7 +315,8 @@ for (const [layout, ...sizes] of [
     const title = await ring(page);
     await page.keyboard.press("Escape");
     await add(page, "Heart");
-    for (let i = 0; i < 40 && (await ring(page)).height > title.height; i++) await page.getByLabel("Sticker size").press("ArrowLeft");
+    await page.getByLabel("Sticker size").focus();
+    while ((await ring(page)).height > title.height) for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
     await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
     await add(page, "Ribbon");
     await drag(page, await ring(page), { x: (await edge(page)).x + 200, y: (await edge(page)).y + (await edge(page)).height - 20 });
