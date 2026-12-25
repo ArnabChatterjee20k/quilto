@@ -1,3 +1,6 @@
+/** Phones and tablets. They close a page that takes too much. */
+export const hasLittleMemory = () => matchMedia("(pointer: coarse)").matches;
+
 /** How much memory saving a picture can take. */
 export interface SavingMemory {
   /** Drawn at once. */
