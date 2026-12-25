@@ -16,6 +16,8 @@ import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
+import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
+import { pictureIdsOf } from "./kept-collage.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -495,6 +497,9 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   asFile: () => keeping.packed(),
+  get fileSize() {
+    return [...pictureIdsOf(editing.choices)].reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, 0);
+  },
   get graphicsStops() {
     return graphicsStops;
   },
@@ -598,7 +603,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
-  if (window.takeCollageFile && chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
+  if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);

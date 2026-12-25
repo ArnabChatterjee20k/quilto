@@ -1,6 +1,6 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
-import { COLLAGE_ENDING } from "./collage-file.ts";
+import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import type { FileProblem } from "./collage-file.ts";
 import type { CollageKeeping, ReadableCollageFile } from "./collage-keeping.ts";
 
@@ -15,8 +15,6 @@ declare global {
     openCollageFile?: () => void;
   }
 }
-
-const numbers = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 
 export const isCollageFile = ({ name }: File) => name.toLowerCase().endsWith(COLLAGE_ENDING);
 
@@ -106,21 +104,22 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     }
   }
 
+  const input = element<HTMLInputElement>("choose-collage-file");
+  // A phone doesn't know what kind of file this is, so it would offer none. And for photos alone it has a better way to pick them.
+  if (matchMedia("(pointer: coarse)").matches) input.accept = "";
+  else element<HTMLInputElement>("choose-photos").accept += `,${COLLAGE_ENDING}`;
+  element("open-collage-file").addEventListener("click", () => input.click());
+  addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (![...document.querySelectorAll("ui-dialog")].some((each) => each.open)) input.click();
+  });
+  input.addEventListener("change", () => {
+    const [file] = input.files ?? [];
+    input.value = "";
+    if (file) void openFile(file);
+  });
   if (window.takeCollageFile) {
-    const input = element<HTMLInputElement>("choose-collage-file");
-    const button = element("open-collage-file");
-    button.hidden = false;
-    button.addEventListener("click", () => input.click());
-    addEventListener("keydown", (event) => {
-      if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      if (![...document.querySelectorAll("ui-dialog")].some((each) => each.open)) input.click();
-    });
-    input.addEventListener("change", () => {
-      const [file] = input.files ?? [];
-      input.value = "";
-      if (file) void openFile(file);
-    });
     window.openCollageFile = () => void openGiven();
     void openGiven();
   }
@@ -133,9 +132,9 @@ function explanationOf(problem: FileProblem, size: number): string {
   switch (problem) {
     case "foreign": return "It is no collage that was saved with Quilto.";
     case "damaged": return "It is damaged, or a part of it is missing.";
-    case "newer": return "It was saved with a newer Quilto. Update Quilto to open it.";
+    case "newer": return `It was saved with a newer Quilto. ${window.takeCollageFile ? "Update Quilto" : "Load this page again"} to open it.`;
     case "unreadable": return "It can’t be read now. It may have been moved, deleted or changed.";
-    case "no room": return `There isn’t enough room on this device: it needs ${size < 1e9 ? `${numbers.format(Math.ceil(size / 1e6))} MB` : `${numbers.format(size / 1e9)} GB`}. Free some space, then open it again.`;
+    case "no room": return `There isn’t enough room on this device: it needs ${sizeText(size)}. Free some space, then open it again.`;
     case "not kept": return "Quilto can’t keep collages on this device now, and it needs that to open one. Close Quilto and open it again.";
   }
 }

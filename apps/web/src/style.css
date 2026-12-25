@@ -369,7 +369,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
-#collage-file:not([hidden]) {
+#collage-file {
   display: grid;
   justify-items: start;
   gap: 10px;
