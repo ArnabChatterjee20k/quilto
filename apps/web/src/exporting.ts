@@ -162,8 +162,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let choices = { forSharing: false, isCollageFile: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
   /** The collage looks different than when the last save began. */
   let hasChanged = false;
-  /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. */
-  let unanswered: { readonly file: File; ignoredUntil: number } | undefined;
+  /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. With `isDoubted`, the person pressed Share again since. */
+  let unanswered: { readonly file: File; ignoredUntil: number; isDoubted?: true } | undefined;
   /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
   const beingSaved = new Set<FinishedPicture>();
   /** Of the last save, while its message is there. */
@@ -332,6 +332,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (performance.now() < unanswered.ignoredUntil) return;
       if (shownOutcome.sharing !== "unanswered") {
         unanswered.ignoredUntil = performance.now() + SHARE_ASKS_MS;
+        unanswered.isDoubted = true;
         return showResult({ ...shownOutcome, sharing: "unanswered" }); // It can be shared already, so the person decides.
       }
     }
@@ -593,7 +594,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   function dismissWhenLeftAlone(): void {
-    const isSharing = unanswered !== undefined && unanswered.file === shareableOf(shownOutcome)?.file && !("sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
+    const isSharing = unanswered !== undefined && unanswered.file === shareableOf(shownOutcome)?.file && !(unanswered.isDoubted && "sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
     if (isSharing || result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
     else dismissResult();
   }

@@ -1718,6 +1718,30 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
   });
 
+  test("a message stays while the sheet that was opened after the question can still answer", async ({ page }) => {
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
+    await withClock(page);
+    await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+    await exportPicture(page, "PNG", "Quick share");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
+    await answerWith(page, "never");
+    await page.locator("#share-saved").tap();
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("share it again");
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    expect(await sheets(page)).toBe(2);
+    await page.locator("#collage").focus();
+    await page.mouse.move(1, 1); // A message under the pointer stays anyway.
+    await page.clock.runFor(100_000);
+    await expect(page.locator(result)).toBeVisible();
+    expect(await storedPictures(page)).toBe(1);
+    await answerLate(page, true);
+    await expect(page.locator("#status")).toHaveText("Shared");
+    await expect(page.locator(result)).toBeHidden();
+  });
+
   test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
     await withClock(page);
