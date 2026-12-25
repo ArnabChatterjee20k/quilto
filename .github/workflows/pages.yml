@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   pull_request:
-    paths: [".github/workflows/pages.yml", "apps/web/test/site.ts"]
+    paths: [".github/workflows/pages.yml", "apps/web/test/site.ts", "apps/web/site/**", "apps/web/vite.config.ts", "apps/web/website/**"]
 permissions:
   contents: read
 # One after the other. Of several that wait, only the newest is published.
@@ -23,6 +23,13 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build -w @quilto/web -- --base=/quilto/
+      # The last publish left them there. A pull request can read main's, but what it leaves is only for itself.
+      - uses: actions/cache@v4
+        with:
+          path: earlier-files
+          key: website-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: website-
+      - run: npm run keep-files -w @quilto/web -- dist ../../earlier-files
       - run: npm run check:site -w @quilto/web
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

@@ -1,4 +1,5 @@
 import type { LargePhoto, LookRequest } from "./look-worker.ts";
+import { noteFailures } from "./new-version.ts";
 import { isBeyondDetail, isEnough, largestFactor, LEAST_LARGEST_FACTOR, neededPart, placeInArea, WHOLE, zoomed } from "./photo-zoom.ts";
 import type { NeededPart, Size, Zoom } from "./photo-zoom.ts";
 
@@ -214,7 +215,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     next.asked = { area: room, zoom };
     underway = photoId;
     if (!worker) {
-      worker = new Worker(new URL("./look-worker.ts", import.meta.url), { type: "module" });
+      worker = noteFailures(new Worker(new URL("./look-worker.ts", import.meta.url), { type: "module" }));
       worker.onmessage = ({ data }: MessageEvent<LargePhoto>) => receive(data);
       // A worker that crashed or failed to start never answers again.
       worker.onerror = () => {

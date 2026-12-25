@@ -1,3 +1,4 @@
+import "./own-start.ts";
 // All controls at once would hold up the page for a while. Each of these modules gives it a turn.
 import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
@@ -9,6 +10,7 @@ import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
+import { listenForBack } from "./back-button.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
@@ -37,6 +39,7 @@ import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
@@ -61,6 +64,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -166,6 +170,10 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
+/** What Undo or Redo said, until something else is said or changed. */
+let stepSaid: string | undefined;
+/** How long it says that a folder has no photos. */
+const FOLDER_NOTE_MS = 5000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -190,7 +198,7 @@ let hasAnnouncedComingBack = false;
  * in a photomosaic that of one of its copies: the one that was picked, or else the last.
  */
 let drawn: DrawnLayout & { indexes: Map<string, number>; tints?: Float32Array | undefined; placements: Placements; angles: Float32Array; outline: Outline } = {
-  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return { min: 0, max: 0 }; },
+  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return [0]; },
 };
 
 /** What the renderer was given last. */
@@ -211,11 +219,11 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, copy, file);
-  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
+  if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
   if (known) keeping.addFaces(photoId, faces);
   else library.findFacesIn(photoId, facePicture ?? file);
@@ -263,6 +271,7 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  stepSaid = undefined;
   noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
@@ -418,6 +427,7 @@ const cropping = createPhotoCropping(editing, {
   changed() {
     cropsChanged = true;
     requestFrame();
+    noteOpened();
   },
 }, settings.changesInDrags, announce);
 const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
@@ -704,11 +714,34 @@ const dropTargets: DropTargets = {
   },
   show: (photoId) => picking.showDropTarget(photoId),
 };
-listenForFiles(dropTargets, async (files, droppedOn) => {
+const folderNote = element("folder-note");
+let folderNoteTimer: ReturnType<typeof setTimeout> | undefined;
+function showFolderNote(text: string): void {
+  clearTimeout(folderNoteTimer);
+  folderNote.textContent = text;
+  folderNote.hidden = false;
+  announce(text);
+}
+let foldersBeingRead = 0;
+listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  askBeforeLosing();
+  if (isFolder) {
+    foldersBeingRead++;
+    showFolderNote("Reading the folder…");
+  }
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+    choicesBeingRead--;
+    askBeforeLosing();
+  });
+  if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
-  if (chosen.length === 0) return;
+  if (chosen.length === 0) {
+    if (!isFolder || foldersBeingRead > 0) return;
+    showFolderNote("There are no photos in the folder");
+    folderNoteTimer = setTimeout(() => (folderNote.hidden = true), FOLDER_NOTE_MS);
+    return;
+  }
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
@@ -718,6 +751,20 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+const dialogClosedBy = (id: string, button: string) => {
+  const dialog = element<HTMLElementTagNameMap["ui-dialog"]>(id);
+  return { get isOpen() { return dialog.open; }, close: () => dialog.querySelector<HTMLElement>(button)!.click() };
+};
+const noteOpened = listenForBack([
+  { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
+  { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
+  { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  { get isOpen() { return picking.isCropping; }, close: () => void picking.stepBack() },
+  dialogClosedBy("export-dialog", "ui-dialog-close button"),
+  dialogClosedBy("open-file-dialog", "#stop-opening-file"),
+  dialogClosedBy("leave-dialog", "#stay"),
+], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -729,6 +776,16 @@ for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]]
 });
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
+listenForNewVersion(() => {
+  element("new-version").hidden = false;
+  announce(element("new-version").querySelector("span")!.textContent!);
+});
+element("load-again").addEventListener("click", () => void leave(() => {
+  isLeaving = true; // The person was asked already.
+  askBeforeLosing();
+  location.reload();
+}));
+element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
@@ -1030,7 +1087,10 @@ function finishReplacing(): void {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
-    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    if (!editing.choices.photoIds.includes(goneId)) { // Removed meanwhile.
+      askBeforeLosing();
+      continue;
+    }
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
@@ -1128,6 +1188,7 @@ function settlePicked(): void {
 function afterStep(text: string): void {
   keepFocus(showScreen);
   announce(text);
+  stepSaid = text;
 }
 
 /** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
@@ -1573,7 +1634,7 @@ function drawCollageFrame(): void {
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate || picking.isCarrying) renderer.draw(); // The carried copy is read from what was just drawn.
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
   showEdge();
@@ -1607,7 +1668,7 @@ function drawAllPhotos(isPlacedAnew: boolean): void {
     sharperPhotos.postpone();
   }
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate) renderer.draw();
   allPhotos.drawNames();
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
@@ -1696,7 +1757,7 @@ function placeAll(): void {
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && "The photomosaic is ready", news].filter(Boolean).join(". "));
   keepFocus(showScreen);
 }
 
@@ -1804,8 +1865,9 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
@@ -1879,5 +1941,6 @@ function letSkippedGiveWay(): void {
 }
 
 function announce(text: string): void {
+  stepSaid = undefined;
   element("status").textContent = text;
 }
