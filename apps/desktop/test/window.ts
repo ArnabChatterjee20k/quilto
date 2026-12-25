@@ -28,17 +28,32 @@ declare global {
 }
 
 const folder = await mkdtemp(join(tmpdir(), "quilto-window-"));
+/** Not searched for what is left of photos. */
+const outside = await mkdtemp(join(tmpdir(), "quilto-files-"));
+// A second start finds the open window over this. A computer without a screen has none, and one with a screen can have a Quilto that is in use.
+const bus = spawn("dbus-daemon", ["--session", "--nofork", "--print-address"], { stdio: ["ignore", "pipe", "ignore"] });
+const busAddress = String((await once(bus.stdout, "data"))[0]).trim();
+const appEnvironment = { ...process.env, XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder, DBUS_SESSION_BUS_ADDRESS: busAddress };
 const startDriver = (graphics = {}) => spawn("WebKitWebDriver", [`--port=${port}`], {
   stdio: "ignore",
-  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder, ...graphics },
+  env: { ...appEnvironment, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", ...graphics },
 });
 let driver = startDriver();
 /** Counts who reaches it. A real site could also be out of reach because this computer is offline. */
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
-const open = async () => {
-  const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args: [] } } } });
+const open = async (...args: string[]) => {
+  // The app before this one ends a moment after its session. Until then, a new one would only hand over to it.
+  await until(async () => {
+    try {
+      execFileSync("pgrep", ["-f", `^${APP}`]);
+      return false;
+    } catch {
+      return true; // There is none.
+    }
+  }, "the app before this one doesn't end");
+  const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args } } } });
   session = `/session/${sessionId}`;
   await ask("POST", `${session}/timeouts`, { script: 60_000 });
   await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
@@ -191,6 +206,30 @@ try {
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
 
+  // A collage file opens with a second start, which only tells the window that is open, and with a first one.
+  const collageFile = join(outside, "Lake days.quilto");
+  await writeFile(collageFile, Buffer.from(await collageAsFile(), "base64"));
+  const isEmpty = () => inPage(() => !document.body.hasAttribute("data-opening") && document.querySelector("#open-collage-file")!.checkVisibility()).catch(() => false);
+  const hasSix = () => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos").catch(() => false);
+  const startSecond = async (path: string) => {
+    const [code] = await once(spawn(APP, [path], { env: appEnvironment, stdio: "ignore" }), "exit");
+    expect(code === 0, `a second start with ${path} ended with ${code}`);
+    expect(titles().filter((title) => title === "Quilto").length === 1, "a second start opened another window");
+  };
+  const readsFile = (file: number) => inPage((file) => (window as any).__TAURI_INTERNALS__.invoke("read_collage_file", { file, start: 0, end: 4 }).then(() => true, () => false), file);
+  expect(!(await readsFile(0)) && !(await readsFile(1)), "the page can read a file that nobody opened");
+  await inPage(() => document.querySelector<HTMLElement>("#new-collage")!.click());
+  await until(isEmpty, "New doesn't lead to the start page");
+  await startSecond(collageFile);
+  await until(hasSix, "a second start with a collage file doesn't open it");
+  await until(isKeptWhole, "the collage from the file is not kept whole");
+  await writeFile(join(outside, "broken.quilto"), "QUILTO1\nbroken");
+  await startSecond(join(outside, "broken.quilto"));
+  const problem = () => inPage(() => document.querySelector("#open-file-text")!.textContent!);
+  await until(async () => (await problem()) === "It is damaged, or a part of it is missing.", "a damaged file gets no message");
+  await inPage(() => document.querySelector<HTMLElement>("#stop-opening-file")!.click());
+  expect(await hasSix(), "a damaged file closes the open collage");
+
   // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
   expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");
   await inPage(() => document.querySelector<HTMLElement>("#new-collage")!.click());
@@ -203,8 +242,14 @@ try {
   const left = await filesWith(marks);
   expect(left.length === 0, `after deleting the collage and closing, photos are still in ${left}`);
 
-  // With graphics from before WebGL2, a message comes instead of the start screen.
+  // The first start with a file, on a computer where everything of the collage is gone.
   await ask("DELETE", session).catch(() => {}); // Its window is closed already.
+  await open(collageFile);
+  await until(hasSix, "starting with a collage file doesn't open it");
+  await until(isKeptWhole, "the collage from the file is not kept whole after a start");
+
+  // With graphics from before WebGL2, a message comes instead of the start screen.
+  await ask("DELETE", session);
   session = "";
   await new Promise((done) => setTimeout(done, 1000));
   driver.kill();
@@ -220,7 +265,9 @@ try {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
   driver.kill();
+  bus.kill();
   site.close();
+  await rm(outside, { recursive: true, force: true });
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
 for (const problem of problems) console.error(`FAIL ${problem}`);
@@ -261,6 +308,21 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
     context.drawImage(picture, 0, 0);
     const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
     return { inMargin, width: picture.width, took, news };
+  });
+}
+
+/** Saves the collage itself, and gives the file in base64. */
+async function collageAsFile(): Promise<string> {
+  return inPage(async () => {
+    const file = await new Promise<Blob>((resolve) => {
+      window.saveFile = async (file) => (resolve(file), "Collages");
+      document.querySelector<HTMLElement>("#export")!.click();
+      setTimeout(() => document.querySelector<HTMLElement>("#save-collage-file")!.click(), 500);
+    });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 1000) text += String.fromCharCode(...bytes.subarray(i, i + 1000));
+    return btoa(text);
   });
 }
 

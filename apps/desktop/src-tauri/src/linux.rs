@@ -14,6 +14,9 @@ use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, W
 /// stay so: in 2.52 it can empty the page's own canvas.
 const NEEDED: [&CStr; 2] = [c"FileSystem", c"StorageAPI"];
 
+/// Of the page's chooser for a collage file.
+const COLLAGE_TYPE: &str = "application/x-quilto";
+
 pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
     // WebKitGTK tells the page of dropped files only as links. So a drop opens the page's own chooser for a folder,
     // which gets the dropped files and folders as its answer, without a dialog.
@@ -49,27 +52,32 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
                 select(request, &dropped);
                 return true;
             }
+            if request.mime_types().iter().any(|kind| kind == COLLAGE_TYPE) {
+                choose(webview, request, "Open a collage", FileChooserAction::Open);
+                return true;
+            }
             // WebKitGTK doesn't say that a folder is wanted and shows a dialog for files. The page's only chooser that
             // takes any kind of file is the one for a folder.
             let wants_folder = request.mime_types().is_empty();
             if wants_folder {
-                choose_folder(webview, request);
+                choose(webview, request, "Choose a folder", FileChooserAction::SelectFolder);
             }
             wants_folder
         });
     })
 }
 
-/// WebKitGTK gives the page the files in the folder.
-fn choose_folder(webview: &WebView, request: &FileChooserRequest) {
+/// For one collage file or a folder. Of a folder, WebKitGTK gives the page the files.
+fn choose(webview: &WebView, request: &FileChooserRequest, title: &str, action: FileChooserAction) {
     let window = webview.toplevel().and_downcast::<Window>();
-    let dialog = FileChooserNative::new(
-        Some("Choose a folder"),
-        window.as_ref(),
-        FileChooserAction::SelectFolder,
-        None,
-        None,
-    );
+    let dialog = FileChooserNative::new(Some(title), window.as_ref(), action, None, None);
+    if action == FileChooserAction::Open {
+        // By its ending, because the system may not know the type.
+        let filter = FileFilter::new();
+        filter.set_name(Some("Quilto collages"));
+        filter.add_pattern("*.quilto");
+        dialog.add_filter(filter);
+    }
     dialog.set_modal(true);
     let request = request.clone();
     glib::spawn_future_local(async move {

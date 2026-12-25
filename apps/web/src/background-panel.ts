@@ -3,7 +3,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Background, Thumbnail } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, withAdjustmentsOf,
+  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -12,7 +12,7 @@ import { canvasOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showWithin, slider, summarize } from "./settings.ts";
+import { sayAdjusted, scrollInRow, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, Slider } from "./settings.ts";
 
 /** Photos offered as a background at once, spread over the collage. There can be 1,000. */
@@ -54,6 +54,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const file = element<HTMLInputElement>("background-file");
   const problem = element("background-problem");
   const [angle, spread, spacing, shapeSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider];
+  const adjustments = element<HTMLDetailsElement>("background-adjustments");
   const colorItems = [...picker.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
   const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
 
@@ -232,10 +233,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** On a small screen the tabs are in one row, with room for its faded end. */
   function scrollToTab(): void {
     tabInSight = tab;
-    const [item, row, style] = [itemOf(tab).getBoundingClientRect(), tabs.getBoundingClientRect(), getComputedStyle(tabs)];
-    const [before, after] = [item.left - row.left - parseFloat(style.paddingLeft), item.right - row.right + parseFloat(style.paddingRight)];
-    if (before < 0) tabs.scrollLeft += before;
-    else if (after > 0) tabs.scrollLeft += after;
+    scrollInRow(tabs, itemOf(tab));
   }
 
   function showTab(value: BackgroundTab, isUseful: boolean): void {
@@ -272,7 +270,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     element("background-note").hidden = note === "";
   }
 
-  function showSliders(background: Background): void {
+  function valuesOf(background: Background): readonly (readonly [Slider, number | undefined, number?])[] {
     const values: [Slider, number | undefined, number?][] = [
       [angle, "angle" in background ? background.angle : undefined, background.kind === "pattern" ? 180 : 360],
       [spread, "radius" in background ? background.radius * 100 : undefined],
@@ -282,11 +280,18 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       [blur, "blur" in background ? background.blur * 100 : undefined],
       [grain, "grain" in background ? background.grain * 100 : undefined],
     ];
+    return values.map(([control, value, max]) => [control, value === undefined ? undefined : Math.round(value), max]);
+  }
+
+  function showSliders(background: Background): void {
+    const values = valuesOf(background);
     for (const [control, value, max] of values) {
       control.hidden = value === undefined;
-      if (value !== undefined) showWithin(control, Math.round(value), max ?? control.max ?? 100);
+      if (value !== undefined) showWithin(control, value, max ?? control.max ?? 100);
     }
-    element("background-adjustments").hidden = background.kind === "transparent";
+    adjustments.hidden = background.kind === "transparent";
+    const usual = valuesOf(unadjusted(background));
+    sayAdjusted(adjustments, values.flatMap(([control, value], i) => (value === undefined || value === usual[i]![1] ? [] : [control])));
   }
 
   function sayProblem(text: string): void {

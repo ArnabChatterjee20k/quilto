@@ -76,10 +76,10 @@ export function pictureFile(name: string, format: PictureFormat, parts: BlobPart
   return new File(parts, `${name}.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
 }
 
-/** Where the picture is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
-export async function saveToFolder(picture: File, signal: AbortSignal): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
+/** Where the file is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
+export async function saveToFolder(file: File, signal: AbortSignal, onProgress?: (part: number) => void): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
   try {
-    const folder = await saveFile(picture, picture.name, signal);
+    const folder = await saveFile(file, file.name, signal, onProgress);
     return folder === undefined ? "canceled" : { kind: "saved", folder };
   } catch (error) {
     return problemOf(error);
