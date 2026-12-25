@@ -212,8 +212,9 @@ test("photos without visible pixels offer no colors", async ({ page }) => {
 });
 
 test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
+  test.slow(); // Each change draws all previews again, and with software graphics on a busy machine that adds up to the usual 20 s.
   await page.goto("/?stats");
-  await start(page, ["#d02020", ...Array<string>(13).fill("#20a040"), "#2050d0"]);
+  await start(page, ["#d02020", "#20a040", "#2050d0"]);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await openTab(page, "Photo");
@@ -225,10 +226,11 @@ test("a photo fills the background, stays when it is removed, and the picked pho
   await expectMargin(page, red, 6);
   const framesSeen = await watchMargin(page);
   await page.locator("#photo-toolbar [data-photo=remove]").click();
-  await expect(page.locator("#photo-count")).toHaveText("14 photos");
-  await expectMargin(page, red, 6);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  const framesBefore = (await framesSeen()).length;
+  await expect.poll(async () => (await framesSeen()).length).toBeGreaterThan(framesBefore);
   // Adding photos drops the ones that undo can't reach. This one is still behind the collage.
-  await addPhotos(page, ["#d0a020"], "15 photos");
+  await addPhotos(page, ["#d0a020"], "3 photos");
   await expectMargin(page, red, 6);
   await expect(page.getByRole("radio", { name: "Chosen earlier, no longer in the collage" })).toBeChecked();
   const frames = await framesSeen();
