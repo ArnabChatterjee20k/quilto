@@ -549,7 +549,6 @@ export function createRenderer(
       const used = photoCount > 0 ? preparePhotos(collage, photoCount, { scale, offsetX, offsetY }) : undefined;
       if (used) {
         // Firefox on a Mac leaves out some shadows and frames with a scissor. So what hangs over is cleared afterwards.
-        gl!.disable(gl!.SCISSOR_TEST);
         drawInstances(used, 0, tileInstanceCount);
         gl!.enable(gl!.SCISSOR_TEST);
         gl!.clearColor(0, 0, 0, 0);
