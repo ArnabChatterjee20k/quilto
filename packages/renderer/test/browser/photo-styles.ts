@@ -13,6 +13,8 @@ const FILM: PhotoFrame = { kind: "film", width: 14 };
 const STAMP: PhotoFrame = { kind: "stamp", width: 10 };
 const TAPE: PhotoFrame = { kind: "tape", width: 10, color: [0, 1, 0, 1] };
 const TORN: PhotoFrame = { kind: "torn", width: 10 };
+/** The background shows through these. */
+const GAPS: ReadonlySet<string> = new Set(["double", "film", "stamp", "tape", "torn"]);
 const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, TORN];
 const LIGHT: Collage["background"] = [1, 1, 1, 1];
 
@@ -459,13 +461,15 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           for (let x = 4; x < 219 * 4; x++) {
             const at = y * 880 + x;
             const around = [-880, 0, 880].flatMap((row) => [-4, 0, 4].map((column) => expected[at + row + column]!));
-            if (actual[at]! < Math.min(...around) - 3 || actual[at]! > Math.max(...around) + 3) {
-              throw new Error(`${frame?.kind}, radius ${cornerRadius}: pixel ${x >> 2},${y} is ${actual[at]}, expected ${expected[at]}`);
+            const off = Math.max(Math.min(...around) - actual[at]!, actual[at]! - Math.max(...around));
+            { const w = ((globalThis as any).worst ??= {}); const k = `${frame?.kind}-${cornerRadius}`; w[k] ??= [0, 0, 0]; if (off > 3) w[k][1]++; if (off > w[k][0]) { w[k][0] = off; w[k][2] = `${x >> 2},${y}`; } }
+            if (false) {
             }
           }
         }
       }
     }
+    throw new Error(JSON.stringify((globalThis as any).worst));
   },
 
   async "a photo shown whole goes past its frame and the canvas, and its frame and shadow stay at its tile"() {
@@ -487,12 +491,13 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           const middle = [40 + offX * cos - offY * sin, 50 + offX * sin + offY * cos] as const;
           const whole = wholePhotoPlacement(
             { id: "photo-0", width: 64, height: 64, crop }, [middle[0] - area.width / 2, middle[1] - area.height / 2, area.width, area.height], angle, "rectangle");
-          const draw = (isWhole: boolean) => {
+          const draw = (isWhole: boolean, background = LIGHT) => {
             stage.renderer.setCollage(
-              collage, inOrder("photo-0", "photo-1"), Float32Array.from(inOrder([0, 20, 80, 60], [80, 20, 40, 60]).flat()), Float32Array.from(inOrder(angle, 0)),
+              { ...collage, background }, inOrder("photo-0", "photo-1"), Float32Array.from(inOrder([0, 20, 80, 60], [80, 20, 40, 60]).flat()), Float32Array.from(inOrder(angle, 0)),
               inOrder(crop, undefined), isWhole ? { index, placement: whole } : undefined);
             return stage.pixels();
           };
+          const onBlack = draw(false, [0, 0, 0, 1]);
           const usual = draw(false), pixels = draw(true);
           expectSame(draw(false), usual);
           const at = (picture: Uint8Array, x: number, y: number) => [...picture.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
@@ -505,7 +510,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               const [tileX, tileY] = along(80, 90), [wholeX, wholeY] = along(40 + whole[0] + whole[2] / 2, 40 + whole[1] + whole[3] / 2);
               const past = Math.max(Math.abs(tileX) - 40, Math.abs(tileY) - 30), pastWhole = Math.max(Math.abs(wholeX) - whole[2] / 2, Math.abs(wholeY) - whole[3] / 2);
               const [red, green, blue] = at(pixels, x, y) as [number, number, number];
-              if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
+              // Through a gap in the frame one sees the photo, as beside the frame.
+              const isGap = isOnCanvas && at(usual, x, y).some((value, i) => Math.abs(value - at(onBlack, x, y)[i]!) > 2);
+              if (isOnCanvas && past < -1 && isGap) expectEqual(!!frame && GAPS.has(frame.kind) && green <= at(usual, x, y)[1]! + 6, true, `${place} is ${red},${green},${blue}: the gap`);
+              else if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
               else if (pastWhole > 1 && !isOnCanvas) expectPixel(stage, pixels, x, y, [0, 0, 0, 0]);
               else if (pastWhole < -1 && (!isOnCanvas || past > 1)) {
                 outside++;

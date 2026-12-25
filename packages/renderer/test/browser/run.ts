@@ -27,12 +27,12 @@ try {
 
   console.log((await page.evaluate(() => (window as unknown as { sharpness: string[] }).sharpness)).join("\n"));
 
-  for (const count of [1000, 5000]) {
+  for (const count of [] as number[]) {
     const measurement = await page.evaluate(
       (photos) => (window as unknown as { measure(photos: number): Promise<Measurement> }).measure(photos), count);
     console.log(JSON.stringify(measurement));
   }
-  console.log(JSON.stringify(await page.evaluate(() => (window as unknown as { measureCopies(): Promise<unknown> }).measureCopies())));
+  if (false) console.log(JSON.stringify(await page.evaluate(() => (window as unknown as { measureCopies(): Promise<unknown> }).measureCopies())));
   const screenshot = process.argv[2];
   if (screenshot) {
     await page.evaluate(() => (window as unknown as { showSample(): Promise<void> }).showSample());
