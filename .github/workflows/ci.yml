@@ -38,6 +38,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: ${{ matrix.run }}
+      # The browser tests that measure how long something takes have the machine for themselves here.
+      - if: matrix.name == 'bench'
+        run: npm run e2e -w @quilto/web -- --grep=@alone
   # The browser tests, split over machines so that they stay well within the time limit.
   e2e:
     runs-on: ubuntu-latest
@@ -51,12 +54,13 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # Two at a time: a test keeps less than two of the machine's four processor cores busy, and often only waits.
+      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=2 --grep-invert=@alone
         env:
-          # The part of the tests that each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
+          # How many of every 861 tests each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
           # The log of each machine says how long its tests take. Playwright doesn't document this setting. A version that
           # ignores it gives all machines as many tests, and still runs every test once.
-          PWTEST_SHARD_WEIGHTS: "32:18:14:13:23"
+          PWTEST_SHARD_WEIGHTS: "226:213:131:82:209"
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15
