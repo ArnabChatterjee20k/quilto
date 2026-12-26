@@ -4928,6 +4928,33 @@ test("in Freeform the photo itself moves, not a copy, also after a swap in anoth
   await page.mouse.up();
 });
 
+test("moving a photo in Freeform puts no text in the page anew, because the browser would work out the style of all settings for each step", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
+  await nextFrame(page);
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  const moves = (by: number) => page.mouse.move(x + width / 3 + by, y + height / 3 + by);
+  await moves(0);
+  await page.mouse.down();
+  for (const by of [5, 10, 15]) await moves(by);
+  await nextFrame(page);
+  const place = () => page.locator("#picked-ring").evaluate((ring) => ring.style.transform + ring.style.translate + ring.getBoundingClientRect().x);
+  const before = await place();
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver((changes) => seen.push(...changes.map(({ target }) => (target as HTMLElement).id || target.nodeName))).observe(document.body, { subtree: true, childList: true });
+  });
+  for (let by = 20; by < 60; by += 5) {
+    await moves(by);
+    await nextFrame(page);
+  }
+  expect(await place()).not.toBe(before); // It really moved.
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  await page.mouse.up();
+});
+
 test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds corners also without a gap", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");

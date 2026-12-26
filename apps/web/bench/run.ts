@@ -39,6 +39,8 @@ const LAYOUT_TARGET_MS = 50;
 const MOST_HELD_UP_CHANGES = 2;
 const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
+/** Of our own work for one step of moving a photo. A phone is several times slower, and all of it has to fit into a frame. */
+const MOVING_STEP_TARGET_MS = 8;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
@@ -196,6 +198,7 @@ try {
       [`No task of our own over ${TASK_TARGET_MS} ms, ${name}`, taskVerdict(use, softwareGraphics)],
       [`No task of our own over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)],
     ])),
+    [`Moving a photo in Freeform under ${MOVING_STEP_TARGET_MS} ms per step, ${PHOTO_COUNT} photos`]: draggingPhoto.movingInFreeform.median < MOVING_STEP_TARGET_MS ? "met" : "not met",
     [`${FRAMES_PER_SECOND_TARGET} fps while panning and zooming`]:
       softwareGraphics || !reachesTarget(onBlankPage.perSecond) ? "not provable here"
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
