@@ -1,5 +1,4 @@
 import { withKeptOriginals } from "./kept-originals.ts";
-import { noteFailures } from "./new-version.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
@@ -53,7 +52,8 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
   const fileName = newPictureName();
-  const worker = noteFailures(new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" }));
+  // Nobody looks for a new version yet when it fails, because another try can still work.
+  const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
   let stopTiles = () => {};
   let progress: number | undefined;
   const { width, height } = pictureSize(picture.collage, choices.scale);

@@ -12,10 +12,12 @@ const sharper = (photoId: string, request: number) => ({ photoId, file, copy: { 
 let decoding: { name: string; kept: PhotoRequest["kept"]; answer(sample?: Thumbnail): void; sendSmallCopy(sample: Thumbnail): void; fail(): void; crash(): void }[];
 let leavingPage: EventTarget;
 
-class FakeWorker {
-  addEventListener() {}
+/** What browsers say when a program that was loaded crashes. For one that couldn't be loaded, they send another kind. */
+class ErrorEvent extends Event {}
+
+class FakeWorker extends EventTarget {
   onmessage?: (event: { data: DecodedPhoto | SmallCopy }) => void;
-  onerror?: () => void;
+  onerror?: (event: Event) => void;
   terminate() {}
   postMessage({ photoId, copy, kept }: PhotoRequest) {
     const entry = {
@@ -24,7 +26,12 @@ class FakeWorker {
       answer: (sample?: Thumbnail) => (remove(), this.onmessage!({ data: { photoId, bitmap: {} as ImageBitmap, width: 1, height: 1, ...(sample && { sample }) } })),
       sendSmallCopy: (sample: Thumbnail) => this.onmessage!({ data: { photoId, small: new Uint8Array(1), width: 1, height: 1, sample, facePicture: undefined, wasKept: false } }),
       fail: () => (remove(), this.onmessage!({ data: { photoId, bitmap: null } })),
-      crash: () => (remove(), this.onerror!()),
+      crash: () => {
+        remove();
+        const event = new ErrorEvent("error");
+        this.dispatchEvent(event);
+        this.onerror!(event);
+      },
     };
     const remove = () => decoding.splice(decoding.indexOf(entry), 1);
     decoding.push(entry);
@@ -34,6 +41,7 @@ class FakeWorker {
 beforeEach(() => {
   decoding = [];
   vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("ErrorEvent", ErrorEvent);
   leavingPage = new EventTarget();
   vi.stubGlobal("addEventListener", leavingPage.addEventListener.bind(leavingPage));
   vi.stubGlobal("removeEventListener", leavingPage.removeEventListener.bind(leavingPage));
