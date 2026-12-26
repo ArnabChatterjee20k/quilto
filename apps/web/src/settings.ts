@@ -11,6 +11,9 @@ import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import type { FrameWords } from "./frame-kinds.ts";
+import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
+import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
@@ -50,6 +53,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field of these words on the frame around the collage. */
+  typeOnFrame(id: FrameWords["id"]): void;
   /** Opens the field for the number or letters that photos form. */
   writeLetters(): void;
 }
@@ -74,7 +79,7 @@ const PART_MS = 10;
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void, collageInLight: CollageInLight,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -127,6 +132,7 @@ export function createSettings(
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
+  const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -174,6 +180,7 @@ export function createSettings(
   addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    typeOnFrame: collageFramePanel.startTyping,
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
@@ -260,6 +267,7 @@ export function createSettings(
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
       collageFramePanel.show(choices);
+      lightAndShadowPanel.show(choices);
       backgroundPanel.show(choices);
     },
   };

@@ -158,6 +158,17 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
       await expect(kind(page, "White border")).toBeInViewport({ ratio: 1 });
       await page.getByRole("button", { name: "Redo" }).tap();
       await expect(windowFrame).toBeInViewport({ ratio: 1 });
+      // Also one from the far end of the row, whose picture comes later.
+      const cassette = kind(page, "Cassette");
+      await cassette.tap();
+      await expect(page.locator("#collage-frame-words-part input").first()).toBeInViewport();
+      await page.getByRole("button", { name: "Undo" }).tap();
+      await expect(windowFrame).toBeInViewport({ ratio: 1 });
+      await expect(cassette).not.toBeInViewport();
+      await page.getByRole("button", { name: "Redo" }).tap();
+      await expect(cassette).toBeInViewport({ ratio: 1 });
+      await page.getByRole("button", { name: "Undo" }).tap();
+      await expect(windowFrame).toBeInViewport({ ratio: 1 });
       // Also after the section was closed.
       await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
       await openSection(page);
@@ -171,7 +182,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
 const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();

@@ -1,4 +1,4 @@
-import { wholeCanvas } from "@quilto/engine";
+import { breakLines, wholeCanvas } from "@quilto/engine";
 import type { Background, CanvasSize, Collage, Color, PlaceWithin, TextFont, TextLine } from "@quilto/engine";
 import { clearestOn } from "./background-choices.ts";
 import { EM, halvesOf, lineOf, shortened } from "./caption-lines.ts";
@@ -7,6 +7,7 @@ import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import { prepareLetters } from "./text-drawing.ts";
 import { fontShapes } from "./text-fonts.ts";
+import type { Area } from "./text-place.ts";
 
 /** The frame around the whole collage: around the photos and the background between them. The rest of the background is outside. */
 export interface CollageFrame {
@@ -33,6 +34,8 @@ export interface DrawnFrame extends CollageFrame {
   readonly color: Color;
   /** Only those that this kind has. */
   readonly words: WordsOnFrame;
+  /** Which marks over the photos are left out, because somebody's face is there: places in what the drawing gives as its `marks`. */
+  readonly hiddenMarks?: readonly number[];
 }
 
 /** What the numbers can be. */
@@ -54,10 +57,19 @@ export function drawnFrame(frame: CollageFrame, words: WordsOnFrame, background:
 
 /** For what loads the fonts. */
 export const frameAsText = (frame: DrawnFrame | undefined): { readonly font: TextFont; readonly words: string }[] =>
-  (frame && kindOf(frame).words || []).flatMap(({ id, font }) => (frame!.words[id] ? [{ font, words: `${frame!.words[id]}…` }] : []));
+  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => (frame.words[id] ? [{ font, words: `${frame.words[id]}…` }] : [])), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
 
 /** For someone who can't see it. */
-export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => frame!.words[id] ?? []).join(", ");
+export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => (id === "month" ? monthOf(frame!.words).name : frame!.words[id] ?? [])).join(", ");
+
+export const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** The month on a calendar page. `first` is the weekday that it begins on, from Monday as 0. */
+export function monthOf({ month = "2026-07" }: WordsOnFrame): { readonly name: string; readonly shortName: string; readonly first: number; readonly days: number } {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const name = monthNames[number - 1]!;
+  return { name: `${name} ${year}`, shortName: `${name.slice(0, 3)} ${year}`, first: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7, days: new Date(Date.UTC(year, number, 0)).getUTCDate() };
+}
 
 export interface Rectangle {
   readonly x: number;
@@ -91,9 +103,10 @@ export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): Fram
   const [around, side, above, below] = [space, sides.side, sides.above, sides.below].map((length) => (zoom === 1 ? Math.round(length * scale) : length * scale)) as [number, number, number, number];
   const outside = { x: around, y: around, width: canvas.width - around * 2, height: canvas.height - around * 2 };
   const outsideRadius = kindOf(frame).isSquare ? 0 : Math.min(corners * scale, outside.width / 2, outside.height / 2);
+  const upperRadius = Math.max(0, outsideRadius - Math.max(side, above));
   return {
     inside: { x: around + side, y: around + above, width: outside.width - side * 2, height: outside.height - above - below },
-    insideRadius: [Math.max(0, outsideRadius - Math.max(side, above)), Math.max(0, outsideRadius - side)],
+    insideRadius: [upperRadius, kindOf(frame).isRoundInside ? upperRadius : Math.max(0, outsideRadius - Math.max(side, below))],
     outside, outsideRadius,
   };
 }
@@ -140,6 +153,9 @@ export function clipToCollage(context: Context, collage: Collage, view: View): v
   addRound(context, insideIn(collage, view), collage.within.corners.map((radius) => radius * view.scale) as [number, number]);
   context.clip();
 }
+
+/** Is told where the person's words are, in pixels of the whole canvas. */
+type NoteWords = (id: FrameWords["id"], area: Rectangle) => void;
 
 /** As `clipToCollage`, until the returned function is called. It also has smooth corners on a canvas without a page, where a clip has none. */
 export function openCollage(context: Context, collage: Collage, view: View): () => void {
@@ -211,11 +227,11 @@ export function keepCorners(context: Context, shape: Rectangle, radius: number |
 }
 
 /** `drawCollageFrame` for a collage of which the view is known. */
-export function drawFrameAround(context: Context, frame: DrawnFrame, collage: Collage, { scale, offsetX, offsetY, end }: View): void {
+export function drawFrameAround(context: Context, frame: DrawnFrame, collage: Collage, { scale, offsetX, offsetY, end }: View, noteWords?: NoteWords): void {
   const { x, y } = collage.within!;
   context.save();
   context.transform(scale, 0, 0, scale, offsetX - x * scale, offsetY - y * scale);
-  drawCollageFrame(context, frame, wholeCanvas(collage), scale, 1, end);
+  drawCollageFrame(context, frame, wholeCanvas(collage), scale, 1, end, noteWords);
   context.restore();
 }
 
@@ -233,6 +249,8 @@ export interface FrameTools extends FramePlace {
   lineAround(width: number, style: string): void;
   /** The person's words with this id, if there are any. */
   write(id: FrameWords["id"], place: WordsPlace): void;
+  /** What stands on every frame of the kind, such as a time. Its font has to be in the kind's `printed`. The id is for what the person chose in another way than by writing it. */
+  print(words: string, font: TextFont, place: WordsPlace, id?: FrameWords["id"]): void;
 }
 
 export interface WordsPlace {
@@ -246,13 +264,21 @@ export interface WordsPlace {
   readonly room: number;
   readonly color: string;
   readonly align?: "left" | "center" | "right";
-  /** Before their end is left out, the letters may get as small as `least`, and take two lines that have this height together. */
-  readonly smaller?: { readonly least: number; readonly height: number };
+  /** Longer words are drawn smaller, down to this size, before anything of them is left out. */
+  readonly leastSize?: number;
+  /** Written instead when they are too wide even then. */
+  readonly shorter?: string;
+  /** They only take the second one when they need it. */
+  readonly mostLines?: 1 | 2;
+  /** Two lines of about the same length may be this high together, where the letters are larger that way. */
+  readonly twoLinesIn?: number;
 }
 
 export interface FrameDrawing {
   /** The path of the outside, for the shadow and `fillRing`, when it isn't a rectangle. */
   outline?(context: Context, place: FramePlace, unit: number): void;
+  /** What it draws over the photos, as areas that a face can be in. The drawing leaves out those in `hiddenMarks`. */
+  marks?(place: FramePlace, unit: number): readonly Rectangle[];
   /** Over the photos too, for the few that have something there. The context can be left changed. */
   draw(tools: FrameTools): void;
 }
@@ -267,9 +293,16 @@ export function listenForFrames(run: () => void): void {
   onLoaded = run;
 }
 
+const readLaterDrawings = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings;
+
 /** Reads the drawing of this frame, if it isn't there. Until then nothing of it is drawn. It fails when the file can't be read, and the next call asks again. */
-export async function loadFrame(frame: CollageFrame | undefined, load = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings): Promise<void> {
-  if (!frame || !kindOf(frame).isLater || laterDrawings) return;
+export async function loadFrame(frame: CollageFrame | undefined, load = readLaterDrawings): Promise<void> {
+  if (frame && kindOf(frame).isLater) await loadLaterFrames(load);
+}
+
+/** All of them are in one file. */
+export async function loadLaterFrames(load = readLaterDrawings): Promise<void> {
+  if (laterDrawings) return;
   await (loading ??= load().then((drawings) => {
     laterDrawings = drawings;
     onLoaded();
@@ -279,11 +312,50 @@ export async function loadFrame(frame: CollageFrame | undefined, load = async ()
 export const isFrameDrawable = (frame: CollageFrame) => drawingOf(frame) !== undefined;
 const drawingOf = ({ kind }: CollageFrame): FrameDrawing | undefined => (frameDrawings as Drawings)[kind] ?? laterDrawings?.[kind];
 
+/** Where photos and their faces are, in pixels of the collage's own canvas. */
+export interface PhotosBelowMarks {
+  readonly count: number;
+  tileAt(index: number): Area;
+  /** Takes long for all photos, so it is only asked about those below a mark. */
+  facesAt(index: number): readonly Area[];
+  /** As long as these are the same, tiles and faces are too. */
+  readonly madeFrom: readonly unknown[];
+}
+
+/**
+ * What it returns gives the same frame without its marks over faces. It can be called in every frame of the page: it looks at the photos
+ * again only when they or the marks have changed.
+ */
+export function createMarksBesideFaces(photos: PhotosBelowMarks): (frame: DrawnFrame, canvas: CanvasSize) => DrawnFrame {
+  let foundFor: readonly unknown[] = [];
+  let hiddenMarks: readonly number[] = [];
+  const meets = (one: Area, other: Area) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
+  return (frame, canvas) => {
+    const { marks } = drawingOf(frame) ?? {};
+    if (!marks) return frame;
+    const place = placeOf(frame, canvas);
+    const areas = marks(place, Math.min(canvas.width, canvas.height) / 1000).map(({ x, y, width, height }): Area => {
+      const [left, top] = [x - place.inside.x, y - place.inside.y];
+      return { left, top, right: left + width, bottom: top + height };
+    });
+    const next = [photos.count, ...photos.madeFrom, ...areas.flatMap(({ left, top, right, bottom }) => [left, top, right, bottom])];
+    if (next.length !== foundFor.length || next.some((value, i) => value !== foundFor[i])) {
+      const faces: Area[] = [];
+      for (let i = 0; i < photos.count; i++) {
+        const tile = photos.tileAt(i);
+        if (areas.some((area) => meets(area, tile))) faces.push(...photos.facesAt(i));
+      }
+      [foundFor, hiddenMarks] = [next, areas.flatMap((area, i) => (faces.some((face) => meets(area, face)) ? [i] : []))];
+    }
+    return hiddenMarks.length > 0 ? { ...frame, hiddenMarks } : frame;
+  };
+}
+
 /**
  * Draws the frame. On the screen and in a file it is the same drawing: `context` has the canvas's pixels as its units, and `pixels` is
  * how many of its own one of them takes.
  */
-export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number): void {
+export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number, noteWords?: NoteWords): void {
   const drawing = drawingOf(frame);
   if (!drawing) return;
   const place = onWholePixels(context, placeOf(frame, canvas, zoom), frame.space === 0 ? end : undefined);
@@ -315,7 +387,7 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
     context.restore();
   }
   context.fillStyle = cssColor(frame.color);
-  drawing.draw({
+  const tools: FrameTools = {
     ...place, context, frame, unit,
     fillRing() {
       context.beginPath();
@@ -339,9 +411,14 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
     },
     write(id, where) {
       const words = frame.words[id];
-      if (words) writeWords(context, words, kindOf(frame).words!.find((line) => line.id === id)!.font, where);
+      if (words) tools.print(words, kindOf(frame).words!.find((line) => line.id === id)!.font, where, id);
     },
-  });
+    print(words, font, where, id) {
+      const area = writeWords(context, words, font, where);
+      if (id && area) noteWords?.(id, area);
+    },
+  };
+  drawing.draw(tools);
   context.restore();
 }
 
@@ -358,22 +435,22 @@ function onWholePixels(context: Context, place: FramePlace, end: number | undefi
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
-/** In one line, or in two if the letters are larger then. The end is left out when they would get smaller than `least`. */
-export function linesOnFrame(words: string, font: TextFont, { size: wanted, room, smaller }: Pick<WordsPlace, "size" | "room" | "smaller">): { readonly lines: readonly string[]; readonly size: number } {
-  const { size: letters, lineHeight } = fontShapes[font];
-  const largestIn = (lines: readonly TextLine[]) => (room * EM) / (Math.max(...lines.map(({ width }) => width)) * letters);
-  const whole = [lineOf(words, font)], halves = smaller ? halvesOf(words, font) : whole;
-  const inOne = Math.min(wanted, largestIn(whole)), inTwo = Math.min(wanted, largestIn(halves), smaller ? smaller.height / (2 * letters * lineHeight) : 0);
-  const [lines, fitting] = halves.length === 2 && inTwo > inOne ? [halves, inTwo] : [whole, inOne];
-  const size = Math.max(fitting, Math.min(wanted, smaller?.least ?? wanted));
-  const roomForLetters = (room * EM) / (size * letters);
-  return { lines: lines.map((line) => (line.width > roomForLetters * (1 + 1e-6) ? shortened(line.words, font, roomForLetters) : line).words), size };
-}
-
-function writeWords(context: Context, words: string, font: TextFont, { x, y, color, align = "left", ...place }: WordsPlace): void {
-  if (!(place.room > 0)) return;
-  const { baseline, lineHeight, size: letterSize } = fontShapes[font];
-  const { lines, size } = linesOnFrame(words, font, place), letters = size * letterSize;
+function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, shorter, room: width, color, align = "left", mostLines = 1, twoLinesIn }: WordsPlace): Rectangle | undefined {
+  const { size, baseline, lineHeight } = fontShapes[font];
+  const fittingIn = (...lines: readonly TextLine[]) => ((width * 0.995) / size / Math.max(...lines.map((line) => line.width))) * EM;
+  const inOne = fittingIn(lineOf(words, font)), halves = twoLinesIn === undefined ? [] : halvesOf(words, font);
+  const inTwo = halves.length === 2 ? Math.min(fittingIn(...halves), twoLinesIn! / (2 * size * lineHeight)) : 0;
+  const isInTwo = inTwo > Math.min(wanted, inOne);
+  const letters = Math.min(wanted, Math.max(leastSize, isInTwo ? inTwo : inOne)) * size, room = (width / letters) * EM;
+  if (!(room > 0)) return undefined;
+  if (shorter !== undefined && lineOf(words, font).width > room) return writeWords(context, shorter, font, { x, y, size: wanted, leastSize, room: width, color, align, mostLines, ...(twoLinesIn !== undefined && { twoLinesIn }) });
+  const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
+  let lines = isInTwo ? halves.map((half) => fitted(half.words)) : [fitted(words)];
+  if (!isInTwo && mostLines === 2 && lineOf(words, font).width > room) {
+    const first = breakLines(words, room, (part) => lineOf(part, font).width)[0]!.words;
+    const others = words.slice(first.length).trim();
+    if (words.startsWith(first) && others) lines = [fitted(first), fitted(others)];
+  }
   context.save();
   context.translate(x, y);
   context.scale(letters / EM, letters / EM);
@@ -382,4 +459,6 @@ function writeWords(context: Context, words: string, font: TextFont, { x, y, col
   context.fillStyle = color;
   lines.forEach((line, i) => context.fillText(line, 0, (baseline + (i - (lines.length - 1) / 2) * lineHeight) * EM));
   context.restore();
+  const [wide, high] = [(Math.max(...lines.map((line) => lineOf(line, font).width)) * letters) / EM, lines.length * lineHeight * letters];
+  return { x: align === "left" ? x : align === "right" ? x - wide : x - wide / 2, y: y - high / 2, width: wide, height: high };
 }

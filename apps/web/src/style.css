@@ -839,11 +839,13 @@ button.kept-collage:hover {
 
 #stage {
   position: relative;
+  isolation: isolate; /* The shadow only darkens what is in here. */
   container-type: size;
   overflow: clip;
 }
 
 #collage {
+  position: relative; /* Over the checkerboard. */
   display: block;
   width: var(--drawn-width, 100%);
   height: var(--drawn-height, 100%);
@@ -1246,6 +1248,15 @@ button.kept-collage:hover {
   display: none;
 }
 
+/* Like the one on the canvas, but under it. */
+#checkerboard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: repeating-conic-gradient(#e0e0e0 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  pointer-events: none;
+}
+
 /* Only on screen, and only when the background is nearly as dark as the page. */
 #collage-edge {
   position: absolute;
@@ -1430,6 +1441,7 @@ button.kept-collage:hover {
 #captions,
 #upper-captions,
 #texts,
+#light-and-shadow,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -2725,6 +2737,39 @@ ui-checkbox svg {
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
 }
 
+#light-and-shadow {
+  mix-blend-mode: hard-light;
+}
+
+#light-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#light-controls[hidden] {
+  display: none;
+}
+
+#light-kind canvas {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#light-kind ui-segmented-control-item {
+  justify-content: flex-start;
+  padding: 4px 4px 8px;
+}
+
+#light-from-row {
+  align-items: center;
+}
+
+#light-reset {
+  justify-self: end;
+}
+
 #collage-frame[data-faded] {
   opacity: 0.35;
 }
@@ -2750,6 +2795,44 @@ ui-checkbox svg {
 #collage-frame-words-part > div {
   display: grid;
   gap: 6px;
+}
+
+#collage-frame-words-part .month {
+  display: grid;
+  grid-template-columns: 1fr 88px;
+  gap: 8px;
+}
+
+#collage-frame-month {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 34px 0 12px;
+  border: 1px solid #59595c;
+  border-radius: 10px;
+  appearance: none;
+  background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23c9c7c3' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The way from the frames of the photos to those of the collage, and back. */
+button.other-frames {
+  justify-self: start;
+  padding: 0;
+  white-space: normal;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.other-frames > span {
+  display: none; /* There are no panels here. */
+}
+
+.other-frames > b {
+  color: var(--accent-text);
+  font-weight: 500;
 }
 
 #collage-frame-kind {
@@ -3780,6 +3863,10 @@ body[data-keyboard] {
   #photo-effects-label,
   #photo-adjustments > summary {
     display: none;
+  }
+
+  .other-frames > span {
+    display: inline;
   }
 
   :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
