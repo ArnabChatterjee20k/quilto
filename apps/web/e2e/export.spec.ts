@@ -261,7 +261,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
-test("texts are saved as they are on screen", async ({ page }) => {
+test("texts are saved as they are on screen", async ({ page, browserName }) => {
   test.slow();
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
   await page.locator("#text-section > summary").click();
@@ -281,7 +281,8 @@ test("texts are saved as they are on screen", async ({ page }) => {
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
+  // The edges of many small letters, which each browser draws a little differently. In Chromium, a text that is missing is more than that.
+  await expectSavedAsShown(page, browserName === "chromium" ? 0.004 : 0.01);
 });
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
@@ -341,16 +342,16 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(210_000); // Seven pictures.
+    test.setTimeout(240_000); // Seven pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const summary = page.locator("#background-summary");
-    const saveAs = async (name: string) => {
+    const saveAs = async (name: string, wait?: number) => {
       await expect(summary).toHaveText(name);
-      await expectSavedAsShown(page);
+      await expectSavedAsShown(page, undefined, wait);
     };
 
     await page.getByRole("option", { name: "Ink" }).click();
@@ -358,7 +359,7 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
-      await saveAs(name);
+      await saveAs(name, kind === "Surface" ? 60_000 : undefined); // Without a graphics card, a surface takes several seconds.
     }
     await tab("From your photos");
     await page.locator("#background-choices input").first().check();
@@ -1272,7 +1273,7 @@ test("when no file can be read before a photo that hasn't arrived, a save says s
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
   await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet", { timeout: 20_000 });
   await startExport(page, "PNG", "Quick share");
-  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export.`, { timeout: 60_000 });
+  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export. Your collage is kept on this device, unless this is a private window.`, { timeout: 60_000 });
   await expect(page.locator("#unreadable-names li")).toHaveCount(photos.length);
 });
 
@@ -1464,6 +1465,31 @@ test("where there is no memory for the usual way, the same picture is made in sm
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
   expect(inSteps.subarray(16, 24)).toEqual(usual.subarray(16, 24)); // Width and height.
 });
+
+for (const failing of ["chosen file", "chosen and kept file"] as const)
+  test(`a photo that is there but can't be decoded from its ${failing} is ${failing === "chosen file" ? "saved from the kept one, in one try" : "named after every try"}`, async ({ page }, testInfo) => {
+    await beforePictureWorker(page, `{
+      console.log("Try to save");
+      let broken = [];
+      addEventListener("message", ({ data }) => {
+        const { file, kept } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && kept);
+        broken = ${failing === "chosen file" ? "[file]" : "[file, kept]"};
+      });
+      const create = createImageBitmap;
+      globalThis.createImageBitmap = (file, ...rest) => (broken.includes(file) ? Promise.reject(new DOMException("The source image could not be decoded.", "InvalidStateError")) : create(file, ...rest));
+    }`);
+    let tries = 0;
+    page.on("console", (message) => (tries += Number(message.text() === "Try to save")));
+    await addFromDisk(page, testInfo.outputPath(), true);
+    if (failing === "chosen file") {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      expect(tries).toBe(1);
+      return;
+    }
+    await startExport(page, "PNG", "Full quality");
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The photo b.jpg couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.");
+    expect(tries).toBeGreaterThan(1); // It can have been for want of memory.
+  });
 
 test("where a size can't be made, a smaller one is saved and the message says so", async ({ page }) => {
   await beforePictureWorker(page, `Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
@@ -2391,7 +2417,7 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
 }
 
 /** Saves a picture and compares it with the fitted collage in the window. */
-async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
+async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   const onScreen = async () => {
@@ -2401,7 +2427,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   };
   const screen = await onScreen();
 
-  const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
+  const saved = (await exportPicture(page, "PNG", "Full quality", wait)).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
@@ -2478,8 +2504,8 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
   await page.getByRole("button", { name: "Save image" }).click();
 }
 
-async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: mostWait }), startExport(page, type, scale)]);
+async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string, wait = mostWait): Promise<Buffer> {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: wait }), startExport(page, type, scale)]);
   expect(download.suggestedFilename()).toMatch(type === "PNG" ? /.\.png$/ : /.\.jpg$/);
   return readFile(await download.path());
 }

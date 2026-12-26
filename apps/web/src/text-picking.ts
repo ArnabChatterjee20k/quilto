@@ -1,5 +1,5 @@
 import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
 import type { Editing } from "./editing.ts";
@@ -7,6 +7,7 @@ import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { hasNewVersion } from "./new-version.ts";
+import { clipToCollage } from "./collage-frame.ts";
 import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
@@ -71,6 +72,7 @@ const ASK_AGAIN_MS = 8000;
 /** The collage as it is on screen. */
 export interface ShownCollage {
   readonly canvas: CanvasSize;
+  readonly collage: Collage;
   readonly view: View;
   readonly windowWidth: number;
   readonly windowHeight: number;
@@ -865,7 +867,7 @@ export function createTextPicking(
     const writable = withoutWordsYet();
     if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
     const { width, height } = canvas;
-    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount(), hasLaterStickers()];
+    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.collage, width, height, loadedFileCount(), hasLaterStickers()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
     if (drawing.width !== width) drawing.width = width;
@@ -873,6 +875,8 @@ export function createTextPicking(
     const context = drawing.getContext("2d")!;
     context.clearRect(0, 0, width, height);
     const inPixels = { scale: view.scale * devicePixelRatio, offsetX: view.offsetX * devicePixelRatio, offsetY: view.offsetY * devicePixelRatio };
+    context.save();
+    clipToCollage(context, shown.collage, inPixels);
     drawStickers(context, stickers, shown.canvas, inPixels);
     if (writable) {
       context.globalAlpha = 0.6;
@@ -880,10 +884,9 @@ export function createTextPicking(
       context.globalAlpha = 1;
     }
     drawTexts(context, texts, shown.canvas, inPixels);
-    if (!draft) return;
     context.globalAlpha = 0.6;
-    drawTexts(context, [seen(draft)], shown.canvas, inPixels);
-    context.globalAlpha = 1;
+    if (draft) drawTexts(context, [seen(draft)], shown.canvas, inPixels);
+    context.restore();
   }
 
   return {
