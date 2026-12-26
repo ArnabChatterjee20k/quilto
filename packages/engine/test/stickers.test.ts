@@ -39,6 +39,15 @@ test("a change keeps what isn't a number, takes away what is undefined, and give
   });
 });
 
+test("whether Quilto may move it stays through other changes and storing, until it is taken away", () => {
+  const found: CollageSticker = { ...heart, findsPlace: true };
+  const [turned] = changeSticker([found], "a", { angle: 45 });
+  expect(turned).toEqual({ ...found, angle: 45 });
+  expect(parseStickers(JSON.parse(JSON.stringify([turned]))).stickers).toEqual([turned]);
+  expect(changeSticker([found], "a", { findsPlace: undefined })).toEqual([heart]);
+  expect(parseStickers([heart, { ...heart, id: "b", findsPlace: "yes" }]).stickers.some((sticker) => "findsPlace" in sticker)).toBe(false);
+});
+
 test("its longer side is as long as its size", () => {
   for (const drawing of ["banner", "balloon"] as const) {
     const [, , width, height] = stickerDrawings[drawing].box;
