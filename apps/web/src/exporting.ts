@@ -135,6 +135,8 @@ interface PictureReady {
   /** Its size, when that is a smaller one than the person chose, or than videos usually have. */
   readonly smallerSize: string | undefined;
   readonly isVideo: boolean;
+  /** The one that was saved, whichever is open now. */
+  readonly page: PageOfPicture | undefined;
 }
 
 /** It could be shared, but the collage changed since. */
@@ -536,11 +538,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
     const canvas = wholeCanvas(picture.collage);
+    const { page } = collage; // Another one can be opened meanwhile.
     const { format, video } = choices;
     const isVideo = video !== undefined;
     const fileFor = (scale: PictureScale) => {
       const factor = scaleOf(picture, scale);
-      return { factor, dpi: pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), name: pictureName(collage.size, scale, factor, collage.textsForName, new Date(), collage.page) };
+      return { factor, dpi: pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), name: pictureName(collage.size, scale, factor, collage.textsForName, new Date(), page) };
     };
     const madeFor = JSON.stringify(isVideo ? ["video", video] : [format, fileFor(choices.scale)]);
     // A smaller one than chosen is only used to share what was saved, or the other way round. The same press again can be meant as another try.
@@ -560,7 +563,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const stopsBefore = collage.graphicsStops;
     let videoKind: VideoProgress["kind"];
     const saveAt = (scale: PictureScale) => {
-      if (isVideo) return saveVideo(picture, video, videoName(collage.textsForName, new Date(), collage.page), (progress) => {
+      if (isVideo) return saveVideo(picture, video, videoName(collage.textsForName, new Date(), page), (progress) => {
         videoKind = progress.kind ?? videoKind;
         showVideoProgress(progress);
       });
@@ -616,7 +619,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const folder = place !== "canceled" && place?.kind === "saved" ? place.folder : undefined;
     const isShareable = !problem && canShare(drawn.file);
     const isRefused = forSharing && !isShareable; // Such as for its size. Before, it was asked about a tiny one.
-    const outcome: PictureReady = { kind: "ready", picture: drawn, isVideo, isSmallest: isVideo || scaleOf(picture, drawnScale) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize };
+    const outcome: PictureReady = { kind: "ready", picture: drawn, isVideo, isSmallest: isVideo || scaleOf(picture, drawnScale) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize, page };
     if (!hasChanged && hasFonts && !isRefused && (!problem || problem === "canceled")) finished = { outcome, madeFor, forSharing };
     stop();
     if (problem === "canceled") announce("Export canceled");
@@ -852,13 +855,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined, collage.isKept, choices.video !== undefined)}`;
   }
 
-  function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize, isVideo }: PictureReady): string {
+  function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize, isVideo, page }: PictureReady): string {
     if (sharing === "unanswered") return folder !== undefined ? `It is in ${folder}. If it wasn’t shared, share it again.` : "If it wasn’t shared, share it again or save it.";
     if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : `Sharing didn’t work. Save it${isSmallest ? " instead" : ", or try a smaller size"}.`;
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.${smallerSize === undefined ? "" : ` It is also smaller than ${isVideo ? "usual" : "you chose"}: ${smallerSize} pixels.`}`;
     const smaller = smallerThanChosen(smallerSize, isVideo);
     const what = isVideo ? "video" : "picture";
-    const { page } = collage;
     return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : page ? `The ${what} of page ${page.number} of ${page.count}` : `Your ${what}`} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
   }
 
