@@ -27,7 +27,7 @@ import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
-import { captionsAsText, isTooSmall, placeCaptions } from "./captions.ts";
+import { captionsAsText, placeCaptions } from "./captions.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
@@ -287,11 +287,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const lost = seen.filter(({ text, words }) => isLostOnBackground(text, words, picture));
     const found = new Set([...cut, ...lost].map(({ text }) => text.id));
     [firstTextToMend] = found;
-    const captions = placeCaptions(picture);
-    const small = captions.filter((caption) => isTooSmall(caption, picture.collage.canvas));
     element("text-note").textContent = [
       textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words)),
-      captionNote(captions.filter((caption) => caption.isCut && !small.includes(caption)).length, small.length),
+      captionNote(placeCaptions(picture), picture.collage.canvas),
     ].filter(Boolean).join(" ");
     showTextButton.hidden = found.size === 0;
     writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
