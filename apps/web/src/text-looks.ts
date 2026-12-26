@@ -76,9 +76,13 @@ export function lookOn(name: TextLookName, background: Background | undefined): 
   const behindIt = colorsPastSmallShapes(background);
   const look = textLooks[name].on(isSame(clearestOnColors(behindIt), WHITE_COLOR) ? "dark" : "light");
   const { kind } = look.backing;
-  const enough = THIN.includes(look.font) ? CONTRAST_FOR_THIN : READABLE_CONTRAST;
+  if (kind === "box" || kind === "outline") return look;
+  const least = (color: LookOfText["color"]) => Math.min(...behindIt.map((behind) => contrast(color, behind)));
+  const own = least(look.color);
   // Between light and dark, letters can need the line or the box that they have on photos.
-  return kind === "box" || kind === "outline" || behindIt.every((behind) => contrast(look.color, behind) >= enough) ? look : onPhotos;
+  if (own < READABLE_CONTRAST) return onPhotos;
+  // Thin ones that can be read take it only if the color that comes with it is no harder to read.
+  return THIN.includes(look.font) && own < CONTRAST_FOR_THIN && least(onPhotos.color) >= own ? onPhotos : look;
 }
 
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */
