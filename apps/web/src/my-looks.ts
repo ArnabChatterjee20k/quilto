@@ -159,6 +159,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     const at = looks.findIndex(({ id }) => id === look.id);
     if (!change((all) => all.filter(({ id }) => id !== look.id))) return sayInForm("This browser doesn’t let Quilto change looks now.");
     closeForm(save);
+    save.scrollIntoView({ inline: "nearest", block: "nearest" });
     say(`Deleted “${look.name}”`, true);
     deleted = { look, at };
   }

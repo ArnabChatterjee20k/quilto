@@ -51,6 +51,7 @@ test("a saved look is there on the next visit, and gives a collage with other ph
 
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   await page.locator("#new-collage").click();
+  await expect(page.locator("#empty")).toBeVisible();
   await addPhotos(page, ["#208080", "#802080"]);
   await page.locator("#text-section > summary").click();
   await page.getByRole("button", { name: "Add text", exact: true }).click();
@@ -64,7 +65,7 @@ test("a saved look is there on the next visit, and gives a collage with other ph
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
   await expect(page.locator("#background-summary")).toHaveText(background!);
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
-  await page.locator("#text-section > summary").click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
   await expect(page.locator("#text-list button")).toHaveText("Hello");
   await page.locator("#text-list button").click();
   await expect(page.locator("#text-looks").getByRole("radio", { name: "Label" })).toBeChecked();
@@ -154,7 +155,6 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     await page.setViewportSize(size);
     if (size.height < 500) await page.locator("#preset-group").selectOption("Mine");
     else await group(page, "Mine").click();
-    await page.screenshot({ path: `/tmp/claude-0/s/914301735501/scratchpad/shade/mine-${size.width}.png` });
     const before = await places(page);
     const isWhole = async (...ids: string[]) => {
       for (const id of ids) await expect(page.locator(id), id).toBeInViewport({ ratio: 0.99 });
