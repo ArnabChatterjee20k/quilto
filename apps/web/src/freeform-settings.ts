@@ -5,10 +5,9 @@ import type { ChosenSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
-import { layoutNames } from "./settings.ts";
+import { fieldOf, layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
-import type { NumberField } from "./typed-number.ts";
 import type { Units } from "./written-number.ts";
 
 const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
@@ -162,10 +161,6 @@ function wholeOf(size: ChosenSize | undefined, chosen: PhotoUnit | undefined): W
   if (!sheet || unit === "%") return { width: 100, height: 100, steps: 10, unit, sheet };
   const cm = unit === "cm" ? 1 : CM_PER_INCH;
   return { width: sheet.width / cm, height: sheet.height / cm, steps: unit === "cm" ? 10 : 100, unit, sheet };
-}
-
-function fieldOf(slider: Slider): NumberField {
-  return slider.parentElement!.querySelector("ui-number-input")!;
 }
 
 /** A drag can make a photo larger than the slider would. */
