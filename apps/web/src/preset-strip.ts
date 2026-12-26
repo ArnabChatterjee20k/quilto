@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -119,11 +119,15 @@ export function createPresetStrip(
   });
   const bringIntoSight = (presetId: string | null) => previews.find(({ preset, item }) => preset.id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   function showGroup(group: string): void {
+    // In the page itself, so that keys go the way that is seen.
+    const order = group === ALL ? presetsInOrder : presetsIn(group as PresetGroup);
+    const items = order.map(({ id }) => previews.find(({ preset }) => preset.id === id)!.item);
+    if (items.some((item, i) => strip.children[i] !== item)) strip.prepend(...items);
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
     mark();
     strip.scrollLeft = 0;
     // On a phone held sideways, all around the strip scrolls with it.
-    previews.find(({ item }) => !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    items[0]?.scrollIntoView({ inline: "nearest", block: "nearest" });
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
     bringIntoSight(strip.value);
     isOutdated = true;

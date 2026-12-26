@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
-import type { Point } from "@quilto/engine";
+import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsIn, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
+import type { Point, PresetGroup } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -2421,13 +2421,13 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
   await expect(shown).toHaveCount(presetsInOrder.length);
   await groups.getByRole("radio", { name: "Occasions" }).click();
-  const names = (group: string) => presetsInOrder.filter((preset) => preset.group === group).map(({ name }) => name);
+  const names = (group: PresetGroup) => presetsIn(group).map(({ name }) => name);
   await expect(shown).toHaveText(names("Occasions"));
   await expect(page.locator("#preset-name")).toHaveText("Gallery"); // Only the list is another.
   expect(await undoTitle(page)).not.toBe("Undo: Preset");
 
   await page.keyboard.press("Tab");
-  await expect(preset(page, "Our day")).toBeFocused(); // Though the chosen one isn't in this group.
+  await expect(preset(page, "Birthday")).toBeFocused(); // Though the chosen one isn't in this group.
   await page.keyboard.press("ArrowRight");
   await expect(preset(page, "Sweetheart")).toBeChecked();
   await page.keyboard.press("ArrowLeft");
@@ -2446,7 +2446,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // To All.
-  await expect(shown).toHaveCount(presetsInOrder.length);
+  await expect(shown).toHaveText(presetsInOrder.map(({ name }) => name));
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
@@ -2455,7 +2455,7 @@ test("on a phone held sideways, presets are found by group without going past al
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  const [first, last] = [presetsInOrder.find((preset) => preset.group === "Occasions")!, presetsInOrder.at(-1)!];
+  const [first, last] = [presetsIn("Occasions")[0]!, presetsInOrder.at(-1)!];
   for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
@@ -2470,7 +2470,7 @@ test("on a phone held sideways, presets are found by group without going past al
     expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
     expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(presetsInOrder.filter((preset) => preset.group === "Occasions").length);
-    await expect(preset(page, "Our day")).toBeInViewport({ ratio: 1 });
+    await expect(preset(page, first.name)).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
     await expect(shown).toHaveCount(presetsInOrder.length);
   }
