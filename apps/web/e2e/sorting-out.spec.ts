@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoSpec } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 
 const note = (page: Page) => page.locator("#sorting-note");
@@ -20,6 +22,23 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
+
+/** Of the kept ones. */
+function photosWithFaces(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const all = await new Promise<unknown[]>((resolve) => {
+      const request = database.transaction("pictures").objectStore("pictures").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    const texts = await Promise.all(all.map((picture) => (picture instanceof Blob ? picture.text() : "")));
+    return texts.filter((text) => text.includes('"faces":[{')).length;
+  });
+}
 
 test("one line after adding leads to alike, blurry and dark photos, and one Undo brings back all that were removed", async ({ page }) => {
   test.slow();
@@ -114,18 +133,30 @@ test("ticks from before come back, locked photos are never suggested, and a tap 
   await expect(page.locator("#ticked-photos")).toBeHidden();
 });
 
-test("the line stays when somebody turns out to be cut off, and that is said afterwards", async ({ page }) => {
+test("the line stays when somebody turns out to be cut off, and that is said afterwards, but not over the list", async ({ page }) => {
   test.slow();
-  const face = [0.5, 0.12, 0.12] as const;
-  const people = await generatePhotos(page, Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 1200, color: "#a0c0e0", face: [face[0], face[1] + i * 0.0001, face[2]] as const })));
-  await add(page, people);
+  const bringFaceFinder = await holdFaceFinder(page);
+  const everybody = page.locator("#everybody-note");
+  // Every fourth has three people side by side, who don't fit into the tiles.
+  await add(page, await generatePhotos(page, Array.from({ length: 12 }, (_, i): PhotoSpec => {
+    const photo = { name: `${i}.jpg`, color: "#60a080" };
+    if (i % 4 === 1) return { ...photo, width: 1200, height: 800, faces: [[1 / 6, 0.42, 0.065], [0.5, 0.42, 0.065], [5 / 6, 0.42, 0.065]] };
+    return { ...photo, ...(i % 2 ? { width: 800, height: 600 } : { width: 600, height: 800 }), face: [0.5, 0.4, 0.12] };
+  })));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots", exact: true }).click();
   await expect(note(page)).toBeVisible(LATER);
-  for (let i = 0; i < 40; i++) {
-    await page.waitForTimeout(200);
-    expect(await note(page).isVisible()).toBe(true);
-  }
-  await page.locator("#dismiss-sorting-note").click();
-  await expect(note(page)).toBeHidden();
+  bringFaceFinder();
+  await expect.poll(() => photosWithFaces(page), { timeout: 40_000 }).toBe(12);
+  await page.waitForTimeout(3_000); // They are used after a quiet second.
+  await expect(note(page)).toBeVisible();
+  await expect(everybody).toBeHidden();
+  await look(page);
+  await page.waitForTimeout(2_000);
+  await expect(everybody).toBeHidden();
+  await page.locator("#all-photos-done").click();
+  await expect(everybody).toBeVisible();
 });
 
 test("photos of other things bring no line", async ({ page }) => {
