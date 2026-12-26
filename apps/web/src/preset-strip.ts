@@ -17,6 +17,7 @@ import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { changesFrom } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
+import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
 import { withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
@@ -462,7 +463,7 @@ export function createPresetStrip(
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
-    element("preset-name").textContent = [...previews, ...collagePresets].find(({ id }) => id === choices.presetId)?.name ?? "Your own mix"; // Also of one that isn't offered any more.
+    setText(element("preset-name"), [...previews, ...collagePresets].find(({ id }) => id === choices.presetId)?.name ?? "Your own mix"); // Also of one that isn't offered any more.
     myLooks.showChosen(choices.presetId);
     if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);

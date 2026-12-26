@@ -4635,7 +4635,7 @@ body[data-keyboard] {
 
   #collage-frame-kind ui-segmented-control-item {
     box-sizing: border-box;
-    width: 82px;
+    width: max(82px, 5.125rem); /* Grows with the letters, or "Newspaper" is cut. */
   }
 
   #pattern-on-top #patterns-on-top {

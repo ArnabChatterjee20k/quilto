@@ -33,6 +33,7 @@ import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText, placeCaptions } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
+import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 import { createVideoPreview } from "./video-preview.ts";
@@ -773,7 +774,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
     const text = choices.video === undefined ? `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`
       : `${isTryingAgain ? "Retrying" : "Making"} ${isOfEarlierCollage ? "the video of the earlier collage" : "your video"}`;
-    element("saving-text").textContent = `${text}${timeLeft === undefined ? "" : `, ${timeLeft} left`}.`;
+    setText(element("saving-text"), `${text}${timeLeft === undefined ? "" : `, ${timeLeft} left`}.`);
     progress.ariaLabel = text;
   }
 

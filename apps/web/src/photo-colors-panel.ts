@@ -7,6 +7,7 @@ import type { Editing } from "./editing.ts";
 import { createEffectColorsRow, effectName } from "./effect-colors.ts";
 import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
+import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
@@ -185,7 +186,7 @@ export function createPhotoColorsPanel(
     sameButton.disabled = ownNow() === undefined;
     const ownCount = Object.keys(ownAdjustments).length;
     note.hidden = isForOne || ownCount === 0;
-    note.textContent = ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`;
+    setText(note, ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`);
 
     const shown = shownNow();
     const nameOf = ({ effectColors: _, ...colors }: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100, effect: "none", effectStrength: noAdjustments.effectStrength }))?.look;
@@ -215,9 +216,9 @@ export function createPhotoColorsPanel(
     match.hidden = matchNote.hidden = matchSwitch.hidden || (matching.strength === 0 && !match.contains(document.activeElement));
     matchOn.checked = matching.strength > 0;
     showWithin(match, matching.strength, 100);
-    matchNote.textContent = isMatched ? (isForOne && matching.photoId === picked ? "The other photos come closer to this one." : "All photos come closer to one of them.") : "Brings light and colors of all photos closer together.";
+    setText(matchNote, isMatched ? (isForOne && matching.photoId === picked ? "The other photos come closer to this one." : "All photos come closer to one of them.") : "Brings light and colors of all photos closer together.");
     matchTo.hidden = matchSwitch.hidden || (!isForOne && !isMatched);
-    matchTo.textContent = isMatched && (!isForOne || matching.photoId === picked) ? "Match to all photos" : "Match to this photo";
+    setText(matchTo, isMatched && (!isForOne || matching.photoId === picked) ? "Match to all photos" : "Match to this photo");
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
     for (const { name, control } of controls) {

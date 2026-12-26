@@ -5,6 +5,7 @@ import type { CaptionProblem } from "./caption-layer.ts";
 import type { CaptionPhoto } from "./caption-photo.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Editing } from "./editing.ts";
+import { setText } from "./set-text.ts";
 import { isTyping } from "./text-panel.ts";
 
 /** What the field needs to know about the collage. */
@@ -112,12 +113,12 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     const { isMosaic, isInShape } = photos;
     const problem = pickedId === undefined ? undefined : photos.problemOf(pickedId);
     hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || problem);
-    hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
+    setText(hidden, isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
       : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
       : problem === "cut" ? "The last words don’t fit and are left out. Fewer words or a larger photo help."
       : problem === "face" ? "This caption covers a part of a face, because there is no other place for it on this photo."
       : problem === "small" ? "This caption is too small to read in the picture. A larger photo helps."
-      : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
+      : "This caption is hidden, because there is no place on its photo where all of it can be seen.");
     underButton.hidden = hidden.hidden || isMosaic || isInShape || !photos.canGoUnder();
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;
