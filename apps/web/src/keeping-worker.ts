@@ -21,7 +21,7 @@ export type KeepingRequest =
    * storage. With `hasSecond`, the first one takes in what is there, and answers with `takenIn`. With `isBack`,
    * Back brought the page with this collage again: Undo still needs the files of removed photos, and the page has all photos and thumbnails.
    */
-  | { readonly task: "open"; readonly inSecond: boolean; readonly hasSecond: boolean; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly asksForRoom: boolean; readonly isWebKit: boolean; readonly isBack: boolean }
+  | { readonly task: "open"; readonly inSecond: boolean; readonly hasSecond: boolean; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly added: AddedPhotos | undefined; readonly asksForRoom: boolean; readonly isWebKit: boolean; readonly isBack: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   /** Answered with `storedChoices` and the same number, unless newer ones come before that. */
@@ -150,6 +150,12 @@ export interface OtherCollage {
   readonly isCopying: boolean;
 }
 
+/** Photos that a page had in a collage, and that may never have been stored. */
+export interface AddedPhotos {
+  readonly collageId: string;
+  readonly photos: readonly { readonly id: string; readonly name: string }[];
+}
+
 export interface OpenedCollage {
   readonly collageId: string;
   /** Undefined when there is nothing to bring back. */
@@ -163,6 +169,8 @@ export interface OpenedCollage {
   readonly inFile?: "nothing" | "this" | "earlier";
   /** Names of photos of which nothing is left. An empty name is one that isn't known. */
   readonly missing: readonly string[];
+  /** Names of photos that this tab had added to a collage, and that aren't in it, because another tab changed it before they were kept. */
+  readonly notAdded?: readonly string[];
   /** This tab had it before. */
   readonly isReload: boolean;
   readonly isRepaired: boolean;
@@ -406,7 +414,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
 
 const noteProblem = (error: unknown) => console.warn("The kept collages can’t be changed:", error);
 
-async function open({ wantedId, lastOpenId, left, inSecond, hasSecond, isBack }: Extract<KeepingRequest, { task: "open" }>): Promise<void> {
+async function open({ wantedId, lastOpenId, left, added, inSecond, hasSecond, isBack }: Extract<KeepingRequest, { task: "open" }>): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
   try {
     database = await openDatabase(inSecond ? SECOND_STORAGE : FIRST_STORAGE);
@@ -424,12 +432,20 @@ async function open({ wantedId, lastOpenId, left, inSecond, hasSecond, isBack }:
     database = undefined;
     isFailing = true;
   }
+  if (added && database && !isBack) opened = { ...opened, notAdded: await namesNotIn(added).catch(() => []) };
   tell({ opened });
   if (!isBack) await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
   void removeDeleted().catch(noteProblem);
   void removeUnneededOfOthers().catch(noteProblem);
   void work();
   if (hasSecond && database) await takeInSecond().catch(noteProblem); // The next start tries again.
+}
+
+/** The other tab can have given an id again, so the name counts too. */
+async function namesNotIn({ collageId: id, photos }: AddedPhotos): Promise<string[]> {
+  const { choices, photoNames } = ((await lookAt(id))?.value ?? {}) as Partial<KeptCollage>;
+  const nameOf = new Map(choices?.photoIds?.map((photoId, i) => [photoId, photoNames?.[i]]));
+  return photos.filter((photo) => nameOf.get(photo.id) !== photo.name).map(({ name }) => name);
 }
 
 /** After opening, because the originals can take minutes. */
