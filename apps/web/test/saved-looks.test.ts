@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { collagePresets, lookOf } from "@quilto/engine";
+import { collagePresets, drawingFrom, lookOf } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -20,6 +20,22 @@ const full = collage({
 });
 
 describe("a saved look", () => {
+  test("has no drawing of a word that a font drew, and one that has it is read without it", async () => {
+    const drawn = drawingFrom({ columns: 40, lines: 30, distances: Float32Array.from({ length: 1200 }, (_, i) => Math.hypot((i % 40) - 20, Math.floor(i / 40) - 15) - 12) });
+    const letters = { kind: "shape", form: "letters", words: "মা", drawn, example: "30" } as const;
+    const look = lookToSave({ ...full, layout: letters }, "Maa");
+    const text = await lookFile(look).text();
+    expect(text).not.toMatch(/drawn|মা/);
+    expect(await lookFrom(lookFile(look))).toMatchObject({ lost: [], choices: { layout: { kind: "shape", form: "letters", example: "30" } } });
+    expect({ ...full, ...changesFrom(look, full, 5) }.layout).toEqual({ kind: "shape", form: "letters", example: "30" });
+
+    const older = JSON.parse(text);
+    older.choices.layout.drawn = drawn;
+    const read = (await lookFrom(new File([JSON.stringify(older)], "Maa.quilto-look.txt")))!;
+    expect([read.lost, read.choices.layout]).toEqual([[], look.choices.layout]);
+    expect(await lookFile(read).text()).not.toContain("drawn");
+  });
+
   test("comes back whole, on a collage with other photos and words", () => {
     const look = lookToSave(full, "Beach");
     expect([look.name, look.lost]).toEqual(["Beach", []]);

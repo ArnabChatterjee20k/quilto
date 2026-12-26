@@ -2074,7 +2074,7 @@ details.names > div {
 #presets {
   grid-column: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto; /* The row, and up to two buttons beside it. */
   gap: 4px 0;
   min-width: 0;
   padding: 8px 0 6px;
@@ -2348,6 +2348,11 @@ ui-checkbox svg {
 
 #edit-look {
   margin-right: 12px;
+}
+
+/* The field for the letters needs the room. */
+#presets:has(#own-letters #shape-writing) #edit-look {
+  display: none;
 }
 
 /* In the place of the row, which keeps its room, so that the collage stays as large as it is. */

@@ -29,7 +29,7 @@ export interface SavedLook {
 export const MOST_LOOKS = 50;
 export const LONGEST_LOOK_NAME = 40;
 /** No look comes close. */
-export const MOST_LOOK_BYTES = 100_000;
+export const MOST_LOOK_BYTES = 1_000_000;
 const KEY = "saved-looks";
 const newId = () => `mine-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
@@ -79,7 +79,7 @@ function withoutPersonalParts(from: CollageChoices["layout"]): CollageChoices["l
     return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
   }
   if (layout.kind !== "shape") return layout;
-  const { words: __, order: ___, ...rest } = layout;
+  const { words: __, drawn: ___, order: ____, ...rest } = layout;
   return rest;
 }
 
@@ -95,12 +95,21 @@ export function lookToSave(choices: CollageChoices, name: string): SavedLook {
 
 const fieldsOf = (value: unknown) => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, unknown>>) : undefined);
 
+/** The drawing shows the word that somebody wrote, so it goes with the word. */
+function withoutDrawnWord(stored: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const choices = fieldsOf(stored.choices), layout = fieldsOf(choices?.layout);
+  if (!layout || !Object.hasOwn(layout, "drawn")) return stored;
+  const { drawn: _, ...rest } = layout;
+  return { ...stored, choices: { ...choices, layout: rest } };
+}
+
 /** Checks a look as strictly as a kept collage. A part that can't be used is left out and named. Undefined when it is no look at all. */
 export function readLook(value: unknown): SavedLook | undefined {
-  const stored = fieldsOf(value);
+  const written = fieldsOf(value);
+  const stored = written && withoutDrawnWord(written);
   const from = fieldsOf(stored?.choices);
   if (!stored || !from || !isSavedLookId(stored.id)) return undefined;
-  const written = fieldsOf(stored.parts) ?? {};
+  const names = fieldsOf(stored.parts) ?? {};
   const known = Object.fromEntries(parts.filter((part) => Object.hasOwn(from, part)).map((part) => [part, from[part]]));
   // Read as if this Quilto had written it: what it doesn't know is found below.
   const read = readCollage({ format: 1, choices: { ...startingChoices, ...known, photoIds: [FIRST_PHOTO] } }, new Set([FIRST_PHOTO]));
@@ -110,7 +119,7 @@ export function readLook(value: unknown): SavedLook | undefined {
   const choices: Record<string, unknown> = {};
   for (const [part, value] of Object.entries(from)) {
     if (!isPart(part)) {
-      const name = written[part];
+      const name = names[part];
       if (value !== null) lost.add(usableName(name) || "something newer");
     } else if (part === "spacesFrom" || part === "cornersFrom" || isSame(value, asWritten[part])) choices[part] = read.choices[part]; // Another Quilto can have other presets, and the lengths are there.
     else lost.add(partNames[part]);
