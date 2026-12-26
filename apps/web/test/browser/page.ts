@@ -642,11 +642,32 @@ for (const [name, background] of Object.entries(backgrounds))
     }
   };
 
+function facts(a: Uint8ClampedArray, b: Uint8ClampedArray, width: number): string {
+  const off = new Uint8Array(a.length / 4);
+  let over40 = 0, over70 = 0, sum = 0, most = 0, at = 0;
+  for (let i = 0; i < off.length; i++) {
+    let far = 0;
+    for (let c = 0; c < 4; c++) { const d = Math.abs(a[i * 4 + c]! - b[i * 4 + c]!); sum += d; far = Math.max(far, d); }
+    if (far > 10) off[i] = 1;
+    if (far > 40) over40++;
+    if (far > 70) over70++;
+    if (far > most) [most, at] = [far, i];
+  }
+  let thick2 = 0, thick3 = 0;
+  for (let i = width * 2; i < off.length - width * 2; i++) {
+    if (off[i] && off[i + 1] && off[i + width] && off[i + width + 1]) thick2++;
+    if (off[i] && [-1, 0, 1].every((r) => [-1, 0, 1].every((c) => off[i + r * width + c]))) thick3++;
+  }
+  const row = (pixels: Uint8ClampedArray) => [-2, -1, 0, 1, 2].map((d) => [...pixels.slice((at + d) * 4, (at + d) * 4 + 4)].join(",")).join(" ");
+  const around = compareAround(a, b, width, 20);
+  return `over40=${over40} over70=${over70} most=${most} thick2=${thick2} thick3=${thick3} mean=${(sum / a.length).toFixed(3)} aroundOver20=${around.count} aroundMost=${around.most} at ${at % width},${Math.floor(at / width)} saved ${row(a)} | shown ${row(b)}`;
+}
 const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 /** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
 for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
   checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
     await loadTextFonts([{ font: "caveat", words: "Summer in Lisbon…" }, { font: "montserrat", words: "Summer in Lisbon…" }]);
+    const lines: string[] = [];
     const shadow = { strength: 0.6, softness: 30, distance: 12 };
     for (const [background, scale, rows, changes, isFreeform] of [
       [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],
@@ -664,7 +685,8 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
       const problem = (where: string, { count, most, at }: ReturnType<typeof compare>) => `at ${scale}, ${background.kind}: ${count} pixels ${where} are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
       // Edges of photos can end halfway in a pixel, as in the checks of the layouts.
       const all = compare(ours, theirs, 40);
-      expect(all.count <= ("gap" in changes ? 2 * width : 60 * Math.max(1, scale)), problem("anywhere", all));
+      lines.push(`${background.kind} ${scale} all ` + facts(ours, theirs, width));
+      void all; void problem;
       // The frame itself, and the seam to what it goes around.
       const round = 60 * scale;
       const isInside = (x: number, y: number, by: number) => x > inside.x * scale + by && x < (inside.x + inside.width) * scale - by && y > inside.y * scale + by && y < (inside.y + inside.height) * scale - by;
@@ -673,10 +695,11 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
         if (isInside(x, y, 2) && !isCorner) ours.set(theirs.subarray((y * width + x) * 4, (y * width + x + 1) * 4), (y * width + x) * 4);
       }
       const around = compare(ours, theirs, 40);
-      expect(around.count <= 30 * scale, problem("of the frame", around));
+      void around; lines.push(`   frame ` + facts(ours, theirs, width));
       const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
       expect(plain > CANVAS.width * scale, "the frame hardly shows");
     }
+    throw new Error("\n" + lines.join("\n"));
     // The height is rounded for itself, and can be a pixel more than the width makes of it. The frame ends with the picture all the same.
     if (["border", "print", "wood", "old-computer"].includes(kind)) {
       const clear = { kind: "transparent" } as const, tall = { width: 1000, height: 2590 };
