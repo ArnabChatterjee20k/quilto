@@ -6,7 +6,7 @@ import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
 import { answerStarts } from "./open-tabs.ts";
 import { countTogether } from "./silent-files.ts";
-import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
+import type { AddedPhotos, CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import type { FindKept } from "./kept-originals.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
 import { hasNewVersion } from "./new-version.ts";
@@ -39,6 +39,8 @@ const LAST_IN_FRONT = "last-in-front";
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
 /** The copy that was just made. Only the page that starts for it says so. */
 const NEW_COPY_ID = "new-copy";
+/** What this page had added before it started again because another tab had changed the collage meanwhile. */
+const ADDED_ID = "added-before-back";
 /** There may be collages in the second storage. Set before anything is. */
 const HAS_SECOND = "has-second-storage";
 
@@ -196,6 +198,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let isGoingOn = false;
   /** In WebKit, the pictures since everything was stored. Back can come before the page itself has them. */
   const unsaved = new Map<string, Extract<KeepingRequest, { task: "keep picture" }>>();
+  /** The photos of this collage that were stored at some time. */
+  let everKept = new Set<string>();
   /** Something of the collage in this tab is stored. */
   let isStored = false;
   let page: PageThatStays | undefined;
@@ -243,10 +247,29 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     isStateOld = knows !== sentCount;
     // The photos can take much longer, and before that the tab may go to the background or be closed (#732).
     if (state.kind === "kept" || (state.kind === "keeping" && state.canBeOpened)) noteOpenIfLast();
-    if (state.kind === "kept" && !isStateOld) unsaved.clear();
+    if (state.kind === "kept" && !isStateOld) {
+      unsaved.clear();
+      if (IS_WEBKIT) for (const id of sent?.choices.photoIds ?? []) if (!silent.has(id)) everKept.add(id);
+    }
     if (state.kind === "empty") forgetPhotosOf(collageId);
     if (IS_WEBKIT && state.kind === "not kept") forgetLeftChoices(ownId); // It says so, and what is stored stays as it is.
     onState(news);
+  }
+
+  /** The next start of this tab says which of them aren't in the collage (#1142). */
+  function noteAdded(): void {
+    const added = (unwritten ?? written)?.photoIds.filter((id) => !everKept.has(id)).map((id) => ({ id, name: nameOf(id) })) ?? [];
+    try {
+      if (added.length > 0) sessionStorage.setItem(ADDED_ID, JSON.stringify({ collageId: ownId, photos: added } satisfies AddedPhotos));
+    } catch {} // Turned off or full.
+  }
+
+  function addedBefore(): AddedPhotos | undefined {
+    try {
+      return JSON.parse(sessionStorage.getItem(ADDED_ID) ?? "null") ?? undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Returns whether a later visit will look there. */
@@ -383,6 +406,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     sent = undefined;
     areSentStored = true;
     had = new Set(choices && pictureIdsOf(choices));
+    everKept = new Set(choices?.photoIds);
+    try {
+      if (id) sessionStorage.removeItem(ADDED_ID); // Without an id the storage failed, and the next start can say it.
+    } catch {}
     choicesInFile = inFile === "this" ? choices : inFile === "earlier" ? "unknown" : undefined;
   }
 
@@ -510,7 +537,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       /** The page has everything, so only what isn't stored goes to the new worker. */
       const goOnWith = (stored: OpenedCollage) => {
         // Another page changed it since, has it open, or deleted it. What is stored counts then.
-        if (stored.hasFailed || (stored.changedAt === undefined ? isStored : stored.changedAt > endedAt)) return location.reload();
+        if (stored.hasFailed || (stored.changedAt === undefined ? isStored : stored.changedAt > endedAt)) {
+          noteAdded();
+          return location.reload();
+        }
         clearTimeout(waiting);
         isGoingOn = hasGivenUp = canStillAnswer = false;
         endedAt = 0;
@@ -608,7 +638,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         }
       };
       const openRequest = ({ wantedId, lastOpenId }: Omit<ReturnType<typeof idsIn>, "newCopyId">) =>
-        ({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT }) as const;
+        ({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], added: IS_WEBKIT ? addedBefore() : undefined, asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT }) as const;
       worker.onmessage = listen;
       worker.onerror = breakDown;
       const ids = idsIn(false);
@@ -733,6 +763,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       unsaved.clear();
       areSentStored = true;
       had = new Set();
+      everKept = new Set();
       collageId = ""; // What changes before the worker tells the next one doesn't belong to this collage.
       isLettingGo = true;
       ask({ task: "start anew" });

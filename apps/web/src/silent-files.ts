@@ -1,7 +1,7 @@
 import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 
 /** A file in a cloud may have to be fetched first. */
-const LONGEST_MS = 30_000;
+export const LONGEST_MS = 30_000;
 /** Once a few didn't answer in that time, the others get only this long: most likely they are in the same place. */
 export const FEW = 3;
 const SHORT_MS = 3000;
@@ -33,6 +33,9 @@ let toldCount = 0;
 let tellTimer: ReturnType<typeof setTimeout> | undefined;
 /** Told when there may be room again for the files that they hold up. */
 const holdingUp = new Set<() => void>();
+
+/** Whether any file, other than these, is still to answer. WebKit reads one file after the other, so there it holds up all that are read after it. */
+export const isAnyUnanswered = (except: readonly Blob[] = []) => [...unanswered.keys()].some((file) => !except.includes(file));
 
 const areMany = () => unanswered.size + unansweredElsewhere >= MANY_UNANSWERED;
 
@@ -177,16 +180,16 @@ export async function canRead(file: Blob): Promise<boolean> {
 
 /**
  * Asks these files now. With `hurries`, none gets the full time: when the person waited already, or there is something else to
- * read instead. `areStillComing` when some don't answer, and `heldUp` are those that couldn't even be asked, so nobody knows
+ * read instead. `unreadable` are those that say so themselves. `areStillComing` when some don't answer, and `heldUp` are those that couldn't even be asked, so nobody knows
  * anything about them. It ends in any case.
  */
-export async function readableOnes<File extends Blob>(files: readonly File[], options: { hurries?: boolean; areStored?: boolean } = {}): Promise<{ readonly readable: ReadonlySet<File>; readonly heldUp: ReadonlySet<File>; readonly areStillComing: boolean }> {
+export async function readableOnes<File extends Blob>(files: readonly File[], options: { hurries?: boolean; areStored?: boolean } = {}): Promise<{ readonly readable: ReadonlySet<File>; readonly heldUp: ReadonlySet<File>; readonly unreadable: ReadonlySet<File>; readonly areStillComing: boolean }> {
   let onNews = () => {};
   const checks = createFileChecks(() => onNews(), options);
   for (;;) {
     const answers = files.map((file) => checks.check(file));
     if (files.every((file, i) => answers[i] !== undefined || checks.isHeldUp(file)))
-      return { readable: new Set(files.filter((_, i) => answers[i] === true)), heldUp: new Set(files.filter((_, i) => answers[i] === undefined)), areStillComing: answers.some((answer) => typeof answer !== "boolean") };
+      return { readable: new Set(files.filter((_, i) => answers[i] === true)), heldUp: new Set(files.filter((_, i) => answers[i] === undefined)), unreadable: new Set(files.filter((_, i) => answers[i] === false)), areStillComing: answers.some((answer) => typeof answer !== "boolean") };
     await new Promise<void>((resolve) => (onNews = resolve));
   }
 }
