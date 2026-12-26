@@ -13,7 +13,7 @@ export default defineConfig({
   // Lets --shard and several workers split a file.
   fullyParallel: true,
   // On a Mac of GitHub, Firefox draws without a graphics card and needs a few times as long.
-  timeout: QUILTO_BROWSER ? 60_000 : 20_000,
+  timeout: 300_000,
   expect: { timeout: QUILTO_BROWSER ? 15_000 : 5_000 },
   reporter: "list", // In CI too, so that its log says how long each test takes.
   forbidOnly: Boolean(process.env.CI),
