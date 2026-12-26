@@ -32,6 +32,10 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   const joinButton = element<HTMLButtonElement>("join-pages");
   const removeButton = element<HTMLButtonElement>("remove-page");
   const note = element("pages-note");
+  /** What there is to say about the added photos themselves comes first, so that there is one message at a time. */
+  const firstMessages = [element("skipped"), element("added-twice")];
+  const seesMessages = new MutationObserver(() => show(editing.choices));
+  for (const message of firstMessages) seesMessages.observe(message, { attributeFilter: ["hidden"] });
   /** Until the person chooses another number, it is the usual one. */
   let chosen: number | undefined;
   let hasAnswered = false;
@@ -72,7 +76,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
 
   function showOffer({ layout, isFreeform, pages }: CollageChoices, photoCount: number): void {
     // In these, many small photos are the point.
-    const isHelpful = isOffering && !hasAnswered && !pages && photoCount >= MANY_PHOTOS && !isFreeform && layout.kind !== "photomosaic" && layout.kind !== "shape";
+    const isHelpful = isOffering && !hasAnswered && firstMessages.every(({ hidden }) => hidden) && !pages && photoCount >= MANY_PHOTOS && !isFreeform && layout.kind !== "photomosaic" && layout.kind !== "shape";
     if (isHelpful) {
       setText(element("pages-note-text").firstElementChild!, `${photoCountText(photoCount)} are small`);
       setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);

@@ -3279,6 +3279,14 @@ ui-checkbox svg {
   min-width: 60px;
 }
 
+#size small {
+  margin-top: -4px;
+  color: var(--quiet);
+  font-size: min(0.75rem, 15px);
+  line-height: 1rem; /* A whole number of pixels, like the rest. */
+  white-space: pre-line; /* Inches below centimeters. */
+}
+
 #size-hint {
   margin: 0;
   scroll-margin-bottom: 16px;
@@ -4789,7 +4797,7 @@ body[data-keyboard] {
 
   /* Both stay in sight, Edit at the end. */
   #edit-look:not([hidden]) ~ #own-letters {
-    right: 72px;
+    right: 64px; /* So close that nothing of the row shows between them. */
   }
 
   #presets:has(#own-letters:not([hidden])) #edit-look {
@@ -4934,7 +4942,7 @@ body[data-keyboard] {
 }
 
 /* There, the header has more room than there is beside the zoom buttons. */
-@media (480px <= width < 552px) and (height <= 520px) {
+@media (480px <= width < 580px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;

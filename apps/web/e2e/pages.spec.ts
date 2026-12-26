@@ -198,7 +198,7 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
     await expect(note).toBeVisible();
     await page.locator("#dismiss-pages-note").click();
     await expect(note).toBeHidden();
-    expect((await collage.boundingBox())!.height).toBeGreaterThan(area.height);
+    await expect.poll(async () => (await collage.boundingBox())!.height).toBeGreaterThan(area.height + 40); // In the next frame.
   });
 
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
@@ -249,4 +249,16 @@ test("faces that are found later move nothing on a page that isn't open any more
   bringFaceFinder();
   await page.waitForTimeout(8000);
   expect(await firstPage()).toBe(before);
+});
+
+test("what is wrong with added photos is said first, and only then a line offers pages", async ({ page }) => {
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 120, height: 80, color })));
+  await page.setInputFiles("#choose-photos", [...Array.from({ length: 48 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })), { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") }]);
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#export")).toBeEnabled();
+  await expect(page.locator("#pages-note")).toBeHidden();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator("#skipped")).toBeHidden();
+  await expect(page.locator("#pages-note")).toBeVisible();
 });

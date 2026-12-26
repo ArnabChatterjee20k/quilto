@@ -161,6 +161,12 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
   "60 × 80 cm": { width: 7087, height: 9449 },
   "70 × 100 cm": { width: 8268, height: 11811 },
   "100 × 70 cm": { width: 11811, height: 8268 },
+  "10 × 15 cm": { width: 1181, height: 1772 },
+  "15 × 10 cm": { width: 1772, height: 1181 },
+  "13 × 18 cm": { width: 1535, height: 2126 },
+  "18 × 13 cm": { width: 2126, height: 1535 },
+  "A5 portrait": { width: 1748, height: 2480 },
+  "A5 landscape": { width: 2480, height: 1748 },
 };
 
 /** The same size upright and lying. The others become the person's own when they are turned. */
@@ -168,6 +174,7 @@ const turnedNames = [
   ["Post 4:5", "Post 5:4"], ["Story 9:16", "Wide 16:9"], ["Photo 3:2", "Photo 2:3"], ["Banner 2:1", "Banner 1:2"],
   ["A4 print", "A4 landscape"], ["A3 portrait", "A3 print"],
   ["30 × 40 cm", "40 × 30 cm"], ["50 × 70 cm", "70 × 50 cm"], ["60 × 80 cm", "80 × 60 cm"], ["70 × 100 cm", "100 × 70 cm"],
+  ["10 × 15 cm", "15 × 10 cm"], ["13 × 18 cm", "18 × 13 cm"], ["A5 portrait", "A5 landscape"],
 ] as const;
 
 export function turnedName(name: string): string | undefined {
@@ -190,6 +197,19 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
   "60 × 80 cm": { width: 60, height: 80 },
   "70 × 100 cm": { width: 70, height: 100 },
   "100 × 70 cm": { width: 100, height: 70 },
+  "10 × 15 cm": { width: 10, height: 15 },
+  "15 × 10 cm": { width: 15, height: 10 },
+  "13 × 18 cm": { width: 13, height: 18 },
+  "18 × 13 cm": { width: 18, height: 13 },
+  "A5 portrait": { width: 14.8, height: 21 },
+  "A5 landscape": { width: 21, height: 14.8 },
+};
+/** An older Quilto doesn't know these names, so they are kept as the person's own size. */
+const laterNames = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
+/** What people also call a size, below its name. With large letters, a line can break before the "×". */
+export const otherMeasures: Readonly<Record<string, string>> = {
+  "10 × 15 cm": "4 ×\u00a06\u00a0in", "15 × 10 cm": "6 ×\u00a04\u00a0in", "13 × 18 cm": "5 ×\u00a07\u00a0in", "18 × 13 cm": "7 ×\u00a05\u00a0in",
+  "A5 portrait": "14.8 ×\u00a021\u00a0cm\n5.8 ×\u00a08.3\u00a0in", "A5 landscape": "21 ×\u00a014.8\u00a0cm\n8.3 ×\u00a05.8\u00a0in",
 };
 
 /** Names in kept collages that don't say which way the sheet is. */
@@ -222,6 +242,9 @@ export function sheetOf(size: ChosenSize): CanvasSize | undefined {
 
 export const inOwnNumbers = (size: ChosenSize): OwnSize => (typeof size === "string" ? inUnit(canvasOf(size), sheetOf(size), sheetOf(size) ? "cm" : "px") : size);
 export const turnedSize = (size: ChosenSize): ChosenSize => (typeof size === "string" && turnedName(size)) || turned(inOwnNumbers(size));
+
+export const sizeForOlder = (size: ChosenSize): ChosenSize => (typeof size === "string" && laterNames.includes(size) ? inOwnNumbers(size) : size);
+export const sizeFromKept = (size: OwnSize): ChosenSize => laterNames.find((name) => isSame(inOwnNumbers(name), size)) ?? size;
 
 export function sizeName(size: ChosenSize): string {
   return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;
@@ -302,8 +325,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-/** Which photo is where in a shape is no part of the look, and neither is what its letters say, or which photos are wide in a grid. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...layout, wide: undefined } : layout?.kind === "circles" || layout?.kind === "honeycomb" ? layout.kind : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say, which photos are wide in a grid, or the room that few photos leave so that heads stay whole. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...withoutFit(layout), wide: undefined } : layout?.kind === "circles" || layout?.kind === "honeycomb" ? layout.kind : typeof layout === "object" && layout ? withoutFit(layout) : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -546,7 +569,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
 }
 
 /** The room that was left around photos goes once fewer than those `left` are there: others may not need it. */
-function withoutFit(layout: Layout, left: number): Layout {
+export function withoutFit(layout: Layout, left = 0): Layout {
   if (!("fit" in layout) || !layout.fit || left >= layout.fit.photos) return layout;
   const { fit: _, ...rest } = layout;
   return rest;

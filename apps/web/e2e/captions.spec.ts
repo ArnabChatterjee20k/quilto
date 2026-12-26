@@ -385,6 +385,7 @@ test("a caption that loses its last words says so in the field and before the pi
 test("a caption that covers a face says so and leads to a place under the photos", async ({ page }) => {
   const crowd = Array.from({ length: 25 }, (_, i) => ({ x: (i % 5) * 0.19, y: Math.floor(i / 5) * 0.19, width: 0.24, height: 0.24 }));
   await openWithCaption(page, 0, "All of us by the sea in our last summer together, and the dog", crowd);
+  await expect(page.locator("#everybody-note")).toBeVisible(); // Said by itself soon after, in place of what else is said.
   await page.locator("#text-section > summary").click();
   await pickFirst(page);
   const [hint, under] = [page.locator("#caption-hidden"), page.getByRole("button", { name: "Put captions under the photos" })];
