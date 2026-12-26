@@ -8,7 +8,7 @@ jobs:
   repeat:
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3, 4] }
+      matrix: { part: [1, 2, 3, 4, 5, 6] }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -17,4 +17,5 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y gdb
       - run: npm run e2e -w @quilto/web -- export.spec.ts --grep="canceling stops all" --repeat-each=40 --workers=2

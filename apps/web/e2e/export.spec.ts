@@ -1075,8 +1075,10 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
 });
 
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
-  test.setTimeout(100_000);
+  test.setTimeout(240_000);
   const lines: string[] = [];
+  const debuggerSession = await page.context().newCDPSession(page);
+  await debuggerSession.send("Debugger.enable");
   const note = (what: string) => lines.push(`${Date.now()} ${what}`);
   page.on("console", (message) => note(message.text()));
   page.on("pageerror", (error) => note(`error ${error.message}`));
@@ -1110,8 +1112,26 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await page.unrouteAll();
   note("unrouted");
   const began = Date.now();
-  const timer = setTimeout(() => void page.evaluate(() => [document.querySelector("#saving")!.checkVisibility(), document.querySelector("#saving-percent")!.textContent, document.querySelector("#export-dialog")!.outerHTML.slice(0, 200), document.querySelector("#saving-result")!.textContent]).then((state) => note(`after 15 s ${JSON.stringify(state)}`), (error) => note(String(error))), 15_000);
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 70_000 }).catch(() => undefined), startExport(page, "JPEG", "Large print").then(() => note("pressed"))]);
+  const session = debuggerSession;
+  const timer = setTimeout(async () => {
+    console.log(`HANGS\n${lines.join("\n")}`);
+    const soon = <T>(what: string, answer: Promise<T>) => Promise.race([answer.then((value) => console.log(`PROBE ${what}: ${JSON.stringify(value)}`), (error: unknown) => console.log(`PROBE ${what} fails: ${String(error).slice(0, 200)}`)), new Promise((resolve) => setTimeout(() => (console.log(`PROBE ${what}: no answer in 4 s`), resolve(0)), 4000))]);
+    const { execSync } = await import("node:child_process");
+    const threads = () => execSync(`ps -eLo pid,tid,pcpu,cputimes,stat,wchan:22,comm,args --sort=pid | grep -i -E "chrom|headless" | grep -v grep | sed -E 's/(--type=[a-z-]+).*/\\1/; s/--no-sandbox.*//' | cut -c1-150`, { maxBuffer: 1e8 }).toString();
+    console.log(`THREADS\n${threads()}`);
+    await soon("page", page.evaluate(() => 1 + 1));
+    let paused: unknown;
+    session.on("Debugger.paused", ({ callFrames }) => (paused = callFrames.slice(0, 12).map(({ functionName, url, location }) => `${functionName} ${url.split("/").at(-1)}:${location.lineNumber}:${location.columnNumber}`)));
+    await soon("pause", session.send("Debugger.pause"));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    console.log(`PROBE paused at ${JSON.stringify(paused)}`);
+    await soon("resume", session.send("Debugger.resume"));
+    await soon("another page", page.context().newPage().then(async (other) => { await other.goto("/licenses/yunet.txt"); return other.evaluate(() => 2); }));
+    await soon("screenshot", page.screenshot().then(({ length }) => length));
+    try { console.log(execSync(`for p in $(pgrep -f "type=(renderer|gpu-process)"); do echo "== $p $(tr '\\0' ' ' < /proc/$p/cmdline | grep -oE 'type=[a-z-]+')"; sudo timeout 60 gdb -p $p -batch -ex "thread apply all bt 14" 2>/dev/null | grep -E "^(Thread|#)" | cut -c1-170; done`, { maxBuffer: 1e8 }).toString()); } catch (error) { console.log(String(error).slice(0, 300)); }
+    await soon("page later", page.evaluate(() => 1 + 1));
+  }, 15_000);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 160_000 }).catch(() => undefined), startExport(page, "JPEG", "Large print").then(() => note("pressed"))]);
   clearTimeout(timer);
   const took = Date.now() - began;
   console.log(`TOOK ${took} ${download ? "saved" : "STUCK"}`);
