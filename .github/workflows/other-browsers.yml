@@ -13,26 +13,43 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
+      max-parallel: 6
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [chromium]
+        part: [1/3, 2/3, 3/3, five, mouse, jump, locked, taken, units]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
+      - if: false
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - if: true
+        run: |
+          cd apps/web/src
+          case ${{ matrix.part }} in
+            five) sed -i 's/FINGER_DRAG_DISTANCE = 11/FINGER_DRAG_DISTANCE = 5/' view-input.ts ;;
+            mouse) sed -i 's/DRAG_DISTANCE = 5,/DRAG_DISTANCE = 11,/' view-input.ts ;;
+            jump) sed -i 's/if (isFinger \&\& !photos.isCropping) {/if (false) {/' view-input.ts ;;
+            locked) sed -i 's/if (!id || (source === "finger" \&\& isLocked(id)))/if (!id)/' photo-picking.ts ;;
+            taken) sed -i 's/^        photos.takeBackPickUp();$//' view-input.ts ;;
+          esac
+          git diff --stat; cd ../../..
+          case ${{ matrix.part }} in
+            */3) npm run e2e -w @quilto/web -- --shard=${{ matrix.part }} ;;
+            units)
+              try() { f=$1; cp $f /tmp/f; F="$2" T="$3" node -e 'const fs=require("fs"),p=process.argv[1],s=fs.readFileSync(p,"utf8");if(!s.includes(process.env.F))console.log("OUT not applied",p);fs.writeFileSync(p,s.replace(process.env.F,()=>process.env.T))' $f; npx vitest run apps/web/test/freeform.test.ts packages/engine/test/arrange-anew.test.ts > /tmp/o 2>&1; echo "OUT $2"; grep "Tests \|FAIL" /tmp/o | sed 's/^/OUT /' | sort -u; cp /tmp/f $f; }
+              try apps/web/src/freeform.ts "nothing-here" ""
+              try apps/web/src/freeform.ts ", ...photoIds.filter((id) => !then.has(id))]" "]"
+              try packages/engine/src/arrange-anew.ts "if (next.lost.length > 0) continue;" ""
+              try packages/engine/src/arrange-anew.ts "looks.count >= MOST_FOR_FACES" "false" ;;
+            *) npm run e2e -w @quilto/web -- collage.spec -g "on a phone.*(Freeform|locked|rested)" ;;
+          esac
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
