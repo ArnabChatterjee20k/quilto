@@ -907,8 +907,44 @@ button.kept-collage:hover {
     margin-left: auto;
   }
 
-  &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
+  [data-all-photos] :not([data-sorting]) > &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
     display: none;
+  }
+}
+
+[data-sorting] #all-photos-bar {
+  & :is(#photo-order, #photo-order-note, #keep-ticked, #show-ticked, #tick-all) {
+    display: none;
+  }
+}
+
+#sorting-hint,
+#sort-out {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
+
+#sorting-hint {
+  margin: 0;
+  padding: 8px 0 4px;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+#sort-out {
+  margin-left: -8px;
+  padding-inline: 8px;
+  text-align: left;
+}
+
+@container (width >= 37.5rem) {
+  #sorting-hint,
+  #sort-out {
+    left: 28px;
+    max-width: calc(100% - 56px);
   }
 }
 
@@ -1674,20 +1710,22 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note, #sorting-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note),
-#stage:has(#everybody-note:not([hidden])) #covering-note,
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note, #sorting-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #sorting-note, #sorting-note),
+#stage:has(#everybody-note:not([hidden])) :is(#covering-note, #sorting-note),
+#stage:has(#covering-note:not([hidden])) #sorting-note,
+[data-all-photos] #sorting-note,
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #photo-round),
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note, #photo-round),
 #stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
@@ -1828,7 +1866,8 @@ ui-progress-indicator {
 #kept-note,
 #new-version,
 #everybody-note,
-#covering-note {
+#covering-note,
+#sorting-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -4411,7 +4450,7 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #photo-round) button,
+  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #sorting-note, #photo-round) button,
   :is(#added-twice, #kept-note) summary {
     padding-inline: 9px;
   }
@@ -4434,13 +4473,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

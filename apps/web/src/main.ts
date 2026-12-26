@@ -10,6 +10,9 @@ import type { Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Pho
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
+import { sortOut } from "./sorting-out.ts";
+import type { SortGroup } from "./sorting-out.ts";
+import { createSortingNote } from "./sorting-note.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { createArrowDates } from "./arrow-dates.ts";
 import { listenForBack } from "./back-button.ts";
@@ -306,7 +309,10 @@ addEventListener("online", () => {
   loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
-const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
+const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet, () => {
+  sortingNote.ask();
+  requestFrame();
+});
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -692,6 +698,8 @@ const allPhotos = createAllPhotos(renderer, {
     return text;
   },
   hideRemoved,
+  sortOut: sortedOut,
+  noteSorting: () => sortingNote.answer(),
 }, () => {
   textPanel.stopTyping();
   textPicking.pick(undefined);
@@ -850,6 +858,13 @@ const coveringNote = createCoveringNote({
     return editing.choices;
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
+}, keepFocus, announce);
+const sortingNote = createSortingNote({
+  sortOut: sortedOut,
+  get photoIds() {
+    return editing.choices.photoIds;
+  },
+  look: (groups) => allPhotos.openGroups(groups),
 }, keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
@@ -2003,6 +2018,7 @@ function finishStep(): void {
     if (textPicking.finishStep() === "stickers") coveringNote.ask();
   }
   coveringNote.follow();
+  sortingNote.follow();
 }
 
 /** The photo toolbar can have gone since the last frame. */
@@ -2065,10 +2081,17 @@ function takeBroughtBack(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
+/** The photos that are alike, blurry or very dark, as far as they are compared. */
+function sortedOut(): SortGroup[] {
+  const ids = library.photosOf(editing.choices.photoIds).map(({ id }) => id);
+  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.facesOf, nearlySameAs: alikePhotos.nearlySameAs });
+}
+
 function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + untriedIds.length + keptIds.length > 0) picking.stopCropping();
+  if (!isComingBack) sortingNote.add(openedIds);
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");

@@ -127,6 +127,7 @@ interface LibraryPhoto {
   /** Its size is known for certain. */
   isDecoded: boolean;
   sample: Thumbnail | undefined;
+  sharpness: number | undefined;
   faces: readonly FaceBox[] | undefined;
 }
 
@@ -420,18 +421,18 @@ export function createPhotoLibrary(
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isAbsent: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
+        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isAbsent: false, isNamed: false, isDecoded: false, sample: undefined, sharpness: undefined, faces: undefined });
       for (const { photoId, file } of added) unanswered.set(photoId, file);
       askForShapes();
       return added.map(({ photoId }) => photoId);
     },
     countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore(photos) {
-      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false, isAbsent = false } of photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, sharpness, faces, isUnreadable = false, isAbsent = false } of photos) {
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isAbsent, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isAbsent, isNamed: isAbsent, isDecoded: isKnown, sample, sharpness, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable && !isAbsent) unanswered.set(id, file);
       }
@@ -557,7 +558,7 @@ export function createPhotoLibrary(
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
-      return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
+      return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height, ...(entry.sharpness !== undefined && { sharpness: entry.sharpness }) };
     },
     traitsOf,
     hasThumbnail: (photoId) => withThumbnail.has(photoId) || withoutRoom.has(photoId),
@@ -659,6 +660,7 @@ export function createPhotoLibrary(
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
         const { width, height } = result;
         entry.sample = result.sample ?? entry.sample;
+        entry.sharpness = result.sharpness ?? entry.sharpness;
         giveThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
         entry.photo = { id: result.photoId, width, height };

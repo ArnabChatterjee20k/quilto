@@ -1,3 +1,4 @@
+import { sharpnessOf } from "@quilto/engine";
 import type { Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
@@ -29,7 +30,7 @@ export interface PhotoRequest {
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
 export type DecodedPhoto =
-  | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
+  | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail; readonly sharpness?: number }
   | { readonly photoId: string; readonly bitmap: null; /** This program itself couldn't be loaded, so nothing is known about the file. */ readonly isUntried?: true };
 
 /** One that is made now comes a little after the thumbnail, so that doesn't wait for it. */
@@ -62,7 +63,8 @@ addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
     const sample = sampleOf(bitmap);
     // First, so that the photo is at its faces from the first frame.
     postMessage({ ...data.kept, photoId, sample, facePicture: undefined, wasKept: true } satisfies SmallCopy);
-    return postMessage({ photoId, bitmap, width, height, sample } satisfies DecodedPhoto, { transfer: [bitmap] });
+    const { sharpness } = data.kept;
+    return postMessage({ photoId, bitmap, width, height, sample, ...(sharpness !== undefined && { sharpness }) } satisfies DecodedPhoto, { transfer: [bitmap] });
   }
   await makeAnew(data);
 });
@@ -70,14 +72,14 @@ addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
 async function makeAnew(request: PhotoRequest): Promise<void> {
   const [decoded, larger] = await decode(request);
   if (!decoded.bitmap || !decoded.sample || !larger) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
-  const { photoId, bitmap, width, height, sample } = decoded;
+  const { photoId, bitmap, width, height, sample, sharpness } = decoded;
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   canvas.getContext("2d", { willReadFrequently: true })!.drawImage(bitmap, 0, 0); // Encoding reads it.
   postMessage(decoded, { transfer: [bitmap] });
   const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
   const small = await encoded(canvas, isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
   const facePicture = await larger.convertToBlob({ type: "image/jpeg", quality: 0.9 }).catch(() => undefined);
-  postMessage({ photoId, small, width, height, sample, facePicture, wasKept: false } satisfies SmallCopy);
+  postMessage({ photoId, small, width, height, sample, ...(sharpness !== undefined && { sharpness }), facePicture, wasKept: false } satisfies SmallCopy);
 }
 
 async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Promise<Uint8Array<ArrayBuffer> | undefined> {
@@ -114,7 +116,8 @@ async function decode({ photoId, file, copy, isLean, page = "" }: PhotoRequest):
     const bitmap = await createImageBitmap(larger, resizedTo(larger, THUMBNAIL_SIZE));
     const sample = sampleOf(bitmap);
     if (hasEmptyPart(sample) && (await isJpeg(file))) throw new Error("A part of the file is missing");
-    return [{ photoId, bitmap, width, height, sample }, larger];
+    const sharpness = sharpnessOf({ width: larger.width, height: larger.height, pixels: larger.getContext("2d")!.getImageData(0, 0, larger.width, larger.height).data }); // Before the thumbnail is too small to tell.
+    return [{ photoId, bitmap, width, height, sample, ...(sharpness !== undefined && { sharpness }) }, larger];
   } catch {
     return [{ photoId, bitmap: null }];
   } finally {

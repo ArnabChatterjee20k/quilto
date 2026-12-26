@@ -28,7 +28,9 @@ export { collagePresets, lookOf, presetGroups, presetsInOrder, spacesOf } from "
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { arrangementOf, shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";
-export { alikePhotos } from "./alike-photos.ts";
+export { alikePhotos, NEARLY_SAME } from "./alike-photos.ts";
+export type { AlikePhoto } from "./alike-photos.ts";
+export { exposureOf, isBlurry, sharpnessOf } from "./photo-quality.ts";
 export { photosKeptApart } from "./keep-apart.ts";
 export type { PhotosApart } from "./keep-apart.ts";
 export { photoColors, photoGradient, photoMesh } from "./photo-colors.ts";

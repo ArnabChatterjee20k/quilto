@@ -395,13 +395,14 @@ function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<R
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, fileSize, fileDate, sample, small, faces } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, sharpness, small, faces } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
       fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
+      ...(typeof sharpness === "number" && sharpness >= 0 && sharpness <= 1 && { sharpness }),
     };
   } catch {
     return undefined;

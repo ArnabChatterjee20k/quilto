@@ -7,6 +7,8 @@ export interface SwatchPicture {
   readonly sample: Thumbnail;
   readonly width: number;
   readonly height: number;
+  /** Of its sharpest edges: see `sharpnessOf`. Undefined when that isn't known. */
+  readonly sharpness?: number;
 }
 
 export interface Swatch {
