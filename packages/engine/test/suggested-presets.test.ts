@@ -61,7 +61,7 @@ describe("suggestPresets", () => {
     expect(kinds(photos(40, (i) => ({ faces: people(i < 10 ? 3 : 0) })))).not.toContain("groups");
   });
 
-  it("leaves out presets that aren't good enough", () => {
+  it("leaves out presets that the caller says are not good enough", () => {
     const [first] = suggestPresets(photos(12), colorful);
     const others = suggestPresets(photos(12), colorful, { isGood: (id) => id !== first!.presetId });
     expect(others).toHaveLength(6);
@@ -91,6 +91,13 @@ describe("suggestPresets", () => {
     expect(kinds(photos(12, () => ({ width: 1, height: 1 })))).toContain("same-shape");
     expect(kinds(photos(12))).not.toContain("same-shape");
     expect(kinds(photos(12, () => ({ width: 1, height: 1 })))).not.toContain("wide");
+  });
+
+  it("suggests none that was marked low, and no strips for so few photos that a place stays empty", () => {
+    for (const [name, facts, colors] of sets) for (const { presetId } of suggestPresets(facts, colors)) {
+      expect(["big-number", "edge-to-edge", "afterglow", "party", "year-in-review"], name).not.toContain(presetId);
+      if (facts.length <= 5) expect(["photo-booth", "film-strip"], name).not.toContain(presetId);
+    }
   });
 
   it("puts no groups of people in circles or hexagons, which cut them", () => {

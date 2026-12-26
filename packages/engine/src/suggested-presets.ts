@@ -35,19 +35,23 @@ const occasionReasons: Readonly<Record<string, readonly SuggestionReason["kind"]
 /** So many photos carry a layout well. Outside, it is still possible, but hardly the best. */
 const goodCounts: Readonly<Record<string, readonly [least: number, most: number]>> = {
   justified: [1, 500], masonry: [4, 500], grid: [2, 1000], mosaic: [5, 200], feature: [4, 40], scatter: [4, 45], honeycomb: [10, 400], circles: [7, 300],
-  strips: [4, 60], heart: [25, 600], letters: [40, 1000], shape: [25, 600],
+  strips: [8, 60], heart: [25, 600], letters: [40, 1000], shape: [25, 600],
 };
 /** They can as well be a family, so it is never said first. */
 const notFirst = "best-friends";
 const DAY = 86_400_000;
+/** Marked below 4 of 5 when all were looked at with real photos (#1256). One that gets better leaves this list. */
+const notYetGood = new Set([
+  "big-number", "edge-to-edge", "sweetheart", "darkroom", "photo-pile", "picnic", "classic", "baby", "seaside", "quiet", "afterglow", "beehive", "party", "deckchair", "year-in-review", "sherbet", "starry-night",
+]);
 /** Better a reason twice than fewer to choose from. */
 const SAME_REASON = 0.7;
 
 /**
  * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
- * that they are a real choice. `isGood` leaves out others. Pure and quick, so it can run after every import.
+ * that they are a real choice. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
  */
-export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = 6, isGood = () => true }: {
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = 6, isGood = (id) => !notYetGood.has(id) }: {
   readonly count?: number;
   readonly isGood?: (presetId: string) => boolean;
 } = {}): SuggestedPreset[] {
