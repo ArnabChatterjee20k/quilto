@@ -129,7 +129,6 @@ test("the sliders of Adjust stay long enough for a finger with large letters", a
     for (const track of await page.locator(".adjusted ui-slider-control").all()) expect((await track.boundingBox())!.width).toBeGreaterThan(90);
     expect(await page.locator(".adjusted input[aria-label]:visible").evaluateAll((inputs) => (inputs as HTMLInputElement[]).filter((input) => input.scrollWidth > input.clientWidth).map(({ value }) => value))).toEqual([]);
     expect((await faults(page)).filter((fault) => !fault.endsWith("#adjust-summary"))).toEqual([]); // What was changed is first there, and only the rest is cut off.
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/large-${size.width}.png` });
   });
 });
 

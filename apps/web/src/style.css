@@ -205,11 +205,14 @@ header > strong {
 #show-size {
   position: relative;
   min-width: 44px;
-  padding-right: 30px !important; /* For the arrow, in every window. */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+header #show-size {
+  padding-right: 30px;
 }
 
 #show-size::after {
@@ -2208,7 +2211,7 @@ summary::-webkit-details-marker {
 summary {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* The arrow on everything that opens. It points up while that is open. */
@@ -2217,9 +2220,9 @@ summary::after,
 #show-frame-color i::after {
   flex: none;
   box-sizing: border-box;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-inline: 2px;
+  width: min(0.5rem, 9px);
+  height: min(0.5rem, 9px);
+  margin-right: 2px;
   border: solid;
   border-width: 0 2px 2px 0;
   transform: translateY(-2px) rotate(45deg);
@@ -2234,6 +2237,7 @@ details[open] > summary::after,
 
 aside > details > summary {
   justify-content: space-between;
+  gap: 6px; /* Large letters leave no more. */
   min-height: 54px;
   padding: 0 20px;
   font-weight: 600;
@@ -3507,7 +3511,7 @@ body[data-keyboard] {
   #photo-count,
   header #show-size {
     grid-area: 1 / 1;
-    padding: 0 12px;
+    padding: 0 30px 0 12px;
     font-size: 0.875rem;
     line-height: 1.25rem;
   }
@@ -3590,11 +3594,23 @@ body[data-keyboard] {
 }
 
 @media (width < 360px) {
-  /* So that the longest name fits. */
+  /* So that the longest name fits, the arrow is beside the number of photos. */
   #photo-count,
   header #show-size {
     padding-right: 10px;
     padding-left: 10px;
+  }
+
+  #photo-count {
+    padding-right: 26px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #show-size::after {
+    top: calc(0.625rem - 1px);
+    right: 8px;
+    bottom: auto;
   }
 
   .message .row > :first-child {
