@@ -910,7 +910,7 @@ export function createRenderer(
   function frameShape(): number {
     const kind = photoStyle.frame?.kind;
     if (figures && kind !== "double" && kind !== "framed") return 0;
-    if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape"))) return 0;
+    if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape" || kind === "magnet"))) return 0;
     return FRAME_SHAPES[kind === "film" && collage!.captionStrips ? "filmWithCaption" : kind as keyof typeof FRAME_SHAPES];
   }
 

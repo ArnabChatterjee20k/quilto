@@ -30,7 +30,7 @@ export const CIRCLE_FORMAT = 9;
 export const MORE_PRESETS_FORMAT = 10;
 export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
-const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws"];
+const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws", "lattice", "blossoms", "postmarks", "mirrors"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */

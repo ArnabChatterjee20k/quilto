@@ -13,7 +13,7 @@ import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas
 export const VERTICES = { plain: 4, styled: 10 };
 
 /** Frames that are more than one even color. The others are 0. */
-export const FRAME_SHAPES = { double: 1, framed: 2, film: 3, filmWithCaption: 4, tape: 5, stamp: 6, torn: 7 } as const;
+export const FRAME_SHAPES = { double: 1, framed: 2, film: 3, filmWithCaption: 4, tape: 5, magnet: 6, stamp: 7, torn: 8 } as const;
 
 /** Of all figures together. */
 export const MOST_SHAPE_PARTS = MOST_FIGURE_PARTS * MOST_LETTERS;
@@ -482,6 +482,17 @@ vec4 tapeAt(vec2 point, float edgePx) {
   return secondColor * 0.86 * clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
 }
 
+/** A round magnet at the paper's upper edge, with a rim, a shine and a little shadow below. */
+vec4 magnetAt(vec2 point, float edgePx) {
+  vec2 fromMiddle = point - vec2(0, edgePx * 1.5 - halfSizePx.y);
+  float radius = min(edgePx * 1.45, halfSizePx.x * 0.3), away = length(fromMiddle);
+  float shade = 0.38 * (1.0 - smoothstep(radius * 0.8, radius * 1.25, length(fromMiddle - vec2(0.12, 0.25) * radius)));
+  vec3 lit = secondColor.rgb * (away > radius * 0.72 ? 0.84 : 1.0);
+  lit = mix(lit, vec3(1), 0.55 * (1.0 - smoothstep(radius * 0.1, radius * 0.3, length(fromMiddle + vec2(0.28, 0.32) * radius))));
+  float disc = clamp(radius - away + 0.5, 0.0, 1.0);
+  return vec4(lit * disc, disc + shade * (1.0 - disc));
+}
+
 /** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
 vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
   float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
@@ -573,7 +584,7 @@ void main() {
   }
 #endif
 #ifdef STYLED
-  float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} ? halfSizePx.x - photoAreaPx.z : 0.0;
+  float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} || frameShape == ${FRAME_SHAPES.magnet} ? halfSizePx.x - photoAreaPx.z : 0.0;
   if (tapeEdgePx > 0.0) {
     // The paper begins in the middle of the tape.
     outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
@@ -585,7 +596,7 @@ void main() {
   color = photo * coverage;
 #ifdef STYLED
   if (tapeEdgePx > 0.0) {
-    vec4 tape = tapeAt(tilePointPx, tapeEdgePx);
+    vec4 tape = frameShape == ${FRAME_SHAPES.tape} ? tapeAt(tilePointPx, tapeEdgePx) : magnetAt(tilePointPx, tapeEdgePx);
     color = tape + color * (1.0 - tape.a);
   }
 #endif

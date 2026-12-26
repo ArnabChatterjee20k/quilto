@@ -4,7 +4,7 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
 }`;
 
-export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18, lights: 19, paws: 20 } as const;
+export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18, lights: 19, paws: 20, lattice: 21, blossoms: 22, postmarks: 23, mirrors: 24 } as const;
 
 const PRECISION = `#version 300 es
 precision highp float;
@@ -157,6 +157,24 @@ float outsidePaw(vec2 at) {
   return min(toes, min(pad, length(at - vec2(0.15, 0.3)) - 0.13));
 }
 
+/** How far outside a blossom with five round petals that is 1 wide. Its middle is open. */
+float outsideBlossom(vec2 at) {
+  float turn = mod(atan(at.x, -at.y) + 0.628318531, 1.256637061) - 0.628318531;
+  float away = length(at);
+  float petal = length(away * vec2(sin(turn), cos(turn)) - vec2(0, 0.29)) - 0.195;
+  return max(petal, 0.13 - away);
+}
+
+/** How far outside the lines of a postmark, round or with four corners, that is 1 wide. */
+float outsidePostmark(vec2 at, bool isRound, float line) {
+  float away = isRound ? length(at) - 0.5 : max(abs(at.x) - 0.5, abs(at.y) - 0.3);
+  float past = min(abs(away + line), abs(away + line + 0.14));
+  if (away < -0.2) past = min(past, abs(abs(at.y) - 0.075));
+  // Short strokes in place of letters between the two lines.
+  if (isRound && away > -0.12 && away < -0.05) past = min(past, abs(fract(atan(at.y, at.x) * 3.501408748) - 0.5) * 0.13);
+  return past - line * 0.5;
+}
+
 /** The shapes that came later, in tiles. */
 float laterCoverage(vec2 at, float pixel) {
   float isMerged = smoothstep(0.35, 0.7, pixel); // Too small to tell apart, shapes become their average.
@@ -225,6 +243,35 @@ float laterCoverage(vec2 at, float pixel) {
       inTile *= mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
       return mix(clamp(0.5 - outsidePaw(inTile) * shapeSize / pixel, 0.0, 1.0), 0.45 * shapeSize * shapeSize, isMerged);
     }
+    case ${SHAPE_KINDS.lattice}: {
+      // Stars with eight points that touch, each two squares over each other. Crosses are left between them.
+      vec2 inTile = abs(fract(at + 0.5) - 0.5);
+      float past = min(max(inTile.x, inTile.y), (inTile.x + inTile.y) * 0.707106781) - 0.353553391;
+      float lines = max(clamp((shapeSize * 0.5 - abs(past)) / pixel + 0.5, 0.0, 1.0), 0.6 * clamp((shapeSize * 0.3 - abs(past + 0.1)) / pixel + 0.5, 0.0, 1.0));
+      return mix(lines, min(1.0, 3.8 * shapeSize), isMerged);
+    }
+    case ${SHAPE_KINDS.blossoms}: {
+      float row = floor(at.y + 0.5), column = floor(at.x + 0.5 * mod(row, 2.0) + 0.5);
+      vec3 look = randomIn(vec2(column, row), 14u);
+      float turn = look.x * 6.283185307, wide = shapeSize * (0.6 + 0.4 * look.y);
+      vec2 inTile = vec2(at.x + 0.5 * mod(row, 2.0) - column, at.y - row) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+      return mix(clamp(0.5 - outsideBlossom(inTile) * wide / pixel, 0.0, 1.0), 0.36 * shapeSize * shapeSize, isMerged);
+    }
+    case ${SHAPE_KINDS.postmarks}: {
+      float covered = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec2 cell = floor(at - 0.5) + vec2(i % 2, i / 2);
+        vec3 place = randomIn(cell, 15u), look = randomIn(cell, 16u);
+        float turn = (place.z - 0.5) * 1.2, wide = shapeSize * (0.7 + 0.3 * look.z);
+        vec2 inMark = (at - cell - 0.5 - (place.xy - 0.5) * (1.0 - shapeSize * 0.8)) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+        covered = max(covered, (0.35 + 0.65 * look.y) * clamp(0.5 - outsidePostmark(inMark, look.x < 0.65, 0.022) * wide / pixel, 0.0, 1.0));
+      }
+      return mix(covered, 0.12 * shapeSize * shapeSize, isMerged);
+    }
+    case ${SHAPE_KINDS.mirrors}: {
+      float bright = 0.12 + 0.88 * pow(randomIn(floor(at + 0.5), 17u).x, 4.0);
+      return mix(bright, 0.296, isMerged) * shareCovered(at.x, 1.0, pixel) * shareCovered(at.y, 1.0, pixel);
+    }
     case ${SHAPE_KINDS.linen}: {
       // Threads as thick as an eighth of a tile, over and under each other.
       vec2 along = threads(at.yx * 8.0, 7u, pixel * 8.0);
@@ -288,6 +335,10 @@ vec4 backgroundAt(vec2 point) {
     case ${SHAPE_KINDS.linen}:
     case ${SHAPE_KINDS.paper}:
     case ${SHAPE_KINDS.lights}:
+    case ${SHAPE_KINDS.lattice}:
+    case ${SHAPE_KINDS.blossoms}:
+    case ${SHAPE_KINDS.postmarks}:
+    case ${SHAPE_KINDS.mirrors}:
     case ${SHAPE_KINDS.paws}: return over(shapeColor * patternCoverage(point), color);
     case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
     case ${SHAPE_KINDS.blurred}: return texture(blurredPicture, point * blurredArea.xy + blurredArea.zw);

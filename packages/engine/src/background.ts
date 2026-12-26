@@ -64,7 +64,7 @@ export interface MeshBackground {
 }
 
 /** The first three were there from the start: an older Quilto knows no others. */
-export const patternShapes = ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham", "hearts", "stars", "scales", "confetti", "linen", "paper", "lights", "paws"] as const;
+export const patternShapes = ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham", "hearts", "stars", "scales", "confetti", "linen", "paper", "lights", "paws", "lattice", "blossoms", "postmarks", "mirrors"] as const;
 export type PatternShape = (typeof patternShapes)[number];
 
 /**
