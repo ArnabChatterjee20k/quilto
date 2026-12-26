@@ -830,6 +830,17 @@ const exporting = createExporting({
       tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf), still,
     );
   },
+  async drawSamples(canvas, placements, scale) {
+    const ids = Array.from({ length: placements.length / 4 }, (_, i) => drawn.ids[i % drawn.ids.length]!);
+    const { adjustments } = collageNow();
+    return renderer.drawApart(
+      canvas.width * scale, canvas.height * scale, { canvas, layout: { kind: "grid", columns: "auto" }, margin: 0, gap: 0, cornerRadius: 1.5, background: pageColor, ...(adjustments && { adjustments }) },
+      ids, placements, undefined, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), undefined, ids.map(matchedPhotos.matchOf),
+    );
+  },
+  get isPhotomosaic() {
+    return photomosaicIn(editing.choices) !== undefined;
+  },
   get isMatchingDue() {
     return matchedPhotos.isDue(editing.choices.photoIds, editing.choices.matching);
   },

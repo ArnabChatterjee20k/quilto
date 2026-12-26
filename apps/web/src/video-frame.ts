@@ -10,8 +10,12 @@ import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import type { Back, MovingCollage, VideoStill } from "./video-looks.ts";
 
-const CARD_COLOR = "#f4efe6";
-const CARD_EDGE_COLOR = "#d9d0c0";
+/** Lighter than a dark background and darker than a light one, so that it is seen on both and glares on neither. `more` is for its edge. */
+export function cardColor([red, green, blue]: readonly [number, number, number], more = 1): string {
+  const isLight = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 140;
+  const [towards, by] = isLight ? [[70, 50, 30], 0.17 * more] as const : [[255, 246, 232], 0.24 * more] as const;
+  return `rgb(${[red, green, blue].map((value, i) => Math.round(value + (towards[i]! - value) * by)).join(" ")})`;
+}
 
 /** Whether anything lies above the photos. */
 const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length > 0 || stickers.length > 0 || captions.some(Boolean);
@@ -47,6 +51,18 @@ export function numbersInDrawingOrder(numbers: Float32Array, { order }: Pick<Vid
   const ordered = new Float32Array(numbers.length);
   order.forEach((from, to) => ordered.set(numbers.subarray(from * each, (from + 1) * each), to * each));
   return ordered;
+}
+
+/** On white, as a see-through background is drawn. */
+function meanColor(picture: OffscreenCanvas): readonly [number, number, number] {
+  const context = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true })!;
+  context.fillStyle = "white";
+  context.fillRect(0, 0, 16, 16);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(picture, 0, 0, 16, 16);
+  const { data } = context.getImageData(0, 0, 16, 16);
+  const mean = (channel: number) => data.reduce((sum, value, i) => (i % 4 === channel ? sum + value : sum), 0) / 256;
+  return [mean(0), mean(1), mean(2)];
 }
 
 /** With the strips for captions as large as their photos are now. */
@@ -100,6 +116,9 @@ export async function createVideoPictures(
     context.globalCompositeOperation = "source-over";
   };
 
+  /** The background's color on average, once cards lie on it. */
+  let behind: readonly [number, number, number] | undefined;
+
   async function drawUnlit(still: VideoStill): Promise<void> {
     const putPhotos = await drawPhotos(still);
     context.globalAlpha = 1;
@@ -108,7 +127,10 @@ export async function createVideoPictures(
     if (around) context.drawImage(around, 0, 0);
     const closeCollage = openCollage(context, collage, view);
     putPhotos(context);
-    for (const back of still.backs ?? []) drawBack(back);
+    if (still.backs?.length) {
+      behind ??= meanColor(around ?? layer(await drawPhotos(undefined)));
+      for (const back of still.backs) drawBack(back, behind);
+    }
     context.globalAlpha = still.textOpacity;
     if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
     context.globalAlpha = 1;
@@ -134,7 +156,7 @@ export async function createVideoPictures(
   }
 
   /** The plain side of a card. */
-  function drawBack({ x, y, width, height, angle }: Back): void {
+  function drawBack({ x, y, width, height, angle }: Back, behind: readonly [number, number, number]): void {
     const { scale, offsetX, offsetY } = view, [wide, high] = [width * scale, height * scale];
     context.save();
     context.translate(offsetX + x * scale, offsetY + y * scale);
@@ -148,11 +170,11 @@ export async function createVideoPictures(
     } else if (outline === "circle") // From the side, an ellipse.
       context.ellipse(0, 0, wide / 2, high / 2, 0, 0, 2 * Math.PI);
     else context.roundRect(-wide / 2, -high / 2, wide, high, round);
-    context.fillStyle = CARD_COLOR;
+    context.fillStyle = cardColor(behind);
     context.fill();
     context.clip();
     context.lineWidth = Math.max(1, 0.035 * Math.min(high, wide));
-    context.strokeStyle = CARD_EDGE_COLOR;
+    context.strokeStyle = cardColor(behind, 1.8);
     context.stroke();
     context.restore();
   }

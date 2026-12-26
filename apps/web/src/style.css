@@ -365,15 +365,15 @@ ui-dialog-content:not([data-video]) > #video-choices {
 
 #video-looks {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 #video-preview {
   display: grid;
   place-items: center;
   overflow: hidden;
-  height: 232px;
+  height: 210px;
 }
 
 #video-preview > * {
@@ -397,11 +397,52 @@ ui-dialog-content:not([data-video]) > #video-choices {
   text-align: center;
 }
 
-#video-look ui-segmented-control-item {
-  flex-direction: column;
-  align-items: flex-start;
+#video-look-group.tabs {
+  display: flex;
+}
+
+#video-look-group.tabs ui-segmented-control-item {
+  flex: 1;
   justify-content: center;
-  padding-block: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+}
+
+#video-look {
+  display: flex;
+  gap: 8px;
+  margin-inline: -26px; /* As far as the edge of the dialog, so the next one is cut there. */
+  padding: 4px 26px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 26px;
+  scrollbar-width: thin;
+  scrollbar-color: #59595c transparent;
+}
+
+#video-look ui-segmented-control-item {
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  position: relative;
+  width: 108px;
+  padding: 6px 4px 8px;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+#video-look [hidden] {
+  display: none;
+}
+
+#video-look canvas {
+  width: 96px;
+  height: 72px;
+  border-radius: 6px;
+  background: var(--stage);
 }
 
 #video-look [disabled] {
@@ -409,11 +450,21 @@ ui-dialog-content:not([data-video]) > #video-choices {
   cursor: default;
 }
 
-#video-look [disabled] > span:first-child {
+#video-look [disabled] > :not(.note) {
   opacity: 0.55;
 }
 
+#video-look [disabled] > canvas {
+  opacity: 0.2;
+}
+
+/* Why it can't be chosen, on its picture, so all are as high. */
 #video-look .note {
+  position: absolute;
+  inset: 6px 4px auto;
+  display: grid;
+  place-content: center;
+  height: 72px;
   font-size: 0.8125rem;
   line-height: 1.25;
 }

@@ -36,11 +36,11 @@ const LEAST_ZOOM = 1.3;
 const FOCUS_SHARE = 0.8;
 /** Of these the first are used, as many as there is time for. */
 export const MOST_STOPS = 6;
-/** How much of the video goes to the photos in the spotlight, how much of the canvas each takes, and how long it stays. */
-const SPOTLIGHT_SHARE = 0.68;
-const SPOTLIGHT_SIZE = 0.8;
-const LEAST_SPOTLIGHT_SECONDS = 0.8;
-const MOST_SPOTLIGHT_SECONDS = 1.7;
+/** How much of the video goes to the photos shown large, how much of the canvas each takes, and how long it stays. */
+const CLOSE_UP_SHARE = 0.68;
+const CLOSE_UP_SIZE = 0.8;
+const LEAST_CLOSE_UP_SECONDS = 0.8;
+const MOST_CLOSE_UP_SECONDS = 1.7;
 const LEAVE_SECONDS = 0.55;
 /** Of the shorter side of the canvas, for a photo in the pile. */
 const PILE_SIZE = 0.45;
@@ -60,6 +60,8 @@ const BEAT_SECONDS = 0.5;
 const THINNEST_CARD = 0.02;
 /** That trade places at the same time, and how long that takes at least. */
 const MOST_PAIRS = 3;
+/** Fewer photos have fewer pairs, so that most of the collage stays calm. */
+const PHOTOS_PER_PAIR = 20;
 const LEAST_TRADE_SECONDS = 0.95;
 /** How far a photo floats, of the shorter side of the canvas. */
 const FLOAT_SHARE = 0.008;
@@ -110,6 +112,8 @@ export interface Back {
 export interface Stop {
   readonly photo: number;
   readonly area: Area;
+  /** Around its faces. */
+  readonly faces?: Area;
 }
 
 export interface MovingCollage {
@@ -198,12 +202,12 @@ const videoLooks = {
     };
   },
   /** Some are large in the middle for a moment, one after the other. Then each goes to its place, and the rest follow. */
-  spotlight: (collage) => {
+  "close-ups": (collage) => {
     const { canvas, placements } = collage;
     const { still, put, stack, setRest, textsFrom } = start(collage);
     const count = placements.length / 4, stops = stopsIn(collage);
-    const shown = stops.slice(0, Math.max(1, Math.floor((SPOTLIGHT_SHARE * textsFrom) / LEAST_SPOTLIGHT_SECONDS))).map(({ photo }) => photo);
-    const isAll = shown.length === count, each = Math.min(MOST_SPOTLIGHT_SECONDS, ((isAll ? 1 : SPOTLIGHT_SHARE) * textsFrom - (isAll ? LEAVE_SECONDS : 0)) / shown.length);
+    const shown = stops.slice(0, Math.max(1, Math.floor((CLOSE_UP_SHARE * textsFrom) / LEAST_CLOSE_UP_SECONDS))).map(({ photo }) => photo);
+    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * textsFrom - (isAll ? LEAVE_SECONDS : 0)) / shown.length);
     const rest = readingOrder(placements).filter((photo) => !shown.includes(photo));
     const restFrom = shown.length * each, lastFrom = textsFrom - FLIGHT_SECONDS;
     const middle = { x: canvas.width / 2, y: canvas.height / 2 };
@@ -212,7 +216,7 @@ const videoLooks = {
       const top: number[] = [];
       shown.forEach((photo, i) => {
         const [width, height] = [placements[photo * 4 + 2]!, placements[photo * 4 + 3]!];
-        const large = Math.max(1, Math.min((SPOTLIGHT_SIZE * canvas.width) / width, (SPOTLIGHT_SIZE * canvas.height) / height));
+        const large = Math.max(1, Math.min((CLOSE_UP_SIZE * canvas.width) / width, (CLOSE_UP_SIZE * canvas.height) / height));
         const comes = i === 0 ? 1 : settled((second - i * each + 0.1) / 0.45);
         const goes = smooth((second - (i + 1) * each + 0.1) / LEAVE_SECONDS);
         if (goes < 1) top.push(photo);
@@ -275,9 +279,16 @@ const videoLooks = {
     const { still, textsFrom, setRest } = start(collage);
     const last = hasTexts ? textsFrom : seconds - STILL_SECONDS;
     const count = Math.max(1, Math.floor((last - TOUR_ENDS_SECONDS + TOUR_MOVES_SECONDS) / (TOUR_STAYS_SECONDS + TOUR_MOVES_SECONDS)));
-    const views = nextToEachOther(stopsIn(collage).slice(0, count)).map(({ area }) => {
-      const zoom = Math.max(LEAST_ZOOM, Math.min(MOST_TOUR_ZOOM, TOUR_SHARE / Math.max((area.right - area.left) / canvas.width, (area.bottom - area.top) / canvas.height)));
-      return { zoom, x: insideAt(area.left, area.right, canvas.width, zoom), y: insideAt(area.top, area.bottom, canvas.height, zoom) };
+    const views = nextToEachOther(stopsIn(collage).slice(0, count)).map(({ area, faces }) => {
+      const partOf = (area: Area) => Math.max((area.right - area.left) / canvas.width, (area.bottom - area.top) / canvas.height);
+      // A photo that nearly fills the collage loses a little at its edges, but never a part of a face.
+      const least = faces ? Math.max(1, Math.min(LEAST_ZOOM, TOUR_SHARE / partOf(faces))) : LEAST_ZOOM;
+      const zoom = Math.max(least, Math.min(MOST_TOUR_ZOOM, TOUR_SHARE / partOf(area)));
+      const middle = (from: number, to: number, side: number, face: readonly [number, number] | undefined) => {
+        const at = insideAt(from, to, side, zoom), half = side / 2 / zoom;
+        return face ? Math.max(face[1] - half, Math.min(face[0] + half, at)) : at;
+      };
+      return { zoom, x: middle(area.left, area.right, canvas.width, faces && [faces.left, faces.right]), y: middle(area.top, area.bottom, canvas.height, faces && [faces.top, faces.bottom]) };
     });
     const stays = (last - TOUR_ENDS_SECONDS - (views.length - 1) * TOUR_MOVES_SECONDS) / views.length;
     const whole = { zoom: 1, x: canvas.width / 2, y: canvas.height / 2 };
@@ -358,7 +369,7 @@ const videoLooks = {
     const { still, put, stack, setRest, textsFrom } = start(collage);
     const count = placements.length / 4, own = Array.from({ length: count }, (_, i) => i);
     const lasts = textsFrom - TEXTS_GO_SECONDS;
-    const atOnce = Math.min(MOST_PAIRS, Math.max(1, Math.round(count / 12)));
+    const atOnce = Math.min(MOST_PAIRS, Math.max(1, Math.round(count / PHOTOS_PER_PAIR)));
     const pairs = pairsIn(placements, atOnce * Math.max(1, Math.floor(lasts / LEAST_TRADE_SECONDS / 2)));
     // Nobody is in two pairs. So the first ones can go back first, and nobody notices that it is all undone.
     const groups = Array.from({ length: Math.ceil(pairs.length / atOnce) }, (_, i) => pairs.slice(i * atOnce, (i + 1) * atOnce));
@@ -434,9 +445,14 @@ function tileOf(placements: Placements, photo: number): Area {
 export function chooseStops(placements: Placements, isLocked: (photo: number) => boolean, facesOf: (photo: number) => readonly Area[]): Stop[] {
   const all = Array.from({ length: placements.length / 4 }, (_, photo) => {
     const area = tileOf(placements, photo), faces = facesOf(photo);
-    return { photo, area, rank: (isLocked(photo) ? 2 : 0) + (faces.length > 0 ? 1 : 0), size: (area.right - area.left) * (area.bottom - area.top) };
+    // What the photo's place cuts off can't be seen anyway.
+    const around = faces.length === 0 ? undefined : {
+      left: Math.max(area.left, Math.min(...faces.map(({ left }) => left))), top: Math.max(area.top, Math.min(...faces.map(({ top }) => top))),
+      right: Math.min(area.right, Math.max(...faces.map(({ right }) => right))), bottom: Math.min(area.bottom, Math.max(...faces.map(({ bottom }) => bottom))),
+    };
+    return { photo, area, around, rank: (isLocked(photo) ? 2 : 0) + (faces.length > 0 ? 1 : 0), size: (area.right - area.left) * (area.bottom - area.top) };
   });
-  return all.sort((a, b) => b.rank - a.rank || Math.round(b.size - a.size) || a.photo - b.photo).slice(0, MOST_STOPS).map(({ photo, area }) => ({ photo, area }));
+  return all.sort((a, b) => b.rank - a.rank || Math.round(b.size - a.size) || a.photo - b.photo).slice(0, MOST_STOPS).map(({ photo, area, around }) => ({ photo, area, ...(around && { faces: around }) }));
 }
 
 /** The most important one first, then always the nearest of the others. */
@@ -539,9 +555,9 @@ function wandered(part: number): Swayed {
 export type VideoLook = keyof typeof videoLooks;
 
 /** These would cut faces, or show nothing in the gaps between letters. */
-export const notInShapes: ReadonlySet<VideoLook> = new Set(["spotlight", "dealt-out", "turn-over"]);
+export const notInShapes: ReadonlySet<VideoLook> = new Set(["close-ups", "dealt-out", "turn-over"]);
 /** Thousands of small photos have no one to show by itself. */
-export const notInPhotomosaics: ReadonlySet<VideoLook> = new Set(["spotlight", "tour"]);
+export const notInPhotomosaics: ReadonlySet<VideoLook> = new Set(["close-ups", "tour"]);
 
 /** What a video shows at each second. It gives the same object each time. */
 export function movement(look: VideoLook, collage: MovingCollage): (second: number) => VideoStill {
