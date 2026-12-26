@@ -493,7 +493,7 @@ export function createPresetStrip(
         isNearOutdated = isNear;
         showBusy();
       }
-      if (!isNear && (isImporting || isInUse())) return; // Scrolling to it, or the next pause, comes back here.
+      if (!isNear && (isImporting || isInUse() || underway > 0)) return; // Scrolling to it, the next pause, or the last one in sight comes back here.
       const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, chosenPart(lookOf(preview.preset, photosToSuit(sample))), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
@@ -553,6 +553,7 @@ export function createPresetStrip(
       if (isNear) underway--;
       else underwayFar--;
       showBusy();
+      if (isOutdated) requestFrame();
     });
   }
 

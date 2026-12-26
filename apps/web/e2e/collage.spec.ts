@@ -2391,7 +2391,7 @@ function isAlmost(seen: string, color: string): boolean {
 test("after a change of the size, the presets move at once and then stay where they are", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  await previewsDrawn(page);
+  await allPreviewsDrawn(page);
   await openSection(page, "Size");
   const places = await page.evaluateHandle(() => {
     const seen: number[] = [];
@@ -2406,7 +2406,7 @@ test("after a change of the size, the presets move at once and then stay where t
   });
   for (const [size, moves] of [["Square", 1], ["Story 9:16", 2]] as const) {
     await page.getByRole("radio", { name: size }).click();
-    await previewsDrawn(page);
+    await allPreviewsDrawn(page);
     expect(await places.jsonValue(), size).toHaveLength(1 + moves);
   }
 });
@@ -2446,7 +2446,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
 test("presets are found by group, by mouse and by keys, and the collage stays as it is", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  await previewsDrawn(page);
+  await allPreviewsDrawn(page);
   const shown = page.locator("#preset-strip").getByRole("radio");
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
   await expect(shown).toHaveCount(presetsInOrder.length);
