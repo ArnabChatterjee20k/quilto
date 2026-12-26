@@ -181,10 +181,10 @@ export function canvasOf(size: ChosenSize): CanvasSize {
 }
 
 /** What a frame around the collage leaves of the canvas. The layout, the texts and the stickers know only this. */
-export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame">): CanvasSize {
+export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame" | "frameWords">): CanvasSize {
   const canvas = canvasOf(choices.size);
   if (!choices.collageFrame) return canvas;
-  const { width, height } = placeOf(choices.collageFrame, canvas).inside;
+  const { width, height } = placeOf({ ...choices.collageFrame, words: choices.frameWords }, canvas).inside;
   return { width, height };
 }
 
@@ -429,7 +429,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const titles = titlesIn(choices);
   return {
     canvas,
-    ...(choices.collageFrame && { within: placeWithin(choices.collageFrame, canvasOf(choices.size)) }),
+    ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),

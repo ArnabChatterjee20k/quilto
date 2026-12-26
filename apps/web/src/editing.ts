@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, marginFor, withKeepLayout, withoutPhotos, withReadableCaptions } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, withKeepLayout, withoutPhotos, withReadableCaptions } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import { withTitlesFollowing } from "./title-strip.ts";
@@ -216,7 +216,8 @@ export function differsOnlyInBackground(one: CollageChoices, other: CollageChoic
 /** Texts, stickers, captions, and light and shadow are drawn on their own, so they can follow typing and drags with any number of photos. */
 export function differsOnlyOverPhotos(one: CollageChoices, other: CollageChoices): boolean {
   const { texts, stickers, captions, captionLook, frameWords, lightAndShadow } = other;
-  return (!isSame(one.frameWords, frameWords) || one.lightAndShadow !== lightAndShadow || one.texts !== texts || one.stickers !== stickers || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, stickers, captions, captionLook, frameWords, lightAndShadow }, other);
+  return (!isSame(one.frameWords, frameWords) || one.lightAndShadow !== lightAndShadow || one.texts !== texts || one.stickers !== stickers || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, stickers, captions, captionLook, frameWords, lightAndShadow }, other)
+    && isSame(insideOf(one), insideOf(other)); // Some words need room.
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */

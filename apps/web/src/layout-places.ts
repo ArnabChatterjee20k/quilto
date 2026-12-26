@@ -119,7 +119,7 @@ const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.
 
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, gap, margin, titlesIn(choices)?.room];
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, insideOf(choices), gap, margin, titlesIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
