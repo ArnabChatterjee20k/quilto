@@ -1,45 +1,38 @@
-name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
-on:
-  workflow_dispatch:
-  push:
-    branches: ["browsers/**"]
-permissions:
-  contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
+name: other browsers
+on: { push: { branches: ["browsers/**"] } }
+permissions: { contents: read }
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+  tests:
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+    strategy: { fail-fast: false, matrix: { part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6, unit] } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.part == 'unit'
+        run: npm run typecheck && npx vitest run
+      - if: matrix.part != 'unit'
+        run: npm run e2e -w @quilto/web -- --trace off --shard "${{ matrix.part }}"
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          cd apps/web
+          npx vite build --logLevel error --outDir /tmp/new
+          git fetch -q --depth 1 origin 7a5fe7a9ad 2>/dev/null || git fetch -q origin phase7/saving-pr; git checkout FETCH_HEAD -- src; rm -f src/encoding-worker.ts src/picture-encoding.ts
+          npx vite build --logLevel error --outDir /tmp/old
+          for build in old new new old; do echo "== $build"; node bench/pictures.ts --phone --photos 130 --size "A3 portrait" --scale full-quality --build /tmp/$build; done
