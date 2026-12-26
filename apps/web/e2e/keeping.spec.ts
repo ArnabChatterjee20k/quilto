@@ -3143,7 +3143,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
       });
     }, [picture.toString("base64"), [[0.5, 0.5], [0.08, 0.06]].map(([partX, partY]) => [(x + width * partX!) / 2400, (y + height * partY!) / 1600]), colors[1]!] as const);
   };
-  const preview = "#preset-strip ui-segmented-control-item:first-child canvas";
+  const preview = "#preset-strip ui-segmented-control-item:first-of-type canvas";
   expect(await seenIn(preview)).toEqual([true, false]);
   await kept(page);
   const before = await screenshotOf(page);
