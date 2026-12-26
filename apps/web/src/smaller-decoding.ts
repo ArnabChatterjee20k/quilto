@@ -34,18 +34,6 @@ export function smallerBy({ file, width, height }: PhotoToDraw, timesSmaller: nu
   return isLarger ? by / 2 : by;
 }
 
-let isAble: Promise<boolean> | undefined;
-/** Tried once with a tiny picture. Some browsers have the decoder, but give the full size. */
-export const canDecodeSmaller = () => (isAble ??= (async () => {
-  if (!("ImageDecoder" in globalThis)) return false;
-  const canvas = new OffscreenCanvas(16, 16);
-  canvas.getContext("2d");
-  const file = new File([await canvas.convertToBlob({ type: "image/jpeg" })], "", { type: "image/jpeg" });
-  const bitmap = await decodeSmaller({ file, width: 16, height: 16 }, 2);
-  bitmap?.close();
-  return bitmap !== undefined;
-})().catch(() => false));
-
 /** Never holds the photo in full. Upright, in the same colors as `createImageBitmap(file)`. Nothing when the browser can't do it. */
 export async function decodeSmaller({ file, width, height }: PhotoToDraw, by: number): Promise<ImageBitmap | undefined> {
   const [desiredWidth, desiredHeight] = [width / by, height / by];

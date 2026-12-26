@@ -3,7 +3,7 @@ import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 import { whenReadable } from "./kept-originals.ts";
 import { mostPhotosAtOnce } from "./saving-memory.ts";
 import { page } from "./picture-file.ts";
-import { canDecodeSmaller } from "./smaller-decoding.ts";
+import { tryReadingSmaller } from "./smaller-decoding.ts";
 import { noteFailures } from "./new-version.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
@@ -179,7 +179,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
     else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept, isLean, page } satisfies PhotoRequest));
   }
 
-  if (isLean) void canDecodeSmaller().then((isAble) => {
+  if (isLean) void tryReadingSmaller().then((isAble) => {
     readsSmaller = isAble;
     decodeWaiting();
   });
