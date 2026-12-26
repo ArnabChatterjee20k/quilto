@@ -7,7 +7,7 @@ import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
@@ -343,6 +343,13 @@ export function createPresetStrip(
   }
   /** The same list when there are none. */
   const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+  /** All pages share the background, so on the closed ones, too, small things go with what they lay on. */
+  function pagesOn(background: CollageChoices["background"] | undefined): Partial<CollageChoices> {
+    const { pages, background: before } = editing.choices;
+    if (!pages || !background || isSame(background, before)) return {};
+    const cleared = (page: Page): Page => ({ ...page, stickers: withoutThings(page.stickers) });
+    return { pages: { before: pages.before.map(cleared), after: pages.after.map(cleared) } };
+  }
   /** Beside the photos. Off faces and texts they go once the collage is shown. */
   const withPlaces = (stickers: readonly CollageSticker[], { collage, tiles }: PlacedCollage) => {
     const things = stickers.filter(({ fromPreset }) => fromPreset);
@@ -398,7 +405,7 @@ export function createPresetStrip(
     }
     const next: Partial<CollageChoices> = { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId };
     const stickers = stickersWith(preview.things, () => crypto.randomUUID());
-    editing.change("Preset", { ...next, stickers: stickers.some(({ fromPreset }) => fromPreset) ? withPlaces(stickers, placed({ ...choices, ...next })) : stickers });
+    editing.change("Preset", { ...next, ...pagesOn(next.background), stickers: stickers.some(({ fromPreset }) => fromPreset) ? withPlaces(stickers, placed({ ...choices, ...next })) : stickers });
     lastChosen = { presetId, at: performance.now() };
     onLook("preset");
     if (!editing.choices.keepBackground) onBackground();
@@ -464,7 +471,7 @@ export function createPresetStrip(
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
-    editing.change("Shuffle", keep.layout && keep.background ? next : { ...next, stickers: withoutThings(choices.stickers) });
+    editing.change("Shuffle", keep.layout && keep.background ? next : { ...next, ...pagesOn(next.background), stickers: withoutThings(choices.stickers) });
     const isDateOrderOff = isByDate(choices) && choices.keepLayout && !isByDate(editing.choices);
     onLook("shuffle");
     if (!keep.background) onBackground();
