@@ -2430,3 +2430,29 @@ async function openSaved(page: Page, file: Buffer) {
     },
   };
 }
+
+for (const [busy, isKept] of [[3500, true]] as const) test(`ZZ slow ${busy} ${isKept}`, async ({ page }, testInfo) => {
+  test.slow();
+  if (!isKept) await leaveNoRoomForOriginals(page);
+  await beforePictureWorker(page, `{
+    const create = createImageBitmap; let n = 0;
+    globalThis.createImageBitmap = async (file, ...rest) => { if (!(file instanceof Blob)) return create(file, ...rest); const b = await create(file, ...rest); await new Promise((r) => setTimeout(r, 8000)); return b; };
+    if (${busy}) setInterval(() => { const end = performance.now() + ${busy}; while (performance.now() < end); }, 5);
+  }`);
+  page.on("console", (m) => /ZZ/.test(m.text()) && console.log(m.text()));
+  await addFromDisk(page, testInfo.outputPath(), isKept);
+  const t = Date.now(); await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving-result-text")).toHaveText(/./, { timeout: 140_000 });
+  console.log("ZZ", busy, isKept, (Date.now() - t) / 1000, await page.locator("#saving-result-text").textContent());
+});
+for (const fails of [false, true]) test(`ZZ apple ${fails}`, async ({ page }, testInfo) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." }));
+  const patch = `{ const { arrayBuffer } = Blob.prototype; let n = 0; Blob.prototype.arrayBuffer = function () { if (this instanceof File && this.size > 1) { n++; new BroadcastChannel("zz").postMessage([n, this.size]); if (${fails}) return Promise.reject(new Error("no memory")); } return arrayBuffer.call(this); }; }`;
+  await page.context().route(/assets\/keeping-worker-/, async (route) => { const a = await route.fetch(); await route.fulfill({ response: a, body: patch + (await a.text()) }); });
+  page.on("console", (m) => /ZZ/.test(m.text()) && console.log(m.text()));
+  await page.addInitScript(() => { new BroadcastChannel("zz").onmessage = ({ data }) => console.log("ZZ whole " + data); });
+  await page.reload();
+  const paths = await addFromDisk(page, testInfo.outputPath());
+  if (!fails) for (const path of paths) await rm(path);
+  await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality")); console.log("ZZ apple saved", fails);
+});
