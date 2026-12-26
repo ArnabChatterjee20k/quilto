@@ -243,6 +243,8 @@ export interface Collage {
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
   readonly titleRoom?: TitleRoom;
+  /** How far from the left and the right edge of the canvas a photo reaches that goes over to the page beside it. Layouts leave that free, and a gap. */
+  readonly sideRoom?: { readonly left: number; readonly right: number };
   readonly gap: number;
   readonly cornerRadius: number;
   /** Unset, the layout decides. In freeform, give the arrangement's. */

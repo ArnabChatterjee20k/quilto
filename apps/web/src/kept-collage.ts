@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
+import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -65,9 +65,11 @@ export const GLOW_FORMAT = 24;
 export const EFFECT_COLORS_FORMAT = 23;
 /** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
 export const CALM_ROWS_FORMAT = 26;
-export const NEWEST_FORMAT = CALM_ROWS_FORMAT;
+/** Has a photo that goes over from one page to the next. An older version would have it on its own page only. */
+export const OVER_CUT_FORMAT = 33;
+export const NEWEST_FORMAT = OVER_CUT_FORMAT;
 /** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25];
+const OTHERS_FORMATS: readonly number[] = [19, 25, 27, 28, 29, 30, 31, 32];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -94,9 +96,10 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages">> | undefined, isAsBytes = false): number {
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages" | "goesOver">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (pages && [choices!, ...pages.before, ...pages.after].some(({ goesOver }) => goesOver)) return OVER_CUT_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later and a page has for itself goes above this line, and is looked for on every page.
   if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
   if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
@@ -226,6 +229,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   matching: (value) => {
     const { strength, photoId: aim } = fieldsOf(value) ?? {};
     return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
+  },
+  goesOver: (value) => {
+    if (value === null) return null;
+    const { share, photoId: id } = fieldsOf(value) ?? {};
+    return { photoId: photoId(id), share: number(share, overCutLimits.min, overCutLimits.max) };
   },
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
@@ -408,6 +416,7 @@ function readPage(value: unknown, pictureIds: ReadonlySet<string>, onAnyPage?: R
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    goesOver: choices.goesOver && inCollage.has(choices.goesOver.photoId) ? choices.goesOver : null,
     hasRoomBelowFaces: choices.hasRoomBelowFaces && (!fields || Object.hasOwn(fields, "hasRoomBelowFaces")), // Without it, its photos would move.
     ownAdjustments,
     matching: choices.matching.photoId !== null && !(onAnyPage ?? inCollage).has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,

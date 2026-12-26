@@ -15,6 +15,8 @@ import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts"
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
+import { sideRoomOf } from "./over-cut.ts";
+import type { Edges } from "./over-cut.ts";
 
 export interface PhotoCaption {
   readonly words: string;
@@ -118,6 +120,10 @@ export interface CollageChoices {
   readonly presetId: string | null;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
+  /** The photo that begins at the right edge of this page and goes on on the next one, and how much of each page it takes. */
+  readonly goesOver: { readonly photoId: string; readonly share: number } | null;
+  /** Only noted for a page alone, by `choicesOfPage`. Ask `edgesOf`. */
+  readonly edges?: Edges;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
@@ -253,7 +259,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "goesOver",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -305,6 +311,7 @@ export const startingChoices: CollageChoices = {
   stickers: [],
   presetId: "gallery",
   pages: null,
+  goesOver: null,
   fromLook: [],
 };
 
@@ -508,14 +515,18 @@ export function textsOf(choices: CollageChoices): readonly CollageText[] {
 }
 
 /** The choices in canvas pixels, for the engine and the renderer. */
+/** Lengths in choices are in thousandths of the canvas's width. */
+export const pixelsOf = (choices: CollageChoices, thousandths: number) => (thousandths * insideOf(choices).width) / 1000;
+
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = insideOf(choices);
-  const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
+  const pixels = (thousandths: number) => pixelsOf(choices, thousandths);
   const titles = titlesIn(choices);
   return {
     canvas,
     ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
+    ...sideRoomOf(choices),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
@@ -564,6 +575,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
+    goesOver: choices.goesOver && goneIds.has(choices.goesOver.photoId) ? null : choices.goesOver,
     pages: pages && { before: pages.before.map(without), after: pages.after.map(without) },
   };
 }
@@ -605,6 +617,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && withPhoto(arrangement, goneId, newId),
+    goesOver: choices.goesOver?.photoId === goneId ? { ...choices.goesOver, photoId: newId } : choices.goesOver,
   };
 }
 

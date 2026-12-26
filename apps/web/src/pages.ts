@@ -1,6 +1,7 @@
 import { spreadOverPages } from "@quilto/engine";
 import { inLookOf, largeInFront, layoutAnew, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
+import { edgesBetween } from "./over-cut.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
 /** More are neither made nor opened. */
@@ -17,7 +18,10 @@ export const pageCount = ({ pages }: CollageChoices): number => (pages ? pages.b
 
 /** The choices for one page, with what it shares. */
 export function choicesOfPage(choices: CollageChoices, index: number): CollageChoices {
-  return index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, pagesOf(choices)[index]!);
+  const all = pagesOf(choices);
+  const alone = index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, all[index]!);
+  const edges = edgesBetween(all[index - 1], all[index]!, all[index + 1]);
+  return edges.left || edges.right ? { ...alone, edges } : alone;
 }
 
 function withPages(shared: CollageChoices, all: readonly Page[], open: number): CollageChoices {
@@ -39,16 +43,17 @@ export function withPageAdded(choices: CollageChoices, places?: KeptPlaces): Col
   if (pageCount(choices) >= MOST_PAGES) return choices;
   const at = openPageIndex(choices) + 1;
   const all = pagesOf(choices);
-  const left = places ? all.with(at - 1, { ...all[at - 1]!, places }) : all;
+  const left = all.with(at - 1, { ...all[at - 1]!, ...(places && { places }), goesOver: null });
   return withPages(choices, left.toSpliced(at, 0, pageWith(choices, [])), at);
 }
 
-/** A page's place among the others. The open one stays open. */
+/** A page's place among the others. The open one stays open. A photo that went over to a page that isn't beside it any more is back in its own. */
 export function withPageMoved(choices: CollageChoices, from: number, to: number): CollageChoices {
   const all = pagesOf(choices);
   if (from === to || !all[from] || !all[to]) return choices;
   const moved = all.toSpliced(from, 1).toSpliced(to, 0, all[from]);
-  return withPages(choices, moved, moved.indexOf(all[openPageIndex(choices)]!));
+  const now = moved.map((page, i) => (page.goesOver && moved[i + 1] !== all[all.indexOf(page) + 1] ? { ...page, goesOver: null } : page));
+  return withPages(choices, now, moved.indexOf(all[openPageIndex(choices)]!));
 }
 
 /** The photos of the page go to the one before it, or after it if it is the first. Its texts and stickers go with the page. */
@@ -57,7 +62,8 @@ export function withoutPage(choices: CollageChoices, index: number): CollageChoi
   const gone = all[index];
   if (!gone || all.length === 1) return choices;
   const heir = index === 0 ? 1 : index - 1;
-  const left = all.with(heir, withPhotosOf(choicesOfPage(choices, heir), gone, gone.photoIds)).toSpliced(index, 1);
+  const left = all.with(heir, withPhotosOf(choicesOfPage(choices, heir), gone, gone.photoIds))
+    .map((page, i) => (i === index - 1 ? { ...page, goesOver: null } : page)).toSpliced(index, 1);
   const open = openPageIndex(choices);
   return withPages(choices, left, open > index || (open === index && index > 0) ? open - 1 : open);
 }
@@ -129,6 +135,9 @@ function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   return ownOf({
     ...withSpacesFor(choices, photoIds), layout: layoutFor(layoutAnew({ ...choices, isFreeform: false }), photoIds.length > 0),
     isFreeform: false, arrangement: null, keepLayout: keepLayout && !keepsLayoutForFreeform, keepsLayoutForFreeform: false,
-    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [],
+    lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [], goesOver: null,
   });
 }
+
+/** The photo goes over to the next page from now on, or no photo does. */
+export const withPhotoOver = (choices: CollageChoices, goesOver: CollageChoices["goesOver"]): CollageChoices => ({ ...choices, goesOver });
