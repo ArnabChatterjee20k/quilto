@@ -112,6 +112,16 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
     onLayout();
   });
+  // Strips are a grid too, so it is marked already and sends no change.
+  const leaveStrips = () => {
+    const { layout, isFreeform } = editing.choices;
+    if (isFreeform || layout.kind !== "grid" || !layout.strips) return;
+    editing.change("Grid layout", { layout: layouts.grid.withCount("auto") });
+    onLayout();
+  };
+  const grid = layout.querySelector<HTMLElement>("[value=grid]")!;
+  grid.addEventListener("click", leaveStrips);
+  grid.addEventListener("keydown", ({ key }) => (key === " " || key === "Enter") && leaveStrips());
   largeAt.addEventListener("valuechange", (event) => {
     editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
     onLayout();

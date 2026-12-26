@@ -2735,6 +2735,22 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await expect(page.locator("#adjust-summary")).toHaveText(new RegExp(`Gap ${expected.gap} · Corners ${Math.round(expected.corners / 2)}$`));
 });
 
+test("a press on Grid gives the usual grid after a preset with strips, by mouse and by keys, as one step", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
+  await importFinished(page, "7 photos");
+  const grid = page.locator("#layout").getByRole("radio", { name: "Grid", exact: true });
+  for (const press of [() => grid.click(), () => grid.press("Space"), () => grid.press("Enter")]) {
+    await preset(page, "Photo booth").click();
+    await expect(page.locator("#count-label")).toHaveText("Strips");
+    await press();
+    await expect(page.locator("#count-label")).toHaveText("Columns");
+    expect(await undoTitle(page)).toBe("Undo: Grid layout");
+    await press(); // Changes nothing, so it is no step.
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("#count-label")).toHaveText("Strips");
+  }
+});
+
 test("after Undo no preset of the group is marked when the collage has the look of another group again", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
