@@ -10,6 +10,7 @@ export type FindKept = (chosen: readonly File[], areNeeded: boolean) => Promise<
 let findKept: FindKept | undefined;
 /** What is read from now on instead of a chosen file. */
 const inPlaceOf = new WeakMap<File, File>();
+const fellSilent = new WeakSet<File>();
 
 /** Call it once, before anything is read. */
 export function readFromKept(find: FindKept): void {
@@ -26,6 +27,12 @@ export async function readable(chosen: File): Promise<File> {
   if (!findKept || await canReadSoon(chosen)) return chosen;
   await readKeptInsteadOf([chosen]);
   return inPlaceOf.get(chosen) ?? chosen;
+}
+
+/** For a file that fell silent while it was drawn. */
+export function noteSilent(chosen: File): void {
+  fellSilent.add(chosen);
+  void readKeptInsteadOf([chosen]);
 }
 
 /** From now on, the kept copies are read instead of these, as far as there are any. For files that don't answer: each question would take one of the browser's places for reading for good. */
@@ -53,12 +60,16 @@ export async function withReadableFiles(picture: Picture): Promise<Picture> {
   const kept = (await findKept?.(asked, false)) ?? new Map<File, File>();
   // One without a kept copy gets more time.
   const [answered, awaited] = await Promise.all([readableOnes(asked.filter((file) => kept.has(file)), { hurries: true }), readableOnes(asked.filter((file) => !kept.has(file)))]);
-  const gone = asked.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
-  await readKeptInsteadOf(gone);
-  const stored = chosen.flatMap((file) => inPlaceOf.get(file) ?? []);
-  const { readable: readableKept } = await readableOnes(stored, { areStored: true });
-  const isGone = new Set(gone);
-  const unreadable = chosen.filter((file) => (inPlaceOf.has(file) ? !readableKept.has(inPlaceOf.get(file)!) : isGone.has(file)));
+  // One that couldn't be asked, behind many silent ones, may well be readable. Without a kept copy, the save tries it, but only once.
+  const isWorthTrying = (file: File) => awaited.heldUp.has(file) && !fellSilent.has(file);
+  const gone = new Set(asked.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file) && !isWorthTrying(file)));
+  await readKeptInsteadOf([...gone]);
+  const { readable: readableKept } = await readableOnes(chosen.flatMap((file) => inPlaceOf.get(file) ?? []), { areStored: true });
+  // The storage can lose a copy, and the chosen file can be back by then.
+  const withoutCopy = chosen.filter((file) => inPlaceOf.has(file) && !readableKept.has(inPlaceOf.get(file)!));
+  const { readable: back } = await readableOnes(withoutCopy, { hurries: true });
+  for (const file of back) inPlaceOf.delete(file);
+  const unreadable = chosen.filter((file) => (inPlaceOf.has(file) ? !readableKept.has(inPlaceOf.get(file)!) : gone.has(file) && !back.has(file)));
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
   const readable = (photo: PhotoToDraw): PhotoToDraw => {
     const instead = inPlaceOf.get(photo.file);

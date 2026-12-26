@@ -1102,9 +1102,10 @@ const MOST_BYTES_AT_ONCE = 50_000_000;
  * For WebKit, which reads a stored file from where it came from for as long as the file object that was stored is alive. Nobody knows
  * how long that is, and the person can move or delete the chosen file meanwhile. What came from memory can be read at any time.
  */
-async function bytesIn(file: File): Promise<ArrayBuffer | undefined> {
+async function bytesIn(file: File): Promise<ArrayBuffer | File | undefined> {
   const read = () => file.arrayBuffer().catch(() => undefined);
-  return (await read()) ?? (await canReadSoon(file) ? read() : undefined); // While the page is about to go, no file can be read.
+  // While the page is about to go, no file can be read. When it can be, but not its bytes, there is no memory for them.
+  return (await read()) ?? (await canReadSoon(file) ? (await read()) ?? file : undefined);
 }
 
 async function keepOriginal(id: string): Promise<void> {

@@ -1,4 +1,4 @@
-import { readKeptInsteadOf, withReadableFiles } from "./kept-originals.ts";
+import { noteSilent, withReadableFiles } from "./kept-originals.ts";
 import { needsLaterStickers } from "./later-stickers.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { adjustingWorker, encoder, fontPart, laterStickers, pictureWorker } from "./parts.ts";
@@ -94,7 +94,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         if (stopping.signal.aborted) return;
         if ("progress" in data) onProgress((progress = data.progress));
         else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
-        else if ("silentAt" in data) void readKeptInsteadOf([chosenIn(picture)[data.silentAt]!]);
+        else if ("silentAt" in data) noteSilent(chosenIn(picture)[data.silentAt]!);
         else if ("file" in data) {
           stopWorker();
           void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
