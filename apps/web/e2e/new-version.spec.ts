@@ -204,8 +204,10 @@ for (const fails of ["once", "each time"] as const) test(`while another version 
     const asked = fetch(self.origin + "/may-it-crash").then((answer) => answer.text());
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = async function () {
-      if (await asked === "yes") setTimeout(() => { throw new Error("crash"); }, 20);
-      return open.call(this);
+      const handle = await open.call(this);
+      if (await asked !== "yes") return handle;
+      setTimeout(() => { throw new Error("crash"); }, 20);
+      return new Promise(() => {}); // Or a small picture is saved before the crash.
     };
   }`);
   const seenMessages = await watchMessages(page);
