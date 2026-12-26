@@ -243,6 +243,30 @@ it("puts a moved photo where it covers no face, if there is such a place near it
   expect(stillMissing).toBeLessThan(hadMissing / 5);
 });
 
+it("shows a hidden face only where no other photo loses much for it, and gives up after a while", () => {
+  const [before, after] = [laidOut(12, square), laidOut(12, story)];
+  const byHand = changed(before, "5", ({ x }) => ({ x: x + 20 }));
+  const usual = arrangedAnew(byHand, before, after)!;
+  let calls = 0;
+  /** Everybody is only in sight while the photo that was moved covers the middle of another one. */
+  const missingIn = (arrangement: Arrangement) => {
+    calls++;
+    const moved = tileOf(arrangement, "5");
+    const isOnAnother = arrangement.tiles.some((tile) => tile !== moved && Math.hypot(tile.x - moved.x, tile.y - moved.y) < tile.width / 8);
+    return arrangement === byHand || isOnAnother ? [] : ["5"];
+  };
+  expect(arrangedAnew(byHand, before, after, false, missingIn)).toEqual(usual);
+  expect(calls).toBeGreaterThan(10);
+
+  const [many, manyAfter] = [laidOut(60, square), laidOut(60, story)];
+  let manyByHand = many;
+  for (let i = 0; i < 20; i++) manyByHand = changed(manyByHand, `${i * 3}`, ({ x }) => ({ x: x + 4 }));
+  calls = 0;
+  arrangedAnew(manyByHand, many, manyAfter, false, (arrangement) => (calls++, arrangement === manyByHand || arrangement === manyAfter ? [] : ["0", "30"]));
+  expect(calls).toBeGreaterThan(5);
+  expect(calls).toBeLessThan(100);
+});
+
 it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
   for (const layout of [undefined, { kind: "scatter" }, { kind: "mosaic", seed: 3 }] as const)
     for (const count of [4, 8, 20])

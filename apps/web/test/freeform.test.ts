@@ -409,6 +409,22 @@ describe("freeform", () => {
     expect(editing.choices.arrangement!.startedIn).toEqual({ layout: { kind: "grid", columns: 3 }, gap: 30, margin: 60, photoIds: editing.choices.photoIds });
   });
 
+  it("also fills another canvas when a photo came later, while the others still are where the layout has them", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    const { editing, freeform, drag } = startWith(ids);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    editing.change("Grid", { layout: { kind: "grid", columns: 3 } });
+    freeform.start();
+    drag("b", 40, -30);
+    freeform.drop();
+    editing.change("Add photo", { photoIds: [...ids, "later"] }); // The grid has a free place for it.
+    drag("later", 5, 5);
+    freeform.drop();
+    const { width, height, tiles } = canvas.move(editing.choices, "Story 9:16").arrangement!;
+    expect(height / width).toBeCloseTo(1920 / 1080);
+    expect(tiles.map(({ photoId }) => photoId).sort()).toEqual([...ids, "later"].sort());
+  });
+
   it("changes only what was changed meanwhile when the first shape comes back", () => {
     const { editing, freeform, drag } = startWith(["a", "b", "c", "d", "e", "f"]);
     const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);

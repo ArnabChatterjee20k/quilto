@@ -17,7 +17,7 @@ import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
-import { swipe } from "./picked-frame.ts";
+import { edge, swipe } from "./picked-frame.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -1062,6 +1062,8 @@ test.describe("on a phone", () => {
         await nextFrame(page);
         return (await page.locator(selector).boundingBox())!;
       };
+      // Zoomed in, a finger that didn't rest also moves the collage in Freeform.
+      if (layout === "Freeform") await page.locator("[data-zoom=in]").evaluate((button: HTMLElement) => button.click());
       const before = await place("#picked-ring");
       const steps = (await undo.getAttribute("title"))!;
       const { lift } = await fingers(page);
@@ -1088,11 +1090,12 @@ test.describe("on a phone", () => {
       await expect(undo).toHaveAttribute("title", steps);
 
       await page.keyboard.press("0");
+      const fitted = await place("#picked-ring");
       await swipe(400);
       await expect(toolbar).toBeHidden();
       await lift(1, first.x + 60, first.y);
       await expect(toolbar).toBeVisible();
-      expect((await place("#picked-ring")).x).toBeLessThan(before.x - 20); // The first photo is picked now.
+      expect((await place("#picked-ring")).x).toBeLessThan(fitted.x - 20); // The first photo is picked now.
     });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
@@ -5664,6 +5667,46 @@ test.describe("on a phone", () => {
     await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
   });
 
+  test("a pull on a locked photo in Freeform moves the collage", async ({ page }) => {
+    const [first] = await startFreeform(page, 4);
+    await page.touchscreen.tap(first.x, first.y);
+    await page.getByRole("button", { name: "Lock place" }).tap();
+    await page.locator("#photo-toolbar [data-photo=done]").tap();
+    const before = await edge(page);
+    await swipe(page, first, { x: first.x + 30, y: first.y + 40 });
+    await expect.poll(async () => (await edge(page)).y - before.y).toBeCloseTo(40, 0);
+    await expect(page.locator("#photo-note")).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Lock photo");
+  });
+
+  test("a finger that slips a little still taps a photo in Freeform, and one that goes on moves it without a jump", async ({ page }) => {
+    const [first, second] = await startFreeform(page, 4);
+    const [undo, ring] = [page.locator("#undo"), page.locator("#picked-ring")];
+    const done = page.locator("#photo-toolbar [data-photo=done]");
+    await page.getByText("Snap to edges and other photos").click();
+    await page.touchscreen.tap(first.x, first.y);
+    const start = await boxOf(page, "#picked-ring");
+    for (const [dx, dy] of [[5, 0], [10, 0], [0, -10], [7, 7]] as const) {
+      await done.tap();
+      await expect(ring).toBeHidden();
+      await swipe(page, first, { x: first.x + dx, y: first.y + dy });
+      expect(await boxOf(page, "#picked-ring"), `${dx}, ${dy}`).toEqual(start);
+      await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+    }
+    await done.tap(); // In between, or the browser takes the last tap and this pull for a double tap.
+    await swipe(page, first, { x: first.x, y: first.y + 14 });
+    await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+    expect((await boxOf(page, "#picked-ring")).y - start.y).toBeCloseTo(3, 0);
+
+    // A mouse is steadier.
+    await done.tap();
+    await page.mouse.click(second.x, second.y);
+    const other = await boxOf(page, "#picked-ring");
+    await drag(page, second, { x: second.x, y: second.y + 6 });
+    await nextFrame(page);
+    expect((await boxOf(page, "#picked-ring")).y - other.y).toBeCloseTo(6, 0);
+  });
+
   test("a tap on another photo applies the number that was being typed to the first one", async ({ page }) => {
     const [first, second] = await startFreeform(page, 4);
     await page.touchscreen.tap(first.x, first.y);
@@ -5713,7 +5756,7 @@ test.describe("on a phone", () => {
     expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(390);
     await swipe(photo, { x: photo.x + 50, y: photo.y });
     const moved = (await ring.boundingBox())!;
-    expect(Math.abs(moved.x - start.x - 50)).toBeLessThan(8);
+    expect(Math.abs(moved.x - start.x - 39)).toBeLessThan(8); // It begins once the finger is 11 pixels from where it was put down.
     await swipe({ x: moved.x + moved.width, y: moved.y + moved.height }, { x: moved.x + moved.width + 30, y: moved.y + moved.height + 30 });
     expect((await ring.boundingBox())!.width).toBeGreaterThan(moved.width + 10);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
