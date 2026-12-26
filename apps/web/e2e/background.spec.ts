@@ -311,7 +311,7 @@ test("an image that is gone when undo brings it back keeps a small copy", async 
   await expectMargin(page, MARGIN_POINTS.map(() => [0x20, 0xa0, 0x40]), 4);
 });
 
-test("a photo that opens behind the collage while the list of all photos is shown is there when the list closes", async ({ page }) => {
+for (const frames of ["", ", also when the next frame is late"]) test(`a photo that opens behind the collage while the list of all photos is shown is there when the list closes${frames}`, async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020", "#20a040"]);
   await recordPictureSteps(page);
@@ -324,6 +324,13 @@ test("a photo that opens behind the collage while the list of all photos is show
   // Not only read: the page has it.
   const wholePictures = () => page.evaluate(() => (window as unknown as { steps: string[] }).steps.filter((step) => step === "picture").length);
   await expect.poll(wholePictures).toBe(1);
+  if (frames) await page.evaluate(() => {
+    const next = requestAnimationFrame;
+    window.requestAnimationFrame = (run) => {
+      window.requestAnimationFrame = next;
+      return Number(setTimeout(() => next(run), 2000));
+    };
+  });
   await page.keyboard.press("Escape");
   await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 2, reading: 0 });
   await expect.poll(wholePictures).toBe(2); // Before, its small copy is there and has the same color.
