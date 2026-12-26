@@ -1,3 +1,4 @@
+import { frameRims } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
@@ -372,9 +373,9 @@ float tornOff(vec2 place) {
 float outsideCutPaper(vec2 point, float outsidePx, float radiusPx, float edgePx) {
   if (frameShape == ${FRAME_SHAPES.stamp}) {
     float pitch = max(edgePx * 0.85, 1e-3);
-    return max(outsidePx, edgePx * 0.27 * smoothstep(1.5, 3.0, pitch) - toStampHole(point, halfSizePx, radiusPx, pitch));
+    return max(outsidePx, edgePx * ${frameRims.stamp} * smoothstep(1.5, 3.0, pitch) - toStampHole(point, halfSizePx, radiusPx, pitch));
   }
-  return outsidePx + edgePx * 0.6 * mix(0.3, tornOff(point / max(edgePx, 1e-3)), smoothstep(1.0, 3.0, edgePx));
+  return outsidePx + edgePx * ${frameRims.torn} * mix(0.3, tornOff(point / max(edgePx, 1e-3)), smoothstep(1.0, 3.0, edgePx));
 }
 
 /** How much of a pixel is film and not a hole. */
@@ -409,10 +410,10 @@ vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
   }
   float edgePx = halfSizePx.x - photoAreaPx.z;
   if (frameShape == ${FRAME_SHAPES.double}) {
-    float linePx = edgePx * 0.28;
+    float linePx = edgePx * ${frameRims.double};
     frame = mix(frame, secondColor, max(clamp(outsidePx + linePx + 0.5, 0.0, 1.0), clamp(linePx - outsidePhotoPx + 0.5, 0.0, 1.0)));
   } else if (frameShape == ${FRAME_SHAPES.framed}) {
-    float fromFramePx = -outsidePx - edgePx * 0.32;
+    float fromFramePx = -outsidePx - edgePx * ${frameRims.framed};
     frame.rgb *= 1.0 - 0.2 * exp(-max(fromFramePx, 0.0) / max(edgePx * 0.12, 1e-3)) - 0.14 * clamp(edgePx * 0.05 - outsidePhotoPx + 0.5, 0.0, 1.0);
     frame = mix(frame, secondColor, clamp(0.5 - fromFramePx, 0.0, 1.0));
   }
