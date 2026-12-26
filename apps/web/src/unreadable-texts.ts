@@ -20,7 +20,7 @@ const MOST_ON_BACKGROUND = 0.25;
 export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers, light }: Pick<Picture, "collage" | "placements" | "angles" | "stickers" | "light">): boolean {
   const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
-  const inShade = (one: Color) => (light ? shaded(one, light.strength, 1) : one); // The words can be in it.
+  const inShade = (one: Color) => (light ? shaded(one, light, 1) : one); // The words can be in it.
   if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(inShade(color), inShade(one)) >= READABLE_CONTRAST)) return false;
   const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, beside] = [0, 0];

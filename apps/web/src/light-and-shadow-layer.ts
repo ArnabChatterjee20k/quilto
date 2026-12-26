@@ -21,11 +21,11 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D sharper, softer, below0, below1, below2;
 uniform float softness, height;
-uniform bool seesThrough;
+uniform bool seesThrough, isColored;
 uniform vec4 area; // left, top, width and height of the collage
 uniform vec4 turned;
 uniform vec2 start;
-uniform vec3 shade, sun;
+uniform vec3 light, shade, sun;
 out vec4 color;
 void main() {
   vec2 pixel = vec2(gl_FragCoord.x, height - gl_FragCoord.y);
@@ -33,8 +33,9 @@ void main() {
   color = vec4(0.0);
   if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return;
   vec2 place = turned.xy * at.x + turned.zw * at.y + start;
-  float covered = mix(texture(sharper, place).r, texture(softer, place).r, softness);
-  vec3 bright = pow(1.0 - covered + covered * shade, vec3(${GAMMA})) + sun * (1.0 - covered);
+  vec3 covered = mix(texture(sharper, place).rgb, texture(softer, place).rgb, softness);
+  if (!isColored) covered = covered.rrr;
+  vec3 bright = pow((1.0 - covered) * light + covered * shade, vec3(${GAMMA})) + sun * (1.0 - covered);
   float grain = fract(52.9829189 * fract(dot(floor(pixel) + 0.5, vec2(0.06711056, 0.00583715)))) - 0.5;
   float seen = 1.0;
   if (seesThrough) {
@@ -56,7 +57,7 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
     const uniform = (name: string) => gl.getUniformLocation(program, name);
     gl.useProgram(program);
     ["sharper", "softer", "below0", "below1", "below2"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
-    const places = { softness: uniform("softness"), height: uniform("height"), seesThrough: uniform("seesThrough"), area: uniform("area"), turned: uniform("turned"), start: uniform("start"), shade: uniform("shade"), sun: uniform("sun") };
+    const places = { softness: uniform("softness"), height: uniform("height"), seesThrough: uniform("seesThrough"), isColored: uniform("isColored"), light: uniform("light"), area: uniform("area"), turned: uniform("turned"), start: uniform("start"), shade: uniform("shade"), sun: uniform("sun") };
     let held: readonly [ShadeSheet, number, number] | undefined;
     return {
       draw(light: LightAndShadow, sheet: ShadeSheet, collage: Collage, view: View, seesThrough: boolean) {
@@ -66,7 +67,7 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
           [first, second].forEach((level, unit) => {
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, levels[unit]!);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sheet.side, sheet.side, 0, gl.RED, gl.UNSIGNED_BYTE, sheet.levels[level]!);
+            gl.texImage2D(gl.TEXTURE_2D, 0, sheet.isColored ? gl.RGB8 : gl.R8, sheet.side, sheet.side, 0, sheet.isColored ? gl.RGB : gl.RED, gl.UNSIGNED_BYTE, sheet.levels[level]!);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, repeats(light.kind) ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
           });
           held = [sheet, first, second];
@@ -77,7 +78,7 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
           if (layer.hidden || layer.width === 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
           else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer);
         });
-        const whole = wholeCanvas(collage), scale = view.scale * devicePixelRatio, colors = shadeColors(light.strength);
+        const whole = wholeCanvas(collage), scale = view.scale * devicePixelRatio, colors = shadeColors(light);
         const [a, b, c, d, e, f] = onSheet(light, whole);
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform1f(places.softness, softness);
@@ -87,6 +88,8 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
         gl.uniform4f(places.area, (view.offsetX - (collage.within?.x ?? 0) * view.scale) * devicePixelRatio, (view.offsetY - (collage.within?.y ?? 0) * view.scale) * devicePixelRatio, whole.width * scale, whole.height * scale);
         gl.uniform4f(places.turned, a, b, c, d);
         gl.uniform2f(places.start, e, f);
+        gl.uniform1i(places.isColored, Number(sheet.isColored ?? false));
+        gl.uniform3fv(places.light, colors.light);
         gl.uniform3fv(places.shade, colors.shade);
         gl.uniform3fv(places.sun, colors.sun);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
