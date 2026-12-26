@@ -324,6 +324,7 @@ test("a look that would show photos outside of a heart says why it can't be chos
 
 test("an effect with its own color has that color in the video", async ({ page }) => {
   test.slow();
+  page.on("console", (message) => { if (message.text().startsWith("NOTES")) console.log(message.text()); });
   await page.locator("#photo-colors-section > summary").click();
   await page.locator("#photo-effects").getByRole("radio", { name: "Pink light" }).check({ force: true });
   const savedIn = async (color: string) => {
@@ -342,11 +343,16 @@ test("an effect with its own color has that color in the video", async ({ page }
   /** Where its last picture lies between the two: 0 is the first, 1 the second. */
   const place = await page.evaluate(async ([file, ...pictures]) => {
     const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${file}`, muted: true });
+    const began = performance.now(), notes: string[] = [], note = (what: string) => void notes.push(`${what} ${Math.round(performance.now() - began)} t=${video.currentTime} ready=${video.readyState} seeking=${video.seeking}`);
     await new Promise((resolve) => (video.onloadeddata = resolve));
-    await new Promise((resolve) => {
-      video.requestVideoFrameCallback(() => resolve(undefined));
+    note("loaded");
+    await new Promise<void>((resolve, reject) => {
+      video.onseeked = () => note("seeked");
+      video.requestVideoFrameCallback((_, { mediaTime }) => { note(`frame ${mediaTime}`); resolve(); });
       video.currentTime = 4.5;
+      setTimeout(() => { note("late"); reject(new Error(notes.join("; "))); }, 15_000);
     });
+    console.log(`NOTES ${notes.join("; ")}`);
     const pixels = (source: CanvasImageSource) => {
       const context = new OffscreenCanvas(108, 27).getContext("2d")!;
       context.imageSmoothingQuality = "high";
