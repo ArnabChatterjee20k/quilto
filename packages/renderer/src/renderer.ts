@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
+  type Background, type Collage, type Point, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
 } from "@quilto/engine";
 import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
@@ -35,6 +35,12 @@ export interface RendererStats {
   readonly drawMs: number;
   /** The GPU name the browser reports, to tell software rendering apart. */
   readonly gpuName: string;
+}
+
+/** So many times larger, around a point of the canvas that stays where it is. */
+export interface Closer {
+  readonly zoom: number;
+  readonly fixed: Point;
 }
 
 export interface Renderer {
@@ -135,11 +141,12 @@ export interface Renderer {
   /**
    * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
    * element nor what it shows next changes. What the graphics have to build for it is built first, on its own. The picture arrives when the GPU has got that far, so nothing waits for it.
-   * Undefined when the context is lost.
+   * Undefined when the context is lost. With `closer`, only a part of it is seen.
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
     crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array, matches?: readonly (PhotoMatch | undefined)[],
+    closer?: Closer,
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -970,7 +977,12 @@ export function createRenderer(
     gl!.uniform4f(uniforms.shapeMapArea, drawn?.box.x ?? 0, drawn?.box.y ?? 0, drawn?.box.width ?? 0, drawn?.box.height ?? 0);
     if (drawn) return;
     let first = 0;
-    const ranges = figures.flatMap(({ box, parts }) => [box.x, box.x + box.width, first, (first += parts.length)]);
+    const ranges = figures.flatMap(({ box, parts }, i) => {
+      const next = figures![i + 1]?.box, bottom = box.y + box.height;
+      const tops = figures!.slice(i + 1).map(({ box }) => box.y).filter((y) => y >= bottom);
+      const right = next && next.y < bottom ? (box.x + box.width + next.x) / 2 : FAR, down = tops.length > 0 ? (bottom + Math.min(...tops)) / 2 : FAR;
+      return [right, down, first, (first += parts.length)];
+    });
     const parts = figures.flatMap(({ parts }) => parts);
     gl!.uniform4fv(uniforms.shapeFigures, ranges);
     gl!.uniform4fv(uniforms.shapeParts, parts.flatMap(({ numbers }) => numbers));
@@ -1053,28 +1065,28 @@ export function createRenderer(
     return uprightImage(bottomUp, width, height);
   }
 
-  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches) => {
+  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
     const isGlow = background.kind === "glow";
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
-    const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
+    const image = isBuilt ? drawInto(width, height, nextCollage, closer) : undefined;
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
   };
 
-  function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
+  function drawInto(width: number, height: number, nextCollage: Collage, { zoom, fixed }: Closer = { zoom: 1, fixed: { x: 0, y: 0 } }): Promise<ImageData | undefined> {
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
     gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
     gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, width, height);
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     const scale = width / wholeCanvas(nextCollage).width / pixelRatio;
-    view = { scale, offsetX: (nextCollage.within?.x ?? 0) * scale, offsetY: (nextCollage.within?.y ?? 0) * scale };
+    view = { scale: scale * zoom, offsetX: ((nextCollage.within?.x ?? 0) + fixed.x * (1 - zoom)) * scale, offsetY: ((nextCollage.within?.y ?? 0) + fixed.y * (1 - zoom)) * scale };
     apart = { framebuffer, width, height };
     draw();
     apart = undefined;
@@ -1427,6 +1439,8 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
   return pixels.filter(({ covered }) => covered < 0.999);
 }
 
+/** Farther than any place on a canvas. */
+const FAR = 1e9;
 const WARM_UP_SIZE = 8;
 
 /**

@@ -1,6 +1,6 @@
 import type { CollageSticker, CollageText } from "@quilto/engine";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { canvasOf, startingChoices, textsOf } from "../src/collage-choices.ts";
+import { canvasOf, ownOf, startingChoices, textsOf } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createOtherCanvas } from "../src/other-canvas.ts";
 import { stickerFrame } from "../src/sticker-drawing.ts";
@@ -199,4 +199,20 @@ test("a text that nobody has moved stays one in every size, and goes by its firs
   const away = { ...there!, y: 0.6 };
   canvas.noteFound(there!, away, square);
   expect(canvas.move({ ...choices, texts: [away] }, wide).texts[0]!.y).toBe(0.8);
+});
+
+test("texts on pages that aren't open come along, are finished there, and go back to their first places", () => {
+  const text = { id: "t", words: "12 June", x: 0.5, y: 0.98, width: 0.5, size: 0.06, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" } } satisfies CollageText;
+  const first: CollageChoices = { ...collage([]), pages: { before: [ownOf({ ...collage([]), texts: [text] })], after: [ownOf(collage([]))] } };
+  const finished: string[] = [];
+  const canvas = createOtherCanvas(photoBelow(() => 20), undefined, (after, before) => {
+    finished.push(`${JSON.stringify(before.size)} ${JSON.stringify(after.size)} ${after.texts.length}`);
+    return after;
+  });
+  const low = { width: 3000, height: 500, unit: "px" } as const;
+  const there = { ...first, size: low, ...canvas.move(first, low) };
+  expect(finished).toEqual([`${JSON.stringify(wide)} ${JSON.stringify(low)} 1`, `${JSON.stringify(wide)} ${JSON.stringify(low)} 0`]);
+  expect(there.pages!.before[0]!.texts[0]!.y).toBeLessThan(0.9); // It would hang out.
+  expect(there.pages!.after[0]).toBe(first.pages!.after[0]);
+  expect(canvas.move(there, wide).pages!.before[0]!.texts).toEqual([text]);
 });

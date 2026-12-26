@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -7,6 +7,7 @@ import type { Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import type { KeptPlaces } from "./kept-collage.ts";
 import { patternFrom } from "./pattern-choices.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
@@ -115,6 +116,8 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** The other pages. Null with a single one. */
+  readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
@@ -247,6 +250,25 @@ export function sizeName(size: ChosenSize): string {
   return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;
 }
 
+/** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
+const OWN = [
+  "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+] as const satisfies readonly (keyof CollageChoices)[];
+
+export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
+  /** The look that its spaces can go back to. What shadow and frame go back to is the same for all pages. */
+  readonly usualSpaces: string;
+  /** Where its photos were when it was open last, so that they stay there when a newer Quilto has other rules. */
+  readonly places?: KeptPlaces | undefined;
+}
+
+/** The pages around the open one, which is in the choices themselves. So everything that works on a collage works on the open page. */
+export interface Pages {
+  readonly before: readonly Page[];
+  readonly after: readonly Page[];
+}
+
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
@@ -282,8 +304,22 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pages: null,
   fromLook: [],
 };
+
+export const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntries(OWN.map((key) => [key, choices[key]])) as unknown as Page), usualSpaces: choices.usuals.spaces });
+
+/** The choices for this page alone, with what it shares. */
+export const inLookOf = (shared: CollageChoices, { usualSpaces, places: _, ...page }: Page): CollageChoices =>
+  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null });
+
+/** Whoever keeps, copies or cleans up photos has to ask for these and not for `photoIds`, or those of the other pages get lost. */
+export const photoIdsOfAllPages = ({ pages, photoIds }: Pick<CollageChoices, "pages" | "photoIds">): readonly string[] => (pages ? inPageOrder(pages, photoIds, (page) => page.photoIds) : photoIds);
+
+export const textsOfAllPages = ({ pages, texts }: Pick<CollageChoices, "pages" | "texts">): readonly CollageText[] => (pages ? inPageOrder(pages, texts, (page) => page.texts) : texts);
+
+const inPageOrder = <Each>({ before, after }: Pages, open: readonly Each[], of: (page: Page) => readonly Each[]): readonly Each[] => [...before.flatMap(of), ...open, ...after.flatMap(of)];
 
 export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
   return isSame(lookIn(one), lookIn(other));
@@ -297,10 +333,10 @@ export function withoutPersonalThings({ background }: Pick<CollageChoices, "back
   return { frameWords: startingChoices.frameWords, background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
-/** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
+/** Nothing personal is left with the last photo, and only one page. The preset stays marked if it still looks the same. */
 export function clearedIfEmpty(left: CollageChoices): CollageChoices {
-  if (left.photoIds.length > 0) return left;
-  const cleared = { ...left, ...withoutPersonalThings(left) };
+  if (photoIdsOfAllPages(left).length > 0) return left;
+  const cleared = { ...left, ...withoutPersonalThings(left), pages: null };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 
@@ -337,9 +373,12 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
+  const shape = shapeIn(choices);
+  // Rounded up, so that the widest gap in letters is drawn as wide as they allow.
+  const inShape = shape && widestGapIn(shape, { x: 0, y: 0, ...area });
   return {
     margin: mostMargin(choices),
-    gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
+    gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3), Math.ceil(inShape ?? Infinity))),
     corners: Math.max(1, Math.min(roundestCorners, Math.floor(averageCell))),
   };
 }
@@ -384,9 +423,20 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
   };
 }
 
-/** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
-export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
-  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : !isFreeform && layout.kind === "shape" && layout.form === "heart" ? { ...layout, isTall: true } : layout);
+/** The layout when all photos move anyway: they then go where new collages have them, also in one from before. In Freeform nothing moves. */
+export function layoutAnew({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout {
+  if (isFreeform) return layout;
+  switch (layout.kind) {
+    case "circles": case "honeycomb": return { ...layout, isCentered: true };
+    case "shape": return { ...layout, ...newestShape(layout.form) };
+    case "grid": return layout.strips === "columns" ? { ...layout, strips: "rows" } : layout.strips === "film" ? { ...layout, strips: "reels" } : layout;
+    default: return layout;
+  }
+}
+
+/** How new collages place photos in this shape. */
+export const newestShape = (form: ShapeLayout["form"]): Pick<ShapeLayout, "isTall" | "isNeat"> =>
+  (form === "heart" ? { isTall: true } : form === "letters" ? { isTall: true, isNeat: true } : {});
 
 /** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {
@@ -501,11 +551,12 @@ function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths
 }
 
 /**
- * The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
+ * The choices with these photos gone from all pages. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
  * asked for that, so the layout goes on working as it did, also one from an earlier version.
  */
 export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>, why: "removed" | "lost" = "removed"): CollageChoices {
-  const { photoIds } = choices;
+  const { photoIds, pages } = choices;
+  const without = (page: Page) => (page.photoIds.some((id) => goneIds.has(id)) ? ownOf(withoutPhotos(inLookOf(choices, page), goneIds, why)) : page);
   const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
   const locked = new Set(lockedPhotoIds);
   const others = photoIds.filter((id) => !goneIds.has(id) && !locked.has(id));
@@ -527,6 +578,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
+    pages: pages && { before: pages.before.map(without), after: pages.after.map(without) },
   };
 }
 
