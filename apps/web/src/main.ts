@@ -461,7 +461,7 @@ function noteOtherPage(before: CollageChoices): void {
 }
 
 function openPage(index: number): void {
-  if (index === openPageIndex(editing.choices) || !choicesOfPage(editing.choices, index)) return;
+  if (index === openPageIndex(editing.choices) || index < 0 || index >= pageCount(editing.choices)) return;
   settlePicked();
   if (editing.choices.isFreeform) editing.notePlaces(freeform.kept);
   editing.openPage(index);
@@ -1096,6 +1096,10 @@ addEventListener("keydown", (event) => {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
+  } else if ((key === "pageup" || key === "pagedown") && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+    // Elsewhere they scroll or move a slider.
+    if (editing.choices.pages === null || allPhotos.isOpen || !(event.target === document.body || (event.target as HTMLElement).closest("#collage, #page-strip"))) return;
+    openPage(openPageIndex(editing.choices) + (key === "pageup" ? -1 : 1));
   } else return;
   event.preventDefault();
 });

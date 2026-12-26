@@ -83,6 +83,23 @@ test("pages change their order with the mouse, a finger and keys", async ({ page
   expect(await labelsOf(page)).toEqual(["2 photos", "3 photos", "1 photo", "4 photos"]);
 });
 
+test("Page Up and Page Down go through the pages, and stop at the first and the last", async ({ page }) => {
+  await start(page, [3, 2, 4]);
+  await spread(page, 3);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("PageUp");
+  await expect(openPage(page)).toHaveText("1");
+  await page.keyboard.press("PageDown");
+  await expect(openPage(page)).toHaveText("2");
+  await expect(page.locator("#status")).toHaveText("Page 2 of 3, 2 photos");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("PageDown");
+  await expect(openPage(page)).toHaveText("3");
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.locator("#page-count input").focus();
+  await page.keyboard.press("PageUp"); // The slider's own.
+  await expect(openPage(page)).toHaveText("3");
+});
+
 test("a picked photo moves to another page, and Undo brings it back", async ({ page }) => {
   await start(page, [3, 2]);
   await spread(page, 2);
