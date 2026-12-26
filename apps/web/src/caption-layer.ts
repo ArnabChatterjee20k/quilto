@@ -1,7 +1,8 @@
 import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
-import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS, isTooSmall } from "./captions.ts";
+import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, isTooSmall, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
+import { isSizeInVain } from "./caption-strips.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -29,7 +30,7 @@ export interface CaptionCanvases {
 /** While a slider is dragged, `staysInPlace` keeps them where they are on their photos. The photos must be the same as before then. */
 export type ShownCaptions = CaptionsOfPhotos & { readonly staysInPlace: boolean };
 
-export type CaptionProblem = "hidden" | "cut" | "small";
+export type CaptionProblem = "hidden" | "face" | "cut" | "small";
 
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
@@ -38,8 +39,10 @@ export interface CaptionLayer {
    * same object until something about it changes. Undefined when there are none, or while they would be in the way.
    */
   show(shown: ShownCaptions | undefined, view: View, dragged?: DraggedPhoto): void;
-  /** What a photo's caption lacks: a place where all of it can be seen, room for its last words, or letters that can be read in the picture. */
+  /** What a photo's caption lacks: a place where all of it can be seen, one without a face, room for its last words, or letters that can be read in the picture. */
   problemOf(index: number): CaptionProblem | undefined;
+  /** Whether the chosen size makes no caption larger than the next smaller one would. */
+  readonly hasNoRoomForSize: boolean;
   /** Where captions are now, in canvas pixels. */
   readonly areas: readonly Area[];
   /** The window has another size or pixel ratio. */
@@ -51,6 +54,7 @@ export interface CaptionLayer {
 export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: CaptionCanvases, collage: HTMLElement, requestFrame: () => void): CaptionLayer {
   let shown: CaptionsOfPhotos | undefined;
   let placed: readonly PlacedCaption[] = [];
+  let inVain: { readonly placed: readonly PlacedCaption[]; readonly is: boolean } | undefined;
   /** The font files that were there. */
   let drawnFor = -1;
   let drawnView: View = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -184,7 +188,12 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     problemOf(index) {
       if (!shown?.captions[index]) return undefined;
       const caption = placed.find((one) => one.index === index);
-      return !caption ? "hidden" : isTooSmall(caption, shown.collage.canvas) ? "small" : caption.isCut ? "cut" : undefined;
+      return !caption ? "hidden" : isTooSmall(caption, shown.collage.canvas) ? "small" : caption.hidesFace ? "face" : caption.isCut ? "cut" : undefined;
+    },
+    get hasNoRoomForSize() {
+      if (!shown) return false;
+      if (inVain?.placed !== placed) inVain = { placed, is: isSizeInVain(shown, placed) }; // The panel asks in every frame.
+      return inVain.is;
     },
     noteResized() {
       room = undefined;

@@ -5,8 +5,8 @@ import type { CanvasSize, CaptionPlace, CaptionStrips, Collage, CollageText, Out
 import { clearestOn, WHITE as WHITE_LETTERS } from "./background-choices.ts";
 import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
-import { alone, evenInRows, HARD_TO_READ, lettersOf, linesHeight, linesInStrip, rimsIn, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
-import type { CaptionStrip } from "./caption-strips.ts";
+import { alone, evenInRows, HARD_TO_READ, lettersFor, linesHeight, linesInStrip, rimsIn, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
+import type { CaptionStrip, Letters } from "./caption-strips.ts";
 import { textsOf } from "./collage-choices.ts";
 import type { CaptionSize, CollageChoices } from "./collage-choices.ts";
 import { areaOf } from "./text-place.ts";
@@ -56,6 +56,10 @@ export interface PlacedCaption extends CaptionPlace {
   readonly size: number;
   /** Whether its end is left out. */
   readonly isCut: boolean;
+  /** Whether it hides a part of a face, because every place on its photo does. */
+  readonly hidesFace: boolean;
+  /** With a chosen size, when it got smaller or has other lines for the sake of a face or another photo: the part it has of the size it would have. */
+  readonly part: number | undefined;
   /** The index of its photo. */
   readonly index: number;
   /** Not where it usually is, but off another photo or a face, or because the person wants it there. */
@@ -66,6 +70,8 @@ export interface PlacedCaption extends CaptionPlace {
 export const SMALLEST_LETTERS = 5;
 /** A side is taken when no more than this part of what is hidden in the middle is hidden there. */
 const WORTH_A_SIDE = 0.7;
+/** As a part of the faces on a photo. Less than that is only an edge. */
+const WORTH_SAYING = 0.03;
 /** In heights of the box. A free place at a side is taken when the one in the middle is higher than that above it, where it would float over a small person. */
 const ABOUT_AS_LOW = 1;
 /** Above or below letters that reach further than usual, which make the box higher. */
@@ -145,7 +151,7 @@ function inStrip(photos: CaptionsOfPhotos, index: number, words: string, { heigh
   const { frame } = visiblePhotoStyle(photoStyle);
   const color = frame ? frameMaterial(frame, stripColor(background)).color : stripColor(background);
   const ink = clearestOn({ kind: "solid", color, grain: 0 }) === WHITE_LETTERS ? WHITE : INK;
-  return { x: tile.x + right, y: tile.y + below, width: Math.min(tile.width, widthOf(lines, size)), height, size, isOnPaper: true, angle: tile.angle, lines, ink, isCut: isCut(lines, words), index, movedTo: undefined };
+  return { x: tile.x + right, y: tile.y + below, width: Math.min(tile.width, widthOf(lines, size)), height, size, isOnPaper: true, angle: tile.angle, lines, ink, isCut: isCut(lines, words), hidesFace: false, part: undefined, index, movedTo: undefined };
 }
 
 function canBeSeen({ collage, placements, angles }: CaptionsOfPhotos, caption: PlacedCaption, others: readonly number[]): boolean {
@@ -153,22 +159,51 @@ function canBeSeen({ collage, placements, angles }: CaptionsOfPhotos, caption: P
 }
 
 function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wanted: number | undefined, photosAt: PhotosAt, before?: PlacedCaption): PlacedCaption | undefined {
+  if (!wanted || !photos.captionSize) return placeLetters(photos, index, words, wanted && sizeOf(photos, index, words, wanted, false), photosAt, before)?.caption;
+  let first: Letters | undefined;
+  let best: Found | undefined;
+  const mostHidden = sizeOfFaces(photos.faces[index]) * WORTH_SAYING;
+  for (const letters of lettersFor(photos, index, words, wanted, false)) {
+    if (!first) {
+      first = letters;
+      const isAsBefore = ({ lines, size }: Letters) => size <= first!.size * (before!.part ?? 1) * (1 + 1e-6) && lines.length === before!.lines.length;
+      const same = before && Array.from(lettersFor(photos, index, words, wanted, false)).find(isAsBefore);
+      const found = same && placeLetters(photos, index, words, same, photosAt, before);
+      if (found && found.hidden < 1) return { ...found.caption, part: before.part, hidesFace: before.hidesFace };
+    }
+    if (best && best.hidden <= mostHidden && isTooSmall(letters, photos.collage.canvas)) break;
+    const found = placeLetters(photos, index, words, letters, photosAt);
+    if (!found || (best && found.hidden > best.hidden - 1)) continue;
+    best = { ...found, caption: { ...found.caption, part: letters === first ? undefined : letters.size / first.size } };
+    if (best.hidden < 1) break;
+  }
+  return best && { ...best.caption, hidesFace: best.hidden > mostHidden };
+}
+
+/** A place for a caption, and about how much of the faces it hides there. */
+interface Found {
+  readonly caption: PlacedCaption;
+  readonly hidden: number;
+}
+
+/** The best place with these letters. When only a font size is given, or nothing, a caption that is too long gets smaller by itself. */
+function placeLetters(photos: CaptionsOfPhotos, index: number, words: string, wanted: Letters | number | undefined, photosAt: PhotosAt, before?: PlacedCaption): Found | undefined {
   const { collage, placements, angles, captionFont, captionSides, faces } = photos;
   const angle = angles?.[index] || 0;
   const tile = tileOf(placements, angles, index);
   const where = [placements.subarray(index * 4, index * 4 + 4), angle, cornerRadiusOf(collage), collage.photoStyle?.frame, outlineOf(collage), collage.canvas] as const;
-  const letters = wanted && photos.captionSize ? lettersOf(photos, index, words, wanted, false) : undefined;
-  const size = letters?.size ?? (wanted && sizeOf(photos, index, words, wanted, false));
+  const letters = typeof wanted === "object" ? wanted : undefined;
+  const size = typeof wanted === "object" ? wanted.size : wanted;
   const boxHeight = letters && letters.lines.length > 1 ? linesHeight(letters.lines, 1, captionFont) : undefined;
-  const usual = wanted ? captionPlaceOnPhoto(0, ...where, size, boxHeight) : captionPlace(...where);
-  const fit = (place: CaptionPlace): Fitted => letters ?? fitted(words, captionFont, place);
+  const usual = size ? captionPlaceOnPhoto(0, ...where, size, boxHeight) : captionPlace(...where);
+  const fit = (place: CaptionPlace): Letters => letters ?? fitted(words, captionFont, place);
   if (!usual) return undefined;
-  const inPlace = (place: CaptionPlace, { lines, size }: Fitted): PlacedCaption =>
-    ({ ...place, width: Math.min(place.width, widthOf(lines, size)), height: Math.max((place.height * size) / place.size, lines.length > 1 ? 0 : ((lines[0]!.reach + LEAST_ABOVE) * 2 * size) / EM), angle, lines, ink: INK, size, isCut: isCut(lines, words), index, movedTo: undefined });
+  const inPlace = (place: CaptionPlace, { lines, size }: Letters): PlacedCaption =>
+    ({ ...place, width: Math.min(place.width, widthOf(lines, size)), height: Math.max((place.height * size) / place.size, lines.length > 1 ? 0 : ((lines[0]!.reach + LEAST_ABOVE) * 2 * size) / EM), angle, lines, ink: INK, size, isCut: isCut(lines, words), hidesFace: false, part: undefined, index, movedTo: undefined });
   const side = captionSides[index];
   const facesUnder = (caption: PlacedCaption) => (side || caption.isOnPaper || !faces[index] ? 0 : hiddenBy(caption, faces[index]));
 
-  const atSpot = (place: CaptionPlace, fit: Fitted, movedTo: Spot): PlacedCaption => {
+  const atSpot = (place: CaptionPlace, fit: Letters, movedTo: Spot): PlacedCaption => {
     const caption = inPlace(place, fit);
     const [right, below] = turned((movedTo.toSide * (place.width - caption.width)) / 2, 0, angle);
     return { ...caption, x: caption.x + right, y: caption.y + below, movedTo };
@@ -176,12 +211,12 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
   const staysAt = before?.movedTo && captionPlaceOnPhoto(before.movedTo.up, ...where, size, boxHeight);
   if (staysAt) {
     const caption = atSpot(staysAt, fit(staysAt), before.movedTo!);
-    if (canBeSeen(photos, caption, photosAt(caption))) return caption;
+    if (canBeSeen(photos, caption, photosAt(caption))) return { caption, hidden: 0 };
   }
 
   const caption = inPlace(usual, fit(usual));
   const stays = before && !before.movedTo && before.isOnPaper === caption.isOnPaper;
-  if ((stays || (side !== "top" && facesUnder(caption) === 0)) && canBeSeen(photos, caption, photosAt(caption))) return caption;
+  if ((stays || (side !== "top" && facesUnder(caption) === 0)) && canBeSeen(photos, caption, photosAt(caption))) return { caption, hidden: 0 };
   const places = captionPlacesOnPhoto(...where, size, boxHeight);
   const fitHere = fit(places[0]!);
   const others = photosAt(tile);
@@ -202,11 +237,11 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
     return best;
   };
   const inMiddle = bestOf(upwards, 1);
-  if (side || !faces[index]?.length || (inMiddle && inMiddle.hidden < 1 && inMiddle.up <= ABOUT_AS_LOW)) return inMiddle?.caption;
+  if (side || !faces[index]?.length || (inMiddle && inMiddle.hidden < 1 && inMiddle.up <= ABOUT_AS_LOW)) return inMiddle;
   const beside = bestOf(spots.flatMap(([place, up]) => ([-1, 1] as const).map((toSide) => atSpot(place, fitHere, { up, toSide }))), 2);
-  if (inMiddle && inMiddle.hidden < 1) return beside && beside.hidden < 1 && beside.up < inMiddle.up - ABOUT_AS_LOW ? beside.caption : inMiddle.caption;
+  if (inMiddle && inMiddle.hidden < 1) return beside && beside.hidden < 1 && beside.up < inMiddle.up - ABOUT_AS_LOW ? beside : inMiddle;
   // At a side it looks chosen only where that shows clearly more of the face.
-  return (beside && (!inMiddle || beside.hidden < inMiddle.hidden * WORTH_A_SIDE) ? beside : inMiddle)?.caption;
+  return beside && (!inMiddle || beside.hidden < inMiddle.hidden * WORTH_A_SIDE) ? beside : inMiddle;
 }
 
 function isInside({ x, y, width, height, angle }: PlacedCaption, canvas: CanvasSize): boolean {
@@ -233,10 +268,13 @@ function hiddenBy({ x, y, width, height, angle }: PlacedCaption, faces: readonly
   return sum;
 }
 
+/** The faces themselves, as `hiddenBy` measures them. */
+const sizeOfFaces = (faces: readonly Area[] = []) => faces.reduce((sum, { left, right, top, bottom }) => sum + (right - left) * (bottom - top), 0) * (Math.PI / 4);
+
 /** Where a caption goes along with its photo in a drag, whatever else is there. */
 export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, tile: PlacedTile): PlacedCaption | undefined {
   const { placements, angles, collage: { captionStrips } } = photos;
-  if (!start.movedTo) {
+  if (!start.movedTo && start.part === undefined) {
     const [words, one] = [photos.captions[start.index]!, alone(photos, start.index, tile)];
     const strips = captionStrips && stripsInDrag(photos, start.index, tile);
     if (strips?.sizes[start.index]) return inStrip(one, 0, words, { height: strips.heights[start.index]!, size: strips.sizes[start.index]! });
@@ -252,7 +290,7 @@ export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, ti
 const isCut = (lines: readonly CaptionLine[], words: string) => lines.at(-1)!.words.endsWith("…") && !words.endsWith("…");
 
 /** Whether letters are too small to read in the picture, whatever is done with it. */
-export const isTooSmall = ({ size }: PlacedCaption, { width, height }: CanvasSize): boolean => size < Math.sqrt(width * height) * HARD_TO_READ * (1 - 1e-6);
+export const isTooSmall = ({ size }: Pick<PlacedCaption, "size">, { width, height }: CanvasSize): boolean => size < Math.sqrt(width * height) * HARD_TO_READ * (1 - 1e-6);
 
 /** Corners of a photo in canvas pixels. Round ones have many. */
 export function cornersOf({ x, y, width, height, angle }: PlacedTile, outline: Outline): readonly (readonly [number, number])[] {
@@ -315,13 +353,8 @@ function turned(x: number, y: number, degrees: number): [number, number] {
   return [x * cos - y * sin, x * sin + y * cos];
 }
 
-interface Fitted {
-  readonly lines: readonly CaptionLine[];
-  readonly size: number;
-}
-
 /** A line that is too long gets smaller first, and then its end is left out. */
-function fitted(words: string, font: TextFont, place: CaptionPlace): Fitted {
+function fitted(words: string, font: TextFont, place: CaptionPlace): Letters {
   const line = lineOf(words, font);
   const share = (place.width * EM) / place.size / (line.width + PADDING * 2);
   if (share >= SMALLEST) return { lines: [line], size: place.size * Math.min(1, share) };
