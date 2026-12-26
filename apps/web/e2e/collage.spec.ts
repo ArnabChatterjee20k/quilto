@@ -2002,6 +2002,19 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
+test("the keys remove one photo after the other, also before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectPhotoColors(page, colors.slice(0, 4));
+  await page.locator("#collage").evaluate((canvas) => {
+    for (const key of ["Enter", "Delete", "Enter", "Delete"]) canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expectPhotoColors(page, colors.slice(2, 4));
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
 test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
