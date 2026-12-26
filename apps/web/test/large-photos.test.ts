@@ -6,6 +6,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve));
 /** As in browsers: a request that waits can be withdrawn, and one that is granted can't. Not every Node has them. */
 const held = new Set<string>();
 beforeEach(() => {
+  held.clear();
   const waiting: { name: string; signal: AbortSignal; run: () => unknown; reject: (reason: unknown) => void }[] = [];
   const grant = () => {
     for (const request of [...waiting]) {
@@ -29,9 +30,12 @@ afterEach(() => void vi.unstubAllGlobals());
 
 test("two large photos at most have their turn, and the next one comes when either ends", async () => {
   const turns: (() => void)[] = [];
-  for (let i = 0; i < 5; i++) void waitForTurn().then((endTurn) => turns.push(endTurn));
+  for (let i = 0; i < 5; i++) void waitForTurn("a").then((endTurn) => turns.push(endTurn));
   await settle();
   expect(turns.length).toBe(2);
+  // Another tab doesn't wait for this one, which can be stopped in the background.
+  const [endOther] = await Promise.all([waitForTurn("b"), waitForTurn("b")]);
+  endOther();
   turns[1]!();
   await settle();
   expect(turns.length).toBe(3);
@@ -42,10 +46,10 @@ test("two large photos at most have their turn, and the next one comes when eith
   turns[3]!();
   turns[4]!();
   await settle();
-  expect(held.size).toBe(0);
+  expect(held.size).toBe(1); // Of the other tab.
 });
 
 test("without locks in the browser, nobody waits", async () => {
   vi.stubGlobal("navigator", {});
-  expect(await Promise.all([1, 2, 3].map(waitForTurn))).toHaveLength(3);
+  expect(await Promise.all([1, 2, 3].map(() => waitForTurn("a")))).toHaveLength(3);
 });

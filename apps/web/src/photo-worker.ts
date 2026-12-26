@@ -23,6 +23,8 @@ export interface PhotoRequest {
   readonly kept?: KeptCopy;
   /** Never decodes the photo in full when a smaller one is enough. A few pixels come out a little different. */
   readonly isLean?: boolean;
+  /** The page that asks, for its turns with large photos. */
+  readonly page?: string;
 }
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
@@ -91,14 +93,14 @@ async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Pr
 }
 
 /** Along with a thumbnail comes the larger copy that it was made from. */
-async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
+async function decode({ photoId, file, copy, isLean, page = "" }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
   let decoded: ImageBitmap | undefined;
   let endTurn = () => {};
   try {
     const shape = isLean || (shrinksWhileDecoding && !copy) ? await readPhotoShape(file) : undefined;
     const by = isLean && shape ? smallerBy({ file, ...shape }, copy ? Math.min(copy.width / copy.copyWidth, copy.height / copy.copyHeight) : Math.max(shape.width, shape.height) / FACE_PICTURE_SIZE) : 1;
     const smaller = shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined;
-    if (isLean && !smaller && !(shape && shape.width * shape.height <= MOST_PIXELS_BESIDE_OTHERS)) endTurn = await waitForTurn();
+    if (isLean && !smaller && !(shape && shape.width * shape.height <= MOST_PIXELS_BESIDE_OTHERS)) endTurn = await waitForTurn(page);
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     decoded = smaller ?? await createImageBitmap(file, shrinksWhileDecoding && !copy && shape ? resizedTo(shape, FACE_PICTURE_SIZE) : undefined);
     const { width, height } = shape ?? decoded;
