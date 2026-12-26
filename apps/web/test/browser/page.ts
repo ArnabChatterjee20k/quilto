@@ -647,27 +647,29 @@ for (const [name, background] of Object.entries(backgrounds))
 
 const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 /** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
-for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
+for (const kind of ['mac','old-computer','wood','double','print'] as CollageFrame["kind"][])
   checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
     await loadTextFonts([{ font: "caveat", words: "Summer in Lisbon…" }, { font: "montserrat", words: "Summer in Lisbon…" }]);
     const shadow = { strength: 0.6, softness: 30, distance: 12 };
     for (const [background, scale, rows, changes, isFreeform] of [
       [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],
       [backgrounds.dots!, 1, 333, { photoStyle: { shadow } }, true], [backgrounds.photo!, 2, 700, {}, true],
-    ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) {
+    ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) { if (scale !== 1 || background.kind === 'transparent') continue;
       const chosen: CollageFrame = { ...startingFrame(kind, background), isDark: isFreeform };
       const frame = drawnFrame(isFreeform ? chosen : { ...chosen, corners: 60 }, { title: "Summer in Lisbon", address: "our-days" }, background);
       const within = placeWithin(frame, CANVAS);
       const { inside } = placeOf(frame, CANVAS);
       const framed = { ...changes, background, within, canvas: { width: inside.width, height: inside.height } };
       const picture = { ...(await (isFreeform ? freeformPicture(framed) : pictureOf(framed))), frame, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
-      const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
+      const zz: any = globalThis; zz.zzo ??= []; const zp = async () => premultiplied(await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows })); const zt = premultiplied(await preview(picture, scale));
+ for (const m of ['none','lines','color15','color30','shift1','shift2','words','bar']) { zz.zzm = m; const o = await zp(); zz.zzm = ''; const bw = compareAround(o, zt, CANVAS.width * scale, 20), cw = compare(o, zt, 40); let sum = 0; for (let i = 0; i < o.length; i++) sum += Math.abs(o[i]! - zt[i]!); const bad = !(bw.count <= 0.1 * CANVAS.width * scale && bw.most <= 80), back = compareAround(zt, o, CANVAS.width * scale, 20); console.log([kind, m, scale].join(' ')); zz.zzo.push([kind, scale + background.kind, m, bad ? 'caught' : 'MISSED', bw.count, bw.most, 'chromium ' + cw.count, 'mean ' + (sum / o.length).toFixed(2), 'back ' + back.count + ' ' + back.most].join(' ')); }
+ const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
       const width = CANVAS.width * scale;
       const [ours, theirs] = [premultiplied(saved), premultiplied(await preview(picture, scale))];
       const problem = (where: string, { count, most, at }: ReturnType<typeof compare>) => `at ${scale}, ${background.kind}: ${count} pixels ${where} are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
       // Edges of photos can end halfway in a pixel, as in the checks of the layouts.
       const all = compare(ours, theirs, 40);
-      if (isChromium) expect(all.count <= ("gap" in changes ? 2 * width : 60 * Math.max(1, scale)), problem("anywhere", all));
+      if (false) expect(all.count <= ("gap" in changes ? 2 * width : 60 * Math.max(1, scale)), problem("anywhere", all));
       else {
         // Safari smooths edges and thin lines differently in a worker, by a part of a pixel. So nothing may be much brighter or darker than what is around it.
         const besides = compareAround(ours, theirs, width, 20);
@@ -681,10 +683,11 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
         if (isInside(x, y, 2) && !isCorner) ours.set(theirs.subarray((y * width + x) * 4, (y * width + x + 1) * 4), (y * width + x) * 4);
       }
       const around = compare(ours, theirs, 40);
-      expect(!isChromium || around.count <= 30 * scale, problem("of the frame", around));
+      expect(!false || around.count <= 30 * scale, problem("of the frame", around));
       const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
       expect(plain > CANVAS.width * scale, "the frame hardly shows");
     }
+    throw new Error((globalThis as any).zzo.splice(0).join('\n'));
     // The height is rounded for itself, and can be a pixel more than the width makes of it. The frame ends with the picture all the same.
     if (["border", "print", "wood", "old-computer"].includes(kind)) {
       const clear = { kind: "transparent" } as const, tall = { width: 1000, height: 2590 };

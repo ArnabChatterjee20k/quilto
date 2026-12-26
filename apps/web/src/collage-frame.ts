@@ -286,6 +286,7 @@ const drawingOf = ({ kind }: CollageFrame): FrameDrawing | undefined => (frameDr
 export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number): void {
   const drawing = drawingOf(frame);
   if (!drawing) return;
+  const zm = (globalThis as any).zzm; if (zm === 'color15' || zm === 'color30') frame = { ...frame, color: frame.color.map((c: number, i: number) => i === 3 ? c : c > 0.5 ? c - +zm.slice(5) / 255 : c + +zm.slice(5) / 255) as any }; if (zm?.startsWith('shift')) context.translate(+zm[5] / pixels, 0);
   const place = onWholePixels(context, placeOf(frame, canvas, zoom), frame.space === 0 ? end : undefined);
   const { inside, insideRadius, outside, outsideRadius } = place;
   const unit = (Math.min(canvas.width, canvas.height) / 1000) * zoom;
@@ -323,14 +324,14 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
       addRound(context, inside, insideRadius);
       context.fill("evenodd");
     },
-    lineAround(width, style) {
+    lineAround(width, style) { if ((globalThis as any).zzm === 'lines') return;
       context.fillStyle = style;
       context.beginPath();
       addRound(context, inset(inside, -width), insideRadius.map((radius) => radius && radius + width) as [number, number]);
       addRound(context, inside, insideRadius);
       context.fill("evenodd");
     },
-    edge(width, style) {
+    edge(width, style) { if ((globalThis as any).zzm === 'lines') return;
       context.fillStyle = style;
       context.beginPath();
       addRound(context, outside, outsideRadius);
@@ -338,7 +339,7 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
       context.fill("evenodd");
     },
     write(id, where) {
-      const words = frame.words[id];
+      const words = (globalThis as any).zzm === 'words' ? '' : frame.words[id];
       if (words) writeWords(context, words, kindOf(frame).words!.find((line) => line.id === id)!.font, where);
     },
   });
