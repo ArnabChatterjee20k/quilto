@@ -2,7 +2,8 @@ import {
   gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, surfaceColors, surfaceNames, type Background, type Color as Straight,
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type SurfaceBackground,
 } from "@quilto/engine";
-import { createRenderer } from "../../src/index.ts";
+import { createRenderer, createSheetDrawing, sheetSide } from "../../src/index.ts";
+import type { DrawSheet, SheetRequest } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
   type Color, type Stage,
@@ -25,13 +26,42 @@ const IMAGE: ImageBackground = { kind: "image", imageId: "sky", fit: "cover", bl
 
 const OAK: SurfaceBackground = { kind: "surface", surface: "oak", centimeter: 12, angle: 0, color: surfaceColors.oak, grain: 0 };
 
-/** As on the screen, where a surface gets better after a while. `drawn` counts what is drawn into its own targets. */
-async function openLastingStage() {
+async function improvesOnScreen(drawSheet?: DrawSheet): Promise<void> {
+  const file = openStage(200, 150);
+  await file.renderer.prepareSurface("oak");
+  const good = show(file, OAK, 200, 150).slice();
+  const { stage, improved } = await openLastingStage(drawSheet);
+  // The screen's pixels are read from below.
+  const off = (pixels: Uint8Array) => pixels.reduce((sum, value, i) => sum + Math.abs(value - good[((149 - Math.floor(i / 800)) * 800) + (i % 800)]!), 0) / pixels.length;
+  const asked = improved();
+  expectNear(spread(show(stage, OAK, 200, 150)).deviation, 0, 0.6, "before it is built");
+  await asked;
+  const better = improved();
+  const rough = off(stage.pixels());
+  if (rough > 12) throw new Error(`roughly it is ${rough} off`);
+  await better;
+  const last = off(stage.pixels());
+  if (last > 6) throw new Error(`it stays ${last} off`);
+
+  const calls = countCalls(stage.gl, ["texStorage2D"]);
+  const blue = show(stage, { ...OAK, color: [0.2, 0.35, 0.6, 1], grain: 0.1 }, 200, 150, 0.9, 3, 4);
+  if (spread(blue, 2).mean < spread(blue, 0).mean) throw new Error("the other color doesn't show");
+  expectEqual(calls.texStorage2D, 0, "drawings for another color and view");
+  // A preview of the same surface in another collage leaves it as it is.
+  await stage.renderer.drawApart(60, 40, collageOf(300, 200, { background: { ...OAK, surface: "linen" } }), [], new Float32Array());
+  const before = calls.texStorage2D;
+  show(stage, OAK, 200, 150);
+  expectEqual(calls.texStorage2D, before, "drawings after a preview");
+  stage.renderer.dispose();
+}
+
+/** As on the screen, where a surface gets better after a while. */
+async function openLastingStage(drawSheet?: DrawSheet) {
   const stage = openStage(4, 4);
   stage.renderer.dispose();
   const element = document.createElement("canvas");
   let improvedCount = 0;
-  const renderer = createRenderer(element, { onRestored() {}, onImproved: () => void improvedCount++ });
+  const renderer = createRenderer(element, { onRestored() {}, onImproved: () => void improvedCount++, ...(drawSheet && { drawSheet }) });
   renderer.resize(200, 150, 1);
   const gl = element.getContext("webgl2")!;
   const lasting: Stage = { ...stage, element, renderer, gl, pixels() {
@@ -771,32 +801,40 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "a surface on screen is its color, then roughly there, then as good as in a file, and another color draws nothing of it again"() {
-    const file = openStage(200, 150);
-    await file.renderer.prepareSurface("oak");
-    const good = show(file, OAK, 200, 150).slice();
-    const { stage, improved } = await openLastingStage();
-    // The screen's pixels are read from below.
-    const off = (pixels: Uint8Array) => pixels.reduce((sum, value, i) => sum + Math.abs(value - good[((149 - Math.floor(i / 800)) * 800) + (i % 800)]!), 0) / pixels.length;
-    const asked = improved();
-    expectNear(spread(show(stage, OAK, 200, 150)).deviation, 0, 0.6, "before it is built");
-    await asked;
-    const better = improved();
-    const rough = off(stage.pixels());
-    if (rough > 12) throw new Error(`roughly it is ${rough} off`);
-    await better;
-    const last = off(stage.pixels());
-    if (last > 6) throw new Error(`it stays ${last} off`);
+    await improvesOnScreen();
+  },
 
-    const calls = countCalls(stage.gl, ["texStorage2D"]);
-    const blue = show(stage, { ...OAK, color: [0.2, 0.35, 0.6, 1], grain: 0.1 }, 200, 150, 0.9, 3, 4);
-    if (spread(blue, 2).mean < spread(blue, 0).mean) throw new Error("the other color doesn't show");
-    expectEqual(calls.texStorage2D, 0, "drawings for another color and view");
-    // A preview of the same surface in another collage leaves it as it is.
-    await stage.renderer.drawApart(60, 40, collageOf(300, 200, { background: { ...OAK, surface: "linen" } }), [], new Float32Array());
-    const before = calls.texStorage2D;
-    show(stage, OAK, 200, 150);
-    expectEqual(calls.texStorage2D, before, "drawings after a preview");
-    stage.renderer.dispose();
+  async "the same for a surface that is drawn elsewhere, where these graphics build nothing for it"() {
+    const drawElsewhere = createSheetDrawing(), asked: SheetRequest[] = [];
+    await improvesOnScreen((request) => {
+      asked.push(request);
+      return drawElsewhere(request, () => false);
+    });
+    expectEqual(asked.map(({ isQuick, isForScreen }) => `${isQuick} ${isForScreen}`).join(), "true true,false true,false false", "drawings: a quick one, a good one, and one for a preview");
+  },
+
+  async "where a surface can't be drawn elsewhere, these graphics do it"() {
+    await improvesOnScreen(async () => "impossible");
+  },
+
+  async "a surface from the screen is the same in a file of its size, and nobody waits for one that is over"() {
+    const canvas = { width: 1200, height: 800 }, background = { ...OAK, centimeter: 60, angle: 25 };
+    const stage = openStage(canvas.width, canvas.height);
+    await stage.renderer.prepareSurface("oak");
+    const own = show(stage, background, canvas.width, canvas.height).slice();
+    const drawElsewhere = createSheetDrawing(), request = { background, canvas, side: sheetSide(canvas), isQuick: false, isForScreen: true };
+    expectEqual(await drawElsewhere(request, () => true), undefined, "one that is over");
+    const sheet = (await drawElsewhere(request, () => false))!;
+    const file = openStage(canvas.width, canvas.height);
+    file.renderer.giveSurface(sheet, background, canvas);
+    const calls = countCalls(file.gl, ["linkProgram", "texStorage2D"]);
+    const most = show(file, background, canvas.width, canvas.height).reduce((most, value, i) => Math.max(most, Math.abs(value - own[i]!)), 0);
+    if (most > 2) throw new Error(`it is up to ${most} off`);
+    expectEqual(calls.texStorage2D, 0, "more drawings of it");
+    // A larger file needs more pixels than it has.
+    await file.renderer.prepareSurface("oak");
+    show(file, background, canvas.width, canvas.height, 1.5);
+    expectEqual(calls.texStorage2D, 2, "its own drawing, after one that builds it");
   },
 
   async "no background shows beside a photo at the canvas edge"() {

@@ -17,6 +17,7 @@ import type { savingMemory } from "./saving-memory.ts";
 import { captionsAsText } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
+import { sheetForPicture } from "./surface-sheets.ts";
 import { loadedFontFiles } from "./text-fonts.ts";
 
 export interface PictureSaving {
@@ -92,7 +93,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       }) : undefined;
       const { light } = picture;
       const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, shade, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, drawingShade, withReadableFiles(picture), areFilesHeld]);
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, shade, surfaceSheet, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, drawingShade, memory === "usual" ? sheetForPicture(picture.collage, { width, height }) : undefined, withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -111,7 +112,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl, shade } satisfies PictureRequest);
+      worker.postMessage({ picture: { ...readable, surfaceSheet }, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl, shade } satisfies PictureRequest, surfaceSheet ? [surfaceSheet.pixels.buffer] : []);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

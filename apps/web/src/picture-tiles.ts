@@ -1,5 +1,7 @@
+import { wholeCanvas } from "@quilto/engine";
 import type { Collage, Placements } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
+import type { SurfaceSheet } from "@quilto/renderer";
 import { GraphicsStopped } from "./picture-problem.ts";
 
 /** What the graphics card draws of a saved picture: everything but the photos. */
@@ -12,6 +14,8 @@ export interface TilesRequest {
   readonly height: number;
   /** Pixels per canvas pixel. */
   readonly scale: number;
+  /** All of the background's surface, when there is a drawing with enough pixels. */
+  readonly surfaceSheet?: SurfaceSheet | undefined;
 }
 
 /** Of the background's photo or image. `width` and `height` are the original's. */
@@ -39,7 +43,7 @@ export interface PictureTiles {
 }
 
 /** Draws with the screen's renderer, so everything is the same in a saved picture. */
-export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, placements, angles, width, height, scale }: TilesRequest): PictureTiles {
+export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, placements, angles, width, height, scale, surfaceSheet }: TilesRequest): PictureTiles {
   const renderer = createRenderer(canvas, { onRestored() {} });
   const gl = (canvas as OffscreenCanvas).getContext("webgl2")!; // The renderer's own.
   // Kept, because the renderer gets a new context afterwards.
@@ -49,8 +53,9 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
   });
   const { background } = collage;
   /** Without it a surface would be only its color, so then nothing is saved. */
-  const surface = "kind" in background && background.kind === "surface" ? renderer.prepareSurface(background.surface) : undefined;
+  const surface = "kind" in background && background.kind === "surface" && !surfaceSheet ? renderer.prepareSurface(background.surface) : undefined;
   surface?.catch(() => {}); // The first tile says so.
+  if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, wholeCanvas(collage));
   renderer.resize(width, height, 1);
   renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
   return {
