@@ -2936,7 +2936,8 @@ test("previews in sight are drawn first, others once they come near or nobody do
   const areNew = (ratio: number) => strip.evaluate((strip, ratio) => {
     const { left, right } = strip.getBoundingClientRect();
     const inSight: boolean[] = [], others: boolean[] = [];
-    for (const item of strip.children) {
+    for (const item of strip.querySelectorAll<HTMLElement>("ui-segmented-control-item")) {
+      if (item.hidden) continue;
       const box = item.getBoundingClientRect(), { width, height } = item.querySelector("canvas")!;
       (box.right > left && box.left < right ? inSight : others).push(Math.abs(width / height - ratio) < 0.02);
     }
