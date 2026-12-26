@@ -768,6 +768,84 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectNear(draw(1), 255, 1, "the red after a lost context");
   },
 
+  async "a finished background is drawn twice, then copied exactly while photos change"() {
+    givePatternDrawings(patternDrawings);
+    const stage = openStage(120, 90);
+    await stage.set("a", photo(16, 16, () => GREEN));
+    await stage.set("b", photo(16, 16, () => RED));
+    const hearts: PatternOnTop = { pattern: "hearts", strength: 0.7, spacing: 40, angle: 10, colors: [[1, 1, 1, 1]] };
+    await stage.renderer.preparePattern(hearts);
+    const clear = { kind: "transparent" } as const;
+    const sky = { ...IMAGE, imageId: "sky" };
+    /** `width` is the photo's. */
+    const draw = ([background, patternOnTop, scale = 1, offset = 0]: readonly [Background, PatternOnTop?, number?, number?], width: number) => {
+      stage.renderer.setCollage(collageOf(100, 80, { background, ...(patternOnTop && { patternOnTop }) }), ["a"], Float32Array.of(20, 20, width, 30));
+      stage.renderer.setView({ scale, offsetX: offset, offsetY: offset });
+      return stage.pixels();
+    };
+    const looks: Record<string, Parameters<typeof draw>[0]> = {
+      "a pattern on a color": [{ kind: "solid", color: [0, 0, 0.4, 1], grain: 0 }, hearts],
+      "a mesh with a pattern": [presetNamed(meshPresets[0]!.id), hearts],
+      "a pattern as the background": [{ ...DOTS, grain: 1 }],
+      "a pattern on nothing": [clear, hearts],
+      "a view that is moved by part of a pixel": [DOTS, hearts, 1, 7.4],
+      "a canvas larger than the element": [DOTS, hearts, 3, -31.3],
+    };
+    for (const [name, look] of Object.entries(looks)) {
+      const before = [draw(look, 30), draw(look, 60)];
+      const calls = countCalls(stage.gl, ["drawArrays", "blitFramebuffer"]);
+      const after = [draw(look, 30), draw(look, 60)];
+      if (calls.blitFramebuffer !== 2) throw new Error(`${name}: ${calls.blitFramebuffer} copies`);
+      try {
+        for (const i of [0, 1]) expectSame(after[i]!, before[i]!);
+      } catch (error) {
+        throw new Error(`${name}: ${error}`);
+      }
+      delete (stage.gl as { drawArrays?: unknown }).drawArrays;
+      delete (stage.gl as { blitFramebuffer?: unknown }).blitFramebuffer;
+    }
+
+    // Whatever changes the background is seen at once, also right after a copy.
+    const usual = looks["a pattern on a color"]!;
+    const differs = (what: string, change: () => Uint8Array) => {
+      let copied = draw(usual, 30);
+      for (let i = 0; i < 2; i++) copied = draw(usual, 30);
+      const changed = change();
+      if (!changed.some((value, i) => value !== copied[i])) throw new Error(`${what} isn't seen`);
+      draw(usual, 30);
+      expectSame(draw(usual, 30), copied);
+    };
+    differs("another color", () => draw([{ kind: "solid", color: [0.4, 0, 0, 1], grain: 0 }, hearts], 30));
+    for (const [what, change] of Object.entries({ strength: 0.2, angle: 50, spacing: 60, pattern: "dots", colors: [[1, 0, 0, 1]] })) {
+      const other = { ...hearts, [what]: change } as PatternOnTop;
+      await stage.renderer.preparePattern(other);
+      differs(`another ${what}`, () => draw([usual[0], other], 30));
+    }
+    differs("no pattern", () => draw([usual[0]], 30));
+    differs("another place", () => draw([usual[0], hearts, 1, 3], 30));
+    differs("another scale", () => draw([usual[0], hearts, 0.8], 30));
+
+    // The picture of the background comes, is replaced and goes.
+    const look = [sky, undefined] as const;
+    const seen = (what: string, color: Color) => { for (let i = 0; i < 4; i++) { draw(look, 30); expectPixel(stage, 5, 5, color, what); } };
+    seen("before the picture", BLUE);
+    await givePicture(stage, photo(16, 16, () => RED));
+    seen("the picture", RED);
+    await givePicture(stage, photo(16, 16, () => GREEN));
+    seen("another picture", GREEN);
+    stage.renderer.setBackgroundPicture(undefined);
+    seen("no picture", BLUE);
+
+    // It neither goes into a picture drawn apart nor is changed by one.
+    const onScreen = [draw(usual, 30), draw(usual, 30), draw(usual, 30)][2]!;
+    await stage.renderer.drawApart(120, 90, collageOf(100, 80, { background: RED.map((value) => value / 255) as never }), [], new Float32Array());
+    expectSame(draw(usual, 30), onScreen);
+    await loseAndRestore(stage);
+    await stage.set("a", photo(16, 16, () => GREEN));
+    await stage.renderer.preparePattern(hearts);
+    for (let i = 0; i < 4; i++) expectSame(draw(usual, 30), onScreen);
+  },
+
   async "no background shows beside a photo at the canvas edge"() {
     const stage = openStage(60, 60);
     await stage.set("a", photo(16, 16, () => RED));

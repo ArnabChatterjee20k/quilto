@@ -2,6 +2,7 @@ import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
   type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
+import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
@@ -297,6 +298,9 @@ export function createRenderer(
   let blurPreparation: Promise<void> | undefined;
   let backgroundPreparation: Promise<void> | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
+  let finishedBackground = createFinishedBackground(gl);
+  /** Goes up whenever the background's picture is another one, or gone. */
+  let backgroundPictureCount = 0;
   const uploadBitmap = createBitmapUpload(gl);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -318,6 +322,7 @@ export function createRenderer(
   function dropBackgroundPhoto(photoId: string): void {
     requestedPicture?.gonePhotoIds.add(photoId);
     backgroundDrawing.releasePictureOf("photo", photoId);
+    backgroundPictureCount++;
     isUpToDate = false;
   }
 
@@ -705,21 +710,32 @@ export function createRenderer(
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
-      } else if (background.kind === "solid" && background.grain <= 0 && checkerPx === 0) {
-        const [red, green, blue, opacity] = background.color;
-        gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
-        gl!.clear(gl!.COLOR_BUFFER_BIT);
       } else {
-        backgroundDrawing.draw(background, outer, { scale, offsetX, offsetY }, heightPx, checkerPx);
-        drawCalls++;
-      }
-
-      // It goes with the background, so it is also around a frame.
-      if (patternOnTop && !levelToDraw) {
-        if (patternDrawing.isReady(patternOnTop)) {
-          patternDrawing.draw(patternOnTop, outer, { scale, offsetX, offsetY }, heightPx);
-          drawCalls++;
-        } else if (!apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
+        // One color is filled faster than it is copied.
+        const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
+        // Everything it depends on.
+        const key = apart || (plain && !patternOnTop) ? undefined
+          : JSON.stringify([background, backgroundPictureCount, patternOnTop, outer, scale, offsetX, offsetY, widthPx, heightPx, checkerPx]);
+        if (key === undefined || !finishedBackground.show(key)) {
+          if (plain) {
+            const [red, green, blue, opacity] = plain;
+            gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
+            gl!.clear(gl!.COLOR_BUFFER_BIT);
+          } else {
+            backgroundDrawing.draw(background, outer, { scale, offsetX, offsetY }, heightPx, checkerPx);
+            drawCalls++;
+          }
+          // It goes with the background, so it is also around a frame.
+          const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
+          if (patternOnTop && !isMissing) {
+            patternDrawing.draw(patternOnTop, outer, { scale, offsetX, offsetY }, heightPx);
+            drawCalls++;
+          } else if (patternOnTop && !apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
+          if (key !== undefined && !isMissing) {
+            const [x, y] = [Math.max(0, left), Math.max(0, heightPx - lowest)];
+            finishedBackground.drawn(key, { x, y, width: Math.min(widthPx, Math.ceil(right)) - x, height: Math.min(heightPx, heightPx - Math.floor(offsetY)) - y });
+          }
+        }
       }
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
@@ -1053,6 +1069,7 @@ export function createRenderer(
     blurPreparation = backgroundPreparation = patternPreparation = undefined;
     patternDrawing = createPatternDrawing(gl!, PATTERN_UNIT);
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
+    finishedBackground = createFinishedBackground(gl!);
     chunks = [];
     isFull = false;
     thumbnails.clear();
@@ -1124,6 +1141,7 @@ export function createRenderer(
       if (disposed || gl.isContextLost()) return false;
       if (picture && (picture.request !== requestedPicture?.request || picture.kind !== background.kind
         || picture.id !== pictureIdOf(background) || (picture.kind === "photo" && requestedPicture.gonePhotoIds.has(picture.id)))) return false;
+      backgroundPictureCount++;
       backgroundDrawing.setPicture(picture);
       isUpToDate = false;
       return true;
@@ -1256,7 +1274,7 @@ export function createRenderer(
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
+        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + finishedBackground.bytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
           + (incoming ? incoming.width * incoming.height * 4 : 0),
         drawMs,
         gpuName,
@@ -1272,6 +1290,7 @@ export function createRenderer(
       releaseSharperTexture();
       backgroundDrawing.dispose();
       patternDrawing.dispose();
+      finishedBackground.release();
       for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer, vertexArray, program } of resources.values()) {
         for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer]) if (buffer) gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vertexArray);
