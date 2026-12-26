@@ -863,6 +863,31 @@ test("two people low in an upright photo get room below their faces in a wide pl
   };
   await expect.poll(lowestSkin, FACE_WAIT).toBeGreaterThan(0.5);
   await expect.poll(lowestSkin, FACE_WAIT).toBeLessThan(0.8);
+
+  // One that was kept before there was this room looks as it did, with the faces lower.
+  const older = (await lowestSkin()) + 0.03;
+  const makeOlder = () => page.evaluate(async () => {
+    const ask = <Answer>(request: IDBRequest<Answer>) => new Promise<Answer>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const database = await ask(indexedDB.open("quilto"));
+    const store = () => database.transaction("collages", "readwrite").objectStore("collages");
+    const [id] = await ask(store().getAllKeys());
+    const kept = id === undefined ? undefined : await ask(store().get(id)) as { data: Blob };
+    const { choices, ...rest } = kept ? JSON.parse(await kept.data.text()) as { choices: Record<string, unknown> } : { choices: {} };
+    const isNew = choices.hasRoomBelowFaces === true && choices.presetId === "classic";
+    delete choices.hasRoomBelowFaces;
+    if (isNew) await ask(store().put({ ...kept, data: new Blob([JSON.stringify({ ...rest, choices })]) }, id));
+    database.close();
+    return isNew;
+  });
+  await expect.poll(makeOlder, FACE_WAIT).toBe(true);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+  await expect.poll(lowestSkin, FACE_WAIT).toBeGreaterThan(older);
+  await page.waitForTimeout(1500); // The faces may still be looked for.
+  expect(await lowestSkin()).toBeGreaterThan(older);
 });
 
 test("on a low window, the note leaves the presets to the keyboard, and the focus is never lost", async ({ page }) => {
