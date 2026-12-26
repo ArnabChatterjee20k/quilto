@@ -4242,7 +4242,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
     test("a preset only says that it changes nothing when that is so, and once", async ({ page }) => {
       await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
       await importFinished(page, "3 photos");
-      await preset(page, "Backdrop").click();
+      await preset(page, "Seaside").click();
       for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
       const said = await page.evaluateHandle(() => {
         const texts: string[] = [];
@@ -4264,31 +4264,31 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
         await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(1);
         await expect(page.locator("#preset-name")).toHaveText(name);
       };
-      await preset(page, "Backdrop").focus();
+      await preset(page, "Seaside").focus(); // These are neighbours, so one arrow key goes from each to the next.
 
-      expect(await go("Exhibition", "ArrowLeft")).toBe(0);
+      expect(await go("Photo pile", "ArrowLeft")).toBe(0);
       await expect(note).toBeHidden();
-      await expectMarked("Exhibition");
-      expect(await go("Backdrop", "ArrowRight")).toBe(0);
+      await expectMarked("Photo pile");
+      expect(await go("Seaside", "ArrowRight")).toBe(0);
       await expect(note).toBeHidden();
-      await expectMarked("Backdrop");
-      expect(await go("Darkroom", "ArrowRight")).toBe(0);
+      await expectMarked("Seaside");
+      expect(await go("Edge to edge", "ArrowRight")).toBe(0);
       await expect(note).toBeHidden();
-      await expectMarked("Darkroom");
+      await expectMarked("Edge to edge");
 
       // It only differs in what stays as it is.
-      expect(await go("Picnic", "ArrowRight")).toBe(1);
+      expect(await go("Quiet", "ArrowRight")).toBe(1);
       await expect(note).toBeVisible();
-      await expectMarked("Darkroom");
+      await expectMarked("Edge to edge");
 
       // The marked one again. Enter does the same as a click there.
-      if (by === "arrow keys") await preset(page, "Darkroom").focus();
+      if (by === "arrow keys") await preset(page, "Edge to edge").focus();
       await page.waitForTimeout(1000); // Sooner, it would count as part of the choice before.
-      expect(await go("Darkroom", "Enter")).toBe(1);
-      await expectMarked("Darkroom");
+      expect(await go("Edge to edge", "Enter")).toBe(1);
+      await expectMarked("Edge to edge");
 
       await page.keyboard.press("Control+z");
-      await expectMarked("Backdrop");
+      await expectMarked("Seaside");
     });
   });
 
