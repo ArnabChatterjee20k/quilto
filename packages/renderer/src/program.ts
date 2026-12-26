@@ -36,6 +36,21 @@ export interface WarmUp {
   draw(): void;
 }
 
+/** Into a pixel of its own. On the element, even behind a scissor, the browser would show an empty canvas until the next frame. */
+export const outside = (gl: WebGL2RenderingContext, draw: () => void) => (): void => {
+  const [framebuffer, pixel] = [gl.createFramebuffer(), gl.createRenderbuffer()];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, pixel);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixel);
+  gl.viewport(0, 0, 1, 1);
+  gl.disable(gl.SCISSOR_TEST);
+  draw();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(framebuffer);
+  gl.deleteRenderbuffer(pixel);
+};
+
 /** A program that draws one triangle over the whole target. */
 export function startBackgroundProgram(gl: WebGL2RenderingContext, fragmentShader: string): ProgramWithUniforms {
   const { program, check } = startProgram(gl, BACKGROUND_VERTEX_SHADER, fragmentShader);

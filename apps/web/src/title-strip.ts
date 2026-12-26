@@ -11,7 +11,6 @@ import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 const MOST_FOR_TITLE = 0.4;
 /** What both can. */
 const MOST_FOR_BOTH = 0.6;
-const ABOUT_HALF = 0.48;
 /** On a wide canvas, several texts fit only with letters smaller than a person can choose, because sizes are parts of the width. */
 const LEAST_SIZE = textLimits.minSize / 4;
 /** Free between two texts, as a part of what is free above and below them. */
@@ -206,10 +205,9 @@ export function isTooSmallToRead(size: number, chosen: number, { width, height }
   return size < chosen * 0.99 && size * width < HARD_TO_READ * Math.min(width, height);
 }
 
-/** Whether the photos keep about half of the canvas with these texts beside them. */
-export function leaveHalfForPhotos(titles: readonly CollageText[], canvas: CanvasSize, margin: number): boolean {
-  const { room } = placeTitles(titles, canvas, margin);
-  return canvas.height - margin * 2 - heightOf(room) >= canvas.height * ABOUT_HALF;
+/** The part of the canvas's height that photos keep with these texts beside them. */
+export function leftForPhotos(titles: readonly CollageText[], canvas: CanvasSize, margin: number): number {
+  return (canvas.height - margin * 2 - heightOf(placeTitles(titles, canvas, margin).room)) / canvas.height;
 }
 
 export const heightOfStrip = (room: TitleRoom, side: TitleRoom["side"]): number => stripIn(room, side)?.height ?? 0;

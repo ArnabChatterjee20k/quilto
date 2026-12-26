@@ -332,6 +332,33 @@ for (const words of ["MIA", "মা", "प्रे"])
     await other.close();
   });
 
+test("in Mine too, the chosen look stays in sight in another size, and looks far from it are drawn later", async ({ page }) => {
+  test.slow();
+  const strip = page.locator("#preset-strip");
+  await page.setViewportSize({ width: 900, height: 700 });
+  await look(page, "Blush").click();
+  await group(page, "Mine").click();
+  for (let i = 0; i < 12; i++) {
+    await page.locator("#save-look").click();
+    await page.keyboard.press("Enter");
+    await expect(looks(page)).toHaveCount(i + 1);
+  }
+  await expect(strip).not.toHaveAttribute("data-drawing", { timeout: 30_000 });
+  const chosen = looks(page).nth(5);
+  await chosen.click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+  await page.evaluate(() => void setInterval(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true })), 50)); // Somebody goes on doing something.
+  for (const [size, ratio] of [["Story", 9 / 16], ["Square", 1]] as const) {
+    await page.getByRole("radio", { name: size }).click();
+    // The row gets busy only in the next frame, so this waits for the picture of the chosen one.
+    await expect.poll(() => looks(page).locator("canvas").evaluateAll((canvases, ratio) => {
+      const areNew = canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02);
+      return { chosen: areNew[5], all: !areNew.includes(false) };
+    }, ratio), { message: size, timeout: 20_000 }).toEqual({ chosen: true, all: false });
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+  }
+});
+
 /** A palm leaf, blue light and Match photos. */
 async function nightFile(): Promise<{ readonly name: string; readonly mimeType: string; readonly buffer: Buffer }> {
   const file = lookFile(lookToSave({
