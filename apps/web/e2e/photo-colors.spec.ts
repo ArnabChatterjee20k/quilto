@@ -412,6 +412,38 @@ test("a section is in its place as soon as it is open, so a quick press on a fil
   await expect(page.locator("#filter-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
 });
 
+test("each section is full and in its place in the turn in which it opens, and stays there", async ({ page }) => {
+  for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
+    await resizeWindow(page, size);
+    const moved = await page.evaluate(async () => {
+      const panel = document.querySelector("aside")!;
+      const later: string[] = [];
+      const opened = new Map<string, number>();
+      for (const section of panel.querySelectorAll<HTMLDetailsElement>(":scope > details")) {
+        const title = section.querySelector("summary > :first-child, summary")!.textContent.trim();
+        const place = () => `${title}: ${Math.round(section.getBoundingClientRect().top)}, ${Math.round(section.getBoundingClientRect().height)} high`;
+        section.open = false;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        section.open = true;
+        for (let i = 0; i < 3; i++) await Promise.resolve();
+        const now = place();
+        opened.set(title, section.offsetHeight);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (place() !== now) later.push(`${now} -> ${place()}`);
+        // Opening what is open already moves nothing.
+        panel.scrollTop += 40;
+        const scrolled = panel.scrollTop;
+        section.open = true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (panel.scrollTop !== scrolled) later.push(`${title} was opened again`);
+      }
+      return { later, count: opened.size };
+    });
+    expect(moved.later).toEqual([]);
+    expect(moved.count).toBeGreaterThan(7);
+  }
+});
+
 test("the tiles are as sharp as the screen", async ({ page }) => {
   await expect.poll(() => look(page, "Bright").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThanOrEqual(200);
 });

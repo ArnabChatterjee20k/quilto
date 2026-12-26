@@ -8,6 +8,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
@@ -89,7 +90,7 @@ export function createTextPanel(
     if (section.open) loadShownFonts(retries);
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     if (section.open) texts.loadFonts();
     loadForButtons(true); // Last, or its files would be asked for twice.
     if (!section.open) return;

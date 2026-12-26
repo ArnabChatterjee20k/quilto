@@ -15,6 +15,7 @@ import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
 import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
@@ -131,14 +132,8 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
-  // At once: `toggle` can come after the next press has begun, and what moves away under that press isn't chosen.
-  const opening = new MutationObserver((changes) => {
-    for (const { target } of changes) if ((target as HTMLDetailsElement).open) showFromTop(target as HTMLDetailsElement);
-  });
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) {
-    opening.observe(section, { attributeFilter: ["open"] });
-    section.addEventListener("toggle", () => section.open && showFromTop(section)); // Once more, after the background panel has filled its section.
-  }
+  // Last, when the panels have filled their sections, so it moves only once.
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
