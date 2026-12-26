@@ -117,7 +117,6 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
 });
 
 test("while the end of the page is still on its way, the start page is there, and what is chosen or dropped counts", async ({ page, baseURL }) => {
-  catchChoosers(page);
   const files = await photos(page);
   let sendRest = () => {};
   const isAsked = new Promise<void>((resolve) => (sendRest = resolve));
@@ -137,11 +136,13 @@ test("while the end of the page is still on its way, the start page is there, an
   await new Promise<void>((resolve) => server.listen(0, resolve));
   try {
     await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.earlyFiles);
-    // In Firefox, Playwright doesn't notice a chooser that opens while a page is loading, so this looks at the click that opens it.
+    // WebKit draws nothing before the whole page is there, and Playwright would wait for that here and with a click.
+    await page.waitForFunction(() => window.earlyFiles, null, { polling: 50 });
     const input = page.locator("#choose-photos");
     await input.evaluate((element) => element.addEventListener("click", () => element.setAttribute("data-clicked", "")));
-    await page.getByRole("button", { name: "Choose photos" }).click();
+    const button = page.getByRole("button", { name: "Choose photos" });
+    await expect(button).toBeVisible();
+    await button.dispatchEvent("click");
     await expect(input).toHaveAttribute("data-clicked");
     await input.setInputFiles(files.slice(0, 2));
     await expect(page.locator("#before-start")).toBeVisible();
