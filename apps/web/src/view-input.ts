@@ -19,7 +19,7 @@ export interface PhotoCommands {
   drop(): void;
   /** The drag was interrupted: everything is as it was before. */
   putBack(): void;
-  /** The finger didn't rest after all: as if the last `pickUp` never was, also for what was picked before. */
+  /** The finger didn't rest after all, or a second one came: as if the last `pickUp` never was, also for what was picked before. */
   takeBackPickUp(): void;
   /** One photo is being cropped, so the wheel and two fingers are for it instead of the view. */
   readonly isCropping: boolean;
@@ -34,7 +34,7 @@ const KEY_ZOOM = 1.25;
 const KEY_PAN = 80;
 /** Movement, in CSS pixels, that turns a press into a drag. */
 const DRAG_DISTANCE = 5;
-/** A finger that rests this long on a photo picks it up. One that moves first moves the view. */
+/** A finger that rests this long on a photo picks it up. One that moves first moves the view, but a sticker or a text comes along at once. */
 const HOLD_MS = 350;
 /** CSS pixels per wheel step, for mice that report lines or pages instead of pixels. */
 const WHEEL_UNIT = [1, 16, 400];
@@ -135,7 +135,8 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
         isCarrying = isPanning = false;
         photos.startPinch(middleAndSpread([...pointers.values()]));
       } else {
-        putBack();
+        if (isCarrying) photos.takeBackPickUp(); // Two fingers are for the view, wherever the first one landed.
+        isCarrying = false;
         isPanning = true;
       }
     } else if (event.button === 1) isPanning = true;
