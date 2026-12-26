@@ -279,6 +279,15 @@ try {
       return answer;
     };
   }, to);
+  const agreeTo = async (title: string, what: string) => {
+    await until(async () => titles().includes(title), `${what} doesn't ask where it should go`);
+    await until(async () => {
+      if (!titles().includes(title)) return true;
+      execFileSync("python3", [join(import.meta.dirname, "press-enter.py"), title]); // Too early, it does nothing.
+      await new Promise((done) => setTimeout(done, 1000));
+      return false;
+    }, `Enter doesn't save ${what}`);
+  };
   const size = 10_000_000; // Three parts.
   const right = Buffer.from(Uint8Array.from({ length: size }, (_, i) => Math.imul(i, 2_654_435_761) >>> 24));
   for (const [name, command, time] of [
@@ -290,17 +299,26 @@ try {
       const file = new Blob([Uint8Array.from({ length: size }, (_, i) => Math.imul(i, 2_654_435_761) >>> 24)]);
       window.saving = window.saveFile!(file, name, new AbortController().signal).then((folder) => `saved in ${folder}`, String);
     }, { name, size });
-    await until(async () => titles().includes("Save File"), `${name} doesn't ask for its file`);
-    await until(async () => {
-      if (!titles().includes("Save File")) return true;
-      execFileSync("python3", [join(import.meta.dirname, "press-enter.py"), "Save File"]); // Too early, it does nothing.
-      await new Promise((done) => setTimeout(done, 1000));
-      return false;
-    }, `Enter doesn't save ${name}`);
+    await agreeTo("Save File", name);
     const answer = await inPage(() => window.saving!);
     const saved = await readFile(join(outside, name)).catch(() => Buffer.alloc(0));
     expect(answer === `saved in ${basename(outside)}` && saved.equals(right), `with a lost answer, ${name} has ${saved.length} bytes and the page says: ${answer}`);
   }
+  // Several pages go into one folder and replace nothing there.
+  await loadAgain();
+  await loseAnswer({ command: "open_in_folder", time: 1 });
+  await writeFile(join(outside, "Trip 1.png"), "earlier");
+  await inPage(() => {
+    window.saving = window.chooseFolder!().then(async (folder) => {
+      for (const name of ["Trip 1.png", "Trip 2.png", "../Trip 3.png"]) await folder!.write(new File([name], name), new AbortController().signal, () => {}).catch(() => (document.title = `not ${name}`));
+      return `${folder!.name}, ${document.title}`;
+    }, String);
+  });
+  await agreeTo("Choose a folder", "the pages");
+  const pages = await inPage(() => window.saving!);
+  const written = await Promise.all(["Trip 1.png", "Trip 1 (2).png", "Trip 2.png", "../Trip 3.png"].map((name) => readFile(join(outside, name), "utf8").catch(() => "none")));
+  expect(`${pages}: ${written.join()}` === `${basename(outside)}, not ../Trip 3.png: earlier,Trip 1.png,Trip 2.png,none`, `after saving pages the page says ${pages}, and the files have: ${written.join()}`);
+
   await loadAgain();
   await loseAnswer({ command: "keep_small_copy", time: 1 });
   const twice = await inPage(async () => {

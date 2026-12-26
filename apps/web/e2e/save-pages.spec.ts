@@ -92,6 +92,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
   await exportButton(page).click();
   await expect(page.getByRole("radio", { name: "All 3 pages" })).toBeChecked();
   await expect(page.locator("#export-pages-note")).toHaveText("Save puts the pictures in one ZIP file.");
+  for (const name of ["JPEG", "PNG"]) await page.locator("#export-format").getByRole("radio", { name }).click(); // The photomosaic would be a JPEG by itself, because it has so many pixels.
   const zip = await saved(page);
   await expect(result(page)).toHaveText("Your 3 pictures are now in Downloads, in one ZIP file");
   expect(zip.name).toBe("SUMMER, 600 x 750 px.zip");
