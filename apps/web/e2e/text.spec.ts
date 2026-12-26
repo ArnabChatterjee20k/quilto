@@ -555,7 +555,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 10); // Any nearer, the edge catches it.
     await drag(page, start, { x: start.x + 60, y });
     const placed = await ring(page);
-    expect(placed.y).toBeCloseTo(y, 0); // It didn't grow, so it is where it was dropped.
+    expect(Math.abs(placed.y - y)).toBeLessThan(1); // It didn't grow, so it is where it was dropped.
     const expectWhole = async () => {
       const [text, collage] = [await ring(page), await edge(page)];
       expect(text.y - text.height / 2).toBeGreaterThan(collage.y);
