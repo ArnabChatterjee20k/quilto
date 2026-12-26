@@ -168,7 +168,8 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
   for (const letters of lettersFor(photos, index, words, wanted, false)) {
     if (!first) {
       first = letters;
-      const same = before && lettersAsBefore(photos, index, words, wanted, first.size * (before.part ?? 1) * (1 + 1e-6), before.lines.length);
+      const isAsFirst = before?.part === undefined && before?.lines.length === first.lines.length;
+      const same = isAsFirst ? first : before && lettersAsBefore(photos, index, words, wanted, first.size * (before.part ?? 1) * (1 + 1e-6), before.lines.length);
       const found = same && placeLetters(photos, index, words, same, photosAt, before);
       if (found && found.hidden < 1) return { ...found.caption, part: before.part, hidesFace: before.hidesFace };
     }

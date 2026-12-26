@@ -72,7 +72,7 @@ export function captionPlaceOnPhoto(
 type CaptionedPhoto = NonNullable<ReturnType<typeof captionedPhoto>>;
 
 function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number, boxHeight = BOX_HEIGHT) {
-  const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
+  const [tileX, tileY, tileWidth, tileHeight] = [tile[0]!, tile[1]!, tile[2]!, tile[3]!];
   if (!(tileWidth > 0 && tileHeight > 0 && Number.isFinite(tileX + tileY + tileWidth + tileHeight))) return undefined;
   const area = photoArea(tileWidth, tileHeight, tileCornerRadius || 0, frame, outline);
   // The later frames take more of a photo, but don't make its caption smaller. With the first ones that stays as people know it from their collages.
