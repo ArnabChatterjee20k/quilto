@@ -2,6 +2,7 @@ import { changeSticker, changeText } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
 import { canvasOf, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import type { Freeform } from "./freeform.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, placeOnCanvas } from "./text-dragging.ts";
 import { textFrame } from "./text-drawing.ts";
@@ -40,8 +41,8 @@ interface Origin extends Place {
 }
 
 export interface OtherCanvas {
-  /** The texts and stickers for a collage in another size. */
-  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers">;
+  /** The texts, the stickers and what was placed by hand, for a collage in another size. */
+  move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement">;
 }
 
 interface Known {
@@ -57,7 +58,7 @@ interface Known {
  * sticker that was beside the photos stays beside them. Until the person moves something, each size goes by where it was in the first one,
  * so coming back to a size gives exactly the places it had. When the title or the photos' places are others by then, it goes by what it is among now.
  */
-export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => PhotoPlaces): OtherCanvas {
+export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => PhotoPlaces, freeform?: Pick<Freeform, "arrangementIn" | "firstOf">): OtherCanvas {
   /** By what has been moved, where that is now, and the canvas. */
   const knownThings = new Map<string, Known>();
   const keyOf = (thing: CollageText | CollageSticker, { width, height }: CanvasSize) =>
@@ -67,7 +68,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
     move(before, size) {
       const [from, canvas] = [canvasOf(before.size), canvasOf(size)];
       let { texts, stickers } = before;
-      const among = surroundings(before);
+      const among = surroundings(freeform ? { ...before, arrangement: freeform.firstOf(before.arrangement) } : before);
       const find = (thing: CollageText | CollageSticker) => knownThings.get(keyOf(thing, from));
       const note = (moved: CollageText | CollageSticker, origin: Origin, places: readonly Place[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
       const backIn = (places: readonly Place[]) => places.find((place) => isSameCanvas(place.canvas, canvas))?.place;
@@ -77,13 +78,14 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
         texts = changeText(texts, text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas));
         note(texts.find(({ id }) => id === text.id)!, origin, places);
       }
-      if (stickers.length === 0) return { texts, stickers };
+      const arrangement = freeform ? freeform.arrangementIn(before, { ...before, size, texts }) : before.arrangement;
+      if (stickers.length === 0) return { texts, stickers, arrangement };
 
       const titleOf = (choices: CollageChoices) => {
         const title = textsOf(choices).find(({ titleAt }) => titleAt);
         return title && textFrame(title, canvasOf(choices.size));
       };
-      const after = { ...before, size, texts };
+      const after = { ...before, size, texts, arrangement };
       const [photosBefore, titleBefore, titleAfter] = [photoPlaces(before), titleOf(before), titleOf(after)];
       let isFree: ((point: Point) => boolean) | undefined;
       const placed: TextFrame[] = [];
@@ -104,7 +106,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
         note(moved, origin, places);
         if (origin.beside) placed.push(stickerFrame(moved, canvas));
       }
-      return { texts, stickers };
+      return { texts, stickers, arrangement };
     },
   };
 }

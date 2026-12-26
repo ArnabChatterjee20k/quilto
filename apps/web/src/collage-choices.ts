@@ -3,6 +3,7 @@ import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, Coll
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
+import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { withWordsWhole } from "./text-fitting.ts";
@@ -434,7 +435,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
       ...layout, photoId: after(layout.photoId), lockedAt: Object.fromEntries(Object.entries(layout.lockedAt).map(([id, at]) => [after(id), at])),
     },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
-    arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
+    arrangement: arrangement && withPhoto(arrangement, goneId, newId),
   };
 }
 
