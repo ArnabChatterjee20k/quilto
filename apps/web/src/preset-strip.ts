@@ -66,14 +66,14 @@ const ALL = "All";
 /** Of 255. */
 const SEE_THROUGH = 240;
 
-/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
+/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
   cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
-  mosaicsMade: () => number, onBackground: () => void,
+  mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
 ): PresetStrip {
@@ -170,6 +170,7 @@ export function createPresetStrip(
     }
     editing.change("Preset", { ...chosen, presetId });
     lastChosen = { presetId, at: performance.now() };
+    onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
     return true;
@@ -222,6 +223,7 @@ export function createPresetStrip(
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
     editing.change("Shuffle", next);
+    onLook();
     if (!keep.background) onBackground();
     announce("Shuffled");
   });

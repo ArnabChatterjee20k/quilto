@@ -22,7 +22,7 @@ jobs:
   # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +37,9 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # Mesa's software driver, for a second run with graphics that keep only 16 bits.
+      - if: matrix.name == 'pixels'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
       - run: ${{ matrix.run }}
       # The browser tests that measure how long something takes have the machine for themselves here.
       - if: matrix.name == 'bench'
