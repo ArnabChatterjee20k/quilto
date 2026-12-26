@@ -1,20 +1,14 @@
 import { wholeCanvas } from "@quilto/engine";
 import type { CanvasSize } from "@quilto/engine";
-import { captionsAsText } from "./captions.ts";
-import { frameAsText } from "./collage-frame.ts";
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
-import { loadShade } from "./later-shades.ts";
-import { needsLaterStickers } from "./later-stickers.ts";
-import { drawnLight } from "./light-and-shadow.ts";
-import { fontPart, laterStickers, videoWorker } from "./parts.ts";
+import { videoWorker } from "./parts.ts";
+import { readPictureParts } from "./picture-parts.ts";
 import { chosenIn } from "./picture.ts";
 import type { Picture } from "./picture.ts";
-import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
+import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureSaving } from "./save-picture.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
-import { wordsOnStickers } from "./sticker-drawing.ts";
-import { loadedFontFiles } from "./text-fonts.ts";
 import { videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
 import { videoSize } from "./video-looks.ts";
@@ -97,16 +91,7 @@ export function saveVideo(picture: Picture, seconds: number, name: string, onPro
       resolve(outcome);
     };
     const start = async () => {
-      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
-      const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
-        throw new MissingFont("A font can't be read", { cause });
-      });
-      const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
-        throw new MissingSticker("The stickers can't be read", { cause });
-      }) : undefined;
-      const { light } = picture;
-      const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
-      const [url, fontFiles, stickersUrl, shade, readable] = await Promise.all([videoWorker.load(), readingFonts, readingStickers, drawingShade, withReadableFiles(picture)]);
+      const [url, parts, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), withReadableFiles(picture)]);
       if (stopping.signal.aborted) return;
       worker = new Worker(url, { type: "module", name: "video-worker" });
       worker.onmessage = ({ data }: MessageEvent<VideoNews>) => {
@@ -117,7 +102,7 @@ export function saveVideo(picture: Picture, seconds: number, name: string, onPro
         else finish(problemHere(data.problem));
       };
       worker.onerror = ({ message }) => finish(unknown(message || "The worker stopped"));
-      worker.postMessage({ picture: readable, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", fontFiles: new Map(fontFiles), stickersUrl, shade } satisfies VideoRequest);
+      worker.postMessage({ picture: readable, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
