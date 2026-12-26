@@ -947,7 +947,10 @@ const everybodyNote = createEverybodyNote({
   },
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => cutPhotos.start(),
-}, () => photoRounds.follow(), keepFocus, announce);
+}, () => {
+  photoRounds.follow();
+  presetStrip.notePeopleFound();
+}, keepFocus, announce);
 const coveringNote = createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
   get choices() {
