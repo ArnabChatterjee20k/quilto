@@ -1,7 +1,7 @@
 import { changeText, collagePresets, fontForOlder, parseTexts } from "@quilto/engine";
 import type { Background, CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
-import { colorOf, colorsOf, contrast, READABLE_CONTRAST } from "../src/background-choices.ts";
+import { colorOf, colorsOf, colorsPastSmallShapes, contrast, READABLE_CONTRAST } from "../src/background-choices.ts";
 import { startingChoices, textsOf } from "../src/collage-choices.ts";
 import { firstWords, lookNameOf, lookOn, textLooks } from "../src/text-looks.ts";
 import type { TextLookName } from "../src/text-looks.ts";
@@ -42,6 +42,19 @@ test("thin letters that are hard to read on a strong color get the shadow that t
   expect(lookOn("elegant", birthday)).toEqual(textLooks.elegant.on("photo"));
   expect(lookOn("handwritten", birthday)).toEqual(textLooks.handwritten.on("light"));
   for (const [hex, ground] of [["#ffffff", "light"], ["#f4ecd8", "light"], ["#101018", "dark"]] as const) expect(lookOn("elegant", solid(hex))).toEqual(textLooks.elegant.on(ground));
+});
+
+test("letters that can be read never get the shadow for photos in a color that is harder to read", () => {
+  const ready = collagePresets.flatMap(({ name, background }) => (typeof background === "object" ? [{ name, background }] : []));
+  expect(ready.length).toBeGreaterThan(20);
+  for (const { name, background } of ready) {
+    const behind = colorsPastSmallShapes(background);
+    const least = ({ color }: Pick<CollageText, "color">) => Math.min(...behind.map((one) => contrast(color, one)));
+    for (const look of ["elegant", "handwritten"] as const) {
+      const own = Math.max(least(textLooks[look].on("light")), least(textLooks[look].on("dark")));
+      if (own >= READABLE_CONTRAST) expect([name, look, least(lookOn(look, background)) >= own - 1e-9]).toEqual([name, look, true]);
+    }
+  }
 });
 
 test("a title in a look follows the background, and gets what it needs on the photos", () => {

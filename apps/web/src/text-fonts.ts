@@ -109,7 +109,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
-    addFaces(font, ({ status }) => retries && status === "error");
+    addFaces(font, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"));
     for (const face of facesOf(font)) if (face.status !== "loading") askedAfter.set(face, comeBacks);
     // Each file is asked for once more at most for each time the person came back, so this ends.
     for (let isThere = false; !isThere; ) {
