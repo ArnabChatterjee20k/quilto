@@ -27,7 +27,7 @@ export interface PhotoRequest {
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
 export type DecodedPhoto =
   | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
-  | { readonly photoId: string; readonly bitmap: null };
+  | { readonly photoId: string; readonly bitmap: null; /** This program itself couldn't be loaded, so nothing is known about the file. */ readonly isUntried?: true };
 
 /** One that is made now comes a little after the thumbnail, so that doesn't wait for it. */
 export interface SmallCopy extends Omit<KeptCopy, "small"> {

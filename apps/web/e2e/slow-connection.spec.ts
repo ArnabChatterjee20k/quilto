@@ -73,7 +73,9 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
       const given = new DataTransfer();
       given.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
       const init = { bubbles: true, cancelable: true };
-      return document.body.dispatchEvent(type === "drop" ? new DragEvent("drop", { dataTransfer: given, ...init }) : new ClipboardEvent("paste", { clipboardData: given, ...init }));
+      if (type === "drop") return document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: given, ...init }));
+      // Firefox leaves the files out of one that a page makes.
+      return document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", init), "clipboardData", { value: given }));
     }, { type, bytes: photo.buffer.toString("base64"), name: photo.name });
     expect(await give("drop", all[5]!)).toBe(false); // The browser doesn't open it itself.
     expect(await give("paste", all[6]!)).toBe(false);

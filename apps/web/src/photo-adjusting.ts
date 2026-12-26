@@ -1,5 +1,5 @@
 import { adjustPixels } from "@quilto/engine";
-import type { AdjustmentAmounts } from "@quilto/engine";
+import type { AdjustmentAmounts, PhotoPlace } from "@quilto/engine";
 import type { RowsToAdjust } from "./adjusting-worker.ts";
 import { noteFailures } from "./new-version.ts";
 import type { PictureSize } from "./picture.ts";
@@ -13,8 +13,8 @@ const MOST_WORKERS = 4;
 const FEWEST_PIXELS = 8_000_000;
 
 export interface PhotoAdjusting {
-  /** Changes the colors of a whole canvas. `left` and `top` say where it is in the picture. */
-  adjust(context: OffscreenCanvasRenderingContext2D, left: number, top: number, amounts: AdjustmentAmounts): Promise<void>;
+  /** Changes the colors of a whole canvas. `left` and `top` say where it is in the picture, and `place` where the photo is. */
+  adjust(context: OffscreenCanvasRenderingContext2D, left: number, top: number, amounts: AdjustmentAmounts, place: PhotoPlace): Promise<void>;
   dispose(): void;
 }
 
@@ -27,7 +27,7 @@ export function adjustingWorkersFor({ width, height }: PictureSize): number {
 export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
   let workers: AdjustingWorker[] | undefined;
   return {
-    async adjust(context, left, top, amounts) {
+    async adjust(context, left, top, amounts, place) {
       const { width, height } = context.canvas;
       workers ??= Array.from({ length: workerCount }, startWorker);
       let nextRow = 0;
@@ -37,11 +37,11 @@ export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
           nextRow += STRIP_ROWS;
           const read = () => context.getImageData(0, row, width, Math.min(STRIP_ROWS, height - row));
           let strip = read();
-          const pixels = await worker?.adjusted({ pixels: strip.data, width, left, top: top + row, amounts });
+          const pixels = await worker?.adjusted({ pixels: strip.data, width, left, top: top + row, amounts, place });
           if (pixels) strip = new ImageData(pixels, width);
           else {
             if (worker) strip = read(); // It took the pixels along.
-            adjustPixels(strip.data, width, left, top + row, amounts);
+            adjustPixels(strip.data, width, left, top + row, amounts, place);
           }
           context.putImageData(strip, 0, row);
         }
