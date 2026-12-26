@@ -507,8 +507,8 @@ vec2 glowShare(vec2 at, vec2 box) {
       return vec2(share, 1.0 - (1.0 - smoothstep(0.02, 0.28, past)) * exp(-aside * aside / 0.2));
     }
     case ${GLOW_FORMS.fold}: {
-      float inside = (at.x - box.x * (0.93 - 0.68 * pow(part.y, 1.5)) - 0.05 * sin(part.y * 7.0)) * 0.82;
-      return vec2(pow(smoothstep(-0.13, 0.16, inside), 1.15), smoothstep(0.12, 0.7, inside + 0.25 * (part.y - 0.5)));
+      float inside = (at.x - box.x * (0.97 - 0.72 * pow(part.y, 1.5)) - 0.05 * sin(part.y * 7.0)) * 0.82;
+      return vec2(pow(smoothstep(-0.13, 0.16, inside), 1.15), smoothstep(0.12, 0.12 + 0.62 * box.x, inside + 0.25 * (part.y - 0.5)));
     }
     case ${GLOW_FORMS["stage-light"]}: {
       float past = max(abs(at.x - box.x * 0.5) - box.x * (0.1 + 0.42 * part.y), 0.0) / (0.1 + 0.1 * part.y);

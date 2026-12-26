@@ -355,7 +355,7 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
 
     await page.getByRole("option", { name: "Ink" }).click();
     await saveAs("Ink");
-    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Glow", "Ribbon"], ["Pattern", "Picnic"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name);

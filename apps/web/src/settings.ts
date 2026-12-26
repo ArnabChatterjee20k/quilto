@@ -147,11 +147,11 @@ export function createSettings(
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
-  function joinDrags(control: HTMLElement, label: string): void {
+  function joinDrags(control: HTMLElement, label: string | (() => string)): void {
     const startDrag = (key?: string) => {
       heldKey = key;
       isDragging = true;
-      editing.startDrag(label);
+      editing.startDrag(typeof label === "string" ? label : label());
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
@@ -301,7 +301,7 @@ export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): vo
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
-export type JoinDrags = (control: HTMLElement, label: string) => void;
+export type JoinDrags = (control: HTMLElement, label: string | (() => string)) => void;
 
 export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

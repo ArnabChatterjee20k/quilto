@@ -72,6 +72,39 @@ test("dragging the angle turns the gradient, as one undo step", async ({ page })
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("150°");
 });
 
+test("a glow takes the person's colors and angle, keeps them after a reload, and goes back step by step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Glow");
+  await choose(page, "Two corners");
+  await expect(summary(page)).toHaveText("Two corners");
+  const corners = async () => {
+    const seen = await marginPixels(page, [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99]]);
+    const isNavy = (pixel: readonly number[]) => [0x26, 0x3b, 0x5e].every((value, i) => Math.abs(pixel[i]! - value) < 12);
+    return seen.map((pixel) => (isNavy(pixel) ? "navy" : pixel[2]! > 225 ? "white" : "other")).join(" ");
+  };
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await expect(summary(page)).toHaveText("Two corners");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  await page.locator("#background-adjustments > summary").click();
+  const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  await expect.poll(corners).toBe("navy white other");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await undo.click();
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.waitForTimeout(1500); // Until it is kept.
+  await page.reload();
+  await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
+  await expect.poll(corners).toBe("other white navy");
+});
+
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
   await start(page, ["#d02020"]);
   await page.locator("#background-tab [value=color]").focus();

@@ -309,8 +309,8 @@ const preparation = createGraphicsPreparation([
     return renderer.prepareStyles();
   },
   () => renderer.prepareBackgrounds(),
-  () => renderer.prepareSharperCopies(),
   () => renderer.prepareGlow(),
+  () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
   () => renderer.prepareBlur(), // For the collage itself. The first preset with a blurred background would take a second.

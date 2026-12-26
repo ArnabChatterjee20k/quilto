@@ -17,6 +17,8 @@ import type { JoinDrags, Slider } from "./settings.ts";
 
 /** As thick as their distance, these would be a plain color. */
 const FILLING_SHAPES: ReadonlySet<PatternShape> = new Set(["lines", "waves", "zigzag", "grid", "gingham"]);
+/** What a change of each color of a pattern or glow is called. */
+const COLOR_LABELS: Readonly<Record<string, string>> = { shapeColor: "Pattern color", first: "First color", second: "Second color", color: "Color behind" };
 /** Photos offered as a background at once, spread over the collage. There can be 1,000. */
 const MOST_PHOTOS = 11;
 
@@ -338,17 +340,23 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   // The library calls Sand "light grayish yellow".
   for (const item of colorItems) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
-  joinDrags(picker, "Background");
+  joinDrags(picker, colorLabel);
   // Going through the choices with a held arrow key is one step too.
   for (const choices of [choicesArea, element("suggested-backgrounds")]) joinDrags(choices, "Background");
   picker.addEventListener("valuechange", (event) => changeColor(event.detail.value.slice(0, 7).toLowerCase()));
   // The picker says nothing when the color it already has is chosen, but it may not be the background yet.
   for (const item of colorItems) item.addEventListener("click", () => changeColor(item.value!));
 
+  /** What the next change of the color is called. */
+  function colorLabel(): string {
+    const changed = tab === current().kind && (tab === "pattern" ? part : tab === "glow" ? glowPart : undefined);
+    return changed ? COLOR_LABELS[changed.value as string]! : "Background";
+  }
+
   function changeColor(hex: string): void {
     const background = current();
-    if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) });
-    else if (tab === "glow" && background.kind === "glow") change({ ...background, [glowPart.value as string]: colorOf(hex) });
+    if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) }, colorLabel());
+    else if (tab === "glow" && background.kind === "glow") change({ ...background, [glowPart.value as string]: colorOf(hex) }, colorLabel());
     else if (tab === "image" && background.kind === "image") change({ ...background, color: colorOf(hex) });
     else choose(solid(hex), "color");
   }
