@@ -354,7 +354,7 @@ export class ModelPage {
       addEventListener, localStorage: storage(browser.saved), sessionStorage: storage(this.tab), location: { href: "http://quilto.test/", reload: () => this.onReload() },
       navigator: { vendor: browser.isWebKit ? "Apple Computer, Inc." : "Google Inc.", locks: browser.locksOf(this), storage: { persist: async () => true, estimate: async () => ({ usage: 0, quota: 1e12 }) } },
       setTimeout: (run: () => void, delay = 0) => browser.later(this, delay, run), clearTimeout: (timer: number) => browser.cancel(timer),
-      performance: { now: () => browser.now }, Date: { now: () => browser.now }, crypto: { randomUUID: () => browser.newId() },
+      performance: { now: () => browser.now }, Date: class extends Date { static override now() { return browser.now; } }, crypto: { randomUUID: () => browser.newId() },
       AbortSignal: { timeout: (after: number) => ({ after }) }, Blob: ModelBlob, File: ModelFile, createImageBitmap: async () => ({ close() {} }), console: { ...console, warn() {} },
       IDBKeyRange: { bound: (lower: Key, upper: Key): Range => ({ lower, upper }) },
       indexedDB: {
