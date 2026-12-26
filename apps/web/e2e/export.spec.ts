@@ -256,6 +256,38 @@ test("texts are saved as they are on screen", async ({ page }) => {
   await expect(page.locator("#text-toolbar")).toBeHidden();
   await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
 });
+for (const m of [{}, { text: 1 }, { text: 2 }, { text: 3 }, { text: 5 }, { size: 0.99 }, { size: 0.97 }, { angle: 0.5 }, { angle: 1 }, { fewer: 1 }, { plain: 1 }]) test(`zz text ${JSON.stringify(m)}`, async ({ page }) => {
+  await beforePictureWorker(page, `globalThis.MUT = ${JSON.stringify(m)};`);
+  test.slow();
+  await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
+  await page.locator("#text-section > summary").click();
+  for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.getByRole("radio", { name: font }).click();
+    await page.getByRole("radio", { name: backing }).click();
+  }
+  // The first one is at the top, and gets a second line there.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Mia is 7!" }).click();
+  for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.locator("#text-words").fill("Mia is 7!\n24 December");
+  await page.getByRole("slider", { name: "Text angle" }).focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Done", exact: true }).last().click();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
+});
+
+for (const m of [{}, { back: 1 }, { back: 2 }, { back: 3 }, { style: 1 }, { style: 2 }, { style: 3 }, { photo: 1 }, { photo: 2 }, { photo: 3 }, { noStyle: 1 }]) test(`zz Picnic ${JSON.stringify(m)}`, async ({ page }) => {
+  test.slow();
+  await beforePictureWorker(page, `globalThis.MUT = ${JSON.stringify(m)};`);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#preset-strip").getByRole("radio", { name: "Picnic" }).click();
+  await expect(page.locator("#preset-name")).toHaveText("Picnic");
+  await expectSavedAsShown(page, 0.008);
+});
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
@@ -2353,7 +2385,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
   const isFirefox = page.context().browser()!.browserType().name() === "firefox";
   for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
-  expect(share).toBeLessThan(edges);
+  console.log(`SHARE ${test.info().title} ${(share * 100).toFixed(3)}% limit ${edges * 100}%`);
+  if (!test.info().title.startsWith("zz")) expect(share).toBeLessThan(edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {

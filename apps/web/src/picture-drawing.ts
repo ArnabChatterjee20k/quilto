@@ -69,10 +69,11 @@ export async function drawPicture(
   const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
   try {
     for (const { top, bottom, indexes } of bands) {
-      await background.draw(context, top, 0);
+      const MUT = (globalThis as any).MUT ?? {};
+      context.setTransform(1, 0, 0, 1, MUT.back ?? 0, 0); await background.draw(context, top, 0); context.resetTransform();
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {
-        while (level < nextLevel) await background.draw(context, top, ++level);
+        while (level < nextLevel) { if (MUT.noStyle) { level++; continue; } context.setTransform(1, 0, 0, 1, MUT.style ?? 0, 0); await background.draw(context, top, ++level); context.resetTransform(); }
       };
       indexes.sort((a, b) => levels[a]! - levels[b]! || firstOf[a]! - firstOf[b]! || a - b);
       const cutWhole = new Set<number>();
@@ -113,7 +114,7 @@ export async function drawPicture(
         await drawUpTo(levels[i]!);
         next++;
         // Whole rows only, so a photo comes out the same in every band.
-        context.setTransform(1, 0, 0, 1, 0, -top);
+        context.setTransform(1, 0, 0, 1, MUT.photo ?? 0, -top);
         const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
         if (cutOut) cutOuts.set(i, below(cutOut, bottom));
         else if (cutWhole.has(i)) seeThrough.add(i);
@@ -125,7 +126,7 @@ export async function drawPicture(
       const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
       drawCaptions(context, captions, picture.captionFont, view);
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
-      drawTexts(context, picture.texts, picture.collage.canvas, view);
+      drawTexts(context, picture.texts.slice(0, picture.texts.length - (MUT.fewer ?? 0)).map((t) => ({ ...t, size: t.size * (MUT.size ?? 1), ...(MUT.plain && { backing: { kind: "none" } }), angle: t.angle + (MUT.angle ?? 0) }) as never), picture.collage.canvas, { ...view, offsetX: view.offsetX + (MUT.text ?? 0) });
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
