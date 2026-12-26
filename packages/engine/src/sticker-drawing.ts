@@ -12,7 +12,7 @@ export interface StickerPart {
   readonly line?: number;
 }
 
-export const stickerGroups = ["love", "party", "travel", "seasons", "words"] as const;
+export const stickerGroups = ["love", "party", "holidays", "travel", "seasons", "everyday", "words"] as const;
 
 export interface StickerDrawing {
   /** For the panel, and for people who can't see it. */
@@ -26,6 +26,8 @@ export interface StickerDrawing {
   readonly room?: { readonly area: StickerDrawing["box"]; readonly on: readonly StickerTone[] };
   /** The first one is at the bottom. */
   readonly parts: readonly StickerPart[];
+  /** Came after the first ones. Its parts are in a file of their own, which is read when one of these is needed, and are empty here. */
+  readonly isLater?: true;
 }
 
 export type StickerDrawingId = keyof typeof shapes;

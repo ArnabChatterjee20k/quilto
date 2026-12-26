@@ -2,6 +2,7 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import type { CanvasSize } from "@quilto/engine";
+import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
@@ -106,11 +107,13 @@ interface PictureOutdated {
   readonly smallerSize?: string | undefined;
 }
 
-/** The collage itself, to open it again. `names` are of photos that aren't in it in full. */
+/** The collage itself, to open it again. `names` are of photos that aren't in it in full, first the `absentCount` that aren't in it at all. */
 interface CollageFileSaved extends Pick<SavedCollageFile, "where" | "copy"> {
   readonly kind: "collage file";
   readonly sharing: SharingSoFar;
   readonly names: readonly string[];
+  readonly absentCount: number;
+  readonly areStillComing: boolean;
 }
 
 export type PictureScale = keyof typeof pictureScales;
@@ -269,7 +272,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
-    showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
+    writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
     showNoteButton(); // The new text can take the same room.
   };
   const showTextNote = () => {
@@ -282,7 +285,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     [firstTextToMend] = found;
     element("text-note").textContent = textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words));
     showTextButton.hidden = found.size === 0;
-    showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
+    writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
   };
   const showFacesNote = () => {
     const count = collage.countCutPhotos();
@@ -587,7 +590,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
       if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: packed!.incomplete });
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing });
     }
   }
 
@@ -668,7 +671,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const sharing = "sharing" in outcome ? outcome.sharing : undefined;
     const file = shareableOf(outcome)?.file;
     shareButton.hidden = !sharing || sharing === "failed" || !file || !canShare(file);
-    shareButton.textContent = sharing === "unanswered" ? "Share again" : "Share";
+    writeOnButton(shareButton, sharing === "unanswered" ? "Share again" : "Share");
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
@@ -704,12 +707,19 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
   }
 
-  function fileNewsOf({ where, sharing, names }: CollageFileSaved): string {
+  function fileNewsOf({ where, sharing, names, absentCount, areStillComing }: CollageFileSaved): string {
     if (sharing === "unanswered") return `It is ${where}. If it wasn’t shared, share it again.`;
     if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
     if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
-    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because the ${names.length === 1 ? "file" : "files"} can’t be read now.`;
+    const [absent, small] = [names.slice(0, absentCount), names.slice(absentCount)];
+    const photos = (some: readonly string[]) => (some.length === 1 ? some[0]! : `${some.length} photos`);
+    const reason = !areStillComing ? `the ${small.length === 1 ? "file" : "files"} can’t be read now` : small.length === 1 ? "the file hasn’t arrived yet" : "not all files have arrived yet";
+    return [
+      text,
+      ...(absent.length > 0 ? [`${photos(absent)} ${absent.length === 1 ? "is" : "are"} not in this file, because ${absent.length === 1 ? "it hasn’t" : "they haven’t"} arrived yet`] : []),
+      ...(small.length > 0 ? [`Of ${photos(small)} it has only a small copy, because ${reason}`] : []),
+    ].join(". ") + ".";
   }
 
   function changeOf({ folder, smallerSize }: PictureOutdated): string {
@@ -818,7 +828,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 }
 
 /** Asks the website, so only after a problem that can come from a missing file. */
-const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
+const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font" || kind === "no sticker") && await hasNewVersion();
 
 function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
@@ -833,6 +843,7 @@ function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | Picture
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
     case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
