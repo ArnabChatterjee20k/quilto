@@ -760,6 +760,9 @@ const everybodyNote = createEverybodyNote({
   get isChanging() {
     return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
   },
+  get isWaiting() {
+    return coveringNote.isShown; // A hidden face is worse than one that is cut off.
+  },
   showEverybody() {
     const { choices } = editing;
     const next = showEverybody(choices);
@@ -790,7 +793,7 @@ const coveringNote = createCoveringNote({
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
-}, keepFocus, announce);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
