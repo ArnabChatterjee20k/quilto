@@ -143,6 +143,65 @@ test("the progress of adding photos and the bar for cropping have room for large
   });
 });
 
+for (const pixelRatio of [1, 1.25, 1.5, 2.625])
+  test(`what is drawn is as sharp as a screen with ${pixelRatio} pixels per point, whatever the size of the letters`, async () => {
+    test.setTimeout(120_000);
+    const { baseURL, launchOptions } = test.info().project.use;
+    // With `deviceScaleFactor`, the page would still be laid out for a usual screen.
+    const browser = await chromium.launch({ ...launchOptions, args: [...(launchOptions?.args ?? []), `--force-device-scale-factor=${pixelRatio}`, "--window-size=900,700"] });
+    try {
+      const page = await (await browser.newContext({ viewport: null, ...(baseURL ? { baseURL } : {}) })).newPage();
+      page.setDefaultTimeout(20_000);
+      await page.goto("/");
+      await addPhotos(page);
+      expect(await page.evaluate(() => devicePixelRatio)).toBe(pixelRatio);
+      let endedWithin = 0;
+      for (const letters of [16, 17, 18, 19, 22, 24]) for (const more of [0, 0.016, 0.3, 0.5, 0.77]) {
+        const label = `letters of ${letters} px, ${more} px lower`;
+        const sizes = await page.evaluate(async ([letters, more]) => {
+          const frames = async (count: number) => { for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame); };
+          document.documentElement.style.fontSize = `${letters}px`;
+          document.querySelector("header")!.style.marginBottom = `${more}px`;
+          await frames(3);
+          // Lines of one pixel turn grey when they are stretched. On a canvas of the same size, because the app draws on its own ones.
+          const collage = document.querySelector<HTMLCanvasElement>("#collage")!;
+          document.querySelector("#lines")?.remove();
+          const lines = document.createElement("canvas");
+          lines.id = "lines";
+          const { width, height, top } = collage.getBoundingClientRect();
+          lines.style.cssText = `position: absolute; inset: 0; z-index: 9; width: var(--drawn-width, 100%); height: var(--drawn-height, 100%)`;
+          [lines.width, lines.height] = [collage.width, collage.height];
+          const context = lines.getContext("2d")!;
+          for (let x = 0; x < 24; x++) for (let y = x % 2; y < lines.height; y += 2) context.fillRect(x, y, 1, 1);
+          for (let x = 0; x < 24; x++) for (let y = 1 - (x % 2); y < lines.height; y += 2) context.clearRect(x, y, 1, 1);
+          context.globalCompositeOperation = "destination-over";
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, 24, lines.height);
+          collage.after(lines);
+          const own = lines.getBoundingClientRect();
+          if (own.width !== width || own.height !== height || own.top !== top) throw new Error("They aren’t where the collage is");
+          await frames(2);
+          const stage = document.querySelector("#stage")!.getBoundingClientRect();
+          return { drawn: [collage.width, collage.height], shown: [width * devicePixelRatio, height * devicePixelRatio], top: Math.round(top * devicePixelRatio), stage: stage.height * devicePixelRatio };
+        }, [letters, more] as const);
+        if (Math.abs(sizes.stage - Math.round(sizes.stage)) > 0.01) endedWithin++;
+        sizes.shown.forEach((side, i) => expect(side, label).toBeCloseTo(sizes.drawn[i]!, 2));
+        const picture = (await page.screenshot()).toString("base64");
+        const grey = await page.evaluate(async ([picture, from, height]) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(4, from + 4, 16, height - 8);
+          return data.filter((value, i) => i % 4 === 0 && value > 8 && value < 247).length;
+        }, [picture, sizes.top, sizes.drawn[1]!] as const);
+        expect(grey, `grey pixels with ${label}`).toBe(0);
+      }
+      expect(endedWithin, "cases in which the room ends within a pixel").toBeGreaterThan(5);
+    } finally {
+      await browser.close();
+    }
+  });
+
 test("the buttons of a picked text or sticker, and of a crop, are in sight on a small phone held sideways", async () => {
   test.setTimeout(240_000);
   for (const percent of [100, 150, 200]) await inBrowserWith((USUAL * percent) / 100, sizes[0]!, async (page) => {
@@ -153,6 +212,9 @@ test("the buttons of a picked text or sticker, and of a crop, are in sight on a 
     await page.keyboard.press("Enter");
     await page.locator("[data-photo=crop]").click();
     await expect(page.locator("#crop-done")).toBeInViewport({ ratio: 1 });
+    const [note, stage] = await Promise.all(["#crop-note", "#stage"].map((id) => page.locator(id).boundingBox()));
+    expect.soft(note!.x, `the note about cropping, ${label}`).toBeGreaterThanOrEqual(stage!.x);
+    expect.soft(note!.x + note!.width, `the note about cropping, ${label}`).toBeLessThanOrEqual(stage!.x + stage!.width);
     const inBar = (bar: string) => page.locator(bar).evaluate((bar) => {
       const { left, right } = bar.getBoundingClientRect();
       const stage = document.getElementById("stage")!.getBoundingClientRect();
