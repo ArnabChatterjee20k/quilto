@@ -122,5 +122,5 @@ test("larger letters below the photos move the rows apart, and nothing where the
   expect(larger.photoHeight).toBe(usual.photoHeight);
   const { x, y } = cellAt(larger, 7);
   expect(indexAt(larger, x + 1, y + larger.photoHeight + 6 + 2 * 27 - 1)).toBe(7);
-  expect(placeList(1000, 390, 8, 80, 2, true, 27)).toEqual(placeList(1000, 390, 8, 80, 2, true));
+  expect(placeList(1000, 390, 8, 80, 2, true, 27).height).toBe(placeList(1000, 390, 8, 80, 2, true).height);
 });

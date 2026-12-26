@@ -888,11 +888,11 @@ export function createAllPhotos(
         let name = isSmall ? "" : shortNames.get(id);
         if (name === undefined) shortNames.set(id, name = shortNameOf(listed.fileOf(id).name, list.cellWidth, (text) => context.measureText(text).width));
         context.fillStyle = color;
-        if (name) context.fillText(name, middle, y + list.photoHeight + lineHeight() + 1);
+        if (name) context.fillText(name, middle, y + list.photoHeight + list.lineHeight + 1);
         const date = isByDate() && !isSmall ? dateOf(id) : undefined;
         if (date) {
           context.globalAlpha = 0.75;
-          context.fillText(date, middle, y + list.photoHeight + lineHeight() * 2 + 1);
+          context.fillText(date, middle, y + list.photoHeight + list.lineHeight * 2 + 1);
           context.globalAlpha = 1;
         }
         const placement = [0, 1, 2, 3].map((side) => placements[i * 4 + side]!) as [number, number, number, number];
