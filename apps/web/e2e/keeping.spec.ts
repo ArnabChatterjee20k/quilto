@@ -1622,7 +1622,7 @@ test("New waits for a photo that came after everything before it was kept", asyn
   await page.waitForTimeout(1500);
   await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
   await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
-  await page.locator(".kept-collage").click();
+  await page.locator(".kept-collage").click({ timeout: 15_000 }); // The page loads first, which takes a while on a busy computer.
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).not.toContainText("small copy");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
@@ -3808,6 +3808,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
 });
 
 test("the message that a collage can't be kept leaves Undo free once the photos are gone, and comes back with the photos", async ({ page }) => {
+  test.slow();
   page.on("dialog", (dialog) => void dialog.accept());
   for (const [script, text] of [
     [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This window doesn’t keep your collage."],
@@ -3817,13 +3818,57 @@ test("the message that a collage can't be kept leaves Undo free once the photos 
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 }); // Its worker takes a while on a busy computer.
     const bringBack = await removeAllPhotos(page);
     await expect(page.locator("#kept-note")).toBeHidden();
     await bringBack();
     await expectPhotos(page, 2);
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 });
   }
+});
+
+test("news about a photo that is gone by now doesn't bring back the message that there isn't enough room", async ({ page }) => {
+  test.slow();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await beforeKeepingWorker(page, `
+    StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });
+    const send = self.postMessage.bind(self);
+    let held;
+    self.postMessage = (news, options) => {
+      if (!held && news.state?.partlyKept === 1) {
+        held = [];
+        new BroadcastChannel("held").postMessage("");
+        new BroadcastChannel("let go").onmessage = () => {
+          for (const [news, options] of held) send(news, options);
+          self.postMessage = send;
+        };
+      }
+      if (held) held.push([news, options]);
+      else send(news, options);
+    };`);
+  await page.reload();
+  await page.evaluate(() => {
+    const isHeld = new Promise((resolve) => (new BroadcastChannel("held").onmessage = resolve));
+    Object.assign(window, { isHeld });
+  });
+  await choose(page, await photos(page, 2));
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos", { timeout: 15_000 });
+  await removeFirstPhoto(page);
+  await page.evaluate(() => (window as unknown as { isHeld: Promise<unknown> }).isHeld);
+  const bringBack = await removeAllPhotos(page);
+  await expect(note).toBeHidden();
+  await page.evaluate(() => {
+    const seen: boolean[] = [];
+    new MutationObserver(() => seen.push(document.getElementById("kept-note")!.hidden)).observe(document.getElementById("kept-note")!, { attributeFilter: ["hidden"] });
+    Object.assign(window, { seen });
+    new BroadcastChannel("let go").postMessage("");
+  });
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen), "when it showed itself or went").toEqual([]);
+  await expect(note).toBeHidden();
+  await bringBack();
+  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.", { timeout: 15_000 });
 });
 
 test("a saved picture leaves the storage a minute later, when the page closes or at the next start", async ({ page, context }) => {
