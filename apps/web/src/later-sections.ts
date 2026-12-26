@@ -1,65 +1,84 @@
 import { createLaterCode } from "./later-code.ts";
 
 type Sections = typeof import("./sections.ts");
-/** What a section's stand-in needs to know: everything but the calls that give nothing back. */
-type Meanwhile<Section> = { readonly [Name in keyof Section as Section[Name] extends (...values: never[]) => infer Result ? (void extends Result ? never : Name) : Name]: Section[Name] };
 
-/** The page works without them for a while, so a lost connection is asked again after so long. */
+/** So long nothing is said, because hardly anybody needs them sooner. */
+const SAY_SO_AFTER_MS = 10_000;
+/** Without an answer, another request is sent beside the first. Whichever answers first counts. */
+const STALLED_AFTER_MS = 15_000;
 const NEXT_TRY_AFTER_MS = 5000;
+
+/** `failed` with one that can't be made, too: then trying again can't help, only loading the page again. */
+export type SectionsState = "slow" | "missing" | "failed" | "ready";
 
 const importSections = createLaterCode(() => import("./sections.ts"));
 const waiting: ((sections: Sections) => void)[] = [];
-let loading: Promise<void> | undefined;
 let arrived: Sections | undefined;
+let tellMade: (sections: Sections) => void;
 
-export const areSectionsHere = (): boolean => arrived !== undefined;
 /** For what only they call. */
 export const sections = (): Sections => arrived!;
+/** Resolves once they can be used. */
+export const sectionsReady = new Promise<Sections>((resolve) => (tellMade = resolve));
 
-let onTrouble: (isMissing: boolean) => void = () => {};
-/** `run` is called with true each time that they couldn't be loaded, and with false once they are there after all. */
-export function listenForTrouble(run: typeof onTrouble): void {
-  onTrouble = run;
-}
+let goOn = (): void => {};
+/** For after they couldn't be loaded, or while they take long. */
+export const trySectionsNow = (): void => goOn();
 
-let tryNow = (): void => {};
-/** For after they couldn't be loaded. */
-export const trySectionsNow = (): void => tryNow();
-
-/** Asks until they are there. Later calls wait for the same. */
-export function loadSections(): Promise<void> {
-  return loading ??= (async () => {
-    while (!arrived) arrived = await importSections().catch(async () => {
-      onTrouble(true);
-      await untilNextTry();
-      return undefined;
-    });
-    for (const make of waiting.splice(0)) make(arrived);
-    document.querySelector("aside")!.inert = false; // Until now, nobody would have answered a press.
-    onTrouble(false);
-    tellOpened();
+/** Asks for them at once and until they are there, but makes them only after `isStarted`, each in a turn of its own. */
+export function loadSections(isStarted: Promise<unknown>, tell: (state: SectionsState) => void): void {
+  const saySo = setTimeout(() => tell("slow"), SAY_SO_AFTER_MS);
+  void (async () => {
+    await askUntilThere(() => tell("missing"));
+    clearTimeout(saySo);
+    await isStarted.catch(() => {});
+    let isWhole = true;
+    for (const make of waiting.splice(0)) {
+      await new Promise((resolve) => setTimeout(resolve));
+      try {
+        make(arrived!);
+      } catch (error) {
+        console.error(error);
+        isWhole = false;
+      }
+    }
+    tell(isWhole ? "ready" : "failed");
+    if (isWhole) tellMade(arrived!);
   })();
 }
 
-function untilNextTry(): Promise<void> {
+async function askUntilThere(tellMissing: () => void): Promise<void> {
+  while (!arrived) {
+    const isMissing = importSections().then((code) => {
+      arrived ??= code;
+      goOn(); // Also when another try is waiting by now.
+    }, () => true);
+    if (!(await Promise.race([isMissing, pause(STALLED_AFTER_MS)])) || arrived) continue;
+    tellMissing();
+    await pause(NEXT_TRY_AFTER_MS);
+  }
+}
+
+/** Ends early when the connection is back, or with `trySectionsNow`. */
+function pause(ms: number): Promise<void> {
+  goOn();
   return new Promise((resolve) => {
-    const timer = setTimeout(goOn, NEXT_TRY_AFTER_MS);
-    addEventListener("online", goOn);
-    tryNow = goOn;
-    function goOn(): void {
+    const timer = setTimeout(end, ms);
+    addEventListener("online", end);
+    goOn = end;
+    function end(): void {
       clearTimeout(timer);
-      removeEventListener("online", goOn);
-      tryNow = () => {};
+      removeEventListener("online", end);
       resolve();
     }
   });
 }
 
 /**
- * Stands in for a section until its code is there, so that what the page starts with is small. Until then `meanwhile` answers. Of every other
- * call, and of those named in `repeated`, the last one is made again later. The sections are made in one turn, in the order of the calls to this.
+ * Stands in for a section until its code is there, so that what the page starts with is small. Until then `meanwhile` answers, and of each call
+ * named in `repeated` the last one is made again later. Only for what can't be opened before: its buttons are disabled so long.
  */
-export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: Meanwhile<NoInfer<Section>>, repeated: readonly string[] = []): Section {
+export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: NoInfer<Section>, repeated: readonly (keyof NoInfer<Section>)[] = []): Section {
   type Call = (...values: unknown[]) => unknown;
   let section: Section | undefined;
   const calls = new Map<PropertyKey, readonly unknown[]>();
@@ -72,21 +91,16 @@ export function later<Section extends object>(make: (sections: Sections) => Sect
     get(_, name) {
       if (section) return Reflect.get(section, name);
       const answer: unknown = Reflect.get(meanwhile, name);
-      if (name in meanwhile && typeof answer !== "function") return answer;
+      if (typeof answer !== "function") return answer;
       // Somebody can keep this and call it when the section is there.
       return (...values: unknown[]) => {
         if (section) return (Reflect.get(section, name) as Call)(...values);
-        if (!answer || repeated.includes(String(name))) {
-          calls.delete(name);
+        if ((repeated as readonly PropertyKey[]).includes(name)) {
+          calls.delete(name); // So that they are made again in the order of the last ones.
           calls.set(name, values);
         }
-        return (answer as Call | undefined)?.(...values);
+        return (answer as Call)(...values);
       };
     },
   });
-}
-
-/** Their code listens for this, and they can have been opened before. */
-function tellOpened(): void {
-  for (const section of document.querySelectorAll("details[open]")) section.dispatchEvent(new Event("toggle"));
 }

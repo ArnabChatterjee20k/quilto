@@ -6,7 +6,7 @@ import type { CaptionPhoto } from "./caption-photo.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Editing } from "./editing.ts";
 import { setText } from "./set-text.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping } from "./text-panel.ts";
 
 /** What the field needs to know about the collage. */
 export interface CaptionedPhotos {

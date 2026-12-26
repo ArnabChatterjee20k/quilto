@@ -6,8 +6,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, placesWithout, readCollage } from "../src/kept-collage.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
-import { formedPhotoId } from "../src/chosen-photomosaic.ts";
-import { createPhotomosaics, cutByShape, photoToForm } from "../src/photomosaics.ts";
+import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "../src/photomosaic-worker.ts";
 
 const library = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 1200, height: 900 }));

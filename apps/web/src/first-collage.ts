@@ -1,14 +1,6 @@
 /** In `localStorage`, from the first collage on this device on. */
 export const HAD_COLLAGE = "had-collage";
 
-export function hasHadCollage(): boolean {
-  try {
-    return localStorage.getItem(HAD_COLLAGE) !== null;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether this is the first one. It is only once. */
 export function isFirstCollage(): boolean {
   try {

@@ -1,7 +1,6 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
-import { LATER_CHANGES } from "./keeping-notes.ts";
 import { wholeCanvas } from "@quilto/engine";
 import type { CanvasSize, CollageText, Placements } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
@@ -12,6 +11,7 @@ import { noteSaving, takeCutOffSaves } from "./cut-off-saves.ts";
 import type { SavedKind } from "./cut-off-saves.ts";
 import { missingText } from "./everybody-note.ts";
 import { watchLeaving } from "./file-reading.ts";
+import { LATER_CHANGES } from "./keeping-notes.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, tellNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";

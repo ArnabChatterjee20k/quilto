@@ -9,8 +9,6 @@ import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { onOpenOrClose } from "./section-opening.ts";
-import { isTyping } from "./typing.ts";
-import { LETTERS_ON_BUTTONS, loadShownFonts, showFontsIn } from "./shown-fonts.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
@@ -28,6 +26,8 @@ const numbers = new Intl.NumberFormat("en");
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
+
+const LETTERS_ON_BUTTONS = "Aa";
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
@@ -409,6 +409,31 @@ export function createTextPanel(
   };
 }
 
+/** The fonts to choose from, each shown in its own letters. */
+export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[] = textFonts): void {
+  for (const name of fonts) {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = name;
+    item.textContent = "Aa";
+    item.ariaLabel = item.title = fontShapes[name].name;
+    showInFont(item, name);
+    control.append(item);
+  }
+}
+
+/** In all fonts letters look about as large. */
+export function showInFont({ style }: HTMLElement, font: TextFont): void {
+  const { fallback, weight, size } = fontShapes[font];
+  style.fontFamily = `quilto-${font}, ${fallback}`;
+  style.fontWeight = `${weight}`;
+  style.fontSize = `${size * 22}px`;
+}
+
+/** Until then, and if it fails, the buttons show the device's fonts. */
+export function loadShownFonts(retries: boolean, words = ""): void {
+  void loadTextFonts(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
+}
+
 /** The value next to the closed section's title. */
 function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "captions">): string {
   const captionCount = Object.keys(captions).length;
@@ -417,6 +442,8 @@ function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "capti
   return parts.flatMap(([count, name]) => (count > 0 ? [`${numbers.format(count)} ${name}${count === 1 ? "" : "s"}`] : [])).join(", ") || "None";
 }
 
+/** Whether this names a gesture that lasts as long as the field for words is used. */
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words", "Edit letters"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

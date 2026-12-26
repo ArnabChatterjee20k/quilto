@@ -1,3 +1,4 @@
+import "@ui-sdk/web/dialog";
 
 /** What takes less time is not worth saying. */
 const SAY_WAITING_AFTER_MS = 1000;

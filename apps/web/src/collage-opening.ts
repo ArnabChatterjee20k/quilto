@@ -1,3 +1,4 @@
+import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import { isClosing } from "./closing.ts";
 import { sizeText } from "./collage-file.ts";
@@ -19,6 +20,7 @@ declare global {
 const CHECKING = "Quilto checks it first.";
 const ENDING = /\.quilto$/i;
 const shownName = (name: string) => name.replace(ENDING, "") || name;
+export const isCollageFile = ({ name }: File) => ENDING.test(name);
 
 /**
  * Opens a collage file: it becomes one of the kept collages, and the page starts again with it. `leave` first makes sure that

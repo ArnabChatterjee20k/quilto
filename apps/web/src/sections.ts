@@ -1,35 +1,6 @@
-/** What is in sight only once somebody opens it, in one file that comes after the start. See `later`. */
-import "@ui-sdk/web/color-picker";
-import "@ui-sdk/web/dialog";
-import "@ui-sdk/web/number-input";
-import "@ui-sdk/web/slider";
-export { createAdjustPanel } from "./adjust-panel.ts";
+/** What opens only with a press on Export or All photos, in one file that comes right after the start. See `later`. */
 export { createAllPhotos } from "./all-photos.ts";
-export { createBackgroundPanel } from "./background-panel.ts";
-export { createCaptionField } from "./caption-field.ts";
-export { createCaptionLookPanel } from "./caption-look-panel.ts";
-export { createCollageFramePanel } from "./collage-frame-panel.ts";
-export { createCollageOpening } from "./collage-opening.ts";
-export { createCoveringNote } from "./covering-note.ts";
-export { createEverybodyNote } from "./everybody-note.ts";
 export { createExporting } from "./exporting.ts";
-export { createFreeformSettings } from "./freeform-settings.ts";
-export { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
-export { createPageSpreading } from "./page-spreading.ts";
-export { createPageStrip } from "./page-strip.ts";
-export { createPhotoColorsPanel } from "./photo-colors-panel.ts";
-export { createPhotoStylePanel } from "./photo-style-panel.ts";
-export { createPhotomosaics, photoToForm } from "./photomosaics.ts";
-export { createPhotomosaicPanel } from "./photomosaic-panel.ts";
-export { createPhotosAddedTwice } from "./photos-added-twice.ts";
 export { canMakeVideo } from "./save-video.ts";
-export { createShapePanel } from "./shape-panel.ts";
-export { createStickerPanel } from "./sticker-panel.ts";
-export { finishedWith, finishesFor } from "./finished-looks.ts";
-export { linesFor } from "./suggestion-words.ts";
-export { createSuggestions } from "./suggestions.ts";
-export { createTextPanel } from "./text-panel.ts";
-export { createTextPicking } from "./text-picking.ts";
-export { createTitleOffer } from "./title-offer.ts";
 export { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
 export { chooseStops } from "./video-looks.ts";

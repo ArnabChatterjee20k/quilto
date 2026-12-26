@@ -10,6 +10,7 @@ import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, large
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
+import { finishedWith, finishesFor } from "./finished-looks.ts";
 import type { Finish } from "./finished-looks.ts";
 import type { Freeform } from "./freeform.ts";
 import { createKeepChoices } from "./keep-choices.ts";
@@ -24,16 +25,18 @@ import { changesFrom } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
 import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
-import { noteForFew, withOwnLetters } from "./shape-to-start.ts";
-import { isTyping } from "./typing.ts";
+import { noteForFew, withOwnLetters } from "./shape-panel.ts";
+import { isTyping } from "./text-panel.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
-import { later, sections } from "./later-sections.ts";
+import { createSuggestions } from "./suggestions.ts";
+import { linesFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
+import { createTitleOffer } from "./title-offer.ts";
 import type { TitleCommands } from "./title-offer.ts";
 import { withTitlesFollowing } from "./title-strip.ts";
 import { looksDifferent } from "./visible-change.ts";
@@ -205,7 +208,7 @@ export function createPresetStrip(
   const bringIntoSight = (presetId: string | null) => previews.find(({ id, item }) => id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   // A phone that is turned has another row, in another place.
   matchMedia("(height <= 520px)").addEventListener("change", () => requestAnimationFrame(() => bringIntoSight(strip.value)));
-  const suggestions = later(({ createSuggestions }) => createSuggestions(library, () => {
+  const suggestions = createSuggestions(library, () => {
     const samples = samplesOf(library.photosOf(shown.photoIds));
     if (samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id))) return isFindingColors ? undefined : colors;
     findColorsForTexts();
@@ -215,7 +218,7 @@ export function createPresetStrip(
     ignoreSecondTap(); // They come where nothing was.
     showGroup(FOR_YOU);
     announce("Presets for your photos");
-  }), { suggested: undefined, ideas: [] });
+  });
   /** Which six come after the first ones. Others begin with the first of them. */
   let round = 0;
   let finishedLooks: ReadonlyMap<string, Finish> = new Map();
@@ -230,7 +233,7 @@ export function createPresetStrip(
   /** What a preset brings besides its own look, while For you shows it so. */
   function finishOf(presetId: string, changes: Partial<CollageChoices>): Partial<CollageChoices> | undefined {
     const finish = groups.value === FOR_YOU ? finishedLooks.get(presetId) : undefined;
-    return finish && sections().finishedWith(finish, editing.choices, changes);
+    return finish && finishedWith(finish, editing.choices, changes);
   }
   const ideaTiles = createIdeaTiles((idea: Idea) => {
     if (idea.kind === "photomosaic") ideaCommands.startPhotomosaic();
@@ -253,7 +256,7 @@ export function createPresetStrip(
   function showSuggested(group: string): readonly string[] {
     const isChosen = group === FOR_YOU;
     const all = isChosen ? suggestions.suggested : undefined;
-    if (all && all !== finishedFor) [finishedFor, finishedLooks, round] = [all, sections().finishesFor(all), 0];
+    if (all && all !== finishedFor) [finishedFor, finishedLooks, round] = [all, finishesFor(all), 0];
     const suggested = all && inRound(all);
     if (suggestions.ideas.some(({ kind }) => kind === "video")) void ideaCommands.canMakeVideo(shown).then((can) => {
       if (can === canMakeVideo) return;
@@ -267,10 +270,10 @@ export function createPresetStrip(
     const lines = new Map<string, string>();
     for (const { presetId } of suggested ?? []) {
       const finish = finishedLooks.get(presetId);
-      if (finish && sections().finishedWith(finish, shown, {})) lines.set(presetId, finish.words);
+      if (finish && finishedWith(finish, shown, {})) lines.set(presetId, finish.words);
     }
     const others = suggested?.filter(({ presetId }) => !lines.has(presetId)) ?? [];
-    if (others.length > 0) sections().linesFor(others, shown).forEach((line, i) => lines.set(others[i]!.presetId, line));
+    linesFor(others, shown).forEach((line, i) => lines.set(others[i]!.presetId, line));
     for (const { id, name, item, reason } of presetPreviews) {
       const words = lines.get(id) ?? "";
       if (reason.textContent !== words) reason.textContent = words;
@@ -376,7 +379,7 @@ export function createPresetStrip(
     if (isOutdated) requestFrame();
   }, { capture: true, passive: true });
 
-  const titleOffer = later(({ createTitleOffer }) => createTitleOffer(library, titles, () => bringIntoSight(strip.value)), { show: () => false });
+  const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
   let shown = editing.choices;

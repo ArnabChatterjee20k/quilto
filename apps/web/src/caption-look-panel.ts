@@ -3,7 +3,7 @@ import type { TextFont } from "@quilto/engine";
 import { captionsGoUnder } from "./collage-choices.ts";
 import type { CaptionLook, CaptionSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showFontsIn, showInFont } from "./shown-fonts.ts";
+import { showFontsIn, showInFont } from "./text-panel.ts";
 
 /** What the panel needs to know about the captions as they are drawn. */
 export interface DrawnCaptions {

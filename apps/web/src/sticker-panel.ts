@@ -12,8 +12,7 @@ import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
 import { EDGE } from "./sticker-drawing.ts";
-import { loadShownFonts, showFontsIn } from "./shown-fonts.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, loadShownFonts, showFontsIn } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [

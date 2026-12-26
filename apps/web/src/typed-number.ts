@@ -1,3 +1,4 @@
+import "@ui-sdk/web/number-input";
 import { writtenNumber } from "./written-number.ts";
 import type { Units } from "./written-number.ts";
 
