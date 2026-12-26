@@ -7,7 +7,7 @@ import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
-import { hasNewVersion } from "./new-version.ts";
+import { hasNewVersion, tellNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
@@ -427,8 +427,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const isOutdated = await needsNewVersion(drawn);
       if (writing.signal.aborted) return;
       stop();
+      if (isOutdated) return tellNewVersion(whatFailed());
       if (drawn.kind === "unknown" && reasons.length > 0) drawn = { ...drawn, reason: reasons.join("\n") };
-      showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
+      showResult(drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
     const { width, height } = pictureSize(picture.collage, pictureScales[drawnScale](canvas));
@@ -452,6 +453,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     hasChanged = isTryingAgain = false;
     showPart(0);
     dismissResult();
+    element("new-version").hidden = true; // It comes again if this fails too.
     savedIds = new Set(photoIds);
     showWhichCollage();
     saving.hidden = false;
@@ -506,7 +508,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else if (saved === "canceled") return; // The dialog is as it was.
     else dialog.open = false;
     if (saved === "canceled") announce("Export canceled");
-    else if (!isSaved) showResult(isOutdated ? { kind: "new version" } : saved);
+    else if (isOutdated) tellNewVersion(whatFailed());
+    else if (!isSaved) showResult(saved);
     else {
       packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
@@ -608,9 +611,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dismissLater(outcome);
   }
 
+  /** The website has other files now, and saving needs one that this page hadn't read yet. */
+  const whatFailed = () => (isOfEarlierCollage ? "The earlier collage was not saved." : "Nothing was saved.");
+
   function failureOf(problem: Parameters<typeof explanationOf>[0]): string {
-    if (isOfEarlierCollage) return "The earlier collage was not saved. To try again, bring it back with Undo or Redo.";
-    return `Nothing was saved. ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
+    if (isOfEarlierCollage) return `${whatFailed()} To try again, bring it back with Undo or Redo.`;
+    return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
   }
 
   function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize }: PictureReady): string {
@@ -704,7 +710,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 }
 
 /** Asks the website, so only after a problem that can come from a missing file. */
-const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
+const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font" || kind === "no sticker") && await hasNewVersion();
 
 function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
@@ -712,15 +718,15 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
     case "unreadable photos": {
       const { names } = problem;
       return names.length === 1
-        ? `The file ${names[0]} was moved, deleted or changed. Put it back or remove the photo, then export again.`
-        : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;
+        ? `The file ${names[0]} can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.`
+        : `The files of ${names.length} photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again.`;
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
-    case "new version": return "There is a new version of Quilto. Load the page again, then export.";
     case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
 }
