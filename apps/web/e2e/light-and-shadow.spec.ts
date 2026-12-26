@@ -125,6 +125,29 @@ test("at noon, a kind that had colors before is plain too", async ({ page }) => 
   await expect(page.locator("#light-color").getByRole("radio", { name: "As it is" })).toBeChecked();
 });
 
+for (const way of ["a second press", "Reset"]) test(`${way} takes the time of day from all kinds, as one step`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, 4);
+  await openSection(page);
+  const golden = page.getByRole("button", { name: "Golden hour" });
+  await golden.click();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  for (const name of ["Palm leaf", "Garden fence"]) await choose(page, name);
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  if (way === "Reset") await page.locator("#light-reset").click();
+  else await golden.click();
+  await expect(golden).toHaveAttribute("aria-pressed", "false");
+  for (const name of ["Palm leaf", "Window", "Garden fence"]) {
+    await choose(page, name);
+    await expect(golden).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#light-color").getByRole("radio", { name: "As it is" })).toBeChecked();
+    await expect(page.locator("#light-reset")).toBeHidden();
+  }
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Undo" }).click();
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await expect(summary(page)).toHaveText("Garden fence");
+});
+
 test("what stands can't be lit from below", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 4);

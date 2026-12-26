@@ -86,6 +86,15 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     begin(kind, "Light and shadow");
   });
   const darknessOrSoon = () => Promise.race([noteDarkness(), new Promise((resolve) => setTimeout(resolve, MOST_WAIT_MS))]);
+  /** With the side and the softness that it would start with. */
+  function withoutTime(light: LightAndShadow): LightAndShadow {
+    const { from, softness } = startOf(light.kind) ?? startingLight(light.kind, isDark);
+    return atTime(light, { from: ownFrom ?? from, softness });
+  }
+  /** Else the next kind that was looked at would bring the time of day back. */
+  function forgetTimes(): void {
+    for (const [kind, light] of earlier) if (times.some(({ set }) => isOfTime(light, set))) earlier.set(kind, withoutTime(light));
+  }
   /** Chooses a kind as it starts on this collage, or as it was before. */
   function begin(kind: ShadeKind, label: string, time?: Partial<LightAndShadow>): void {
     const light = current(), changed = time ?? (light && times.find(({ set }) => isOfTime(light, set))?.set); // The time of day stays.
@@ -111,6 +120,10 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     button.addEventListener("click", () => {
       const light = current();
       if (!light) return begin(FIRST_KIND, name, set);
+      if (isOfTime(light, set)) {
+        forgetTimes();
+        return editing.change("No time of day", { lightAndShadow: withoutTime(light) });
+      }
       editing.change(name, { lightAndShadow: atTime(light, set) });
     });
     return { button, set };
@@ -140,13 +153,18 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     const light = usual();
     if (!light) return;
     ownFrom = undefined;
+    forgetTimes();
     editing.change("Reset", { lightAndShadow: light });
   });
 
   /** As this one would start now. */
   function usual(): LightAndShadow | undefined {
-    const light = current(), sheet = light && shadeSheet(light.kind);
-    return light && sheet ? lightFor(light.kind, sheet, collage.canvas, collage.faces, isDark) : undefined;
+    const light = current();
+    return light ? startOf(light.kind) : undefined;
+  }
+  function startOf(kind: ShadeKind): LightAndShadow | undefined {
+    const sheet = shadeSheet(kind);
+    return sheet ? lightFor(kind, sheet, collage.canvas, collage.faces, isDark) : undefined;
   }
 
   function showReset(): void {
