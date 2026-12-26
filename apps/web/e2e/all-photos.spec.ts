@@ -2080,9 +2080,11 @@ test("when the dates can't be read, the list says so, and tries again after anot
     await expect(note).toBeInViewport({ ratio: 1 });
     expect(await note.innerText()).toBe("No dates could be read. Switch the order to try again.");
     expect(await note.evaluate((text) => [text.scrollWidth - text.clientWidth, text.scrollHeight - text.clientHeight])).toEqual([0, 0]); // Nothing is cut off.
-    // The names are drawn over the list.
+    // The names are drawn over the list, on whole pixels, so that they stay sharp.
     const placeOf = (id: string) => page.locator(id).evaluate((box) => [box.getBoundingClientRect().top, box.getBoundingClientRect().height]);
-    expect(await placeOf("#photo-names")).toEqual(await placeOf("#photo-list"));
+    const [names, list] = [await placeOf("#photo-names"), await placeOf("#photo-list")];
+    expect(names[0]).toBe(list[0]);
+    expect(Math.abs(names[1]! - list[1]!)).toBeLessThan(1);
     await page.waitForTimeout(700);
     await page.screenshot({ path: test.info().outputPath(`dates-${width}.png`) });
   }

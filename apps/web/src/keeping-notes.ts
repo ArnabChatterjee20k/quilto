@@ -109,7 +109,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }));
   openButton.addEventListener("click", () => openLast?.());
 
-  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening, lostBackground }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
+  function showOpened({ choices, missing, notAdded = [], pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening, lostBackground }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
     if (isStillOpening) return problem; // `showState` shows it.
     const partly = pictures.filter(({ id, file, isUnreadable, isAbsent }) => !file && !isUnreadable && !isAbsent && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
@@ -118,6 +118,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     const allIsWell = sentences.length;
     if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
+    if (notAdded.length > 0) sentences.push(`${photos(notAdded.length)} that you added here ${notAdded.length === 1 ? "wasn’t" : "weren’t"} kept, because the collage was changed in another tab. Add ${notAdded.length === 1 ? "it" : "them"} again.`);
     const absent = pictures.filter(({ isAbsent }) => isAbsent).map(({ name }) => name);
     if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} not here, because ${absent.length === 1 ? "it" : "they"} hadn’t arrived when the collage was saved. Add the same ${absent.length === 1 ? "file" : "files"} again, and ${absent.length === 1 ? "it takes its place" : "they take their places"}.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
@@ -128,7 +129,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
     if (sentences.length === 0) return "";
     isAboutOpening = !hasFailed || otherCount > 0; // Otherwise it is also about the next collage.
-    say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...absent, ...partly]);
+    say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...notAdded, ...absent, ...partly]);
     if (lostBackground !== undefined) aboutBackground = { text: lost, isAll: sentences.length === allIsWell + 1 };
     if (sentences.length === allIsWell) {
       isOnlyBack = true;
@@ -284,6 +285,9 @@ export function lossIn(state: KeepingState): string {
   if (state.kind !== "kept" || state.partlyKept === 0) return "";
   return `Of ${photos(state.partlyKept)}, only a small copy could be kept. When you open this collage again, you would have to add the same files again.`;
 }
+
+/** Whether the next visit has everything. */
+export const isAllKept = (state: KeepingState) => state.kind === "kept" && state.partlyKept === 0 && state.smallPhotoCount === 0 && !state.hasSmallImage;
 
 /** The message about opening says this too, but it can be dismissed. */
 function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<KeepingState, { kind: "kept" }>): string {

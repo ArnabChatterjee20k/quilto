@@ -36,7 +36,7 @@ import type { PictureScale } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
-import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
+import { createKeepingNotes, isAllKept, lossIn } from "./keeping-notes.ts";
 import { readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
@@ -666,6 +666,9 @@ const exporting = createExporting({
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
     return photoIds.reduce((sum, id) => sum + (library.isAbsent(id) ? 0 : library.fileOf(id).size + USUAL_PICTURE_BYTES), behind ?? 0);
+  },
+  get isKept() {
+    return isAllKept(keeping.state);
   },
   get absentCount() {
     return editing.choices.photoIds.filter(library.isAbsent).length;
@@ -2097,13 +2100,15 @@ function noteSilent(): void {
 function showSkipped(unreadable: readonly string[], noPhotos: readonly string[], reason = ""): string {
   const silent = library.silentIds.map((id) => library.fileOf(id).name);
   const names = [...unreadable, ...noPhotos, ...silent];
+  const isNothingHere = silent.length > 0 && library.photosOf(editing.choices.photoIds).length === 0; // WebKit can't read any file while one doesn't answer.
   const summaryWith = (name: string) => {
     const skippedOnes = [
       unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
       noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
     ].filter(Boolean).join(", and ");
-    const [count, them] = [photoCountText(silent.length), silent.length === 1 ? "it" : "them"];
-    const silentOnes = `${count} ${silent.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${name}. Quilto goes on waiting, and adds ${them} later.`;
+    const [count, they, them] = [photoCountText(silent.length), silent.length === 1 ? "it doesn’t" : "they don’t", silent.length === 1 ? "it" : "them"];
+    const whatHelps = isNothingHere ? ` If ${they} come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, and add photos that are on this device.` : "";
+    const silentOnes = `${count} ${silent.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${name}. Quilto goes on waiting, and adds ${them} later.${whatHelps}`;
     const rest = silent.length === 0 ? skippedOnes + name : skippedOnes ? `${skippedOnes}. ${silentOnes}` : silentOnes;
     return reason && rest ? `${reason} ${rest}${silent.length === 0 ? "." : ""}` : reason || rest;
   };
@@ -2113,6 +2118,7 @@ function showSkipped(unreadable: readonly string[], noPhotos: readonly string[],
   skippedNoPhotos = noPhotos;
   skippedReason = reason;
   skippedIsAboutSilent = silent.length > 0;
+  skipped.toggleAttribute("data-covers-nothing", isNothingHere);
   skipped.toggleAttribute("data-is-long", names.length > 1 || skippedIsAboutSilent || (reason !== "" && names.length > 0));
   return summaryWith("");
 }
@@ -2122,6 +2128,7 @@ function showFilesNote(summary: string, namesByKind: Readonly<Record<string, rea
   const kinds = Object.entries(namesByKind).filter(([, names]) => names.length > 0);
   skippedIsAboutSilent = false;
   skipped.removeAttribute("data-is-long");
+  skipped.removeAttribute("data-covers-nothing");
   element("skipped-summary").textContent = summary;
   element("skipped-list").hidden = kinds.flatMap(([, names]) => names).length < (hasReason ? 1 : 2);
   element("skipped-list").querySelector("div")!.replaceChildren(

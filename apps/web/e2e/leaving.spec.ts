@@ -349,6 +349,32 @@ test("after Back, what another page did to the collage meanwhile counts", async 
   await expect(layout(page, "Patchwork")).toBeChecked();
 });
 
+for (const staysOpen of [false, true])
+  test(`photos that weren't kept before another tab changed the collage are named after Back, when that tab ${staysOpen ? "is still open" : "was closed"}`, async ({ page, context }) => {
+    await choose(page, 2);
+    await kept(page, 2);
+    // Neither these photos nor the change of the collage are stored before the page goes.
+    await page.evaluate(() => (IDBObjectStore.prototype.put = () => { throw new DOMException("no", "AbortError"); }));
+    await page.locator("iframe").first().evaluate((frame: HTMLIFrameElement) => ((frame.contentWindow as Window & typeof globalThis).IDBObjectStore.prototype.put = () => { throw new DOMException("no", "AbortError"); }));
+    await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(2));
+    await expectPhotos(page, 5);
+    await goAndBack(page, async () => {
+      const next = await context.newPage();
+      await next.goto("/");
+      await expectPhotos(next, 2);
+      await layout(next, "Patchwork").click();
+      await expect(next.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+      if (!staysOpen) await next.close();
+    });
+    await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+    const note = page.locator("#kept-note");
+    await expect(note).toContainText("3 photos that you added here weren’t kept, because the collage was changed in another tab. Add them again.");
+    await expect(note.locator("li")).toHaveText(["photo-5-2.jpg", "photo-5-3.jpg", "photo-5-4.jpg"]);
+    await page.reload();
+    await expect(page.locator("#keeping, #kept-collages li").first()).toBeAttached();
+    await expect(note).not.toContainText("weren’t kept");
+  });
+
 const asks = (page: Page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
 test("leaving asks while chosen photos are still being read, and not any more once they are kept", async ({ page }) => {
