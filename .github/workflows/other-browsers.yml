@@ -17,5 +17,5 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: sudo apt-get install -y gdb
+      - run: python3 .github/watch-sessions.py
       - run: npm run e2e -w @quilto/web -- export.spec.ts --grep="canceling stops all" --repeat-each=40 --workers=2
