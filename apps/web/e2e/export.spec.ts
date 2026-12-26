@@ -662,6 +662,8 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
   for (const isFirst of [true, false]) { // It opens at its top again.
     await page.getByRole("button", { name: "Export" }).click();
+    await page.waitForTimeout(1500);
+    console.log("TRIAL note", isFirst, await dialog.evaluate((content) => JSON.stringify([...content.querySelectorAll("#print-note, #go-to-note, .dialog-buttons, #export-scale")].map((e) => [e.id, (e as HTMLElement).hidden, e.getBoundingClientRect(), e.id.endsWith("note") && e.textContent]))));
     await expect(goToNote).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByText("Export your collage")).toBeInViewport({ ratio: 1 });
     if (!isFirst) continue;
@@ -710,7 +712,10 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
     content.scrollTo(0, 0);
     document.querySelector<HTMLElement>("#go-to-note")!.hidden = true;
   });
+  const noteNow = (when: string) => dialog.evaluate((content, when) => `${when} ${content.scrollTop} ${JSON.stringify([...content.querySelectorAll("#print-note, #faces-note, #text-note, #go-to-note, .dialog-buttons, #export-scale")].map((e) => [e.id, (e as HTMLElement).hidden, e.getBoundingClientRect().top, e.getBoundingClientRect().height, e.id.endsWith("note") && e.textContent]))}`, when).then((text) => console.log("TRIAL note", text));
+  await noteNow("before");
   await dialog.locator("#export-scale ui-segmented-control-item").nth(1).click();
+  await noteNow("after"); await page.waitForTimeout(1500); await noteNow("later");
   await expect(goToNote).toBeVisible();
 
   // Once around with Tab, also over the button that leads to the note.
@@ -1291,9 +1296,17 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
+  const start = Date.now();
+  page.on("console", (message) => message.text().includes("TRIAL") && console.log(Date.now() - start, message.text()));
+  page.on("worker", (worker) => { console.log("TRIAL worker", Date.now() - start, worker.url()); worker.on("close", () => console.log("TRIAL worker closed", Date.now() - start)); });
+  const look = setInterval(() => void page.evaluate(() => `${document.querySelector("#saving")!.textContent!.replace(/\s+/g, " ")} | ${document.querySelector("#saving-result-text")!.textContent}`).then((text) => console.log("TRIAL look", Date.now() - start, text), () => clearInterval(look)), 2000);
   const asBefore = await beforePictureWorker(page, `{
+    addEventListener("message", () => console.log("TRIAL asked"));
+    const { postMessage } = globalThis;
+    globalThis.postMessage = (what, ...rest) => { console.log("TRIAL says", JSON.stringify(what)?.slice(0, 200)); postMessage(what, ...rest); };
     const { getContext } = OffscreenCanvas.prototype;
     OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
+      if (kind === "webgl2") { console.log("TRIAL context", this.width, this.height); this.addEventListener("webglcontextlost", () => console.log("TRIAL lost", this.width)); }
       const context = getContext.call(this, kind, ...rest);
       if (kind === "webgl2" && this.width > 1) setTimeout(() => context.getExtension("WEBGL_lose_context")?.loseContext());
       return context;
@@ -2264,7 +2277,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
-  const share = await page.evaluate(async ({ screen, saved, place }) => {
+  const compared = await page.evaluate(async ({ screen, saved, place }) => {
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
     const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
@@ -2278,8 +2291,23 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
     let different = 0;
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
-    return different / (width * height);
+    const map = (data: (i: number) => readonly number[], w: number, h: number, by: number) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d")!; const image = x.createImageData(w, h);
+      for (let row = 0; row < h; row++) for (let column = 0; column < w; column++) { const [a, b, d] = data((row * by * width + column * by) * 4); image.data.set([a!, b!, d!, 255], (row * w + column) * 4); }
+      x.putImageData(image, 0, 0); return c.toDataURL("image/png").split(",")[1]!;
+    };
+    const isWrong = (i: number) => [0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40);
+    const small = (of: Uint8ClampedArray) => map((i) => [of[i]!, of[i + 1]!, of[i + 2]!], width >> 1, height >> 1, 2);
+    const large = map((i) => (isWrong(i) ? [255, 0, 0] : [255, 255, 255]), width, height, 1);
+    let [first, colors] = [-1, ""];
+    for (let i = 0; i < shown.length; i += 4) if (isWrong(i)) { if (first < 0 || colors.length < 600) colors += `${(i / 4) % width},${Math.floor(i / 4 / width)}:${shown.slice(i, i + 3)}/${written.slice(i, i + 3)} `; first = i; }
+    return { share: different / (width * height), large, shown: small(shown), written: small(written), colors, place, ratio: devicePixelRatio };
   }, { screen, saved, place });
+  const { share } = compared;
+  if (share >= edges) {
+    console.log(`TRIAL ${test.info().title.slice(0, 40)} | ${share} | ${compared.ratio} ${JSON.stringify(place)} | ${compared.colors}`);
+    for (const name of ["large", "shown", "written"] as const) console.log(`TRIALPIC ${test.info().title.slice(0, 40).replace(/\W/g, "_")} ${name} ${compared[name]}`);
+  }
   const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
   expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
 }
