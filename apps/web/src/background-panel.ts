@@ -9,6 +9,7 @@ import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { patternFrom, patternName } from "./pattern-choices.ts";
 import { createPatternPanel } from "./pattern-panel.ts";
+import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasOf, sizeName } from "./collage-choices.ts";
@@ -249,7 +250,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (chosen) scrollInRow(chosen.parentElement!, chosen); // On a small screen each group is one row.
 
     element("background-image").hidden = tab !== "image";
-    element("choose-background").textContent = addedImages.length > 0 ? "Choose another image" : "Choose an image";
+    setText(element("choose-background"), addedImages.length > 0 ? "Choose another image" : "Choose an image");
     fit.hidden = !(tab === "image" && background.kind === "image");
     if (background.kind === "image" && fit.value !== background.fit) fit.value = background.fit;
     part.hidden = !(tab === "pattern" && background.kind === "pattern");
@@ -275,13 +276,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (!isUseful && tab === value) tab = tabOf(current());
   }
 
-  function showColor(background: Background): void {
+  function showColor(background: Background, chosenPart = String((tab === "glow" ? glowPart : part).value)): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
     picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || tab === "glow" || tab === "surface" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
-    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
-      : background.kind === "glow" && tab === "glow" ? hexOf(background[glowPart.value as "color" | "first" | "second"])
+    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[chosenPart as "color" | "shapeColor"])
+      : background.kind === "glow" && tab === "glow" ? hexOf(background[chosenPart as "color" | "first" | "second"])
       : (background.kind === "image" || background.kind === "surface") && tab === background.kind ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
@@ -298,7 +299,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       "image": showsColorBehind(current()) ? "The color shows wherever the image doesn’t." : "It stays on this device, like your photos.",
       "none": "The squares only mark what is see-through.",
     }[tab as string] ?? "";
-    element("background-note").textContent = note;
+    setText(element("background-note"), note);
     element("background-note").hidden = note === "";
   }
 
@@ -322,7 +323,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       if (value !== undefined) showWithin(control, value, max ?? control.max ?? 100);
     }
     const sizeLabel = background.kind === "pattern" && (background.shape === "linen" || background.shape === "paper") ? "Strength" : "Size";
-    shapeSize.querySelector("span")!.textContent = shapeSize.querySelector("ui-slider-thumb")!.ariaLabel = sizeLabel;
+    setText(shapeSize.querySelector("span")!, sizeLabel);
+    shapeSize.querySelector("ui-slider-thumb")!.ariaLabel = sizeLabel;
     adjustments.hidden = background.kind === "transparent";
     const usual = valuesOf(unadjusted(background));
     sayAdjusted(adjustments, values.flatMap(([control, value], i) => (value === undefined || value === usual[i]![1] ? [] : [control])));
@@ -390,7 +392,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     choose({ kind: "transparent" }, "none");
   }
 
-  for (const control of [part, glowPart]) control.addEventListener("valuechange", () => showColor(current()));
+  for (const control of [part, glowPart]) control.addEventListener("valuechange", ({ detail }) => showColor(current(), String(detail.value))); // The control has it only after this.
   fit.addEventListener("valuechange", (event) => {
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });

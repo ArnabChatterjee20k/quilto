@@ -55,6 +55,9 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
   /** For a preview, which leaves what the element shows as it is. */
   let apart: Drawn | undefined;
   let inUse: Drawn | undefined;
+  /** What the last frame of the element showed, and how often that was another one. */
+  let inFrame: WebGLTexture | undefined;
+  let shownCount = 0;
   let quickSide: number = QUICK_SIDES[0];
   /** What the good drawing that waits or is being made is for. */
   let improving: string | undefined;
@@ -166,6 +169,52 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
   const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[0], longerSide(target)));
   const hasPreview = (key: string, target: CanvasSize) => previews.has(key) || forPreview(key, longerSide(target)) !== undefined;
 
+  function update(background: SurfaceBackground, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
+    inUse = undefined;
+    if (canvas.width <= 0 || canvas.height <= 0) return;
+    const { surface, centimeter } = background;
+    const key = keyOf(background, canvas);
+    const side = sheetSide(canvas), wantedSide = longerSide(canvas) * place.scale;
+    if (!isImpossible && onImproved) {
+      if (isApart) {
+        inUse = forPreview(key, wantedSide);
+        return;
+      }
+      // While a slider moves, the last one stays until the next is there.
+      if (shown?.surface === surface) inUse = shown;
+      if (wanted?.key === key && wanted.side >= side) return;
+      if (shown?.key === key && shown.isGood && longerSide(shown.size) >= side) {
+        wanted = following = undefined;
+        return;
+      }
+      wanted = { background, canvas, key, side };
+      if (!following || !isDrawingQuickly) void follow();
+      return;
+    }
+    if (shown?.key === key) inUse = shown;
+    if (inUse?.isGood && !onImproved && wantedSide <= longerSide(inUse.size) * 1.01) return;
+    const program = programs.get(surface);
+    if (!program) {
+      if (onImproved && !painting.isMissing(surface)) painting.prepare(surface).then(onImproved, (error) => console.warn("The surface was not drawn:", error));
+      return;
+    }
+    if (!onImproved || isApart) {
+      if (inUse?.isGood && onImproved) return;
+      free(apart);
+      const texture = painting.drawAll(program, background, canvas, target, place, samplesFor(place.scale * centimeter));
+      inUse = apart = { key, surface, texture, size: target, isGood: false, area: areaOf(target, place) };
+      return;
+    }
+    apart = free(apart);
+    if (!inUse) {
+      free(shown);
+      const { size, place: whole } = wholeCanvas(canvas, quickSide);
+      inUse = shown = { key, surface, texture: painting.drawAll(program, background, canvas, size, whole, 1), size, isGood: false, area: areaOf(size, whole) };
+    }
+    if (inUse.isGood && longerSide(inUse.size) >= side) improving = undefined;
+    else if (improving !== `${key} ${side}`) void improve(background, canvas, key, side);
+  }
+
   return {
     /** Builds what drawing directly needs. */
     prepare: painting.prepare,
@@ -216,49 +265,15 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
 
     /** Draws what `show` needs, in its own render target. `target` is the size of what is drawn to afterwards. */
     update(background: SurfaceBackground, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
-      inUse = undefined;
-      if (canvas.width <= 0 || canvas.height <= 0) return;
-      const { surface, centimeter } = background;
-      const key = keyOf(background, canvas);
-      const side = sheetSide(canvas), wantedSide = longerSide(canvas) * place.scale;
-      if (!isImpossible && onImproved) {
-        if (isApart) {
-          inUse = forPreview(key, wantedSide);
-          return;
-        }
-        // While a slider moves, the last one stays until the next is there.
-        if (shown?.surface === surface) inUse = shown;
-        if (wanted?.key === key && wanted.side >= side) return;
-        if (shown?.key === key && shown.isGood && longerSide(shown.size) >= side) {
-          wanted = following = undefined;
-          return;
-        }
-        wanted = { background, canvas, key, side };
-        if (!following || !isDrawingQuickly) void follow();
-        return;
-      }
-      if (shown?.key === key) inUse = shown;
-      if (inUse?.isGood && !onImproved && wantedSide <= longerSide(inUse.size) * 1.01) return;
-      const program = programs.get(surface);
-      if (!program) {
-        if (onImproved && !painting.isMissing(surface)) painting.prepare(surface).then(onImproved, (error) => console.warn("The surface was not drawn:", error));
-        return;
-      }
-      if (!onImproved || isApart) {
-        if (inUse?.isGood && onImproved) return;
-        free(apart);
-        const texture = painting.drawAll(program, background, canvas, target, place, samplesFor(place.scale * centimeter));
-        inUse = apart = { key, surface, texture, size: target, isGood: false, area: areaOf(target, place) };
-        return;
-      }
-      apart = free(apart);
-      if (!inUse) {
-        free(shown);
-        const { size, place: whole } = wholeCanvas(canvas, quickSide);
-        inUse = shown = { key, surface, texture: painting.drawAll(program, background, canvas, size, whole, 1), size, isGood: false, area: areaOf(size, whole) };
-      }
-      if (inUse.isGood && longerSide(inUse.size) >= side) improving = undefined;
-      else if (improving !== `${key} ${side}`) void improve(background, canvas, key, side);
+      update(background, canvas, place, target, isApart);
+      if (isApart || inUse?.texture === inFrame) return;
+      inFrame = inUse?.texture;
+      shownCount++;
+    },
+
+    /** Goes up when a frame of the element shows another drawing than the one before it, such as a finer one. */
+    get shownCount() {
+      return shownCount;
     },
 
     /** Binds what `update` drew and returns where it is. Undefined while there is only the color. */

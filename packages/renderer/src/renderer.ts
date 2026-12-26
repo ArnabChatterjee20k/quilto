@@ -2,6 +2,7 @@ import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
   type Background, type CanvasSize, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View,
 } from "@quilto/engine";
+import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
@@ -30,6 +31,8 @@ export interface RendererStats {
   readonly sharperCopyCount: number;
   /** Thumbnails, sharper copies and the background's picture. */
   readonly textureBytes: number;
+  /** The pixels kept of a finished background, for the frames in which only photos change. */
+  readonly finishedBackgroundBytes: number;
   /** Main-thread time of the last draw, in ms. Not GPU time. */
   readonly drawMs: number;
   /** The GPU name the browser reports, to tell software rendering apart. */
@@ -208,7 +211,7 @@ const FLOATS_PER_STYLING = 7;
 /** Those of `AdjustmentAmounts`. */
 const FLOATS_PER_ADJUSTMENT = 16;
 /** Packed: see `packedEffect`. */
-const FLOATS_PER_EFFECT = 3;
+const FLOATS_PER_EFFECT = 4;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -316,6 +319,9 @@ export function createRenderer(
   let glowPreparation: Promise<void> | undefined;
   let backgroundPreparation: Promise<void> | undefined;
   let backgroundDrawing = startBackgroundDrawing();
+  let finishedBackground = createFinishedBackground(gl);
+  /** Goes up whenever the background's picture is another one, or gone. */
+  let backgroundPictureCount = 0;
   const uploadBitmap = createBitmapUpload(gl);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -336,7 +342,7 @@ export function createRenderer(
   /** The photo is gone or looks different now. */
   function dropBackgroundPhoto(photoId: string): void {
     requestedPicture?.gonePhotoIds.add(photoId);
-    backgroundDrawing.releasePictureOf("photo", photoId);
+    if (backgroundDrawing.releasePictureOf("photo", photoId)) backgroundPictureCount++;
     isUpToDate = false;
   }
 
@@ -555,11 +561,12 @@ export function createRenderer(
   }
 
   /** What the shader's `readEffect` takes apart again. Each fits in a 32-bit float without loss. */
-  function packedEffect({ kind, strength, seed }: PhotoEffect, photoId: string): readonly [number, number, number] {
+  function packedEffect({ kind, strength, seed, tones }: PhotoEffect, photoId: string): readonly [number, number, number, number] {
     const what = (EFFECT_KINDS.indexOf(kind) + 1) | (seed << 4) | (Math.round(strength * 255) << 16), placed = kind === "glow" ? softCopyFor(photoId) : undefined;
-    if (!placed) return [what, 0, -1];
+    const [deep, middle, soft] = tones?.map(([red, green, blue]) => (Math.round(red * 255) << 16) | (Math.round(green * 255) << 8) | Math.round(blue * 255)) ?? [];
+    if (!placed) return [what, (kind !== "glow" && deep) || 0, kind === "glow" ? -1 : soft ?? -1, middle ?? -1];
     const { width, height } = thumbnails.get(photoId)!, { slot } = placed.shared;
-    return [what, (width - 1) | ((height - 1) << 7) | (placed.index << 14), (slot.x / SLOT_SIZE) | ((slot.y / SLOT_SIZE) << 3) | (slot.layer << 6) | (slot.chunk << 18)];
+    return [what, (width - 1) | ((height - 1) << 7) | (placed.index << 14), (slot.x / SLOT_SIZE) | ((slot.y / SLOT_SIZE) << 3) | (slot.layer << 6) | (slot.chunk << 18), middle ?? -1];
   }
 
   /** Returns whether it is see-through somewhere. */
@@ -732,21 +739,32 @@ export function createRenderer(
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
-      } else if (background.kind === "solid" && background.grain <= 0 && checkerPx === 0) {
-        const [red, green, blue, opacity] = background.color;
-        gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
-        gl!.clear(gl!.COLOR_BUFFER_BIT);
       } else {
-        backgroundDrawing.draw(background, outer!, behind, heightPx, checkerPx);
-        drawCalls++;
-      }
-
-      // It goes with the background, so it is also around a frame.
-      if (patternOnTop && !levelToDraw) {
-        if (patternDrawing.isReady(patternOnTop)) {
-          patternDrawing.draw(patternOnTop, outer!, { scale, offsetX, offsetY }, heightPx);
-          drawCalls++;
-        } else if (!apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
+        // One color is filled faster than it is copied.
+        const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
+        // Everything it depends on.
+        const key = apart || (plain && !patternOnTop) ? undefined
+          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, behind, widthPx, heightPx, checkerPx]);
+        if (key === undefined || !finishedBackground.show(key)) {
+          if (plain) {
+            const [red, green, blue, opacity] = plain;
+            gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
+            gl!.clear(gl!.COLOR_BUFFER_BIT);
+          } else {
+            backgroundDrawing.draw(background, outer!, behind, heightPx, checkerPx);
+            drawCalls++;
+          }
+          // It goes with the background, so it is also around a frame.
+          const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
+          if (patternOnTop && !isMissing) {
+            patternDrawing.draw(patternOnTop, outer!, { scale, offsetX, offsetY }, heightPx);
+            drawCalls++;
+          } else if (patternOnTop && !apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
+          if (key !== undefined && !isMissing) {
+            const [x, y] = [Math.max(0, left), Math.max(0, heightPx - lowest)];
+            finishedBackground.drawn(key, { x, y, width: Math.min(widthPx, Math.ceil(right)) - x, height: Math.min(heightPx, heightPx - Math.floor(offsetY)) - y });
+          }
+        }
       }
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
@@ -1090,6 +1108,7 @@ export function createRenderer(
     blurPreparation = glowPreparation = backgroundPreparation = patternPreparation = undefined;
     patternDrawing = createPatternDrawing(gl!, PATTERN_UNIT);
     backgroundDrawing = startBackgroundDrawing();
+    finishedBackground = createFinishedBackground(gl!);
     chunks = [];
     isFull = false;
     thumbnails.clear();
@@ -1161,6 +1180,7 @@ export function createRenderer(
       if (disposed || gl.isContextLost()) return false;
       if (picture && (picture.request !== requestedPicture?.request || picture.kind !== background.kind
         || picture.id !== pictureIdOf(background) || (picture.kind === "photo" && requestedPicture.gonePhotoIds.has(picture.id)))) return false;
+      backgroundPictureCount++;
       backgroundDrawing.setPicture(picture);
       isUpToDate = false;
       return true;
@@ -1298,6 +1318,7 @@ export function createRenderer(
         sharperCopyCount: sharperCopies.size,
         textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
           + (incoming ? incoming.width * incoming.height * 4 : 0),
+        finishedBackgroundBytes: finishedBackground.bytes,
         drawMs,
         gpuName,
       };
@@ -1312,6 +1333,7 @@ export function createRenderer(
       releaseSharperTexture();
       backgroundDrawing.dispose();
       patternDrawing.dispose();
+      finishedBackground.release();
       for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer, vertexArray, program } of resources.values()) {
         for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer]) if (buffer) gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vertexArray);
@@ -1549,7 +1571,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   let effectBuffer: WebGLBuffer | undefined;
   if (partsOf[kind].hasEffects) {
     effectBuffer = gl.createBuffer();
-    perPhotoAttribute(effectBuffer, 14, 3, FLOATS_PER_EFFECT, 0);
+    perPhotoAttribute(effectBuffer, 14, 4, FLOATS_PER_EFFECT, 0);
   }
   attributes.forEach((pointToBuffer) => pointToBuffer());
 

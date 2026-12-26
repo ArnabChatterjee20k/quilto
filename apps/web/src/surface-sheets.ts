@@ -3,6 +3,7 @@ import type { Collage } from "@quilto/engine";
 import { sheetSide } from "@quilto/renderer";
 import type { DrawSheet, SheetRequest, SurfaceSheet } from "@quilto/renderer";
 import { surfaceWorker } from "./parts.ts";
+import { GraphicsStopped } from "./picture-problem.ts";
 import type { PictureSize } from "./picture.ts";
 import type { SurfaceAnswer, SurfaceRequest } from "./surface-worker.ts";
 
@@ -30,6 +31,16 @@ export async function sheetForPicture(collage: Collage, size: PictureSize): Prom
   if (Math.max(size.width, size.height) > side) return undefined;
   const sheet = await drawSheet({ background, canvas, side, isQuick: false, isForScreen: false } satisfies SheetRequest).catch(() => undefined);
   return sheet === "impossible" ? undefined : sheet; // Whoever saves can draw it as well.
+}
+
+/** For each picture of a video, however close it goes. Working it out anew each time would take minutes. Rejects when it can't be drawn. */
+export async function sheetForVideo(collage: Collage, size: PictureSize, closest: number): Promise<SurfaceSheet | undefined> {
+  const { background } = collage;
+  if (!("kind" in background) || background.kind !== "surface") return undefined;
+  const side = Math.ceil(Math.max(size.width, size.height) * closest);
+  const sheet = await drawSheet({ background, canvas: wholeCanvas(collage), side, isQuick: false, isForScreen: false });
+  if (!sheet || sheet === "impossible") throw new GraphicsStopped("The surface was not drawn for the video");
+  return sheet;
 }
 
 async function start(): Promise<Worker> {

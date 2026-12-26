@@ -318,6 +318,38 @@ test("a surface is back as soon as the graphics are, on the page and in the work
   await expect.poll(uneven, { message: "how uneven the wool is", timeout: 60_000 }).toBeGreaterThan(1.5);
 });
 
+test("your own color shows the color of the part that was just chosen", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Pattern");
+  const picnic = patternChoices.find(({ name }) => name === "Picnic")!;
+  await choose(page, picnic.name);
+  await page.getByRole("option", { name: "Navy" }).click();
+  await page.getByRole("radio", { name: "Color behind" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  await page.locator("#background-color summary").click();
+  const code = page.getByRole("textbox", { name: "Color code", exact: true });
+  for (const [part, color] of [["Pattern color", /^#263b5e/i], ["Color behind", /^#a9cfe6/i], ["Pattern color", /^#263b5e/i]] as const) {
+    await page.getByRole("radio", { name: part }).click();
+    await expect(code).toHaveValue(color);
+  }
+
+  await openTab(page, "Glow");
+  await choose(page, "Tide");
+  const part = page.locator("#glow-part");
+  const colorOf = async (name: string) => {
+    await part.getByRole("radio", { name }).click();
+    return code.inputValue();
+  };
+  await colorOf("First color");
+  await page.getByRole("option", { name: "Navy" }).click();
+  await part.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  for (let i = 0; i < 2; i++) {
+    expect(await colorOf("First color")).toMatch(/^#263b5e/i);
+    expect(await colorOf("Second color")).toMatch(/^#a9cfe6/i);
+  }
+});
+
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
   await openTab(page, "From your photos");
@@ -705,7 +737,7 @@ test("swatches are the same when the worker has no WebGL2 and the page draws the
   await page.close();
   const other = await (await browser.newContext()).newPage(); // Without the collage that was kept.
   await other.route(/background-worker/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response, body: `const { getContext } = OffscreenCanvas.prototype;
       OffscreenCanvas.prototype.getContext = function (kind, ...options) { return kind === "webgl2" ? null : getContext.call(this, kind, ...options); };
       ${await response.text()}` });
@@ -956,7 +988,7 @@ test("small photo pictures follow the size of the collage", async ({ page }) => 
   await openTab(page, "Photo");
   const pixels = () => page.locator("#background-choices canvas").evaluate((canvas: HTMLCanvasElement) => [12, 84].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
   await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeGreaterThan(80);
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await openBackground(page);
   // The tall canvas shows only the middle of the photo's height, where it is light.
@@ -1165,6 +1197,82 @@ test.describe("a pattern on top", () => {
     await expect(summary(page)).toHaveText("Ink, hearts");
   });
 
+  test("its sliders never make the browser work out every style, and it shows what was chosen while it was closed", async ({ page }) => {
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Graffiti");
+    await expect(summary(page)).toHaveText("White, graffiti");
+    const strength = page.locator("#pattern-on-top-strength ui-slider-value");
+    await expect(strength).toHaveText(/^\d+%$/);
+    const before = parseInt((await strength.textContent())!);
+    await page.evaluate(() => {
+      const ask = Element.prototype.checkVisibility;
+      Element.prototype.checkVisibility = function (...options) {
+        if (this.id === "pattern-on-top") document.body.dataset.asked = String(Number(document.body.dataset.asked ?? 0) + 1);
+        return ask.apply(this, options);
+      };
+    });
+    const asked = () => page.evaluate(() => Number(document.body.dataset.asked ?? 0));
+    // The same text put anywhere again would also do it.
+    const again = await page.evaluateHandle(() => {
+      const places = new Set<string>();
+      new MutationObserver((changes) => {
+        for (const { target, addedNodes, removedNodes } of changes) {
+          if (addedNodes.length === 1 && removedNodes.length === 1 && addedNodes[0] instanceof Text && addedNodes[0].data === removedNodes[0]!.textContent) places.add((target as Element).outerHTML.slice(0, 120));
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      return places;
+    });
+    await page.locator("#pattern-on-top").getByRole("slider", { name: "Strength" }).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+    await expect(strength).toHaveText(`${before - 4}%`);
+    expect(await asked()).toBe(0);
+    expect(await again.evaluate((places) => [...places].join("\n"))).toBe("");
+    // Closed and opened again, it shows what was chosen meanwhile.
+    await page.locator("#pattern-on-top > summary").click();
+    await undo(page).click();
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(strength).not.toHaveText(`${before - 4}%`);
+    await pick(page, "Hearts");
+    await expect(row(page).getByRole("radio", { name: "Hearts" })).toBeChecked();
+    expect(await asked()).toBeGreaterThan(0);
+  });
+
+  test("the small pictures follow once its sliders rest, not at every step", async ({ page }) => {
+    test.setTimeout(180_000);
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Leaves");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(5);
+    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top label:nth-child(3) canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
+    let before = await pictures();
+    await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 30_000 }).toBe(true);
+    await page.evaluate(() => {
+      const ask = Worker.prototype.postMessage as (...all: unknown[]) => void;
+      Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+        if (JSON.stringify(all[0]).includes('"draw swatch"')) document.body.dataset.drawn = String(Number(document.body.dataset.drawn ?? 0) + 1);
+        return ask.apply(this, all);
+      } as never;
+    });
+    const slider = page.locator("#pattern-on-top").getByRole("slider", { name: "Turn" });
+    // The keys come from the page. A slow machine still rests between two of them now and then, and may draw each picture once then.
+    await slider.focus();
+    const { rests, drawnMeanwhile } = await page.evaluate(async () => {
+      const drawn = () => Number(document.body.dataset.drawn ?? 0);
+      let [rests, last, before] = [0, 0, 0];
+      for (let i = 0; i < 40; i++) {
+        if (i === 3) before = drawn(); // The first step draws them at once.
+        if (i >= 3 && performance.now() - last > 200) rests++;
+        for (const type of ["keydown", "keyup"]) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true, cancelable: true }));
+        last = performance.now();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      return { rests, drawnMeanwhile: drawn() - before };
+    });
+    expect(drawnMeanwhile).toBeLessThanOrEqual(rests * (await row(page).locator("canvas").count() + 1));
+    await expect.poll(async () => { const now = await pictures(); return now.every((picture, i) => picture !== before[i]); }, { timeout: 30_000 }).toBe(true);
+  });
+
   test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
     test.slow();
     await start(page, ["#d02020", "#2050d0"]);
@@ -1338,13 +1446,13 @@ async function drawPicturesPlainly(page: Page): Promise<void> {
     context.fillRect(0, 0, 1, 1);
     postMessage({ id, answer: context.canvas.transferToImageBitmap() });
   });
-  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch(), body: `(${answerPlainly})();` }));
+  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch({ maxRetries: 3 }), body: `(${answerPlainly})();` }));
   await page.goto("/");
 }
 
 async function watchPictures(page: Page): Promise<void> {
   await page.route(/(background|photo)-worker/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
   });
   await page.addInitScript(countPictures, false);

@@ -148,8 +148,11 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       picture = { kind, id, width, height, texture, texels: { width: bitmap.width, height: bitmap.height }, bytes: Math.round(bitmap.width * bitmap.height * 4 * 4 / 3) };
     },
 
-    releasePictureOf(kind: BackgroundPicture["kind"], id: string): void {
-      if (picture?.kind === kind && picture.id === id) releasePicture();
+    /** Whether it was there. */
+    releasePictureOf(kind: BackgroundPicture["kind"], id: string): boolean {
+      if (picture?.kind !== kind || picture.id !== id) return false;
+      releasePicture();
+      return true;
     },
 
     /** Call it while a picture is still being read. */
@@ -161,6 +164,10 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     /** The same for a preview of this size. */
     prepareSurfaceApart: surfaces.prepareApart,
     isSurfaceReadyApart: surfaces.isReadyApart,
+    /** Goes up in `prepare`, when the element shows another drawing of the surface than before. */
+    get surfaceCount() {
+      return surfaces.shownCount;
+    },
 
     /** Whether something was drawn with it, so that the graphics have built it. */
     get isBuilt() {

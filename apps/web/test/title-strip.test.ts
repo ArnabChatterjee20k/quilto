@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isSame, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
 import { INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
-import { canvasSizes } from "../src/collage-choices.ts";
+import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
+import { arePlacedAlike } from "../src/everybody.ts";
 import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
 import { lookNameOf, textLooks } from "../src/text-looks.ts";
 import { asTitle, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
@@ -134,7 +135,7 @@ describe("an older title, once there is another background", () => {
   it("stays as it is when the person chose its colors, or when it is no title", () => {
     const { titleAt: _, ...onPhotos } = inkTitle;
     const box = { kind: "box", color: [1, 1, 0, 1] } as const;
-    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
+    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, font: "abril-fatface", followsBackground: true }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
   });
 
   it("stays as it is without another background", () => {
@@ -272,4 +273,13 @@ it("lays photos out with the first places until they are forgotten, also with tw
   forgetEarlyRooms([texts[1]!]);
   const later = placeTitles([...texts], story, 50);
   expect(withEarlyRooms(() => placeTitles(texts, story, 50))).toEqual(later);
+});
+
+it("a change to colors, stickers or a title of the same height leaves the photos where they are, and anything else can move them", () => {
+  const before = { ...startingChoices, photoIds: ["a", "b"], texts: [title] };
+  const longer = { ...title, words: "A title with so many words that it takes a second line, and then a third one" };
+  for (const same of [{ background: solid("#1b1b1c") }, { presetId: null }, { keepLayout: true }, { texts: [{ ...title, words: "Jonas & Mira" }] }, { texts: [title, { ...older, id: "on", titleAt: undefined }] }])
+    expect(arePlacedAlike(before, { ...before, ...same } as typeof before), JSON.stringify(same)).toBe(true);
+  for (const other of [{ photoIds: ["b", "a"] }, { size: "Square" }, { gap: 40 }, { lockedPhotoIds: ["a"] }, { texts: [] }, { texts: [longer] }, { captions: { a: { words: "Mira" } } }])
+    expect(arePlacedAlike(before, { ...before, ...other } as unknown as typeof before), JSON.stringify(other)).toBe(false);
 });
