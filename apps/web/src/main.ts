@@ -6,7 +6,7 @@ import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
+import type { Background, CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -86,6 +86,7 @@ import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
 import { listenForShades } from "./later-shades.ts";
 import { createLightAndShadowLayer } from "./light-and-shadow-layer.ts";
+import type { LightAndShadow } from "./light-and-shadow.ts";
 import { tonesOf } from "./shade-place.ts";
 import type { FaceInLight } from "./shade-place.ts";
 import { frameAsText, frameInWords, listenForFrames } from "./collage-frame.ts";
@@ -1195,10 +1196,15 @@ function showKeptWithoutGraphics(): void {
     : "Your collage is kept, and trying again usually helps.";
 }
 
+/** Light and shadow lies only on what is there. So then the page shows the checkerboard, and not the canvas. */
+let isClearInLight = false;
+
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
-      showsCheckerboard: true,
+      get showsCheckerboard() {
+        return !isClearInLight;
+      },
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
@@ -1923,9 +1929,13 @@ function drawCollageFrame(): void {
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
-  if (!renderer.isUpToDate || picking.isCarrying) renderer.draw(); // The carried copy is read from what was just drawn.
+  const wasClearInLight = isClearInLight;
+  isClearInLight = lightShown() !== undefined && isClear(collageNow().background);
+  // The carried copy and light on a clear background are read from what was just drawn.
+  if (!renderer.isUpToDate || picking.isCarrying || isClearInLight || wasClearInLight) renderer.draw();
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
+  lightAndShadowLayer.show(lightShown(), collageNow(), view, isClearInLight);
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
@@ -1954,7 +1964,6 @@ function showPicked(): void {
     textPicking.show(view);
     textPanel.show();
     stickerPanel.show();
-    showLightAndShadow();
     captionField.show();
     captionLookPanel.show();
   });
@@ -1963,12 +1972,9 @@ function showPicked(): void {
 }
 
 /** Not while a photo is cropped: then it is only about that photo. */
-function showLightAndShadow(): void {
-  const light = cropping.photoId === undefined ? shownChoices().lightAndShadow : null;
-  const { background } = collageNow();
-  if (light && "kind" in background && background.kind === "transparent") renderer.draw(); // It only lies on what is there, and that can be read just after it was drawn.
-  lightAndShadowLayer.show(light ?? undefined, collageNow(), view);
-}
+const lightShown = (): LightAndShadow | undefined => (cropping.photoId === undefined ? shownChoices().lightAndShadow ?? undefined : undefined);
+
+const isClear = (background: Background) => "kind" in background && background.kind === "transparent";
 
 function drawAllPhotos(isPlacedAnew: boolean): void {
   if (isPlacedAnew) allPhotos.place();
@@ -2121,6 +2127,8 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
 function showEdge(): void {
   const canvas = wholeCanvas(collageNow());
   placeOverCollage(element("collage-edge"), canvas);
+  element("checkerboard").hidden = !isClearInLight;
+  if (isClearInLight) placeOverCollage(element("checkerboard"), canvas);
   const coveredParts = element("covered-by-apps");
   const covered = coveredByApps(canvas);
   coveredParts.toggleAttribute("data-shown", covered > 0 && (picking.isCarrying || textPicking.isCarrying) && !cropping.photoId);

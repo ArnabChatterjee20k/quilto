@@ -845,6 +845,7 @@ button.kept-collage:hover {
 }
 
 #collage {
+  position: relative; /* Over the checkerboard. */
   display: block;
   width: var(--drawn-width, 100%);
   height: var(--drawn-height, 100%);
@@ -1245,6 +1246,15 @@ button.kept-collage:hover {
 
 [data-empty] #collage-edge {
   display: none;
+}
+
+/* Like the one on the canvas, but under it. */
+#checkerboard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: repeating-conic-gradient(#e0e0e0 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  pointer-events: none;
 }
 
 /* Only on screen, and only when the background is nearly as dark as the page. */

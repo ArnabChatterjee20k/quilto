@@ -3,12 +3,12 @@ import type { Collage, View } from "@quilto/engine";
 import { createTexture, startProgram } from "@quilto/renderer";
 import { GAMMA, levelsAt, onSheet, repeats, shadeColors } from "./light-and-shadow.ts";
 import type { LightAndShadow, ShadeSheet } from "./light-and-shadow.ts";
-import { isFinal, loadShade, shadeSheet } from "./later-shades.ts";
+import { isFinal, loadShade, loadSmallShade, shadeSheet } from "./later-shades.ts";
 
 /** Light and shadow on screen, over everything of the collage. */
 export interface LightAndShadowLayer {
-  /** Call it in every frame. It draws only what has changed. On a clear background it needs the photos to be drawn in the same frame. */
-  show(light: LightAndShadow | undefined, collage: Collage, view: View): void;
+  /** Call it in every frame. It draws only what has changed. `isClear` is for a clear background: then the photos have to be drawn in the same frame. */
+  show(light: LightAndShadow | undefined, collage: Collage, view: View, isClear: boolean): void;
 }
 
 const VERTEX = `#version 300 es
@@ -44,7 +44,7 @@ void main() {
   color = vec4(clamp(bright * 0.5 + grain / 255.0, 0.0, 1.0) * seen, seen);
 }`;
 
-/** `below` are the canvases under it, and `size` gives the pixels of the one with the photos. */
+/** `below` are the canvases under it, first the one with the photos. */
 export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: readonly [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement], requestFrame: () => void): LightAndShadowLayer {
   let drawing: ReturnType<typeof startDrawing> | undefined;
   let drawnFor = "";
@@ -105,25 +105,28 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
   canvas.addEventListener("webglcontextrestored", requestFrame);
 
   return {
-    show(light, collage, view) {
+    show(light, collage, view, isClear) {
       const sheet = light && shadeSheet(light.kind);
-      if (light && !(sheet && isFinal(sheet))) void loadShade(light.kind).catch(() => undefined); // Asks once at a time, and again in the next frame of the page.
+      if (light && !(sheet && isFinal(sheet))) {
+        // Each is asked for once at a time, and after a problem again in the next frame.
+        if (!sheet) loadSmallShade(light.kind).catch(() => undefined);
+        loadShade(light.kind).catch(() => undefined);
+      }
       canvas.hidden = !sheet;
       if (!light || !sheet) {
         if (!light && canvas.width > 0) canvas.width = canvas.height = 0; // Frees its memory.
         drawnFor = "";
         return;
       }
-      const seesThrough = collage.background !== undefined && "kind" in collage.background && collage.background.kind === "transparent";
       const [{ width, height }] = below;
       const next = JSON.stringify([light, sheet.side, wholeCanvas(collage), collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio]);
-      if (next === drawnFor && !seesThrough) return;
+      if (next === drawnFor && !isClear) return;
       const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
       if (!gl || gl.isContextLost()) return void (canvas.hidden = true);
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       drawing ??= startDrawing(gl);
-      drawing.draw(light, sheet, collage, view, seesThrough);
+      drawing.draw(light, sheet, collage, view, isClear);
       drawnFor = next;
     },
   };
