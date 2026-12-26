@@ -167,15 +167,19 @@ export function createPresetStrip(
   }
 
   let lastChosen = { presetId: "", at: 0 };
+  let lastPressed = "";
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
+    const isPressedAgain = lastPressed === presetId;
+    lastPressed = presetId;
     const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
-      const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
+      // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
+      const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
@@ -322,16 +326,11 @@ export function createPresetStrip(
     isMarkNew = true;
   }
 
-  /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */
+  /** All previews have the shape of the collage at once, and their pictures follow one by one. So the row never moves under somebody who is about to press one. */
   function keepRoom({ size }: CollageChoices): void {
     const canvas = canvasOf(size);
     const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-    const width = Math.max(1, Math.round((height * canvas.width) / canvas.height));
-    for (const { picture, drawnFor } of previews) {
-      if (drawnFor !== "" || (picture.width === width && picture.height === height)) continue;
-      picture.width = width;
-      picture.height = height;
-    }
+    strip.style.setProperty("--preview-ratio", `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`);
   }
 
   function drawAllAgain(): void {

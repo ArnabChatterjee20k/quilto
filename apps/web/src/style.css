@@ -2088,6 +2088,7 @@ ui-checkbox svg {
 #preset-strip canvas {
   display: block;
   height: var(--preview-height, 84px);
+  aspect-ratio: var(--preview-ratio);
   max-width: calc(var(--preview-height, 84px) * 2); /* A wide and low one is shown smaller. */
   object-fit: contain;
   border-radius: 6px;
