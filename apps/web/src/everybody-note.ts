@@ -9,7 +9,7 @@ export interface CutPhotos {
   /** In the collage's order. */
   find(): readonly string[];
   /** Another object after each change of the collage. */
-  readonly choices: object;
+  readonly choices: { readonly photoIds: readonly string[] };
   /** While the person moves something, or photos are on their way. */
   readonly isChanging: boolean;
   /** Swaps photos as one step, if that helps. */
@@ -42,6 +42,10 @@ export interface EverybodyNote {
   readonly isAsGoodAsItGets: boolean;
   /** Call it when photos have another place, size or part to show. */
   follow(): void;
+  /** The person asked for it in this collage. So a preset does it too, without a question. */
+  readonly isWanted: boolean;
+  /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
+  noteNewLook(): void;
   /** Looks at the photos now, and not only once nothing moves. */
   look(): void;
   /** Swaps photos, and says what is left. */
@@ -69,16 +73,36 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   let photoIds: readonly string[] = [];
   /** They are fine as they are. One is asked about again after it has shown everybody. */
   let dismissedIds: ReadonlySet<string> = new Set();
+  /** Says nothing until photos are added. */
+  let isQuiet = false;
+  let isWanted = false;
+  /** Everybody is wanted since a step from these choices. Undoing it takes that back. */
+  let choicesBefore: object | undefined;
+  let hasNewLook = false;
+  /** The photos that the answers are about. */
+  let knownIds: ReadonlySet<string> = new Set();
   /** What was left after swapping, and the choices then. */
   let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined; readonly isLooking: boolean } | undefined;
   const isAsGoodAsItGets = () => tried?.choices === photos.choices && photoIds.every((id) => tried!.leftIds.has(id));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Forgets the answers that count no more. */
+  function followPhotos(): void {
+    const { choices } = photos;
+    if (choices === choicesBefore) isWanted = false;
+    if (choices.photoIds.every((id) => knownIds.has(id)) && choices.photoIds.length > 0) return;
+    isQuiet = false;
+    if (!choices.photoIds.some((id) => knownIds.has(id))) isWanted = false; // Another collage.
+    knownIds = new Set([...knownIds, ...choices.photoIds]);
+  }
+
   function look(): void {
     clearTimeout(timer);
     timer = undefined;
+    followPhotos();
     photoIds = photos.find();
-    dismissedIds = new Set(photoIds.filter((id) => dismissedIds.has(id)));
+    dismissedIds = new Set(hasNewLook && isWanted ? photoIds : photoIds.filter((id) => dismissedIds.has(id)));
+    hasNewLook = false;
     show();
     onFound();
   }
@@ -88,7 +112,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     const layout = left?.layout;
     const isLooking = left?.isLooking ?? false;
     const says = missingText(photoIds.length, left && { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name, isLooking });
-    const isShown = photoIds.some((id) => !dismissedIds.has(id));
+    const isShown = !isQuiet && photoIds.some((id) => !dismissedIds.has(id));
     if (isShown && !isLooking && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
     writeOnButton(lookButton, photoIds.length === 1 ? "Look at it" : "Look at them");
@@ -107,7 +131,12 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   }
 
   function showEverybody(): void {
+    followPhotos();
+    const before = photos.choices;
     photos.showEverybody();
+    isWanted = true;
+    isQuiet = false;
+    choicesBefore = before === photos.choices ? undefined : before;
     const leftIds = new Set(photos.find());
     const { choices } = photos;
     const looking = tried = { choices, leftIds, layout: undefined, isLooking: leftIds.size > 0 };
@@ -134,7 +163,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     lookLater();
   });
   element("dismiss-everybody-note").addEventListener("click", () => {
-    dismissedIds = new Set(photoIds);
+    isQuiet = true;
     show();
   });
 
@@ -144,6 +173,13 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     },
     get isAsGoodAsItGets() {
       return isAsGoodAsItGets();
+    },
+    get isWanted() {
+      followPhotos();
+      return isWanted;
+    },
+    noteNewLook() {
+      hasNewLook = true;
     },
     follow: lookLater,
     look,
