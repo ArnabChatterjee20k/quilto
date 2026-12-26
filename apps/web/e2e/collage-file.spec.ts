@@ -860,6 +860,25 @@ test.describe("in a browser", () => {
     await save();
     await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again. If you chose an existing file, it is gone.");
     await expect.poll(chosenFiles).toEqual([]);
+
+    // The browser can still hold the file for a moment.
+    await page.evaluate(() => {
+      const { showSaveFilePicker } = window;
+      window.showSaveFilePicker = async (options) => {
+        const handle = await showSaveFilePicker!(options);
+        const remove = handle.remove!.bind(handle);
+        let tries = 0;
+        handle.remove = async () => {
+          if (++tries < 3) throw new DOMException("", "NoModificationAllowedError");
+          await remove();
+        };
+        return handle;
+      };
+    });
+    await save();
+    await expect.poll(async () => (await chosenFiles()).length).toBe(1);
+    await expect(news()).toContainText("There isn’t enough free space on this device");
+    await expect.poll(chosenFiles).toEqual([]);
   });
 
   test("saving again right after Cancel gives the collage as it is now, and leaves nothing of the first file", async () => {

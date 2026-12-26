@@ -1359,7 +1359,7 @@ test("a size that is made instead has its own name, and the message still says s
   await page.reload();
   await beforePictureWorker(page, `{
     const { getContext } = OffscreenCanvas.prototype;
-    const go = fetch("/go-on");
+    const go = fetch(self.origin + "/go-on");
     globalThis.createImageBitmap = ((create) => async (...asked) => (await go, create(...asked)))(createImageBitmap);
     OffscreenCanvas.prototype.getContext = function (...asked) { return this.width > 2500 ? null : getContext.apply(this, asked); };
   }`);
@@ -1670,7 +1670,7 @@ test.describe("on a phone that can share files", () => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
     let workers = 0;
-    page.on("worker", (worker) => /picture-worker/.test(worker.url()) && workers++);
+    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);

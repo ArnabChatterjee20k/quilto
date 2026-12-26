@@ -69,7 +69,10 @@ async function choosePlace(name: string): Promise<FileSystemFileHandle | "cancel
   }
 }
 
+let placesChosen = 0;
+
 async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<File | undefined>, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
+  placesChosen++;
   // The browser has made an empty file already, or emptied the one that was there.
   const isEmpty = (await handle.getFile()).size === 0;
   let writing: FileSystemWritableFileStream | undefined;
@@ -92,8 +95,24 @@ async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<Fi
   } catch (error) {
     await writing?.abort().catch(() => {});
     if (!isEmpty) throw error;
-    await handle.remove?.().catch(() => {});
+    await removeEmpty(handle);
     return { kind: "emptied chosen file", problem: error instanceof DOMException && error.name === "AbortError" ? "canceled" : problemOf(error) };
+  }
+}
+
+/** The browser can refuse it for a moment after the writing was given up. */
+const REMOVE_TRIES = 10;
+const REMOVE_EVERY_MS = 200;
+
+async function removeEmpty(handle: FileSystemFileHandle): Promise<void> {
+  const place = placesChosen; // The next save can go to the same file.
+  for (let i = 0; handle.remove && i < REMOVE_TRIES && place === placesChosen; i++) {
+    try {
+      return await handle.remove();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotFoundError") return;
+      await new Promise((resolve) => setTimeout(resolve, REMOVE_EVERY_MS));
+    }
   }
 }
 
