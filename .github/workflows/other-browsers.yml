@@ -14,7 +14,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- --workers=2 --repeat-each=5 e2e/export.spec.ts -g "arrow by date are saved|a pattern on a glow is on"
+      - run: npm run e2e -w @quilto/web -- --workers=2 --repeat-each=10 e2e/export.spec.ts -g "arrow by date are saved|a pattern on a glow is on"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: kept, path: apps/web/test-results-kept, retention-days: 3 }
