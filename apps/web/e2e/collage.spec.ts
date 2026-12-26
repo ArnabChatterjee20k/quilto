@@ -10,6 +10,7 @@ import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choi
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { unitsFor } from "../src/own-size.ts";
 import { writtenNumber } from "../src/written-number.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { adjusting } from "./adjusting.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -236,8 +237,50 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Couldn’t be opened" })).toHaveText(brokenName);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Not photos" })).toHaveText("clip.mp4");
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
 });
+
+test("a JPEG that ends too early is named, also where the browser opens it with an empty part", async ({ page }) => {
+  const [first, second, cut] = await solidPhotos(page, [[300, 200], [200, 300], [300, 300]]);
+  await beforeWorker(page, "photo-worker", `{
+    const open = createImageBitmap;
+    const upperHalf = new OffscreenCanvas(300, 200);
+    upperHalf.getContext("2d").fillRect(0, 0, 300, 100);
+    self.createImageBitmap = (from, ...rest) => open(from.name === "cut.jpg" || from.name === "drawing.png" ? upperHalf : from, ...rest);
+  }`);
+  await choose(page, [first!, { ...cut!, name: "cut.jpg" }, second!]);
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: cut.jpg");
+  // Others can be transparent.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await page.locator("#choose-photos").setInputFiles([{ name: "drawing.png", mimeType: "image/png", buffer: png }]);
+  await importFinished(page, "3 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const)
+  test(`at ${width}x${height}, what is wrong with chosen files can be read in full, and so can all names`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const broken = (name: string) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+    await choose(page, [...await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]), broken("first.jpg"), broken("last.jpg"), ...Array.from({ length: 12 }, (_, i) => ({ name: `notes-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("no photo") }))]);
+    await expect(page.locator("#import-progress")).toBeHidden();
+    const summary = page.locator("#skipped-summary");
+    await expect(summary).toHaveText("2 photos couldn’t be opened, and 12 files aren’t photos");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
+    await page.locator("#skipped-list summary").click();
+    const [list, stage] = await Promise.all([page.locator("#skipped-list > div").boundingBox(), page.locator("#stage").boundingBox()]);
+    expect(list!.y).toBeGreaterThanOrEqual(stage!.y);
+    expect(list!.height).toBeGreaterThan(80);
+    await expect(page.getByText("first.jpg")).toBeInViewport({ ratio: 1 });
+    await page.getByText("notes-11.txt").scrollIntoViewIfNeeded();
+    await expect(page.getByText("notes-11.txt")).toBeInViewport({ ratio: 1 });
+
+    await page.locator("#choose-photos").setInputFiles([broken("IMG_20261219_1905.jpg")]);
+    await expect(summary).toHaveText("1 photo couldn’t be opened: IMG_20261219_1905.jpg");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
+  });
 
 test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {
   const photos = await solidPhotos(page, Array.from({ length: 5 }, () => [60, 60] as [number, number]));
@@ -1449,10 +1492,44 @@ test("a folder says at once that it is being read, and later that it is empty or
     await expect(note).toBeVisible();
     await page.evaluate((end) => dispatchEvent(new Event(end)), end);
     await expect(note).toBeHidden();
-    if (end === "read") for (const place of [page.locator("#skipped-summary"), status]) await expect(place).toHaveText("There are no photos in the folder");
+    if (end === "read") for (const place of [page.locator("#skipped-summary"), status]) await expect(place).toHaveText("There are no photos in the folder.");
   }
   await expect(note).toBeHidden();
-  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 folder couldn’t be read: trip");
+});
+
+test("a folder without photos, and one that can't be read, are still told when an import ends after them", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    await writeFile(join(folder, "a.txt"), "words");
+    await watchPictures(page); // Nothing is opened until then.
+    const summary = page.locator("#skipped-summary");
+    await choose(page, [...await solidPhotos(page, Array(2).fill([200, 200])), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("words") }]);
+    await page.locator("#choose-folder").setInputFiles(folder);
+    await expect(summary).toHaveText("There are no photos in the folder, only 1 other file. 1 file isn’t a photo.");
+    await page.evaluate(() => window.letFilesDecode());
+    await importFinished(page, "2 photos");
+    await expect(summary).toHaveText("There are no photos in the folder, only 1 other file. 1 file isn’t a photo.");
+    await expect(page.locator("#skipped-list li")).toHaveText(["notes.txt"]);
+
+    // A folder inside of another one can be locked.
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    await page.evaluate((bytes) => {
+      const file = new File([Uint8Array.from(bytes)], "new.jpg", { type: "image/jpeg" });
+      const reads = (read: (onRead: (entries: unknown[]) => void, onError: () => void) => void) => ({ createReader: () => ({ readEntries: read }) });
+      const inside = [{ isFile: true, name: "new.jpg", file: (onFile: (file: File) => void) => onFile(file) }, { isFile: true, name: "broken.jpg", file: (onFile: (file: File) => void) => onFile(new File(["words"], "broken.jpg", { type: "image/jpeg" })) }, { isDirectory: true, name: "locked", ...reads((_, onError) => onError()) }];
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["folder"], "trip"));
+      DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true, isFile: false, name: "trip", ...reads((onRead) => onRead(inside.splice(0))) }) as unknown as FileSystemEntry;
+      document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    }, [...photo!.buffer]);
+    await importFinished(page, "3 photos");
+    await expect(summary).toHaveText("1 photo couldn’t be opened, and 1 folder couldn’t be read");
+    await page.locator("#skipped-list summary").click();
+    for (const [kind, name] of [["Couldn’t be opened", "broken.jpg"], ["Folders that couldn’t be read", "locked"]] as const) await expect(page.locator("#skipped").getByRole("list", { name: kind })).toHaveText(name);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
 });
 
 test("other files in a folder are left out, and nowhere are they called photos", async ({ page }) => {
@@ -1466,7 +1543,7 @@ test("other files in a folder are left out, and nowhere are they called photos",
     await importFinished(page, "1 photo");
     await page.locator("#export").click();
     await page.locator("#choose-folder").setInputFiles(folder);
-    await expect(summary).toHaveText("There are no photos in the folder");
+    await expect(summary).toHaveText("There are no photos in the folder, only 5 other files.");
     await expect(list).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(summary).toBeVisible();
@@ -1749,6 +1826,27 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   // The lock and the three swaps. The refused swap left no step.
   for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
   await expectPhotoColors(page, [red, green, blue, yellow]);
+});
+
+test("Photo booth and Film strip join photos into strips, and stay so with another number of strips and after a reload", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([400, 400])));
+  await importFinished(page, "7 photos");
+  const count = page.locator("#count ui-slider-value");
+  const strips = page.getByRole("slider", { name: "Strips" });
+  for (const name of ["Photo booth", "Film strip"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await expect(count).toHaveText(/^Auto \(\d\)$/);
+    await strips.press("ArrowRight");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("2");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("3");
+    await expect(page.getByRole("slider", { name: "Columns" })).toBeHidden();
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("7 photos");
+  await expect(count).toHaveText("3");
 });
 
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
@@ -2628,11 +2726,12 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#adjust-summary")).toHaveText(new RegExp(`Corners ${Math.round(spacesOf(presetsInOrder.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · Shadow \\d+$`));
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.09)); // Blush, which has no frame or shadow.
-  await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(presetsInOrder[0]!, photos), photos, { layout: false, background: false }, () => 0.09);
-  expect(expected.spacesFrom).toBe("blush");
+  const shuffled = (random: number) => shuffledLook(lookOf(presetsInOrder[0]!, photos), photos, { layout: false, background: false }, () => random);
+  const luck = Array.from({ length: 1000 }, (_, i) => i / 1000).find((random) => shuffled(random).spacesFrom === "blush")!; // It has no frame or shadow.
+  await page.evaluate((random) => (Math.random = () => random), luck);
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  const expected = shuffled(luck);
   await expect(page.locator("#adjust-summary")).toHaveText(new RegExp(`Gap ${expected.gap} · Corners ${Math.round(expected.corners / 2)}$`));
 });
 
@@ -4443,7 +4542,9 @@ test("the second half of a double click never says that a preset changes nothing
 
 for (const { layout, count, isFreeform, from, keepsBackground = true } of [
   { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
-  { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" }, { layout: "Rows", count: 1, isFreeform: true, from: "Daydream" },
+  { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" },
+  // Not Daydream: on a background made of a photo in one color, its corners can't be seen.
+  { layout: "Rows", count: 1, isFreeform: true, from: "Blush" },
   // The photo hides the background.
   { layout: "Rows", count: 1, isFreeform: true, from: "Edge to edge", keepsBackground: false },
 ])

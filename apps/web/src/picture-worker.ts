@@ -7,7 +7,9 @@ import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
-import { savingMemory } from "./saving-memory.ts";
+import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
+import type { SavingMemory } from "./saving-memory.ts";
+import { tryReadingSmaller } from "./smaller-decoding.ts";
 import { loadFrame } from "./collage-frame.ts";
 import { laterFrameDrawings } from "./later-frame-drawings.ts";
 import { loadStickers } from "./later-stickers.ts";
@@ -66,6 +68,11 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
+async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory> {
+  const limits = savingMemory[memory];
+  return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
+}
+
 async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, shade }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
@@ -86,7 +93,7 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
       if (shade) shadeRows(rgba, size, top, shade);
       top += rgba.length / 4 / size.width;
       file.write(encoder.writeStrip(rgba));
-    }, (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    }, (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {

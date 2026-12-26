@@ -15,6 +15,7 @@ import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts"
 import { removeOldPictures } from "../../src/picture-file.ts";
 import type { PictureProblem } from "../../src/picture-problem.ts";
 import { savingMemory } from "../../src/saving-memory.ts";
+import { tryReadingSmaller } from "../../src/smaller-decoding.ts";
 import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
@@ -374,6 +375,7 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
   "with little memory it reads photos no larger than their places need, and draws the same": async () => {
+    expect(!isChromium || await tryReadingSmaller(), "this browser can read a photo smaller than it is");
     for (const memory of [savingMemory.little, savingMemory.least]) {
       for (const [name, width, height, isTurned] of [["even", 4000, 3000, false], ["turned", 4000, 3000, true], ["odd", 4001, 2999, false]] as const) {
         const large = await cameraPhoto(`${name}.jpg`, width, height, isTurned);
@@ -387,7 +389,7 @@ const checks: Record<string, () => Promise<void>> = {
         expect(open.size === before, `${name}: ${open.size - before} photos were not closed`);
         // 6 photos in 3 columns are drawn over 3 times smaller, and the one with zoom only a little.
         const inFull = open.size === 0 ? mostOpen.pixels : 0;
-        const canReadSmaller = "ImageDecoder" in window && name !== "odd";
+        const canReadSmaller = await tryReadingSmaller() && name !== "odd";
         expect(inFull <= (canReadSmaller ? width * height / 2 : Math.max(memory.mostDecodedPixels, width * height)), `${name}: ${inFull} pixels were open at once`);
         const { count, most, at } = compare(usual, lean, 12);
         expect(count <= (usual.length / 4) * 0.005, `${name}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
@@ -610,6 +612,22 @@ for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2
       }
     };
 
+const inShape: Readonly<Record<string, Pick<Collage, "layout" | "photoStyle">>> = {
+  "letters": { layout: { kind: "shape", form: "letters", words: "5A" } },
+  "letters with a wider edge": { layout: { kind: "shape", form: "letters", words: "5A" }, photoStyle: { frame: { kind: "border", width: 3, edge: 12, color: [1, 0.3, 0.8, 1] } } },
+  "an arrow with two lines": { layout: { kind: "shape", form: "arrow" }, photoStyle: { frame: { kind: "double", width: 10, color: [0.1, 0.3, 0.4, 1] } } },
+};
+for (const [name, changes] of Object.entries(inShape))
+  checks[`cuts a shape as the preview does: ${name}`] = async () => {
+    const picture = await pictureOf({ ...changes, gap: 8 });
+    for (const scale of [0.5, 1]) {
+      const { width } = pictureSize(picture.collage, scale);
+      // Edges are smoothed a little differently, but nothing may be much brighter or darker than what is around it.
+      const { count, most, at } = compareAround(premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale)), width, 20);
+      expect(count <= 0.15 * width && most <= 40, `at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+    }
+  };
+
 for (const [name, background] of Object.entries(backgrounds))
   checks[`has the background of the preview: ${name}`] = async () => {
     const picture = await onlyBackground(background);
@@ -796,10 +814,13 @@ const styles: Record<string, PhotoStyle> = {
 /** With a vignette and grain. */
 const film = photoFilters.find(({ id }) => id === "matinee")!.adjustments;
 const ownAdjustments: readonly (PhotoAdjustments | undefined)[] = [undefined, { ...noAdjustments, saturation: -100 }, undefined, { ...noAdjustments, warmth: -80, brightness: 30 }, noAdjustments];
-/** How far each saved pixel is outside the colors that the preview has in and around it. */
+/**
+ * How far each saved pixel is outside the colors that the preview has in and around it. Without the first and the last row: the edge that a pixel
+ * there belongs to can be right outside the picture, and Safari smooths the edges of turned photos one pixel further in.
+ */
 function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, tolerance: number): { count: number; most: number; at: number } {
   const result = { count: 0, most: 0, at: -1 };
-  for (let i = 0; i < saved.length; i += 4) {
+  for (let i = width * 4; i < saved.length - width * 4; i += 4) {
     let off = 0;
     for (let channel = i; channel < i + 4; channel++) {
       let least = 255, largest = 0;
@@ -878,8 +899,11 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
     expect(count <= (whole.length / 4) * 0.01 && most <= 2, `bands of ${rows} rows: ${count} of ${whole.length / 4} pixels differ, most ${most}`);
   }
 };
-checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
-  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: film })), adjustments: ownAdjustments };
+checks["adjusted colors and effects are the same from several workers, also when those fail"] = async () => {
+  const plain = await freeformPicture({ cornerRadius: 20, adjustments: film });
+  // Another effect for each photo.
+  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+  const picture = { ...plain, adjustments: ownAdjustments, effects };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
   const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
