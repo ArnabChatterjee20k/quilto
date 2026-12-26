@@ -21,6 +21,11 @@ async function holdMain(page: Page): Promise<() => void> {
   return letGo;
 }
 
+/** From now on. Otherwise Playwright only starts when somebody waits for one, and a key or a click right after that can be faster. */
+function catchChoosers(page: Page): void {
+  page.on("filechooser", () => {});
+}
+
 /** Until the page itself listens. The scripts still aren't there. */
 async function openUntilListening(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "commit" });
@@ -112,6 +117,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
 });
 
 test("while the end of the page is still on its way, the start page is there, and what is chosen or dropped counts", async ({ page, baseURL }) => {
+  catchChoosers(page);
   const files = await photos(page);
   let sendRest = () => {};
   const isAsked = new Promise<void>((resolve) => (sendRest = resolve));
@@ -158,7 +164,7 @@ test("a chosen folder and Ctrl+O also work before the scripts are there", async 
   try {
     const files = await photos(page);
     for (const [i, name] of ["10.jpg", "9.jpg", ".hidden.jpg"].entries()) await writeFile(join(folder, name), files[i]!.buffer);
-    page.on("filechooser", () => {}); // Otherwise Playwright only starts to catch them at the next line but one, and the key can be faster.
+    catchChoosers(page);
     await openUntilListening(page);
     await page.locator("#choose-folder").setInputFiles(folder);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Control+O")]);
