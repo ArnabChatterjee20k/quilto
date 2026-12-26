@@ -336,16 +336,17 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
 
-#export-kind.tabs {
+#export-kind.tabs,
+#export-pages.tabs:not([hidden]) {
   display: flex;
 }
 
-#export-kind.tabs ui-segmented-control-item {
+:is(#export-kind, #export-pages).tabs ui-segmented-control-item {
   flex: 1;
   justify-content: center;
   min-height: 44px;
@@ -429,7 +430,7 @@ ui-dialog-content:not([data-video]) > #video-choices {
 }
 
 #export-format {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 ui-dialog-content ui-segmented-control-item {
@@ -451,7 +452,7 @@ ui-dialog-content ui-segmented-control-item {
   align-items: flex-start;
   justify-content: center;
   min-height: 64px;
-  padding: 10px 14px;
+  padding: 10px 12px;
 }
 
 #export-format strong {
@@ -473,6 +474,10 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   white-space: nowrap;
 }
 
+#export-pages-note:empty,
+#notes-page:empty,
+/* It is about the notes below it. */
+ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
 #jpeg-note:empty,
 #print-note:empty,
 #faces-note:empty,
@@ -480,6 +485,8 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   display: none;
 }
 
+#export-pages-note,
+#notes-page,
 #jpeg-note,
 #print-note,
 #faces-note,

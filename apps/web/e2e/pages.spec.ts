@@ -3,35 +3,10 @@ import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { colors, pagesOf, spread, start } from "./spread-pages.ts";
 
-const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
-const pagesOf = (page: Page) => page.locator("#page-strip li button");
 const labelsOf = (page: Page) => pagesOf(page).evaluateAll((pages) => pages.map(({ ariaLabel }) => ariaLabel!.replace(/^Page \d+ of \d+, /, "")));
 const openPage = (page: Page) => page.locator("#page-strip [aria-current=page] span");
-
-/** `count` photos, taken on as many days as there are in `perDay`. */
-async function start(page: Page, perDay: readonly number[], size = { width: 1280, height: 800 }): Promise<void> {
-  await page.setViewportSize(size);
-  await page.goto("/");
-  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 300 : 200, height: i % 2 ? 200 : 300, color, topColor: colors[(i + 2) % 6]! })));
-  const files = perDay.flatMap((count, day) => Array.from({ length: count }, (_, i) => taken({ ...drawn[(day * 2 + i) % 6]!, name: `day-${day}-${i}.jpg` }, `2026:07:${10 + day} 1${i % 10}:00:00`)));
-  await page.setInputFiles("#choose-photos", files);
-  await expect(page.locator("#import-progress")).toBeHidden();
-  await expect(page.locator("#export")).toBeEnabled();
-}
-
-async function spread(page: Page, count: number): Promise<void> {
-  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#size-section")!.open = true));
-  if ((page.viewportSize()?.width ?? 0) < 480) await page.locator("#panel-choice [value=settings]").click();
-  const thumb = page.locator("#page-count input");
-  await thumb.focus();
-  await page.keyboard.press("Home");
-  for (let i = 2; i < count; i++) await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#page-plan")).toContainText(`${count} pages by date`);
-  await expect(page.locator("#page-plan")).not.toContainText("reading");
-  await page.locator("#spread-photos").click();
-  await expect(pagesOf(page)).toHaveCount(count);
-}
 
 const middleOf = async (target: Locator) => {
   const { x, y, width, height } = (await target.boundingBox())!;
@@ -182,8 +157,7 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(page.locator("#page-strip")).toBeVisible();
   await page.locator("#export").click();
-  await expect(page.getByRole("dialog", { name: "Export page 2 of 2" })).toBeVisible();
-  await expect(page.locator("#export-page")).toHaveText("Saves page 2 of 2, not the other pages.");
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
   await expect(page.locator("#save-picture")).toHaveText("Save page 2");
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
@@ -325,6 +299,7 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   const save = async () => {
     await page.locator("#export").click();
     await page.getByRole("radio", { name: "PNG" }).click();
+    await page.getByRole("radio", { name: "This page" }).click();
     const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
     return (await readFile(await file.path())).toString("base64");
   };

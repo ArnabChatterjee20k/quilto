@@ -203,7 +203,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const next = choices.pages?.after[0];
     const isPossible = Boolean(picked && next);
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
-      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";
     setText(continueHint, reason);

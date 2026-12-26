@@ -30,7 +30,7 @@ const MOST_WITH_TWO = 0.31;
 export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean => !isFreeform && withEdges.has(layout.kind);
 
 const goesOn = (page: OfPage | undefined, next: OfPage | undefined): boolean =>
-  Boolean(page?.goesOver && next && hasEdges(page) && hasEdges(next) && page.photoIds.includes(page.goesOver.photoId));
+  Boolean(page?.goesOver && next?.photoIds.length && hasEdges(page) && hasEdges(next) && page.photoIds.includes(page.goesOver.photoId));
 
 /** What is at the edges of the page at `index`. Both pages of a photo find the same for it. */
 export function edgesAt(pages: readonly OfPage[], index: number): Edges {
@@ -83,6 +83,15 @@ export function placedWithEdges(photos: readonly Photo[], choices: CollageChoice
     ...others, photoIds: [...others.photoIds, ...at.map(({ id }) => id)],
     placements: Float32Array.from([...others.placements, ...at.flatMap(({ rect }) => rect)]), angles: Float32Array.from([...others.angles, ...at.map(() => 0)]),
   };
+}
+
+/** A photo goes over from this page or to it, so both have to be saved at the same scale. */
+export const isJoined = (choices: CollageChoices): boolean => Object.keys(edgesOf(choices)).length > 0;
+
+/** The own colors of a photo. One that comes over from the page before brings them along. */
+export function adjustmentsOnPage(choices: CollageChoices, photoId: string): PhotoAdjustments | undefined {
+  const { left } = edgesOf(choices);
+  return left?.photoId === photoId ? left.adjustments : choices.ownAdjustments[photoId];
 }
 
 /** Those that the layout arranges. The same list if there is no other. */
