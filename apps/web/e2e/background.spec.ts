@@ -1116,6 +1116,44 @@ test.describe("a pattern on top", () => {
     expect(await asked()).toBeGreaterThan(0);
   });
 
+  test("the small pictures follow once its sliders rest, not at every step", async ({ page }) => {
+    test.setTimeout(180_000);
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Leaves");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(5);
+    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top label:nth-child(3) canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
+    let before = await pictures();
+    await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 30_000 }).toBe(true);
+    await page.evaluate(() => {
+      const ask = Worker.prototype.postMessage as (...all: unknown[]) => void;
+      Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+        if (JSON.stringify(all[0]).includes('"draw swatch"')) document.body.dataset.drawn = String(Number(document.body.dataset.drawn ?? 0) + 1);
+        return ask.apply(this, all);
+      } as never;
+    });
+    const slider = page.locator("#pattern-on-top").getByRole("slider", { name: "Turn" });
+    // The keys come from the page. A slow machine can still rest between two of them, and then it tries again.
+    await expect(async () => {
+      await slider.focus();
+      const { longest, drawnMeanwhile } = await page.evaluate(async () => {
+        const drawn = () => Number(document.body.dataset.drawn ?? 0);
+        let [longest, last, before] = [0, performance.now(), 0];
+        for (let i = 0; i < 40; i++) {
+          for (const type of ["keydown", "keyup"]) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true, cancelable: true }));
+          longest = Math.max(longest, performance.now() - last);
+          last = performance.now();
+          if (i === 2) before = drawn(); // The first step draws them at once.
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        return { longest, drawnMeanwhile: drawn() - before };
+      });
+      expect(longest).toBeLessThan(200);
+      expect(drawnMeanwhile).toBe(0);
+    }).toPass({ timeout: 90_000, intervals: [1500] });
+    await expect.poll(async () => { const now = await pictures(); return now.every((picture, i) => picture !== before[i]); }, { timeout: 30_000 }).toBe(true);
+  });
+
   test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
     test.slow();
     await start(page, ["#d02020", "#2050d0"]);

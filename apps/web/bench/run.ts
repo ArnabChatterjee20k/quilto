@@ -172,6 +172,7 @@ try {
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
     textureMb: round(stats.textureBytes / 1e6),
+    finishedBackgroundMb: round(stats.finishedBackgroundBytes / 1e6),
     cameraPhotos: { photos: CAMERA_PHOTO_COUNT, photoSize: cameraPhotos.size, photoFileKb: cameraPhotos.averageKb, mainThread: camera },
   };
   await mkdir(join(root, "bench-results"), { recursive: true });

@@ -931,6 +931,8 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
       delete (stage.gl as { blitFramebuffer?: unknown }).blitFramebuffer;
     }
 
+    expectEqual(stage.renderer.stats.finishedBackgroundBytes, 120 * 90 * 4, "bytes kept");
+
     // Whatever changes the background is seen at once, also right after a copy.
     const usual = looks["a pattern on a color"]!;
     const differs = (what: string, change: () => Uint8Array) => {
@@ -1011,6 +1013,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     const finished = createFinishedBackground(other.gl, 60 * 60 - 1);
     for (let i = 0; i < 3; i++) finished.drawn("a", { x: 0, y: 0, width: 60, height: 60 });
     expectEqual(finished.show("a"), false, "shown");
+    expectEqual(finished.bytes, 0, "bytes");
   },
 
   async "no background shows beside a photo at the canvas edge"() {
