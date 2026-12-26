@@ -1,4 +1,3 @@
-import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
@@ -40,6 +39,7 @@ export type PictureNews =
   /** This worker has no WebGL2. The page draws the tiles that are asked for here. */
   | { readonly tilesPort: MessagePort };
 
+const QUEUE_BYTES = 16_000_000;
 const tell = (news: PictureNews, transfer: Transferable[] = []) => postMessage(news, { transfer });
 
 const openTilesElsewhere: OpenTiles = (request) => {
@@ -78,11 +78,21 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
-  const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
+  const settings = format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff };
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
-    file.write(encoder.finish());
+    const worker = new Worker(new URL("./encoding-worker.ts", import.meta.url), { type: "module" });
+    worker.postMessage({ module, settings });
+    let waiting = 0, wake = () => {};
+    const answered = new Promise<void>((_, reject) => (worker.onerror = (event) => reject(new Error(event.message))));
+    worker.onmessage = ({ data }: MessageEvent<Uint8Array<ArrayBuffer>>) => { file.write(data); waiting--; wake(); };
+    const untilAtMost = async (count: number) => { while (waiting > count) await Promise.race([new Promise<void>((resolve) => (wake = resolve)), answered]); };
+    const mostWaiting = Math.floor(QUEUE_BYTES / (size.width * 64 * 4));
+    await drawPicture(picture, size, (rgba) => { waiting++; worker.postMessage(rgba, [rgba.buffer as ArrayBuffer]); return untilAtMost(mostWaiting); }, (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    waiting++;
+    worker.postMessage("finish");
+    await untilAtMost(0);
+    worker.terminate();
     return await file.finish(`image/${format}`);
   } catch (error) {
     await file.discard();

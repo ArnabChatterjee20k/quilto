@@ -32,7 +32,7 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => unknown, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
   openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   if (memory.readsSmaller) await tryReadingSmaller();
@@ -131,7 +131,7 @@ export async function drawPicture(
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
-        onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
+        await onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
       }
       await background.checkDrawn();
