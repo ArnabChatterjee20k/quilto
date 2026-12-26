@@ -1089,12 +1089,17 @@ function startRenderer(): Renderer {
   }
 }
 
+function addToLibrary(files: readonly File[]): readonly string[] {
+  if (!library.isImporting) noPhotosChosen = []; // When all photos leave before they are open, nothing says that their import ended.
+  return library.add(files);
+}
+
 function addPhotos(files: readonly File[]): void {
   isComingBack = false;
   keepingNotes.hideOpened();
   hideFilesNote();
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  const newIds = library.add(files);
+  const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
@@ -1119,7 +1124,7 @@ function replacePhoto(photoId: string, file: File): void {
   keepingNotes.hideOpened();
   hideFilesNote();
   for (const [newId, goneId] of replacements) if (goneId === photoId) replacements.delete(newId); // Another choice for the same place.
-  replacements.set(library.add([file])[0]!, photoId);
+  replacements.set(addToLibrary([file])[0]!, photoId);
   loadPhotos();
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce("Replacing the photo");

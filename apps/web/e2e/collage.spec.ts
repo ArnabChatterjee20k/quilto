@@ -257,6 +257,18 @@ test("files that aren't photos are all named at the end, however many times phot
   await expect(page.locator("#skipped")).toBeHidden(); // Those of an earlier import were told.
 });
 
+test("the other files of an import that was undone don't come up with the next photos", async ({ page }) => {
+  const photos = await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]);
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  await choose(page, [photos[0]!, { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") }]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(photos.slice(1));
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
 test("a message about files that was dismissed while photos are added doesn't come again", async ({ page }) => {
   const photos = await solidPhotos(page, [[60, 60], [60, 60]]);
   await watchPictures(page);
