@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -186,6 +186,16 @@ describe("readCollage", () => {
       expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
     }
+  });
+
+  it("tells an older Quilto that it is too old for a shape, which it would replace with rows for good", async () => {
+    for (const isWebKit of [false, true]) for (const isFreeform of [false, true]) {
+      const shaped: CollageChoices = { ...choices, isFreeform, layout: { kind: "shape", form: "letters", words: "A♥M", order: [2, 0, 1] } };
+      const packed = packCollage({ ...stored, choices: shaped }, isWebKit);
+      expect(packed.format).toBe(SHAPE_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
+    }
+    expect(formatFor({ ...choices, layout: null as never })).toBe(KEPT_FORMAT);
   });
 
   it("leaves a newer format alone", () => {
