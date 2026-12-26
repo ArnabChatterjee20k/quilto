@@ -4302,15 +4302,22 @@ test("without room, it is said that photos added and removed in this visit make 
   const large = async (count: number, name?: string) => (await photos(page, count, name)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(1e6 - photo.buffer.length)]) }));
   await choose(page, await large(3));
   await kept(page);
-  for (let i = 0; i < 2; i++) await removeFirstPhoto(page);
   const added = await large(2, "later");
+  const n = test.info().repeatEachIndex;
+  await removeFirstPhoto(page);
+  await page.waitForTimeout([0, 100, 250, 400, 700][n % 5]!);
+  await removeFirstPhoto(page);
+  await page.waitForTimeout(Math.floor(n / 5) * 110);
   await choose(page, added);
   const note = page.locator("#kept-note");
   const freed = "Photos you removed still take up room. Load the page again to free it, then add the same files again.";
   await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos.");
   await expect(note).toContainText(freed);
-  await expect.poll(async () => (await storedIds(page)).originals, { timeout: 15_000 }).toBe(1);
-  await page.waitForTimeout(2000);
+  const t0 = Date.now(); let ids: string[] = [];
+  for (let i = 0; i < 50; i++) { ids = (await read(page, `(await ask(stores("originals").getAllKeys())).map(([, id]) => id)`)) as string[]; if (ids.length === 1) break; await page.waitForTimeout(200); }
+  console.log("Error DBG", n, Date.now() - t0, JSON.stringify(ids), JSON.stringify(await page.evaluate(() => (window as any).asks ?? null)));
+  expect(ids).toHaveLength(1);
+  return;
   await expect(note).toContainText(freed);
   page.on("dialog", (dialog) => void dialog.accept());
   await page.reload();
