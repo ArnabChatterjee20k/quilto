@@ -1204,6 +1204,22 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
+test("photos whose files get other photos of the same size are saved as they were added", async ({ playwright, browserName, baseURL, page: given }, testInfo) => {
+  test.slow();
+  // As above. Chromium and WebKit refuse to read such files, and Firefox gives what is in them now.
+  const context = browserName === "chromium" ? await playwright.chromium.launchPersistentContext(testInfo.outputPath("profile"), { args: ["--enable-unsafe-swiftshader"], acceptDownloads: true }) : undefined;
+  try {
+    const page = context ? await context.newPage() : given;
+    await page.goto(baseURL!);
+    const paths = await addFromDisk(page, testInfo.outputPath());
+    const others = await generatePhotos(page, photos.map((photo) => ({ ...photo, color: "#ffffff", topColor: "#ffffff" })));
+    await Promise.all(others.map(({ buffer }, i) => writeFile(paths[i]!, buffer)));
+    await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+  } finally {
+    await context?.close();
+  }
+});
+
 for (const isKept of [true, false]) {
   const outcome = isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy";
   const problem = "Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.";
