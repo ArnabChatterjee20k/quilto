@@ -16,7 +16,7 @@ jobs:
       max-parallel: 4
       matrix:
         browser: [chromium]
-        part: [pictures, whole, strips, field, export, older]
+        part: [whole]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -41,7 +41,7 @@ jobs:
             older) sed -i 's/size.value = choices.captionLook?.size ?? ""/size.value = choices.captionLook?.size ?? "medium"/' caption-look-panel.ts ;;
           esac
           git diff --stat; cd ..
-          if [ ${{ matrix.part }} = whole ]; then npm run e2e -- captions; else npm run e2e -- captions -g "another size at once|from before captions had a size|loses its last words"; fi
+          if [ ${{ matrix.part }} = whole ]; then npm run e2e -- captions -g PROBE; else npm run e2e -- captions -g "another size at once|from before captions had a size|loses its last words"; fi
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact

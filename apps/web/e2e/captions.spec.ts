@@ -151,7 +151,7 @@ for (const place of ["On the photo", "Under the photo"]) for (const size of ["Sm
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
     const all = [canvas.width, 0, canvas.height, 0];
     for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 128 && data[i]! < 110) { const [x, y] = [(i / 4) % canvas.width, Math.floor(i / 4 / canvas.width)]; all[0] = Math.min(all[0]!, x); all[1] = Math.max(all[1]!, x + 1); all[2] = Math.min(all[2]!, y); all[3] = Math.max(all[3]!, y + 1); }
-    const [on, edge] = [canvas.getBoundingClientRect(), document.querySelector("#collage-edge")!.getBoundingClientRect()];
+    const [on, edge] = [canvas.getBoundingClientRect(), (() => { const { style } = document.querySelector<HTMLElement>("#collage-edge")!; const stage = document.querySelector("#stage")!.getBoundingClientRect(); const [left, top] = style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number]; return { x: left + stage.x, y: top + stage.y, width: parseFloat(style.width), height: parseFloat(style.height) }; })()];
     const scale = on.width / canvas.width;
     return [(on.x + all[0]! * scale - edge.x) / edge.width, (on.x + all[1]! * scale - edge.x) / edge.width, (on.y + all[2]! * scale - edge.y) / edge.height, (on.y + all[3]! * scale - edge.y) / edge.height];
   });
