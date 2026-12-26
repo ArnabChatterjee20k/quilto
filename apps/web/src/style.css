@@ -1634,6 +1634,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+/* A hint about cropping comes to the same place. */
+#stage:has(#crop-frame:not([hidden])) #mosaic-failed {
+  display: none;
+}
+
 /* What was just asked for and failed is said in the place of saving, above any other. */
 #stage:has(:is(#saving, #saving-result):not([hidden])) #new-version[data-is-new],
 #stage:has(#new-version[data-is-new]:not([hidden])) #mosaic-failed {
@@ -1938,6 +1943,23 @@ details.names ul {
   & ui-segmented-control-item:focus-visible {
     outline-offset: -3px;
   }
+}
+
+/* The same choice as one small button. Only a phone held sideways shows it. */
+#preset-group {
+  display: none;
+  flex: none;
+  field-sizing: content;
+  min-height: 44px;
+  padding: 0 34px 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  appearance: none;
+  background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23c9c7c3' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 /* Wider than the space between two words, so it always reaches one. */
@@ -3144,19 +3166,22 @@ body[data-keyboard] {
   }
 
   #preset-controls {
-    display: grid;
-    grid-template-columns: auto auto auto;
     justify-content: space-between;
     gap: 0 8px;
     padding: 0 12px;
     font-size: 14px;
   }
 
+  /* Their words go onto two lines before Shuffle goes below them. */
+  #preset-controls :is(label, button) {
+    flex: 1 1 min-content;
+    max-width: max-content;
+  }
+
   /* A line of its own, from edge to edge. */
   #preset-groups {
-    grid-column: 1 / -1;
-    width: 0; /* So its words don't take room from those above. */
-    min-width: calc(100% + 24px);
+    flex: none;
+    width: calc(100% + 24px);
     margin: 0 -12px;
     padding: 0 4px;
   }
@@ -3380,26 +3405,30 @@ body[data-keyboard] {
     gap: 12px;
     padding: 2px 16px;
     overflow-x: auto;
+    scroll-padding-left: 136px; /* So a preset that comes into sight isn't under that button. */
     scrollbar-width: none;
   }
 
   #preset-controls {
-    display: flex;
-    flex: none;
-    flex-wrap: nowrap;
-    gap: 12px;
-    padding: 0;
+    display: contents;
   }
 
-  /* `preset-strip.ts` puts them after the presets, so that some of those are in sight. */
-  #preset-groups {
+  #preset-controls :is(label, button) {
     flex: none;
-    width: auto;
-    min-width: 0;
-    align-items: center;
-    margin: 0;
-    padding: 0;
-    mask-image: none;
+  }
+
+  /* The groups side by side would need more room than there is, so one button opens them. */
+  #preset-groups {
+    display: none;
+  }
+
+  /* It stays in sight while the presets go by under it. */
+  #preset-group {
+    display: block;
+    position: sticky;
+    z-index: 1;
+    left: -8px; /* From inside the padding, so 8 px from the edge. */
+    box-shadow: 0 0 0 8px var(--stage);
   }
 
   #preset-controls :is(h2, #preset-name),
@@ -3466,6 +3495,25 @@ body[data-keyboard] {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
+
+  #presets {
+    gap: 8px;
+    padding: 2px 10px;
+  }
+
+  #preset-group {
+    left: -2px;
+    padding: 0 26px 0 10px;
+    background-position-x: right 8px;
+  }
+
+  #shuffle {
+    padding: 0 10px;
+  }
+
+  #preset-strip {
+    padding-left: 4px;
+  }
 }
 
 /* The presets go below both, so that some are in sight beside Shuffle. */
@@ -3489,7 +3537,8 @@ body[data-keyboard] {
   }
 }
 
-@media (480px <= width < 740px) and (height <= 520px) {
+/* From 880 px on, the settings are beside the presets again. */
+@media (480px <= width < 740px) and (height <= 520px), (880px <= width < 960px) and (height <= 520px) {
   #preset-controls label {
     width: min-content;
     line-height: 18px;
@@ -3811,8 +3860,50 @@ body[data-keyboard] {
   }
 
   .hint,
-  .message:not([hidden], #kept-note) ~ #zoom {
+  .message:not([hidden], #kept-note, #import-progress) ~ #zoom {
     display: none;
+  }
+}
+
+/* Adding photos can take minutes, and people look at the first ones meanwhile. So it is as small as the zoom buttons and beside them. */
+@container (310px <= width < 600px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress {
+    right: 190px;
+    gap: 6px;
+    width: auto;
+    min-height: 48px;
+    margin: 0;
+    padding: 8px 14px;
+
+    & .row > :first-child {
+      display: none;
+    }
+
+    & #import-count::before {
+      content: attr(data-doing) " ";
+    }
+  }
+}
+
+@container (310px <= width < 380px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress #import-count::before {
+    content: none;
+  }
+}
+
+/* There, only the bar has room, right above the buttons. The header counts the photos. */
+@container (width < 310px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress {
+    right: 14px;
+    bottom: 60px;
+    left: auto;
+    width: 168px;
+    margin: 0;
+    padding: 0;
+
+    & .row {
+      display: none;
+    }
   }
 }
 

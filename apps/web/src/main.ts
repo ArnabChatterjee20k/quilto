@@ -611,6 +611,7 @@ const allPhotos = createAllPhotos(renderer, {
   canvas.inert = false;
   hideRemoved();
   cropsChanged = true; // Sends the collage again.
+  renderer.setBackground(collageNow().background); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
   if (pickedId) picking.pick(pickedId);
@@ -1972,7 +1973,9 @@ function showProgress(): void {
   element("import-label").textContent = `${progress.ariaLabel}.`;
   progress.max = total;
   progress.value = done;
-  element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  const count = element("import-count");
+  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 
 /** Once an import is done, so that the number doesn't grow in front of the person. */
