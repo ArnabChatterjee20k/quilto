@@ -276,6 +276,7 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
   });
 
 test("the small things of a preset go from a closed page with the surface they lay on, and stay while it does", async ({ page }) => {
+  test.slow();
   await start(page, [2, 2]);
   await spread(page, 2);
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
@@ -296,6 +297,17 @@ test("the small things of a preset go from a closed page with the surface they l
   await expect(things).toHaveText("2 stickers"); // Undo opens the page that the preset was for.
   await pagesOf(page).nth(0).click();
   await expect(things).toHaveText("2 stickers");
+  // The same when only the background changes. What was moved is the person's own.
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-list button").first().click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("details:has(> summary #background-summary) > summary").click();
+  await page.getByRole("radio", { name: "Gradient", exact: true }).click();
+  await page.locator("#background-choices label").first().click();
+  await expect(things).toHaveText("1 sticker");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
 });
 
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {

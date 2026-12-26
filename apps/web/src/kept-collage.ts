@@ -9,7 +9,7 @@ import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
 import type { CollageFrame } from "./collage-frame.ts";
-import { isCorner, isShadeKind, lightLimits } from "./light-and-shadow.ts";
+import { isCorner, isLaterShade, isShadeKind, lightLimits } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import { patternSizes } from "./pattern-choices.ts";
@@ -69,13 +69,15 @@ export const EFFECT_COLORS_FORMAT = 23;
 export const CALM_ROWS_FORMAT = 26;
 /** Has letters whose rows of photos end where the strokes do. Older versions would move its photos. */
 export const NEAT_LETTERS_FORMAT = 27;
+/** Has a kind, a color or a brightness of light that older versions don't know. They would leave light and shadow out. */
+export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
 export const NEWEST_FORMAT = LYING_PRINTS_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [25, 28, 29, 31];
+const OTHERS_FORMATS: readonly number[] = [25, 28, 31];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -114,6 +116,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const isOfPrints = ({ drawing, fromPreset }: CollageSticker) => fromPreset || stickerDrawings[drawing].group === "desk";
   if (allPages.some((page) => parseStickers(page?.stickers ?? []).stickers.some(isOfPrints))) return LYING_PRINTS_FORMAT;
   if (background?.kind === "surface") return SURFACES_FORMAT;
+  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
@@ -509,10 +512,17 @@ function collageFrame(value: unknown): CollageFrame {
 }
 
 function lightAndShadow(value: unknown): LightAndShadow {
-  const { kind, strength, softness, size, from, turn } = fieldsOf(value) ?? {};
+  const { kind, strength, softness, size, from, turn, brightness, lightColor, shadowColor } = fieldsOf(value) ?? {};
   if (!isShadeKind(kind) || !isCorner(from)) throw new Unreadable();
+  const color = (from: unknown): Color => {
+    if (!Array.isArray(from) || from.length !== 4) throw new Unreadable();
+    return Array.from(from, (part) => number(part, 0, 1)) as unknown as Color;
+  };
   const within = (part: unknown, name: keyof typeof lightLimits) => number(part, lightLimits[name].min, lightLimits[name].max);
-  return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
+  return {
+    kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn"),
+    ...(brightness !== undefined && { brightness: within(brightness, "brightness") }), ...(lightColor !== undefined && { lightColor: color(lightColor) }), ...(shadowColor !== undefined && { shadowColor: color(shadowColor) }),
+  };
 }
 
 /** Another version can have other fonts, places and sizes. */

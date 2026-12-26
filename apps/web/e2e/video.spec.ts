@@ -165,9 +165,9 @@ test("a tour of many photos goes close and still has the surface, from one drawi
   await page.evaluate(() => {
     const asked = Object.assign(window, { sides: [] as number[] }).sides;
     const post = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (message, ...rest: [Transferable[]]) {
+    Worker.prototype.postMessage = function (message: any, options?: any) {
       if (message?.background?.kind === "surface") asked.push(message.side);
-      return post.call(this, message, ...rest);
+      return post.call(this, message, options);
     };
   });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
@@ -191,7 +191,8 @@ test("a tour of many photos goes close and still has the surface, from one drawi
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
   test.slow();
   await page.locator("#light-section > summary").click();
-  await page.locator("#light-kind").getByRole("radio", { name: "Window" }).click();
+  await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
   await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
@@ -270,7 +271,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
   await openGroup(page, "Movement");
@@ -285,6 +286,15 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await expect(page.locator("#video-look-note")).toHaveText("Light: only light and shadow move.");
   await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  for (const name of ["Water", "Fairy lights"]) {
+    await page.locator("#light-kind").getByRole("radio", { name }).click();
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await openVideo(page);
+    await expect(light).toBeChecked();
+    await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+  }
   await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
   await openVideo(page);
   await expect(page.locator("#video-look").getByRole("radio", { name: "Fly in" })).toBeChecked();
