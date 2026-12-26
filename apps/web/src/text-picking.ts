@@ -557,7 +557,7 @@ export function createTextPicking(
       draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), ...(offered && { font: offered.font }), size: texts.length === 0 ? startingText.size : kind === "text" ? detailsSize() : NEXT_TITLE_SIZE };
       fitDraft();
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
-      if (last) draft = { ...draft, ...lookAt(seen(draft), last) };
+      if (last) draft = changeText([draft], id, lookAt(seen(draft), last))[0]!;
       if (kind === "text") noteUnmoved(draft, last);
     }
     pickedId = id;
@@ -778,7 +778,7 @@ export function createTextPicking(
     const { x, y, color, backing } = stored;
     const here = onCanvas(before, { ...text, x, y, color, backing }, canvas); // It can have moved since `before`.
     const { lookFrom } = known;
-    const withLook = (one: CollageText) => (lookFrom ? { ...one, ...lookAt(one, lookFrom) } : one); // It can have grown onto the photos.
+    const withLook = (one: CollageText) => (lookFrom ? changeText([one], one.id, lookAt(one, lookFrom))[0]! : one); // It can have grown onto the photos.
     if (isFree(here)) return withLook(here);
     const taken = { ...takenAreas, texts: others, faces: [...takenAreas.faces, ...editing.choices.stickers.map((sticker) => areaIn(stickerFrame(sticker, canvas)))] };
     const narrow = textFrame(here, canvas).width;

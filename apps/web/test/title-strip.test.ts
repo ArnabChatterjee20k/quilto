@@ -4,7 +4,7 @@ import type { Background, CanvasSize, CollageText, PatternBackground } from "@qu
 import { INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -90,7 +90,7 @@ it("counts as new when a text becomes the title, until it is a text again", () =
 /** What a title looks like on a background, by its name or as it is. */
 function lookOn(on: string | Background, text: CollageText): string {
   const background = typeof on === "string" ? patternChoices.find(({ name }) => name === on)!.background : on;
-  const { color, backing } = coloredTitle(text, background);
+  const { color, backing } = coloredText(text, background);
   return `${isSame(color, WHITE) ? "white" : isSame(color, INK) ? "ink" : "other"}, ${backing.kind}`;
 }
 

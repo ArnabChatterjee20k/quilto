@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READA
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { lookNameOf, lookOn } from "./text-looks.ts";
+import { isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -218,7 +218,7 @@ export const heightOfStrip = (room: TitleRoom, side: TitleRoom["side"]): number 
 export const heightOf = ({ height, other }: TitleRoom): number => height + (other?.height ?? 0);
 
 /** White on what is dark enough for it, with a shadow that calms patterns and pictures. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
-function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
+export function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
   let isWhite = clearestOn(background) === WHITE;
   if (background.kind === "pattern") {
     const { color, shapeColor } = background;
@@ -232,17 +232,20 @@ const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK
 
 const colored = new WeakMap<CollageText, CollageText>();
 
-/** A text in a strip, looking readable on the background, unless the person chose its colors, or in its look as that is on the background. The same text while neither changes. */
-export function coloredTitle(title: CollageText, background: Background): CollageText {
-  const { followsBackground } = title;
-  const look = followsBackground ? undefined : lookNameOf(title);
-  if (!followsBackground && !look) return title;
-  const { color, backing } = look ? lookOn(look, background) : title.withShadow ? clearLook(background) : { color: clearestOn(background), backing: title.backing };
-  const last = colored.get(title);
+/**
+ * A text beside the photos, looking readable on the background, unless the person chose its colors, or in its look as that is on the background. The same text while neither changes.
+ * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
+ */
+export function coloredText(text: CollageText, background: Background): CollageText {
+  const look = text.followsBackground ? undefined : lookNameOf(text);
+  if (!text.followsBackground && !look) return text;
+  if (look && !text.titleAt && isLookForPhotos(text, look)) return text;
+  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: clearestOn(background), backing: text.backing };
+  const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
-  const text = { ...title, color, backing };
-  colored.set(title, text);
-  return text;
+  const changed = { ...text, color, backing };
+  colored.set(text, changed);
+  return changed;
 }
 
 /** What changes when a text goes into a strip. On the background it needs no box, unless the person chose its colors. */
