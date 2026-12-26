@@ -54,19 +54,23 @@ const SAME_REASON = 0.7;
  * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
  * that they are a real choice: from the first six, and from those of the same six after them. More of them never change the ones before. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
  */
-export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, isGood = (id) => !notYetGood.has(id) }: {
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, first = [], isLookedAt = true, isGood = (id) => !notYetGood.has(id) }: {
   readonly count?: number;
+  /** Shown already, so they stay the first ones. */
+  readonly first?: readonly SuggestedPreset[];
+  /** False while nobody knows of faces and colors. Then none is suggested that would often cut faces, or that is made from the colors. */
+  readonly isLookedAt?: boolean;
   readonly isGood?: (presetId: string) => boolean;
 } = {}): SuggestedPreset[] {
   if (photos.length === 0) return [];
   const known = factsOf(photos, colors);
-  const candidates = presetsInOrder.filter(({ id }) => isGood(id)).flatMap((preset, place) => {
-    const general = generalFit(preset, known);
+  const candidates = presetsInOrder.filter(({ id, background }) => isGood(id) && (isLookedAt || typeof background !== "string")).flatMap((preset, place) => {
+    const general = generalFit(preset, isLookedAt ? known : { ...known, withGroups: 0.5 });
     // Among equals, the one that is shown earlier.
     return reasonsFor(preset, known).map(({ reason, fit }) => ({ preset, reason, fit: fit + general - place * 0.001 }));
   });
 
-  const chosen: typeof candidates = [];
+  const chosen = first.flatMap(({ presetId, reason }) => presetsInOrder.filter(({ id }) => id === presetId).map((preset) => ({ preset, reason, fit: 0 })));
   while (chosen.length < count) {
     let best: (typeof candidates)[number] | undefined;
     let bestFit = -Infinity;
@@ -79,10 +83,10 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     if (!best) break;
     chosen.push(best);
   }
-  return chosen.map(({ preset, reason }) => {
+  return [...first, ...chosen.slice(first.length).map(({ preset, reason }) => {
     const others = candidates.filter((candidate) => candidate.preset === preset && candidate.reason !== reason).sort((one, other) => other.fit - one.fit);
     return { presetId: preset.id, reason, otherReasons: others.map(({ reason }) => reason) };
-  });
+  })];
 }
 
 /** What else can be made of photos, besides a collage with a preset. */
@@ -145,7 +149,7 @@ function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): 
     wide: share(({ width, height }) => width > height * 1.05),
     spread: shapes[Math.floor((shapes.length - 1) * 0.9)]! - shapes[Math.floor((shapes.length - 1) * 0.1)]!,
     when: whenTaken(photos),
-    lightness: labs.reduce((sum, { lab, share }) => sum + lab[0] * share, 0),
+    lightness: labs.length === 0 ? 0.6 : labs.reduce((sum, { lab, share }) => sum + lab[0] * share, 0), // As with most photos.
     dark: labs.reduce((sum, { lab, share }) => sum + (lab[0] < 0.42 ? share : 0), 0),
     // Red and green photos have no color in common.
     hue: together > 0.025 && together > colorful * 0.6 ? [0, a / together, b / together] : undefined,

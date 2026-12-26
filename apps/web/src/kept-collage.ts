@@ -9,7 +9,7 @@ import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
 import type { CollageFrame } from "./collage-frame.ts";
-import { isCorner, isShadeKind, lightLimits } from "./light-and-shadow.ts";
+import { isCorner, isLaterShade, isShadeKind, lightLimits } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import { patternSizes } from "./pattern-choices.ts";
@@ -67,11 +67,13 @@ export const EFFECT_COLORS_FORMAT = 23;
 export const CALM_ROWS_FORMAT = 26;
 /** Has letters whose rows of photos end where the strokes do. Older versions would move its photos. */
 export const NEAT_LETTERS_FORMAT = 27;
+/** Has a kind, a color or a brightness of light that older versions don't know. They would leave light and shadow out. */
+export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
 export const NEWEST_FORMAT = IN_ROWS_FORMAT;
 /** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 29];
+const OTHERS_FORMATS: readonly number[] = [19, 25, 28];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -101,6 +103,7 @@ const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as Col
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   const layouts = [layout, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some.map((page: Partial<Page> | null) => page?.layout) : []))];
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
@@ -497,10 +500,17 @@ function collageFrame(value: unknown): CollageFrame {
 }
 
 function lightAndShadow(value: unknown): LightAndShadow {
-  const { kind, strength, softness, size, from, turn } = fieldsOf(value) ?? {};
+  const { kind, strength, softness, size, from, turn, brightness, lightColor, shadowColor } = fieldsOf(value) ?? {};
   if (!isShadeKind(kind) || !isCorner(from)) throw new Unreadable();
+  const color = (from: unknown): Color => {
+    if (!Array.isArray(from) || from.length !== 4) throw new Unreadable();
+    return Array.from(from, (part) => number(part, 0, 1)) as unknown as Color;
+  };
   const within = (part: unknown, name: keyof typeof lightLimits) => number(part, lightLimits[name].min, lightLimits[name].max);
-  return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
+  return {
+    kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn"),
+    ...(brightness !== undefined && { brightness: within(brightness, "brightness") }), ...(lightColor !== undefined && { lightColor: color(lightColor) }), ...(shadowColor !== undefined && { shadowColor: color(shadowColor) }),
+  };
 }
 
 /** Another version can have other fonts, places and sizes. */
