@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -23,7 +24,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 5));
   await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Its end would stop the crop.
-  await setSlider(page, "Space between photos", 6);
+  await setSlider(page, "Gap", 6);
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -34,8 +35,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await cropFirstPhoto(page);
   await section(page, "Size");
   await page.getByRole("radio", { name: "Post 4:5" }).click();
-  await section(page, "Photo style");
-  await setSlider(page, "Round corners", 12);
+  await setSlider(page, "Corners", 12);
   await section(page, "Background");
   await page.getByRole("radio", { name: "Image", exact: true }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080", topColor: "#f0c080" }]))[0]!);
@@ -211,7 +211,7 @@ test("a background picture that can't be read in one visit stays kept, and is ba
   await reload(3);
   await expect(page.locator("#background-problem")).toHaveText("“behind-0.jpg” can’t be read any more, so a small copy is shown.");
   await expect(summary).toHaveText("Your image");
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await kept(page);
   await page.unroute(/background-worker/);
   await reload(3);
@@ -231,7 +231,7 @@ test("a background picture that can't be read in one visit stays kept, and is ba
   await failing("photo-0");
   await reload(2);
   await expect(summary).toHaveText("Blurred photo");
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await kept(page);
   await exportPicture(page);
   await page.unroute(/keeping-worker/);
@@ -1781,7 +1781,7 @@ test("the message about the last collage goes with the first change", async ({ p
   await page.close();
   const next = await openTab(context);
   await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
-  await setSlider(next, "Space around the edge", 1);
+  await setSlider(next, "Padding", 1);
   await expect(next.locator("#kept-note")).toBeHidden({ timeout: 1000 });
 });
 
@@ -1799,12 +1799,12 @@ test("photos whose originals were not copied in time are shown and named", async
   await expect(note).toContainText("1 photo couldn’t be brought back.");
   await expect(note).toContainText("Of 1 photo only a small copy is here");
   await expect(note.locator("li")).toHaveText(["photo-1.jpg", "photo-0.jpg"]);
-  await setSlider(page, "Space around the edge", 2);
+  await setSlider(page, "Padding", 2);
   await page.waitForTimeout(9500);
   await expect(note).toBeVisible(); // Unlike one that says that all is well.
   // Also when the message is gone, and after another change.
   await note.getByRole("button", { name: "Dismiss" }).click();
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await page.waitForTimeout(700);
   await expect(page.locator("#keeping")).toHaveText("Not all kept");
   await expect(page.locator("#keeping-where")).toHaveText("Only a small copy of 1 photo is kept. Add the same files again to complete it.");
@@ -2054,7 +2054,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
   test("a slider that is held while the storage answers changes nothing in the last collage", async ({ page }) => {
     const answer = await openSlowly(page);
     await choose(page, await photos(page, 2, "other"));
-    const thumb = (await page.locator("#gap ui-slider-thumb").boundingBox())!;
+    const thumb = (await (await adjusting(page, "Gap")).slider.locator("xpath=ancestor-or-self::ui-slider-thumb").boundingBox())!;
     await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
     await page.mouse.down();
     await page.mouse.move(thumb.x + 60, thumb.y + thumb.height / 2, { steps: 4 });
@@ -2555,8 +2555,8 @@ test("while the files of several photos don't answer, the others and new changes
   await page.reload();
   await choose(page, await photos(page, 5));
   await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 5, originals: 2 });
-  await setSlider(page, "Space between photos", 3);
-  const gap = Number(await page.getByRole("slider", { name: "Space between photos" }).inputValue());
+  await setSlider(page, "Gap", 3);
+  const gap = Number(await (await adjusting(page, "Gap")).slider.inputValue());
   await expect.poll(() => read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.gap`)).toBe(gap);
   await expect(page.locator("#keeping")).toHaveText("Keeping a copy…"); // They still have time.
   const note = page.locator("#kept-note");
@@ -2900,8 +2900,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     }
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
     if (layout !== "Photomosaic") { // Its photos are too small for one.
-      await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
-      await expect(page.locator("#frame-width")).toBeVisible();
+      await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
+      await expect(page.locator("#show-frame-color")).toBeVisible();
     }
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
     await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
@@ -3271,6 +3271,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expectPhotos(page, 3);
   for (const box of keepBoxes) await expect(box).toBeChecked();
   await expect(centerpiece).toBeChecked();
+  await expect(centerpiece).toBeInViewport({ ratio: 1 }); // Though it is far along the row.
   await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
   const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
   expect(keptChoices).toMatchObject({ presetId: "centerpiece", largePhotoIds: [expect.stringMatching(/^photo-/)], keepLayout: true, keepBackground: true });
@@ -3280,7 +3281,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await page.keyboard.press("Control+z");
   await expect(centerpiece).toBeChecked();
 
-  await setSlider(page, "Space around the edge", 2);
+  await setSlider(page, "Padding", 2);
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
   await kept(page);
   await page.reload();
@@ -3385,15 +3386,14 @@ test("a collage from older layout rules looks the same in every visit, until its
   const old = await screenshotOf(page);
   expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
 
-  await section(page, "Photo style");
-  await setSlider(page, "Round corners", 1);
+  await setSlider(page, "Corners", 1);
   await kept(page);
   const rounded = await screenshotOf(page);
   expect(await differentPart(page, old, rounded)).toBeLessThan(0.05);
   await open();
   await expectSame(rounded);
 
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await kept(page);
   expect(await differentPart(page, today, await screenshotOf(page))).toBeLessThan(0.1);
   await page.keyboard.press("Control+z");
@@ -3464,7 +3464,8 @@ for (const [size, presses, shown, height] of [["Photo 3:2", 12, "13", 489.1], ["
     await page.getByRole("radio", { name: "Caveat" }).click();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
     await page.getByRole("radio", { name: "Outline", exact: true }).click();
-    await setSlider(page, "Text size", presses);
+    await page.getByRole("slider", { name: "Text size" }).focus();
+    for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue(shown);
     await page.locator("#collage").focus();
     await page.keyboard.press("Escape");
@@ -3513,7 +3514,7 @@ test("photos that can't be decoded in one visit stay kept, and are back in the n
   await expectPhotos(page, 3);
   await expect(page.locator("#kept-note")).toContainText("1 photo can’t be shown now. It stays kept, and the next visit tries again.");
   await expect(page.locator("#kept-note li")).toHaveText(["photo-1.jpg"]);
-  await setSlider(page, "Space around the edge", 2);
+  await setSlider(page, "Padding", 2);
   await kept(page);
   await expect(page.locator("#skipped")).toBeHidden();
   expect(await storedIds(page)).toEqual(everything);
@@ -3523,7 +3524,7 @@ test("photos that can't be decoded in one visit stay kept, and are back in the n
   await expectPhotos(page, 4);
   await kept(page);
   expect(await storedIds(page)).toEqual(everything);
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await kept(page);
   const summaries = await page.locator("aside .summary").allTextContents();
 
@@ -4540,7 +4541,7 @@ test("nothing is written while a slider is held", async ({ page }) => {
   await kept(page);
   const changedAt = () => read(page, `(await ask(stores("collages").getAll()))[0].changedAt`);
   const before = await changedAt();
-  const thumb = (await page.locator("#gap ui-slider-thumb").boundingBox())!;
+  const thumb = (await (await adjusting(page, "Gap")).slider.locator("xpath=ancestor-or-self::ui-slider-thumb").boundingBox())!;
   await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
   await page.mouse.down();
   for (let i = 1; i <= 2; i++) {
@@ -4622,7 +4623,7 @@ test("spaces follow the number of photos after a reload too, until the person mo
   await expectPhotos(page, 12);
   await expect.poll(margin).toBe(76);
 
-  await setSlider(page, "Space around the edge", 1);
+  await setSlider(page, "Padding", 1);
   await expect.poll(margin).toBe(77);
   await page.locator("#undo").click();
   await expect.poll(margin).toBe(76);
@@ -4718,9 +4719,8 @@ async function section(page: Page, name: string): Promise<void> {
   await page.locator("aside > details > summary", { hasText: name }).click();
 }
 
-async function setSlider(page: Page, name: string, presses: number): Promise<void> {
-  await page.getByRole("slider", { name, includeHidden: true }).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
-  await page.getByRole("slider", { name }).focus();
+async function setSlider(page: Page, name: Parameters<typeof adjusting>[1], presses: number): Promise<void> {
+  await (await adjusting(page, name)).slider.focus();
   for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
 }
 

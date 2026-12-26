@@ -18,6 +18,7 @@ import { chromium } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
+import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
 
 const PHOTO_COUNT = 1000;
@@ -94,7 +95,7 @@ try {
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Patchwork", undefined]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     layoutChanges.push([layout, [
-      ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
+      ...(await pressSlider(page, layout === "Scatter" ? "Padding" : "Gap", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
     ]]);
   }
@@ -313,7 +314,7 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   if (!isDrawing) await page.evaluate(() => (window.renderer.draw = () => {}));
   await page.waitForTimeout(1000); // A person takes at least that long. The page gets its shaders ready meanwhile.
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
-  const slider = page.getByRole("slider", { name: "Space between photos" });
+  const { slider } = await adjusting(page, "Gap");
   await importPhotos(page, paths, give);
   await slider.focus();
   for (let i = 0; i < STEPS_RIGHT_AFTER; i++) await page.keyboard.press(i < STEPS_RIGHT_AFTER / 2 ? "ArrowRight" : "ArrowLeft");
@@ -418,7 +419,7 @@ function startOf({ name, ts, tts }: TraceEvent): Moment {
 /** Presses the keys in turn. From each key press to the end of the frame that draws its result, which includes waiting for that frame. */
 async function pressSlider(page: Page, name: string, keys: readonly string[]): Promise<number[]> {
   const durations: number[] = [];
-  await page.getByRole("slider", { name }).focus();
+  await (name === "Padding" || name === "Gap" ? (await adjusting(page, name)).slider : page.getByRole("slider", { name })).focus();
   for (let i = 0; i < SLIDER_PRESSES; i++) {
     await page.evaluate(() => (window.drawnFrames = []));
     await page.keyboard.press(keys[i % keys.length]!);

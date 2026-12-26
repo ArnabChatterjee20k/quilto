@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { KEPT_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
+import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
@@ -271,7 +272,7 @@ test("the open collage is kept whole before a file opens, also right after a cha
   await deleteAll(page);
   await addPhotos(page, 3, "mine");
   const margin = () => page.locator("#margin").evaluate((slider) => (slider as HTMLElement & { value: number }).value);
-  await page.getByRole("slider", { name: "Space around the edge" }).press("End");
+  await (await adjusting(page, "Padding")).slider.press("End");
   expect(await margin()).toBe(140);
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#leave-title")).toHaveText("Keeping your photos…");
@@ -429,7 +430,7 @@ test("once a collage was saved as a file, it says when the file has an earlier s
     await page.keyboard.press("Escape");
     await expect(saveButton).toBeHidden();
   };
-  const change = () => page.getByRole("slider", { name: "Space around the edge" }).press("ArrowRight");
+  const change = async () => (await adjusting(page, "Padding")).slider.press("ArrowRight");
   const later = /Later changes stay on this device until you save the file again\./;
   await addPhotos(page, 2);
   await kept(page);
@@ -943,7 +944,7 @@ test.describe("in a browser", () => {
     await expect(page.locator("#saving")).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect.poll(chosenFiles).toEqual([]); // While the first file is still being put together.
-    await page.getByRole("slider", { name: "Space around the edge" }).press("End");
+    await (await adjusting(page, "Padding")).slider.press("End");
     await save();
     await expect(news()).toContainText("Your collage file is saved as");
     const [file] = await chosenFiles();

@@ -127,6 +127,21 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
     });
   });
 
+test("the sliders of Adjust stay long enough for a finger with large letters", async () => {
+  test.setTimeout(120_000);
+  for (const size of sizes) await inBrowserWith(USUAL * 2, size, async (page) => {
+    await addPhotos(page);
+    await panel(page, "Settings");
+    await page.locator("#adjust-section > summary").click();
+    await page.getByLabel("Border as a number").fill("12.5");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#show-frame-color")).toBeVisible();
+    for (const track of await page.locator(".adjusted ui-slider-control").all()) expect((await track.boundingBox())!.width).toBeGreaterThan(90);
+    expect(await page.locator(".adjusted input[aria-label]:visible").evaluateAll((inputs) => (inputs as HTMLInputElement[]).filter((input) => input.scrollWidth > input.clientWidth).map(({ value }) => value))).toEqual([]);
+    expect((await faults(page)).filter((fault) => !fault.endsWith("#adjust-summary"))).toEqual([]); // What was changed is first there, and only the rest is cut off.
+  });
+});
+
 test("the progress of adding photos and the bar for cropping have room for large letters on a phone", async () => {
   test.setTimeout(240_000);
   for (const percent of [100, 150, 200]) await inBrowserWith((USUAL * percent) / 100, sizes[0]!, async (page) => {
