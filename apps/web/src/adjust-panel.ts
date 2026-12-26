@@ -7,6 +7,7 @@ import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing,
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength, hasColor, widestUsefulFrame } from "./photo-style-choices.ts";
+import { setText } from "./set-text.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { createTypedNumber, showNumberIn } from "./typed-number.ts";
@@ -202,10 +203,10 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
         if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
       }
       noCorners.hidden = shape === undefined;
-      if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
+      if (shape) setText(noCorners, `${shape} have no corners to round. The other layouts do.`);
       shadowNote.hidden = !mosaic && !isCut && (!falling || frame !== undefined || !hidesShadows(background));
-      shadowNote.textContent = mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
-        : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.";
+      setText(shadowNote, mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
+        : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.");
 
       const values = [[padding, drawnMargin], [gap, drawnGap], [border, drawnBorder], [corners, drawnCorners], [shadow, strength]] as const;
       reset.hidden = all.every(({ row, isUsual }) => row.hidden || isUsual);
