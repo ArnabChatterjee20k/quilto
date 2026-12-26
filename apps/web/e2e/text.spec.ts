@@ -816,7 +816,7 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-colors [aria-label*=photos]")).toHaveCount(1);
   });
 
-  test("a finger moves the picked text, and elsewhere it moves the view", async ({ page }) => {
+  test("a finger moves a text, picked or not, and elsewhere it moves the view", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
     await page.locator("#add-text").tap();
     await page.keyboard.type("Mia");
@@ -828,7 +828,15 @@ test.describe("on a phone", () => {
     await page.locator("[data-text=done]").tap();
     const [collage, middle] = [await edge(page), { x: start.x, y: start.y - 60 }];
     await swipe(page, middle, { x: middle.x + 40, y: middle.y });
-    await expect(page.locator("#text-ring")).toBeHidden(); // A finger that rests first would pick the text up instead.
+    await expect(page.locator("#text-ring")).toBeVisible();
+    expect((await ring(page)).x).toBeCloseTo(middle.x + 40, 0);
+    expect((await edge(page)).x).toBeCloseTo(collage.x, 0);
+    await page.locator("#undo").tap();
+    expect((await ring(page)).x).toBeCloseTo(middle.x, 0);
+    await page.locator("[data-text=done]").tap();
+    const elsewhere = { x: middle.x, y: collage.y + collage.height - 30 };
+    await swipe(page, elsewhere, { x: elsewhere.x + 40, y: elsewhere.y });
+    await expect(page.locator("#text-ring")).toBeHidden();
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
     await page.touchscreen.tap(middle.x + 40, middle.y);
@@ -858,7 +866,7 @@ test.describe("on a phone", () => {
     await expect(page.locator("#redo")).toHaveAttribute("title", "Redo: Text size");
   });
 
-  test("a text picked up by mistake goes back when a late move says that the finger didn't rest", async ({ page }) => {
+  test("a text that a late move takes from a resting finger is moved in one step", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
     await page.locator("#add-text").tap();
     await page.keyboard.type("Mia");
@@ -875,8 +883,12 @@ test.describe("on a phone", () => {
     }, from);
     await expect(page.locator("#text-ring")).toBeVisible();
     await page.locator("#collage").evaluate((element) => element.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
-    await expect(page.locator("#text-ring")).toBeHidden();
-    expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(from.x + 40, 0);
+    expect((await edge(page)).x).toBeCloseTo(collage.x, 0);
+    await page.locator("#collage").evaluate((element, { x, y }) => {
+      for (const type of ["pointerup", "lostpointercapture"]) element.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x + 40, clientY: y, pointerType: "touch", bubbles: true }));
+    }, from);
+    await page.locator("#undo").tap();
     await expect(page.locator("#undo")).toHaveAttribute("title", steps);
   });
 

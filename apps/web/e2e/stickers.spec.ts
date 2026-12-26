@@ -597,6 +597,52 @@ test.describe("on a phone", () => {
     await expect(page.locator("#layout")).toBeVisible();
   });
 
+  test("a pull that starts on a sticker that isn't picked moves it, in sight and zoomed in, and two fingers move the collage", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.getByRole("button", { name: "Add heart", exact: true }).tap();
+    const heart = await ring(page);
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    const star = await ring(page);
+    const collage = await edge(page);
+    for (const factor of [1, 1.25]) {
+      if (factor > 1) await page.locator("[data-zoom=in]").evaluate((button: HTMLElement) => button.click());
+      const before = await edge(page);
+      expect(before.width).toBeCloseTo(collage.width * factor, 0);
+      const inWindow = (at: { x: number; y: number }) => ({ x: before.x + (at.x - collage.x) * factor, y: before.y + (at.y - collage.y) * factor });
+      const [from, pickedBefore] = [inWindow(heart), inWindow(star)];
+      await swipe(page, from, { x: from.x + 20, y: from.y + 33 });
+      const after = await ring(page);
+      expect(after.x).toBeCloseTo(from.x + 20, 0);
+      expect(after.y).toBeCloseTo(from.y + 33, 0);
+      expect(await edge(page)).toEqual(before);
+      await page.locator("#undo").tap();
+      await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
+      const back = await ring(page);
+      expect(back.x).toBeCloseTo(from.x, 0);
+      expect(back.y).toBeCloseTo(from.y, 0);
+      await page.touchscreen.tap(pickedBefore.x, pickedBefore.y);
+    }
+
+    const before = await edge(page);
+    const picked = await ring(page);
+    const from = { x: before.x + (heart.x - collage.x) * 1.25, y: before.y + (heart.y - collage.y) * 1.25 };
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: { x: number; y: number }[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
+    const [first, second] = [{ x: from.x + 12, y: from.y }, { x: from.x + 90, y: from.y + 40 }];
+    await touch("touchStart", from);
+    await touch("touchMove", first);
+    await expect(page.locator("#text-toolbar")).toBeHidden(); // It is being moved.
+    await touch("touchStart", first, second);
+    await touch("touchMove", { ...first, y: first.y + 30 }, { ...second, y: second.y + 30 });
+    await touch("touchEnd");
+    const moved = await edge(page);
+    expect(moved.y).toBeCloseTo(before.y + 30, 0);
+    expect(moved.width).toBeCloseTo(before.width, 0);
+    expect((await ring(page)).x).toBeCloseTo(picked.x, 0); // The star is still the picked one.
+    expect((await ring(page)).y).toBeCloseTo(picked.y + 30, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
+  });
+
   test("above the keyboard there is only the collage and the field for the words", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.locator("#sticker-group").getByText("Words").tap();

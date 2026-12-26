@@ -442,8 +442,8 @@ function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> 
 }
 
 /** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
-function keptColor({ color, followsBackground }: CollageText): Partial<CollageText> {
-  return followsBackground === "with a shadow" ? { color, followsBackground: undefined } : {};
+function keptColor({ color, withShadow }: CollageText): Partial<CollageText> {
+  return withShadow ? { color, followsBackground: undefined } : {};
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {

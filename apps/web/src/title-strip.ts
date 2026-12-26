@@ -237,7 +237,7 @@ export function coloredTitle(title: CollageText, background: Background): Collag
   const { followsBackground } = title;
   const look = followsBackground ? undefined : lookNameOf(title);
   if (!followsBackground && !look) return title;
-  const { color, backing } = look ? lookOn(look, background) : followsBackground === true ? { color: clearestOn(background), backing: title.backing } : clearLook(background);
+  const { color, backing } = look ? lookOn(look, background) : title.withShadow ? clearLook(background) : { color: clearestOn(background), backing: title.backing };
   const last = colored.get(title);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
   const text = { ...title, color, backing };
@@ -252,13 +252,13 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
   const look = lookNameOf(text);
   if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
-  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: "with a shadow", backing: { kind: "none" } };
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, withShadow: true, backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
-  return { ...place, ...(!isReadable && { followsBackground: "with a shadow" }) };
+  return { ...place, ...(!isReadable && { followsBackground: true, withShadow: true }) };
 }
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
-export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...placed }: CollageText): CollageText {
+export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
   const look = lookNameOf(text);
   if (look) return { ...text, ...lookOn(look, undefined) };
