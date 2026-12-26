@@ -1426,11 +1426,34 @@ test("a browser without private storage still saves", async ({ page }) => {
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
-  for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
+  for (const name of ["Gallery", "Classic", "Gallery", "Classic", "Gallery"]) { // Without a change, the same file is used again.
+    await page.locator("#preset-strip").getByRole("radio", { name }).click();
+    await exportPicture(page, "PNG", "Quick share");
+  }
   expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be shared.
   await page.clock.runFor(60_000);
   await expect.poll(() => storedPictures(page)).toBe(0);
+});
+
+test("the message at the end of a long save stays until the person is back", async ({ page }) => {
+  await withClock(page);
+  const letDraw = await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+  await page.clock.runFor(11_000);
+  letDraw();
+  const message = page.locator("#saving-result");
+  await expect(message).toContainText("Your picture is now in Downloads");
+  await page.clock.runFor(120_000);
+  await expect(message).toBeVisible();
+  await page.mouse.move(300, 200);
+  await page.clock.runFor(4000);
+  await expect(message).toBeVisible();
+  await page.clock.runFor(4000);
+  await expect(message).toBeHidden();
 });
 
 test("without a way to share files, nothing offers it", async ({ page }) => {
@@ -1864,6 +1887,7 @@ test.describe("on a phone that can share files", () => {
     await page.clock.runFor(14_000);
     await expect(page.locator(result)).toBeHidden();
     await answerWith(page, "shared");
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await prepare(page, "PNG");
     await expectSharedAsNow(page);
   });
@@ -1979,7 +2003,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toBeHidden();
   });
 
-  test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {
+  test("the file stays while it can be shared, also from the dialog, and goes a minute after a change", async ({ page }) => {
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
     await withClock(page);
     await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -1990,6 +2014,9 @@ test.describe("on a phone that can share files", () => {
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toBeHidden();
     expect((await openSaved(page, Buffer.from((await shared(page))[0]!.base64, "base64"))).width).toBe(1620);
+    await page.clock.runFor(300_000);
+    expect(await storedPictures(page)).toBe(1);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await page.clock.runFor(59_000);
     expect(await storedPictures(page)).toBe(1);
     await page.clock.runFor(2000);
