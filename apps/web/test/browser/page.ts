@@ -43,7 +43,8 @@ export interface CheckResult {
 declare global {
   interface Window {
     /** Those with `only` in their name. */
-    runChecks(only: string): Promise<CheckResult[]>;
+    checkNames(): string[];
+    runCheck(name: string): Promise<CheckResult>;
     /** Stops the browser's graphics process. From the runner. */
     stopGraphics(): Promise<void>;
     /** Draws a background while the graphics process stops, and returns what it says. */
@@ -1167,12 +1168,8 @@ window.drawWithoutGraphics = async (isStyled) => {
   }
 };
 
-window.runChecks = async (only) => {
-  const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only)))
-    results.push({ name, problem: await check().then(() => "", (error: unknown) => String(error)) });
-  return results;
-};
+window.checkNames = () => Object.keys(checks);
+window.runCheck = async (name) => ({ name, problem: await checks[name]!().then(() => "", (error: unknown) => String(error)) });
 /** On a plain color, which needs no graphics card by itself. */
 const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoFilters[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });

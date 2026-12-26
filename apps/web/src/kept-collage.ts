@@ -2,7 +2,7 @@ import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPattern
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, partsFromLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { MOST_WIDE } from "./wide-places.ts";
 import { frameLimits } from "./collage-frame.ts";
@@ -286,9 +286,16 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
-    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+    return isSavedLookId(value) || collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+  },
+  fromLook: (value) => {
+    if (!Array.isArray(value)) throw new Unreadable();
+    return partsFromLook.filter((part) => value.includes(part));
   },
 };
+
+/** One that the person saved. It can be gone, or be on another device. */
+export const isSavedLookId = (id: unknown): id is string => typeof id === "string" && /^mine-[0-9a-z]{1,30}$/.test(id);
 
 /** Another version can have other looks. */
 function knownLook(value: unknown): string | null {

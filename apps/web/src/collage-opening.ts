@@ -24,9 +24,9 @@ export const isCollageFile = ({ name }: File) => ENDING.test(name);
 
 /**
  * Opens a collage file: it becomes one of the kept collages, and the page starts again with it. `leave` first makes sure that
- * the collage that is open is kept. Returns what opens a file that the page has. Before `isReady` ends, nothing opens.
+ * the collage that is open is kept. Returns what opens a file that the page has. Before `isReady` ends, nothing opens. `takesLook` says whether the file is a look and was used as one.
  */
-export function createCollageOpening(keeping: () => CollageKeeping, isReady: Promise<void>, leave: (leave: () => void) => Promise<void>, goTo: (collageId: string) => void, announce: (text: string) => void): (file: File) => Promise<void> {
+export function createCollageOpening(keeping: () => CollageKeeping, isReady: Promise<void>, leave: (leave: () => void) => Promise<void>, goTo: (collageId: string) => void, announce: (text: string) => void, takesLook: (file: File) => Promise<boolean>): (file: File) => Promise<void> {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("open-file-dialog");
   const progress = dialog.querySelector("ui-progress")!;
@@ -132,7 +132,9 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     void openGiven();
   }
 
-  const openFile = (file: File) => open({ name: file.name, size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
+  const openFile = async (file: File) => {
+    if (!(await takesLook(file))) await open({ name: file.name, size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
+  };
   return openFile;
 }
 
