@@ -330,14 +330,14 @@ export function gapFor(choices: CollageChoices, photoCount: number): number {
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
 }
 
-/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. */
-export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
+/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. The layout works as in new collages when it `isAnew`. */
+export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[], isAnew = photoIds.length !== choices.photoIds.length): CollageChoices {
   const [spaces, corners] = [choices.spacesFrom, choices.cornersFrom].map((id) => {
     const arrangement = arrangementOf(id);
     return arrangement && spacesOf(arrangement, photoIds.length);
   });
   return {
-    ...choices, photoIds, layout: withOrderFor(photoIds.length === choices.photoIds.length ? choices.layout : layoutAnew(choices), choices.photoIds, photoIds),
+    ...choices, photoIds, layout: withOrderFor(isAnew ? layoutAnew(choices) : choices.layout, choices.photoIds, photoIds),
     ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
     ...(corners ? { corners: corners.corners } : {}),
   };
@@ -459,8 +459,11 @@ function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths
   };
 }
 
-/** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */
-export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>): CollageChoices {
+/**
+ * The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
+ * asked for that, so the layout goes on working as it did, also one from an earlier version.
+ */
+export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>, why: "removed" | "lost" = "removed"): CollageChoices {
   const { photoIds } = choices;
   const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
   const locked = new Set(lockedPhotoIds);
@@ -477,8 +480,9 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
   const large = largeInFront(photoIds, choices.largePhotoIds);
   const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
+  const withSpaces = withSpacesFor(choices, withFirst(left, largePhotoIds), why === "removed" && left.length < photoIds.length);
   return {
-    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), layout: withoutFit(choices.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpaces, layout: withoutFit(withSpaces.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,

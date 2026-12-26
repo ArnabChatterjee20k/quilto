@@ -123,7 +123,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
 
   if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
 
-  const wide = new Set(layout.wide);
+  let wide = new Set(layout.wide?.filter((photo) => photo < count));
   const requested = layout.columns;
   // For the number of columns, a wide photo is two beside each other.
   const halves = wide.size > 0 ? photos.flatMap((photo, i) => (wide.has(i) ? [{ ...photo, width: photo.width / 2 }, { ...photo, width: photo.width / 2 }] : [photo])) : photos;
@@ -132,13 +132,15 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       ? Math.min(Math.floor(requested), halves.length)
       : bestColumns(halves, width, height, requestedGap);
 
-  const rows = Math.ceil(halves.length / columns);
+  if (columns === 1) wide = new Set(); // One place is as wide as the grid then.
+  const places = photos.length + wide.size;
+  const rows = Math.ceil(places / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
 
   const left = photos.map((_, i) => i);
   for (let row = 0; row < rows && left.length > 0; row++) {
-    const across = row === rows - 1 ? Infinity : photosInRow(row, rows, columns, halves.length);
+    const across = row === rows - 1 ? Infinity : photosInRow(row, rows, columns, places);
     const inRow: number[] = [];
     let used = 0;
     while (used < across && left.length > 0) {
@@ -152,9 +154,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     const cellWidth = (width - gap * (used - 1)) / used;
     let at = 0;
     for (const photo of inRow) {
-      const places = wide.has(photo) ? 2 : 1;
-      placements.set([margin + at * (cellWidth + gap), top + row * (cellHeight + gap), cellWidth * places + gap * (places - 1), cellHeight], photo * 4);
-      at += places;
+      const across = wide.has(photo) ? 2 : 1;
+      placements.set([margin + at * (cellWidth + gap), top + row * (cellHeight + gap), cellWidth * across + gap * (across - 1), cellHeight], photo * 4);
+      at += across;
     }
   }
   return { placements };

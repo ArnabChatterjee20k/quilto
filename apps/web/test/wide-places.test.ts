@@ -37,6 +37,16 @@ it("gives up to two groups that would be cut a place across two columns, and all
   }
 });
 
+it("fills the whole canvas with any number of columns, also with one", () => {
+  for (const canvas of [{ width: 1080, height: 1350 }, { width: 1080, height: 1920 }, { width: 400, height: 4000 }]) for (const count of [2, 4, 5, 8, 12, 13]) for (let i = 0; i < count; i++) for (let j = i; j < count; j++) for (const columns of ["auto", 1, 2, 3, 4, 5, 7, 20] as const) {
+    const photos: Photo[] = Array.from({ length: count }, (_, photo) => ({ id: `${photo}`, width: photo === i || photo === j ? 1600 : 900, height: 1200 }));
+    const { placements } = placeLayout(photos, { ...collageFrom(startingChoices, count), canvas, margin: 0, gap: 0, layout: { kind: "grid", columns, wide: i === j ? [i, count] : [i, j] } }); // Nobody is at `count`.
+    let area = 0;
+    for (let photo = 0; photo < count; photo++) area += placements[photo * 4 + 2]! * placements[photo * 4 + 3]!;
+    expect(area / canvas.width / canvas.height, `${count} photos in ${columns} columns, ${i} and ${j} wide`).toBeCloseTo(1, 4);
+  }
+});
+
 it("leaves everything as it is without groups, in Freeform, in strips and in other layouts", () => {
   for (const { choices, layout } of [
     chosen(12, []), chosen(12, [1], { isFreeform: true }), chosen(12, [1], { layout: { kind: "grid", columns: "auto", strips: "columns" } }), chosen(12, [1], { layout: { kind: "circles" } }), chosen(200, [1]),
