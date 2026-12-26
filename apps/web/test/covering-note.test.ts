@@ -23,7 +23,10 @@ function start() {
     get choices() {
       return state.choices;
     },
-    moveAway: () => true,
+    moveAway(ids) {
+      state.covering = state.covering.filter((id) => !ids.includes(id));
+      return true;
+    },
     makeSmaller: (ids) => state.smaller.push(...ids) > 0,
   }, () => state.shown++, (change) => change(), () => {});
   return { note, state };
@@ -47,6 +50,9 @@ it("comes with each new look until somebody answers, and then only for another s
   press("#move-covering");
   note.ask();
   expect(note.isShown).toBe(false);
+  state.covering = ["star", "rose"]; // A text lies on it, so it couldn't make way in another look.
+  note.ask();
+  expect([note.isShown, page.get("#covering-note-text")!.textContent]).toEqual([true, "A sticker covers a face."]);
 });
 
 it("goes when the sticker covers no face any more, and says so to the one that waits behind it", () => {

@@ -19,7 +19,7 @@ const takeAway = (page: Page) => page.context().route(/picture-worker/, (route) 
 /** The page that is open stays the one of before. */
 const publishAnother = (page: Page) => page.route("/", async (route) => {
   if (route.request().resourceType() === "document") return route.continue();
-  const response = await route.fetch();
+  const response = await route.fetch({ maxRetries: 3 });
   await route.fulfill({ response, body: (await response.text()).replace(/(<script type="module"[^>]* src="[^"]*index-)[\w-]+/, "$1NEWERONE") });
 });
 

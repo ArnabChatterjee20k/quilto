@@ -5,7 +5,7 @@ import { mapOf, scriptOf, splitLetters } from "./word-drawing.ts";
 import type { DistanceMap } from "./word-drawing.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example" | "isTall">;
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
@@ -41,6 +41,8 @@ export const MOST_FIGURE_PARTS = 8;
 /** Width over height of a letter with one stroke at each side, at its narrowest and widest. */
 const NARROWEST = 0.42, WIDEST = 0.8;
 const LETTER_GAP = 0.12;
+/** The tallest heart, width over height. Any taller, it looks like a leaf. */
+const TALL_HEART = 0.8;
 const SHAPES = { heart: 1.08, star: 1.051, circle: 1 };
 
 /** As parts of a letter's height: the room for its mark, and what of that stays free between the two. */
@@ -55,6 +57,7 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
 export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form === "arrow") return [arrow(area)];
+  if (form.form === "heart" && form.isTall) return [plainFigure("heart", area, Math.min(SHAPES.heart, Math.max(TALL_HEART, area.width / area.height)))];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
   if (form.drawn) {
     const map = mapOf(form.drawn), { columns, lines } = map, height = Math.min(area.height, (area.width * lines) / columns);
@@ -136,9 +139,9 @@ function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): numbe
 const ABOVE = 0.42;
 const centered = (area: Area, width: number, height: number): Area => ({ x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) * ABOVE, width, height });
 
-function plainFigure(kind: keyof typeof SHAPES, area: Area): Figure {
-  const width = Math.min(area.width, area.height * SHAPES[kind]), height = width / SHAPES[kind];
-  const draw = { heart, star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
+function plainFigure(kind: keyof typeof SHAPES, area: Area, shape = SHAPES[kind]): Figure {
+  const width = Math.min(area.width, area.height * shape), height = width / shape;
+  const draw = { heart: (width: number) => heart(width, height), star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
   return figureOf(centered(area, width, height), draw(width));
 }
 
@@ -179,9 +182,10 @@ const without = (from: Groups, ...holes: Groups[]): Groups => {
 };
 
 /** Two circles, and between them and the point below two wide arcs that go on from the circles without a corner. */
-function heart(width: number): Groups {
-  const half = width / 2, radius = half * 0.51, across = half - radius, turn = (28 * Math.PI) / 180;
-  const down = width / SHAPES.heart - radius;
+function heart(width: number, height: number): Groups {
+  const taller = Math.max(0, height / width - 1 / SHAPES.heart); // Then the arcs begin higher up, or its sides would be straight.
+  const half = width / 2, radius = half * 0.51, across = half - radius, turn = ((28 - 75 * taller) * Math.PI) / 180;
+  const down = height - radius;
   const wider = (across ** 2 + down ** 2 - radius ** 2) / (2 * (radius + across * Math.cos(turn) - down * Math.sin(turn)));
   const [arcX, arcY] = [across - wider * Math.cos(turn), radius - wider * Math.sin(turn)];
   const [meetX, meetY] = [across + radius * Math.cos(turn), radius + radius * Math.sin(turn)];

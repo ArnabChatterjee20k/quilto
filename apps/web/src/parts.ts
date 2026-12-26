@@ -8,6 +8,8 @@ import bengaliUrl from "./fonts/letters/bengali.woff2?url&no-inline";
 import devanagariUrl from "./fonts/letters/devanagari.woff2?url&no-inline";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import type { Script } from "@quilto/engine";
+import videoWorkerUrl from "./video-worker.ts?worker&url";
+import { loadLaterFrames } from "./collage-frame.ts";
 import { laterStickersUrl } from "./later-stickers.ts";
 import { patternDrawingsUrl } from "./later-patterns.ts";
 import { MissingPart } from "./picture-problem.ts";
@@ -34,6 +36,8 @@ export const pictureWorker = createPart(pictureWorkerUrl, JAVASCRIPT);
 export const encoder = createPart(encoderUrl, "application/wasm");
 export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
+/** Not read ahead, because few people make a video. */
+export const videoWorker = createPart(videoWorkerUrl, JAVASCRIPT);
 /** Draws soft shadows. Not loaded ahead, because most collages have none. */
 export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
@@ -120,6 +124,7 @@ export async function loadPartsAhead(): Promise<void> {
   isLoadingAhead = true;
   try {
     for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
+    await loadLaterFrames();
   } catch {
     failedAt = performance.now(); // Whoever needs it is told then.
   }

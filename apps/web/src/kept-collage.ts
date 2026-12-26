@@ -2,8 +2,9 @@ import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder,
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import { MOST_WIDE } from "./wide-places.ts";
 import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
@@ -47,6 +48,8 @@ export const MAGNET_FORMAT = 15;
 export const MATCHING_FORMAT = 17;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
+/** There were ten frames around the collage before. */
+export const UNUSUAL_FRAMES_FORMAT = 16;
 /** Has a border that older versions would draw and keep thinner. */
 export const WIDE_BORDER_FORMAT = 22;
 /** Has letters with accents, or others beside A to Z. Older versions would leave the accents out, and photos would be elsewhere. */
@@ -55,9 +58,13 @@ export const ACCENTS_FORMAT = 20;
 export const SCRIPTS_FORMAT = 21;
 /** Has a background that glows. Older versions would show and keep a white one instead. */
 export const GLOW_FORMAT = 24;
-export const NEWEST_FORMAT = GLOW_FORMAT;
-/** Lower ones for things that this version doesn't know: more presets, unusual frames, and more. */
-const OTHERS_FORMATS: readonly number[] = [16, 18, 19, 23];
+/** An effect has a chosen color. Older versions would show its own instead, and keep the collage without the chosen one. */
+export const EFFECT_COLORS_FORMAT = 23;
+/** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
+export const CALM_ROWS_FORMAT = 26;
+export const NEWEST_FORMAT = CALM_ROWS_FORMAT;
+/** Lower ones for things that this version doesn't know: pages, surfaces, and more. */
+const OTHERS_FORMATS: readonly number[] = [18, 19, 25];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -82,7 +89,11 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
+  if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
+  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
+  if (all.some(({ effectColors }) => effectColors)) return EFFECT_COLORS_FORMAT;
   if (layout?.kind === "shape" && layout.form === "letters" && [layout.words, layout.example].some((words) => typeof words === "string" && /[^A-Z0-9&♥]/.test(lettersIn(words)))) return ACCENTS_FORMAT;
+  if (collageFrame && (collageFrameKinds[collageFrame.kind] as FrameKind).isLater) return UNUSUAL_FRAMES_FORMAT;
   if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
   if (background?.kind === "glow") return GLOW_FORMAT;
@@ -95,7 +106,6 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
-  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
   // An older Quilto shows the photos without an effect, so that needs no higher one.
   const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, effect: _, effectStrength: _strength, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
@@ -216,6 +226,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
   layout,
+  hasRoomBelowFaces: yesOrNo,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
@@ -243,7 +254,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   collageFrame: (value) => (value === null ? null : collageFrame(value)),
   frameWords: (value, noteRepair) => {
-    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) ? [[id, usableCaption(words)]] : []));
+    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) && (id !== "month" || isMonth(words)) ? [[id, usableCaption(words)]] : []));
     if (usable.length < Object.keys(value as object).length) noteRepair();
     return Object.fromEntries(usable);
   },
@@ -325,6 +336,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    hasRoomBelowFaces: choices.hasRoomBelowFaces && (!fields || Object.hasOwn(fields, "hasRoomBelowFaces")), // Without it, its photos would move.
     ownAdjustments,
     matching: choices.matching.photoId !== null && !inCollage.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
     captions,
@@ -389,6 +401,8 @@ function caption(value: unknown): PhotoCaption {
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
+const isMonth = (words: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(words);
+
 const frameWordIds: ReadonlySet<string> = new Set(Object.values<FrameKind>(collageFrameKinds).flatMap(({ words = [] }) => words.map(({ id }) => id)));
 
 function collageFrame(value: unknown): CollageFrame {
@@ -410,13 +424,14 @@ function lightAndShadow(value: unknown): LightAndShadow {
   return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
 }
 
-/** Another version can have other fonts and places. */
+/** Another version can have other fonts, places and sizes. */
 function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
   const font = keptFont(fields);
-  return { ...(place && { place }), ...(font && { font }) };
+  const size = captionSizes.find((one) => one === fields.size) ?? (fields.size === undefined ? undefined : "medium");
+  return { ...(place && { place }), ...(font && { font }), ...(size && { size }) };
 }
 
 /** A broken one costs only itself. */
@@ -562,12 +577,12 @@ function fit(value: unknown): { readonly fit?: Fit } {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, fit: made, drawn } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...fitting };
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...(Array.isArray(wide) && wide.length <= MOST_WIDE && { wide: Array.from(wide, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }), ...fitting };
     case "masonry": return { kind, columns: count(columns), ...fitting };
     case "justified": return { kind, rows: count(rows), ...fitting };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), ...fitting };
@@ -588,11 +603,11 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...wordsFrom(words, drawn), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind, ...fitting };
-    case "honeycomb": case "circles": return { kind };
+    case "honeycomb": case "circles": return { kind, ...(isCentered === true && { isCentered }) };
     default: throw new Unreadable();
   }
 }
