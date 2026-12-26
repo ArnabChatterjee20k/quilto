@@ -113,7 +113,7 @@ test("a double click chooses or adds one thing, and not what comes under the poi
 });
 
 test("a double click on a preset at the end of the row chooses only that one, and the row stays where it is", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1410, height: 900 });
   await addPhotos(page, [2024, 2024]);
   const place = () => preset(page, "Snapshots").evaluate((item) => item.getBoundingClientRect().left);
   const before = await place();
