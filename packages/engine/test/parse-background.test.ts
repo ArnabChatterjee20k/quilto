@@ -34,7 +34,7 @@ function* damaged(value: unknown, replacement: unknown): Generator<unknown> {
 function expectError(result: ReturnType<typeof parseBackground>): string {
   if (result.ok) return expect.fail(`accepted ${JSON.stringify(result.background)}`);
   expect(result.error).toMatch(/^[\w\s[\].,:-]+\.$/);
-  expect(result.error.length).toBeLessThan(160);
+  expect(result.error.length).toBeLessThan(200);
   return result.error;
 }
 

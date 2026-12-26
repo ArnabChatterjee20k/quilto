@@ -11,7 +11,7 @@ import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -178,7 +178,7 @@ describe("readCollage", () => {
     for (const kind of frameKinds) for (const isWebKit of [false, true]) {
       const framed = { ...choices, photoStyle: { frame: { kind, width: 9, ...(["border", "double", "framed", "tape"].includes(kind) && { color: [1, 0, 0, 1] }) } } } as CollageChoices;
       const packed = packCollage({ ...stored, choices: framed }, isWebKit);
-      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_FRAMES_FORMAT);
+      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : kind === "magnet" ? MAGNET_FORMAT : NEW_FRAMES_FORMAT);
       expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: framed });
     }
   });
@@ -233,7 +233,7 @@ describe("readCollage", () => {
     for (const shape of patternShapes) for (const isWebKit of [false, true]) {
       const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };
       const packed = packCollage({ ...stored, choices: patterned }, isWebKit);
-      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : NEW_PATTERNS_FORMAT);
+      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : ["lattice", "blossoms", "postmarks", "mirrors"].includes(shape) ? MAGNET_FORMAT : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
     }
   });
@@ -288,6 +288,11 @@ describe("readCollage", () => {
     }
     expect(formatFor({ ...choices, layout: null as never })).toBe(KEPT_FORMAT);
     expect(formatFor({ ...choices, layout: { kind: "shape", shape: "star" } as never, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    const lights = { kind: "pattern", shape: "lights", spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } as const;
+    // The first ten presets were there before it, the second ten came after it.
+    expect(formatFor({ ...choices, background: lights, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    expect(formatFor({ ...choices, background: { ...lights, shape: "mirrors" }, patternOnTop })).toBe(MAGNET_FORMAT);
+    expect(formatFor({ ...choices, photoStyle: { frame: { kind: "magnet", width: 10 } }, patternOnTop })).toBe(MAGNET_FORMAT);
   });
 
   it("keeps a frame around the collage, and tells an older Quilto that it is too old for it", async () => {
@@ -361,7 +366,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [15, 16, 17, 18, 19, 20, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [16, 17, 18, 19, 20, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {

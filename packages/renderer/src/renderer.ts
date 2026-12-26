@@ -1,5 +1,5 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
   type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
@@ -667,7 +667,8 @@ export function createRenderer(
       }
       const area = part === "whole"
         ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline, stripUnder(collage!, photo));
-      stylings.set([area.x, area.y, area.width, area.height, -1, 0, area.cornerRadius], i * FLOATS_PER_STYLING);
+      const magnet = frame?.kind === "magnet" ? magnetOf(frame, photoIds[photo]!, photoIds.length) : 0;
+      stylings.set([area.x, area.y, area.width, area.height, -1, magnet, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
     upload(placementBuffer, tiles);
     upload(cropBuffer, crops);
@@ -954,7 +955,7 @@ export function createRenderer(
   function frameShape(): number {
     const kind = photoStyle.frame?.kind;
     if (figures && kind !== "double" && kind !== "framed") return 0;
-    if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape"))) return 0;
+    if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape" || kind === "magnet"))) return 0;
     return FRAME_SHAPES[kind === "film" && collage!.captionStrips ? "filmWithCaption" : kind as keyof typeof FRAME_SHAPES];
   }
 

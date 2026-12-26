@@ -2860,6 +2860,21 @@ ui-checkbox svg {
   rotate: -3deg;
 }
 
+#frame [value="magnet"] i {
+  position: relative;
+  border: 3px solid #fff;
+}
+
+#frame [value="magnet"] i::before {
+  content: "";
+  position: absolute;
+  inset: -7px auto auto calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e2483d;
+}
+
 #frame [value="torn"] i {
   border: 3px solid #fbf9f2;
   clip-path: polygon(0 6%, 12% 0, 27% 5%, 45% 1%, 60% 6%, 78% 0, 100% 5%, 97% 30%, 100% 52%, 96% 74%, 100% 97%, 80% 94%, 62% 100%, 44% 95%, 25% 100%, 8% 95%, 0 100%, 3% 70%, 0 48%, 4% 26%);

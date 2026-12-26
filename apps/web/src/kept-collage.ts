@@ -41,6 +41,8 @@ export const PATTERN_ON_TOP_FORMAT = 11;
 export const COLLAGE_FRAME_FORMAT = 13;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
 export const MORE_PRESETS_FORMAT = 14;
+/** Has a pattern or a frame that came with the presets from Eid to Linen: "lattice", "blossoms", "postmarks", "mirrors", or magnets. */
+export const MAGNET_FORMAT = 15;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
 /** Has a border that older versions would draw and keep thinner. */
@@ -49,11 +51,12 @@ export const WIDE_BORDER_FORMAT = 22;
 export const GLOW_FORMAT = 24;
 export const NEWEST_FORMAT = GLOW_FORMAT;
 /** Lower ones for things that this version doesn't know: more presets, unusual frames, and more. */
-const OTHERS_FORMATS: readonly number[] = [15, 16, 17, 18, 19, 20, 21, 23];
+const OTHERS_FORMATS: readonly number[] = [16, 17, 18, 19, 20, 21, 23];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
-const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws"];
+const LATER_PATTERNS: readonly unknown[] = ["lights", "paws"];
+const LATEST_PATTERNS: readonly unknown[] = ["lattice", "blossoms", "postmarks", "mirrors"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
@@ -72,12 +75,13 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
   if (background?.kind === "glow") return GLOW_FORMAT;
   if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
   if (photoStyle?.frame?.kind === "border" && photoStyle.frame.most !== undefined) return WIDE_BORDER_FORMAT;
   if (lightAndShadow) return LIGHT_AND_SHADOW_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
-  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
+  if ((background?.kind === "pattern" && LATER_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "arrow" ? ARROW_FORMAT : layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;

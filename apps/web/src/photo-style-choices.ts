@@ -8,11 +8,11 @@ export type FrameChoice = "none" | PhotoFrame["kind"];
 const SOFT: PhotoShadow = { strength: 0.35, softness: 26, distance: 7 };
 
 const widest = 40;
-export const startingWidths: Readonly<Record<PhotoFrame["kind"], number>> = { border: 5, print: 9, paper: 8, double: 9, framed: 22, film: 26, stamp: 15, tape: 13, torn: 14 };
+export const startingWidths: Readonly<Record<PhotoFrame["kind"], number>> = { border: 5, print: 9, paper: 8, double: 9, framed: 22, film: 26, stamp: 15, tape: 13, magnet: 12, torn: 14 };
 const WHITE = colorOf("#ffffff"), INK = colorOf("#1b1b1c"), TAPE = colorOf("#e6d3a1"), GOLD = colorOf("#d6b271");
 
 /** The frames of white paper. It only shows on a light background when there is a shadow. */
-const isPaper = (kind: PhotoFrame["kind"]) => ["print", "paper", "stamp", "tape", "torn"].includes(kind);
+const isPaper = (kind: PhotoFrame["kind"]) => ["print", "paper", "stamp", "tape", "torn", "magnet"].includes(kind);
 
 /** Of the shadow, in percent. */
 export const shadowStrength = ({ shadow }: PhotoStyle): number => Math.round((shadow?.strength ?? 0) * 100);
@@ -50,6 +50,7 @@ export function withFrame(style: PhotoStyle, choice: FrameChoice, background: Ba
   const frame = ((): PhotoFrame => {
     switch (choice) {
       case "tape": return { kind: choice, width, color: before ?? TAPE };
+      case "magnet": return { kind: choice, width, ...(before && { color: before }) }; // In several colors until one is chosen.
       case "framed": return { kind: choice, width, color: before ?? (lightnessOf(background) < 0.3 ? GOLD : INK) }; // Its white mat shows on every other color.
       case "border":
       case "double": {
@@ -139,8 +140,11 @@ export function isLostOn(background: Background, { shadow, frame }: PhotoStyle):
   return colors.length > 0 && colors.every(isAlike) && (frame.kind !== "framed" || isAlike(WHITE));
 }
 
+/** Also a magnet, before one color is chosen for all. */
+export const hasColor = (frame: PhotoFrame): frame is Extract<PhotoFrame, { readonly color?: unknown }> => "color" in frame || frame.kind === "magnet";
+
 /** What is next to the background. */
-export const seenColorOf = (frame: PhotoFrame): Color => ("color" in frame && frame.kind !== "tape" ? frame.color : isPaper(frame.kind) ? WHITE : frameMaterial(frame).color);
+export const seenColorOf = (frame: PhotoFrame): Color => ("color" in frame && frame.kind !== "tape" && frame.kind !== "magnet" ? frame.color : isPaper(frame.kind) ? WHITE : frameMaterial(frame).color);
 
 /** From 0 (black) to 1 (white), as the eye sees it at a glance. */
 export function lightness([red, green, blue]: Color): number {

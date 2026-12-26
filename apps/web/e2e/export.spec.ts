@@ -116,7 +116,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
-  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Torn"]) await test.step(name, async () => {
+  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
     await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
