@@ -36,7 +36,7 @@ export function effectOf(collage: PhotoAdjustments | undefined, own: PhotoAdjust
 }
 
 /** Ids stay with a kept collage, and so does this. Small enough for the shader's numbers. */
-function seedOf(photoId: string): number {
+export function seedOf(photoId: string): number {
   let hash = 7;
   for (let i = 0; i < photoId.length; i++) hash = (Math.imul(hash, 31) + photoId.charCodeAt(i)) | 0;
   return Math.floor(numberAt(hash, 3, 0) * 4096);

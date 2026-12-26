@@ -185,7 +185,7 @@ test("a preset on a surface brings its small things in one step, and they go wit
   await expect(page.locator("#layout-summary")).toHaveText("Scatter");
   await expect(summary).toHaveText("2 stickers");
   await page.locator("#sticker-section > summary").click();
-  await expect(list).toHaveText(["Pressed leaves", "Paper tape"]);
+  for (const name of ["Pressed leaves", "Paper tape"]) await expect(page.locator("#sticker-list").getByRole("button", { name })).toBeVisible();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
   await page.locator("#undo").click();
   await expect(summary).toHaveText("None");
@@ -203,7 +203,7 @@ test("a preset on a surface brings its small things in one step, and they go wit
   const moved = await ring(page);
   await choose("Cutting mat");
   await expect(summary).toHaveText("3 stickers");
-  await list.filter({ hasText: "Paper clip" }).click();
+  await page.locator("#sticker-list").getByRole("button", { name: "Paper clip" }).click();
   expect((await ring(page)).x).toBeCloseTo(moved.x, 0);
 
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
@@ -308,7 +308,9 @@ test("stickers that nobody has put somewhere give way to a title in the same ste
   await page.keyboard.press("Escape");
   const stickers = page.locator("#sticker-list button");
   const places = async () => {
-    if (await stickers.first().isHidden()) await page.locator("#sticker-section > summary").click();
+    // The list itself is also gone for a moment after a sticker was let go.
+    if (!(await page.locator("#sticker-section").evaluate((section: HTMLDetailsElement) => section.open))) await page.locator("#sticker-section > summary").click();
+    await expect(stickers.first()).toBeVisible();
     const all = [];
     for (const button of await stickers.all()) {
       await button.click();

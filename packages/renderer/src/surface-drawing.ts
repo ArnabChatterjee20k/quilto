@@ -141,7 +141,9 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
         }
         if (!sheet) break;
         if (isQuick && performance.now() - askedAt <= QUICK_THERE_MS) quickSide = QUICK_SIDES[1];
-        const drawn = await uploaded(sheet, background, canvas, !isQuick, isOver);
+        // Asked for quickly, there can be a good one from before the graphics started anew.
+        const isGood = !isQuick || longerSide(sheet) >= side;
+        const drawn = await uploaded(sheet, background, canvas, isGood, isOver);
         if (!drawn) return;
         free(shown);
         shown = drawn;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
+import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
@@ -56,6 +57,17 @@ test("a correction is no step of its own, also while somebody types", () => {
   expect(editing.choices.photoIds).toEqual(["a", "b"]);
   editing.redo();
   expect(editing.choices.photoIds).toEqual(["b", "a"]);
+});
+
+test("an older title follows another background in the same undo step", () => {
+  const texts: CollageText[] = [{ ...title, color: INK, titleAt: "top" }];
+  const editing = createEditing({ ...startingChoices, texts, background: solid("#ffffff") }, () => {});
+  editing.change("Space", { gap: 40 });
+  expect(editing.choices.texts).toBe(texts);
+  editing.change("Preset", { background: solid("#123524") });
+  expect(editing.choices.texts[0]).toMatchObject({ followsBackground: true, withShadow: true });
+  editing.undo();
+  expect(editing.choices.texts).toBe(texts);
 });
 
 test("typing in a caption and taking it back leaves no step", () => {
@@ -157,8 +169,9 @@ describe("forgetPhotos", () => {
     editing.change("Photo colors", { adjustments: { ...noAdjustments, warmth: 20 } });
     editing.change("Fade", { adjustments: { ...noAdjustments, warmth: 20, fade: 5 } });
     editing.change("Warmth", { ownAdjustments: { b: noAdjustments } });
+    editing.change("Match photos", { matching: { strength: 60, photoId: null } });
     editing.forgetPhotos(["a"]);
-    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth"]);
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth", "Match photos"]);
   });
 
   test("keeps the steps that changed a caption, and takes out those that only did it for a forgotten photo", () => {

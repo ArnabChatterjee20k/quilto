@@ -8,6 +8,7 @@ import type { PictureSize } from "./picture.ts";
 /** What the graphics card draws of a saved picture: everything but the photos. */
 export interface TilesRequest {
   readonly collage: Collage;
+  readonly photoIds: readonly string[];
   readonly placements: Placements;
   readonly angles: Float32Array | undefined;
   /** Of the largest tile wanted, in pixels. The picture is drawn in tiles, because a graphics card can't draw a large one at once. */
@@ -52,7 +53,7 @@ export interface PictureTiles {
 }
 
 /** Draws with the screen's renderer, so everything is the same in a saved picture. */
-export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, placements, angles, width, height, scale, surfaceSheet }: TilesRequest): PictureTiles {
+export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, photoIds, placements, angles, width, height, scale, surfaceSheet }: TilesRequest): PictureTiles {
   const renderer = createRenderer(canvas, { onRestored() {} });
   const gl = (canvas as OffscreenCanvas).getContext("webgl2")!; // The renderer's own.
   // Kept, because the renderer gets a new context afterwards.
@@ -66,7 +67,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
   surface?.catch(() => {}); // The first tile says so.
   if (surfaceSheet && "kind" in background && background.kind === "surface") renderer.giveSurface(surfaceSheet, background, wholeCanvas(collage));
   renderer.resize(width, height, 1);
-  renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+  renderer.setCollage(collage, photoIds, placements, angles);
   return {
     width,
     height,

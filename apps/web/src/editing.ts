@@ -3,6 +3,7 @@ import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@qui
 import { clearedIfEmpty, drawnLayout, hasSameLook, marginFor, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
+import { withTitlesFollowing } from "./title-strip.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
@@ -57,14 +58,14 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
         // A length without the look it came with is the person's own.
-        const next = placed(withKeepLayout({
+        const next = placed(withTitlesFollowing(withKeepLayout({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
           ...("corners" in changed ? { cornersFrom: null } : {}),
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
-        }, history.current), history.current);
+        }, history.current), history.current), history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
@@ -177,7 +178,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
+    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && isSame(first.matching, second.matching) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
 }
 
@@ -225,8 +226,8 @@ export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): 
 
 /** The colors of photos don't change where they are either. */
 export function differsOnlyInAdjustments(one: CollageChoices, other: CollageChoices): boolean {
-  const { adjustments, ownAdjustments } = other;
-  return (one.adjustments !== adjustments || one.ownAdjustments !== ownAdjustments) && isSameChoices({ ...one, adjustments, ownAdjustments }, other);
+  const { adjustments, ownAdjustments, matching } = other;
+  return (one.adjustments !== adjustments || one.ownAdjustments !== ownAdjustments || one.matching !== matching) && isSameChoices({ ...one, adjustments, ownAdjustments, matching }, other);
 }
 
 /** Whether redo would do something now. Its steps wait while a drag has changed something. */

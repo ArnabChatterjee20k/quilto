@@ -1,9 +1,9 @@
 import {
   gradientExtent, gradientRamp, meshColorAt, meshUniforms, type Background, type CanvasSize, type Color, type GradientBackground,
-  type ImageBackground, type MeshBackground, type PhotoBackground,
+  oklabFromSrgb, type ImageBackground, type MeshBackground, type PhotoBackground,
 } from "@quilto/engine";
 import { createBackgroundBlur } from "./background-blur.ts";
-import { BACKGROUND_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
+import { BACKGROUND_FRAGMENT_SHADER, GLOW_FORMS, GLOW_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { createSurfaceDrawing, surfaceTint, type DrawSheet } from "./surface-drawing.ts";
@@ -41,6 +41,9 @@ export type PictureBackground = ImageBackground | PhotoBackground;
  * Between points of opposite, strong hues it can be up to about 11 steps off in a narrow line, which is hard to see.
  */
 const MESH_TEXELS = 65;
+const PIXEL: CanvasSize = { width: 1, height: 1 };
+const NO_GLOW: Background = { kind: "glow", form: "tide", angle: 0, color: [0, 0, 0, 1], first: [0, 0, 0, 1], second: [0, 0, 0, 1], grain: 0 };
+
 export type BackgroundDrawing = ReturnType<typeof createBackgroundDrawing>;
 
 /** Uses five texture units from `firstUnit` on, and leaves the bindings of the others alone. `onImproved` is for surfaces: see there. */
@@ -52,7 +55,10 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   gl.uniform1i(main.uniform("colors"), colorsUnit);
   gl.uniform1i(main.uniform("picture"), pictureUnit);
   gl.uniform1i(main.uniform("blurredPicture"), blurredUnit);
+  /** Only built when somebody may want one. */
+  let glow: ProgramWithUniforms | undefined;
   let isBuilt = false;
+  let isGlowBuilt = false;
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
@@ -106,6 +112,21 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     return areaWidth / picture!.texels.width;
   }
 
+  /** Draws where nobody sees it. */
+  const outside = (draw: () => void) => () => {
+    const [framebuffer, pixel] = [gl.createFramebuffer(), gl.createRenderbuffer()];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, pixel);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixel);
+    gl.viewport(0, 0, 1, 1);
+    gl.disable(gl.SCISSOR_TEST);
+    draw();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteRenderbuffer(pixel);
+  };
+
   const drawing = {
     get textureBytes() {
       return (picture?.bytes ?? 0) + blur.textureBytes + surfaces.textureBytes;
@@ -145,27 +166,22 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     get isBuilt() {
       return isBuilt;
     },
+    get isGlowBuilt() {
+      return isGlowBuilt;
+    },
 
-    /** Builds what `draw` and `fade` need. */
+    /** Builds what `draw` needs for everything but a glow, and `fade`. */
     warmUps(): WarmUp[] {
-      const outside = (draw: () => void) => () => {
-        const [framebuffer, pixel] = [gl.createFramebuffer(), gl.createRenderbuffer()];
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, pixel);
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixel);
-        gl.viewport(0, 0, 1, 1);
-        gl.disable(gl.SCISSOR_TEST);
-        draw();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.deleteFramebuffer(framebuffer);
-        gl.deleteRenderbuffer(pixel);
-      };
-      const pixel = { width: 1, height: 1 };
       return [
-        () => drawing.draw({ kind: "transparent" }, pixel, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0),
+        () => drawing.draw({ kind: "transparent" }, PIXEL, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0),
         () => drawing.fade(1),
       ].map((draw) => ({ program: main.program, draw: outside(draw) }));
+    },
+
+    /** Builds what `draw` needs for a glow. */
+    glowWarmUps(): WarmUp[] {
+      glow ??= startBackgroundProgram(gl, GLOW_FRAGMENT_SHADER);
+      return [{ program: glow.program, draw: outside(() => drawing.draw(NO_GLOW, PIXEL, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0)) }];
     },
 
     /** The same for a blurred picture. */
@@ -195,8 +211,9 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Fills the scissored part of the element. */
     draw(background: Background, canvas: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace, elementHeightPx: number, checkerPx: number): void {
-      const { uniform } = main;
-      main.use();
+      const program = background.kind === "glow" ? (glow ??= startBackgroundProgram(gl, GLOW_FRAGMENT_SHADER)) : main;
+      program.use();
+      const { uniform } = program;
       gl.bindVertexArray(vertexArray);
       gl.uniform1f(uniform("elementHeightPx"), elementHeightPx);
       gl.uniform3f(uniform("viewPx"), scale, offsetX, offsetY);
@@ -241,6 +258,13 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
           gl.uniform3fv(uniform("surfaceTint"), surfaceTint(background));
           break;
         }
+        case "glow": {
+          const { form, angle, color, first, second } = background;
+          gl.uniform1i(uniform("form"), GLOW_FORMS[form]);
+          gl.uniform2fv(uniform("turn"), turnOf(angle));
+          gl.uniform4fv(uniform("glowColors"), [color, first, second].flatMap(([red, green, blue, alpha]) => premultiplied([...oklabFromSrgb(red, green, blue), alpha])));
+          break;
+        }
         case "image":
         case "photo":
           if (!isLoaded(background)) gl.uniform4fv(uniform("color"), premultiplied(background.color));
@@ -254,10 +278,11 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
           }
           break;
       }
-      gl.uniform1i(uniform("kind"), kind);
+      if (program === main) gl.uniform1i(uniform("kind"), kind);
       gl.disable(gl.BLEND);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      isBuilt = true;
+      if (program === main) isBuilt = true;
+      else isGlowBuilt = true;
     },
 
     /** Leaves this share of what the scissored part of the element shows. */
@@ -282,6 +307,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       if (colorsTexture) gl.deleteTexture(colorsTexture);
       gl.deleteVertexArray(vertexArray);
       gl.deleteProgram(main.program);
+      if (glow) gl.deleteProgram(glow.program);
       blur.dispose();
     },
   };
@@ -300,6 +326,7 @@ export function isOpaque(background: Background): boolean {
     case "linear-gradient":
     case "radial-gradient": return background.stops.every(({ color }) => color[3] >= 1);
     case "mesh": return background.points.every(({ color }) => color[3] >= 1);
+    case "glow": return [background.color, background.first, background.second].every((color) => color[3] >= 1);
     default: return background.color[3] >= 1;
   }
 }

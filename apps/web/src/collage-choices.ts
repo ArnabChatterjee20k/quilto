@@ -12,7 +12,7 @@ import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
 import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
-import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
+import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
 
 export interface PhotoCaption {
@@ -27,6 +27,13 @@ export interface CaptionLook {
   readonly place?: "photo" | "under";
   /** Until the person chooses, it is that of the title. */
   readonly font?: TextFont;
+}
+
+export interface PhotoMatching {
+  /** From 0 to 100. */
+  readonly strength: number;
+  /** The photo that the others come closer to. Null for the middle of all. */
+  readonly photoId: string | null;
 }
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -84,6 +91,8 @@ export interface CollageChoices {
   readonly adjustments: PhotoAdjustments;
   /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
   readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
+  /** Brings light and colors of all photos closer together, or to the photo with this id. Off at 0. Presets and Shuffle leave it alone. */
+  readonly matching: PhotoMatching;
   /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
   readonly captions: Readonly<Record<string, PhotoCaption>>;
   /** Presets and Shuffle leave it alone. Null in a collage with captions from before there was this choice, whose captions stay as they were. */
@@ -219,6 +228,7 @@ export const startingChoices: CollageChoices = {
   lightAndShadow: null,
   adjustments: noAdjustments,
   ownAdjustments: {},
+  matching: { strength: 0, photoId: null },
   captions: {},
   captionLook: {},
   background: solid("#ffffff"),
@@ -396,10 +406,10 @@ export function textsForName(texts: readonly CollageText[]): readonly CollageTex
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
-/** The texts as they are drawn: one beside the photos follows the size, the margin and the background, and words are whole. The same list until one looks different. */
+/** The texts as they are drawn: one in a strip follows the size and the margin, one beside the photos the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
-  const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredTitle(title, choices.background)]));
-  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(text, insideOf(choices)));
+  const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredText(title, choices.background)]));
+  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(coloredText(text, choices.background), insideOf(choices)));
   const last = textsFor.get(choices.texts) ?? choices.texts;
   if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
@@ -457,6 +467,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     ...withSpacesFor(choices, withFirst(left, largePhotoIds)), layout: withoutFit(choices.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
+    matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
   };
 }
 
@@ -488,6 +499,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     crops: entriesWithout(choices.crops, new Set([goneId])),
     ownAdjustments: entriesWithout(choices.ownAdjustments, new Set([goneId])),
     captions: entriesWithout(choices.captions, new Set([goneId])),
+    matching: choices.matching.photoId === goneId ? { ...choices.matching, photoId: null } : choices.matching,
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     largePhotoIds: choices.largePhotoIds.map(after),

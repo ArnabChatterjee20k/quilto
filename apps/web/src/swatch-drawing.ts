@@ -64,7 +64,7 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   }
   return {
     async prepareFor({ background, patternOnTop, drawingsUrl, picture }) {
-      await renderer.prepareBackgrounds();
+      await (background.kind === "glow" ? renderer.prepareGlow() : renderer.prepareBackgrounds());
       if (background.kind === "surface") await renderer.prepareSurface(background.surface);
       if (patternOnTop) {
         await loadPattern(patternOnTop, drawingsUrl).catch(() => {});

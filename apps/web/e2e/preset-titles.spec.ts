@@ -80,6 +80,28 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   await expect(texts(page)).toContainText("Mia & Ben");
 });
 
+test("right after a title is added, typing replaces its words", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.keyboard.type("Zoe");
+  await expect(texts(page)).toHaveText(/^\s*Text\s*Zoe\s*$/);
+});
+
+test("another offered title keeps a font that was chosen by hand", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const font = (name: string) => page.locator("#text-font").getByRole("radio", { name, includeHidden: true });
+  await font("Oswald").click();
+  await expect(font("Oswald")).toBeChecked();
+  await preset(page, "Love").click();
+  await offer(page).click();
+  await expect(texts(page)).toContainText("With love");
+  await expect(font("Oswald")).toBeChecked();
+});
+
 test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });

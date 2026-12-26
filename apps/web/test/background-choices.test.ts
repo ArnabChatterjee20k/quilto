@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { backgroundLimits, collagePresets, parseBackground, photoColors, surfaceNames } from "@quilto/engine";
-import type { Background, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
+import type { Background, GlowBackground, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
 import {
-  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, surfaceChoices, tabOf, unadjusted, withAdjustmentsOf,
+  blendsWithPage, colorOf, colorsOf, glowChoices, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, surfaceChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "../src/background-choices.ts";
 
 const gradients = gradientChoices.flatMap(([, choices]) => choices);
@@ -14,7 +14,7 @@ const nameOfColor = (hex: string) => (hex === "#ffffff" ? "White" : undefined);
 
 describe("the choices", () => {
   it("are all valid, named and different from each other", () => {
-    const all = [...gradients, ...patternChoices, ...surfaceChoices];
+    const all = [...gradients, ...glowChoices, ...patternChoices, ...surfaceChoices];
     for (const { background } of all) expect(parseBackground(inCanvasPixels(background, { width: 3000, height: 2000 }))).toMatchObject({ ok: true });
     expect(new Set(all.map(({ name }) => name)).size).toBe(all.length);
     for (const [i, one] of all.entries()) for (const other of all.slice(i + 1)) expect(isSameChoice(one.background, other.background), `${one.name}, ${other.name}`).toBe(false);
@@ -40,7 +40,7 @@ describe("the choices", () => {
   });
 
   it("keep their names in a kept collage", () => {
-    for (const { name, background } of [...gradients, ...patternChoices, ...surfaceChoices]) expect(nameOf(JSON.parse(JSON.stringify(background)) as Background, nameOfColor)).toBe(name);
+    for (const { name, background } of [...gradients, ...glowChoices, ...patternChoices, ...surfaceChoices]) expect(nameOf(JSON.parse(JSON.stringify(background)) as Background, nameOfColor)).toBe(name);
     expect(nameOf(collagePresets.find(({ id }) => id === "birthday")!.background as Background, nameOfColor)).toBe("Party dots");
   });
 
@@ -101,6 +101,22 @@ describe("tabOf and nameOf", () => {
     expect(tabOf(background)).toBe(tab);
     expect(nameOf(background, nameOfColor)).toBe(name);
   });
+});
+
+it("a glow in colors of the person's own keeps its name and place, and goes back to its usual angle", () => {
+  for (const { name, background } of glowChoices as readonly { name: string; background: GlowBackground }[]) {
+    const turned: Background = { ...background, angle: 120, grain: 0.3 };
+    const own: Background = { ...turned, second: [0, 1, 0, 1] };
+    expect(isSameChoice(background, turned)).toBe(true);
+    for (const part of ["color", "first", "second"]) expect(isSameChoice(background, { ...background, [part]: [0, 1, 0, 1] } as Background), part).toBe(false);
+    for (const one of [turned, own]) {
+      expect(tabOf(one)).toBe("glow");
+      expect(nameOf(one, nameOfColor)).toBe(name);
+      expect(unadjusted(one)).toEqual(background);
+    }
+    expect(colorsOf(own)).toEqual([background.color, background.first, [0, 1, 0, 1]]);
+    expect(blendsWithPage(own, undefined, colorOf("#101011")), name).toBe(hexOf(background.color) !== "#ffffff");
+  }
 });
 
 describe("withAdjustmentsOf", () => {
