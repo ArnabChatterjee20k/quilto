@@ -1,4 +1,5 @@
 export type * from "./collage.ts";
+export { wholeCanvas } from "./collage.ts";
 export { areaForPhotos, largeSizesFor, placeLayout, placeLayoutInSteps, placePhotos } from "./place-photos.ts";
 export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
@@ -6,7 +7,7 @@ export { backgroundLimits, patternShapes } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
-export { drawnPhotoStyle, frameKinds, frameMaterial, frameRims, magnetColors, magnetOf, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestFrame } from "./photo-style.ts";
+export { drawnPhotoStyle, edgeAlongShape, frameKinds, frameMaterial, frameRims, MOST_ALONG_SHAPE, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestBorder, widestFrame, magnetColors, magnetOf } from "./photo-style.ts";
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
@@ -43,7 +44,8 @@ export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } 
 export type { PlacedTile } from "./outline.ts";
 export { exampleOf, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures } from "./shape-outline.ts";
 export type { Figure, FigurePart } from "./shape-outline.ts";
-export { orderInShape } from "./photo-shape.ts";
+export { orderInShape, shapePlaces, usableOrder } from "./photo-shape.ts";
+export type { ShapePlace } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";

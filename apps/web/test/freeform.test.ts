@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Photo, View } from "@quilto/engine";
-import { collageFrom, photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, insideOf, photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingFrame } from "../src/collage-frame.ts";
 import { createEditing } from "../src/editing.ts";
 import { withPhoto } from "../src/first-arrangements.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -526,6 +527,23 @@ describe("freeform", () => {
       freeform.drop();
       const { choices } = editing;
       expect(freeform.arrangementIn(choices, { ...choices, size: { width: 1000, height: 3000, unit: "px" } }) !== choices.arrangement, `${count}`).toBe(isAnew);
+    }
+  });
+
+  it("arranges anew inside of a frame too, and all of it fits there", () => {
+    for (const kind of ["wood", "browser"] as const) for (const spacesFrom of ["gallery", null]) {
+      const { editing, freeform, drag } = startWith(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+      editing.change("Collage frame", { collageFrame: startingFrame(kind, editing.choices.background), spacesFrom });
+      freeform.start();
+      drag("e", 3, 3);
+      freeform.drop();
+      const { choices } = editing;
+      const tall: CollageChoices = { ...choices, size: { width: 1000, height: 3000, unit: "px" } };
+      const anew = freeform.arrangementIn(choices, tall)!;
+      expect(anew, kind).not.toBe(choices.arrangement);
+      const inside = insideOf(tall);
+      expect(anew.width / anew.height).toBeCloseTo(inside.width / inside.height, 5);
+      for (const { x, width } of anew.tiles) expect(Math.abs(x) + width / 2).toBeLessThanOrEqual(anew.width / 2 + 1);
     }
   });
 

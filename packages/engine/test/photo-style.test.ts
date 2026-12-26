@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverCrop, frameKinds, frameMaterial, magnetColors, magnetOf, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
+import { coverCrop, frameKinds, frameMaterial, paperArea, edgeAlongShape, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement, magnetColors, magnetOf } from "../src/index.ts";
 import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -98,6 +98,25 @@ describe("photoArea", () => {
     expect(frameMaterial({ kind: "double", width: 5, color: [1, 0, 0, 1] }, [1, 1, 1, 1]).color).toEqual([1, 1, 1, 1]);
   });
 
+  it("lets a border with its own limit get wide, and still leaves three fifths of the tile", () => {
+    const [color, sizes] = [[0, 0, 0, 1] as const, [[300, 200], [200, 300], [100, 100], [40, 400], [900, 3], [173.2, 200]] as const];
+    const border = (width: number, most?: number): PhotoFrame => ({ kind: "border", width, color, ...(most !== undefined && { most }) });
+    for (const outline of ["rectangle", "circle", "hexagon"] as const) for (const [width, height] of sizes) {
+      const short = Math.min(width, height);
+      const edge = (width_: number, most?: number) => photoArea(width, height, 0, border(width_, most), outline).x;
+      expect(edge(1000)).toBeCloseTo(short * 0.05); // As before there were wide ones.
+      expect(edge(1000, 0.08)).toBeCloseTo(short * 0.08);
+      expect(edge(short * 0.02, 0.5)).toBeCloseTo(short * 0.02);
+      const widest = photoArea(width, height, 0, border(1000, 1), outline);
+      expect((widest.width * widest.height) / (width * height)).toBeCloseTo(0.6);
+      expect(widest.x).toBeGreaterThan(short * 0.1);
+    }
+    expect(photoArea(0, 0, 0, border(9, 1), "rectangle")).toEqual({ x: 0, y: 0, width: 0, height: 0, cornerRadius: 0 });
+    expect(parsePhotoStyle({ frame: border(9, 0.3) })).toEqual({ ok: true, photoStyle: { frame: border(9, 0.3) } });
+    expect(parsePhotoStyle({ frame: { ...border(9), most: null } })).toEqual({ ok: true, photoStyle: { frame: border(9) } });
+    for (const most of [-0.1, 1.1, NaN, "0.1"]) expect(parsePhotoStyle({ frame: { ...border(9), most } }).ok).toBe(false);
+  });
+
   it("always leaves most of the tile, however small, thin or wide it is", () => {
     for (const kind of frameKinds) {
       for (const [width, height] of [[1, 1], [40, 30], [30, 40], [3000, 10], [10, 3000], [0.01, 500]] as const) {
@@ -111,6 +130,18 @@ describe("photoArea", () => {
       expect([empty.width, empty.height, empty.cornerRadius]).toEqual([0, 0, 0]);
     }
   });
+});
+
+it("makes a border wider along a shape, but never narrower than between the photos, nor so wide that little is left of a photo", () => {
+  const border = (edge?: number) => ({ kind: "border", width: 4, color: [0, 0, 0, 1], ...(edge !== undefined && { edge }) }) as const;
+  expect(edgeAlongShape(300, 200, border())).toBe(4);
+  expect(edgeAlongShape(300, 200, border(15))).toBe(15);
+  expect(edgeAlongShape(300, 200, border(1))).toBe(4);
+  expect(edgeAlongShape(30, 50, border(15))).toBe(6);
+  expect(edgeAlongShape(300, 200, { kind: "print", width: 7 })).toBe(7);
+  expect(parsePhotoStyle({ frame: border(15) })).toEqual({ ok: true, photoStyle: { frame: border(15) } });
+  expect(parsePhotoStyle({ frame: border(-1) }).ok).toBe(false);
+  expect(parsePhotoStyle({ frame: { ...border(), edge: "wide" } }).ok).toBe(false);
 });
 
 describe("photoInTile", () => {

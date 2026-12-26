@@ -20,6 +20,7 @@ import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
 import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
+import { timeNumber } from "./shape.ts";
 
 const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
@@ -105,6 +106,7 @@ try {
   await page.waitForTimeout(5000); // Until it is loaded and built.
   layoutChanges.push(["Graffiti on top", []]);
   for (const name of ["Strength", "Size", "Turn"]) layoutChanges.at(-1)![1] = [...layoutChanges.at(-1)![1], ...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"]))];
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
   const layoutProcessorMs = processorMsOfChanges(await stopTracing());
   const longLayoutChanges: number[] = []; // Their processor time.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
@@ -115,6 +117,7 @@ try {
     const times = summary(wallMs);
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
+  const numberWithPeopleMs = summary(timeNumber("2026", PHOTO_COUNT));
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
@@ -157,6 +160,7 @@ try {
     somePhotos: { photos: Math.min(SOME_PHOTO_COUNT, photos.paths.length), mainThread: some },
     mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
+    numberWithPeopleMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
@@ -179,6 +183,7 @@ try {
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
     [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
+    [`${PHOTO_COUNT} photos with people in 2026 under ${LAYOUT_TARGET_MS} ms`]: numberWithPeopleMs.median < LAYOUT_TARGET_MS ? "met" : "not met",
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),

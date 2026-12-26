@@ -29,8 +29,12 @@ export interface PhotoShadow {
  * and the photo is cropped to what is left: see `photoArea`.
  */
 export type PhotoFrame =
-  /** An even line in one color. What is see-through in a photo stays see-through. */
-  | { readonly kind: "border"; readonly width: number; readonly color: Color }
+  /**
+   * An even line in one color. What is see-through in a photo stays see-through. `edge` is its width along the outline of a
+   * shape, where that is wider than between the photos. `most` is how much of a tile's short side it takes at most. Without
+   * it that is little, as in the presets and in every collage from before there were wide borders.
+   */
+  | { readonly kind: "border"; readonly width: number; readonly color: Color; readonly edge?: number; readonly most?: number }
   /** An even white edge, on white paper. */
   | { readonly kind: "print"; readonly width: number }
   /** Warm white paper with a lower edge that is wider than `width`, as on an instant photo. */
@@ -81,6 +85,10 @@ export const photoStyleLimits = {
 
 /** Most of the tile's short side that each length takes. */
 const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05, double: 0.05, framed: 0.12, film: 0.13, stamp: 0.07, tape: 0.07, magnet: 0.07, torn: 0.07 };
+/** Of its tile, or of the part of it within the outline, a photo keeps at least this much inside a wide border. */
+const LEFT_IN_WIDE_BORDER = 0.6;
+/** Of the edge along a shape. More would leave little of a small photo there. */
+export const MOST_ALONG_SHAPE = 0.2;
 /** Times the paper frame's width. */
 const PAPER_LOWER_EDGE = 3.5;
 /** Between two pictures on film, as a part of the frame's width. */
@@ -119,6 +127,7 @@ export function tileCornerRadiusOf(collage: Collage): number {
 /** How wide a frame is drawn at the sides without holes, tape or a wider lower edge. */
 function edgeOf(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined, outline: Outline): number {
   if (!frame) return 0;
+  if (frame.kind === "border" && frame.most !== undefined) return Math.min(shareOf(tileWidth, tileHeight, frame.width, frame.most), widestBorder(tileWidth, tileHeight, outline));
   // Without its holes, all of it would look heavy.
   return shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) * (frame.kind === "film" && outline !== "rectangle" ? FILM_WITHOUT_HOLES : 1);
 }
@@ -127,9 +136,25 @@ function shareOf(width: number, height: number, length: number, most: number): n
   return length > 0 ? Math.min(length, Math.max(0, Math.min(width, height)) * most) : 0;
 }
 
+/** How wide a frame is where the outline of a shape cuts this tile. */
+export function edgeAlongShape(tileWidth: number, tileHeight: number, frame: PhotoFrame): number {
+  const even = edgeOf(tileWidth, tileHeight, frame, "rectangle");
+  return frame.kind === "border" && frame.edge !== undefined ? Math.max(even, shareOf(tileWidth, tileHeight, frame.edge, MOST_ALONG_SHAPE)) : even;
+}
+
 /** The widest this kind of frame gets around a tile. Asking for more changes nothing. */
 export function widestFrame(kind: PhotoFrame["kind"], tileWidth: number, tileHeight: number): number {
   return shareOf(tileWidth, tileHeight, Infinity, MOST[kind]);
+}
+
+/** The widest a border gets, however large its `most` is. */
+export function widestBorder(tileWidth: number, tileHeight: number, outline: Outline): number {
+  if (!(tileWidth > 0 && tileHeight > 0)) return 0;
+  // In a hexagon, it takes more of the height: see `photoArea`.
+  const height = outline === "hexagon" ? (tileHeight * tileWidth) / Math.hypot(tileWidth, tileHeight / 2) : tileHeight;
+  // Solves (width - 2 * edge) * (height - 2 * edge) = left * width * height.
+  const sum = tileWidth + height;
+  return (sum - Math.sqrt(sum ** 2 - 4 * (1 - LEFT_IN_WIDE_BORDER) * tileWidth * height)) / 4;
 }
 
 /** Where the photo is inside its tile, from the tile's top left corner before turning. */
