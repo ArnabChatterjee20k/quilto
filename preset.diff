@@ -29,23 +29,59 @@ index 2b438668..9a37d2e4 100644
      async layoutForEverybody(choices, isWanted) {
        if (choices.isFreeform) return undefined;
 diff --git a/apps/web/src/preset-strip.ts b/apps/web/src/preset-strip.ts
-index 7ec1cb1f..0d3f026a 100644
+index 7ec1cb1f..8af64e58 100644
 --- a/apps/web/src/preset-strip.ts
 +++ b/apps/web/src/preset-strip.ts
-@@ -5,7 +5,7 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit,
- import type { Renderer } from "@quilto/renderer";
- import type { AlikePhotos } from "./alike-photos.ts";
- import type { BackgroundPictures } from "./background-pictures.ts";
--import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
-+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf, shapeIn } from "./collage-choices.ts";
- import type { CollageChoices } from "./collage-choices.ts";
- import type { Editing } from "./editing.ts";
- import type { ShowEverybody } from "./everybody.ts";
-@@ -161,6 +161,7 @@ export function createPresetStrip(
+@@ -180,7 +180,7 @@ export function createPresetStrip(
+       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+       return false;
+     }
+-    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
++    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
+     lastChosen = { presetId, at: performance.now() };
+     onLook();
+     if (!editing.choices.keepBackground) onBackground();
+diff --git a/packages/engine/src/photo-shape.ts b/packages/engine/src/photo-shape.ts
+index b243df6b..060bdf95 100644
+--- a/packages/engine/src/photo-shape.ts
++++ b/packages/engine/src/photo-shape.ts
+@@ -52,17 +52,27 @@ interface Piece {
+   to: number;
+ }
  
-   /** What changes so that everybody is shown, if anything. */
-   function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
-+    if (shapeIn(choices)) return {}; // The change itself puts people where nothing cuts them.
-     const next = showEverybody(choices, MOST_SWAPPING_MS);
-     if (next === choices) return {};
-     const { photoIds, placesTaken, largePhotoIds } = next;
+-/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. */
+-export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): ShapePlace[] {
++/** One change asks for the same places several times, often only for photos in another order. With many photos, finding them takes as long as a frame or two. */
++let last: { readonly key: string; readonly places: readonly ShapePlace[] } | undefined;
++
++/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. The order of the photos doesn't count. */
++export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): readonly ShapePlace[] {
+   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
+   // Sorted, so that the same photos in another order give exactly the same number.
+   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
++  const key = JSON.stringify([photos.length, usual, form.form, form.words, area.x, area.y, area.width, area.height, gap]);
++  if (last?.key !== key) last = { key, places: findPlaces(photos.length, usual, form, area, gap) };
++  return last.places;
++}
++
++/** `usual` is the average shape of the photos, width over height. */
++function findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): ShapePlace[] {
+   const figures = figuresIn(form, area);
+   const sizes = figures.map((figure) => {
+     const { area, lines, columns } = rasterOf(figure, FEWEST_LINES);
+     return (area * figure.box.width * figure.box.height) / (lines * columns);
+   });
+-  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / photos.length / usual);
++  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
+   const searches = figures.map((figure) => {
+     const lines = Math.round((figure.box.height / rowHeight) * LINES_PER_ROW);
+     return createSearch(rasterOf(figure, Math.min(MOST_LINES, Math.max(FEWEST_LINES, lines))), usual);
+@@ -71,7 +81,7 @@ export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: A
+   const fewest = figures.map(() => 1);
+   let runs = figures.map((): Run[] => []);
+   for (let round = 0; round <= figures.length; round++) {
+-    const counts = shared(photos.length, sizes, fewest);
++    const counts = shared(count, sizes, fewest);
+     runs = searches.map((search, i) => runsFor(search, counts[i]!));
+     const short = runs.findIndex(({ length }, i) => length > counts[i]!);
+     if (short < 0) break;
