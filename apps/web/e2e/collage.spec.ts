@@ -5683,6 +5683,7 @@ test.describe("on a phone", () => {
     const ring = async () => { await expect(page.locator("#picked-ring")).toBeVisible(); await nextFrame(page); await nextFrame(page); return (await page.locator("#picked-ring").boundingBox())!; };
     await page.touchscreen.tap(one.x, one.y); const start = await ring(); await page.locator("#photo-toolbar [data-photo=done]").click(); await nextFrame(page);
     for (const [dx, dy] of [[3, 0], [5, 0], [6, 0], [8, 0], [10, 0], [6, 6], [0, -30], [30, 0]] as const) {
+      await page.waitForTimeout(1000);
       await send("touchStart", one); await send("touchMove", { x: one.x + dx / 2, y: one.y + dy / 2 }); await send("touchMove", { x: one.x + dx, y: one.y + dy }); await send("touchEnd");
       const now = await ring(); const title = await undo.getAttribute("title");
       if (title === "Undo: Move photo") await undo.click();
