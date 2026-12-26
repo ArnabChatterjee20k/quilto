@@ -150,7 +150,7 @@ vec4 drawingAt(vec2 at, float index) {
 float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
   float past = drawing.x * scale;
   float run = drawing.w > 0.5 ? covered(drawing.z * scale, pixel) : 0.0;
-  if (past > 0.24) return run;
+  if (past > 0.18) return run;
   vec3 noises;
   for (int i = 0; i < 3; i++) {
     float perUnit = i == 0 ? 70.0 : i == 1 ? 150.0 : 9.0;
@@ -164,13 +164,14 @@ float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
   // Where the can was quick, the wall shows a little.
   paint *= 0.9 + 0.1 * smoothstep(0.2, 0.6, cloudy + thick * 0.2);
   float away = max(past, 0.0);
-  float mist = exp(-away / 0.030) * 0.55 + exp(-away / 0.085) * 0.16;
+  float ends = 1.0 - smoothstep(0.06, 0.18, past); // Or a faint veil would lie over everything.
+  float mist = (exp(-away / 0.030) * 0.55 + exp(-away / 0.085) * 0.16) * ends;
   float bare = 1.0; // What the drops leave free. Together they cover more than the largest of them, also where they are too small to see.
   for (int i = 0; i < 3; i++) {
     vec3 look = i == 0 ? vec3(0, 85, mist) : i == 1 ? vec3(7.3, 42, mist * 0.34) : vec3(3.1, 190, min(1.0, mist * 1.5));
     bare *= 1.0 - specks(at + look.x, look.y, look.z, 24u + uint(i), pixel) * (i == 2 ? 0.8 : 1.0);
   }
-  float haze = 0.2 * exp(-away / 0.045) * (0.6 + 0.8 * grain);
+  float haze = 0.2 * exp(-away / 0.045) * (0.6 + 0.8 * grain) * ends;
   float dry = 1.0 - (1.0 - max(paint, haze)) * bare;
   return max(dry, run);
 }
@@ -297,7 +298,7 @@ vec4 patternAt(vec2 point) {
     vec3 place = randomIn(cell, 61u), look = randomIn(cell, 62u);
     float away = length(wide - cell - 0.5 - (place.xy - 0.5) * 0.6) / (0.3 + 0.3 * look.x);
     float thick = exp(-away * away * 2.2) * (0.25 + 0.5 * look.y);
-    paint = paintOver(paint, colorOf(look.z), clamp(thick * (0.35 + 1.3 * grain) * smoothstep(0.02, 0.2, thick), 0.0, 1.0) * 0.8);
+    paint = paintOver(paint, colorOf(look.z), clamp(thick * (0.35 + 1.3 * grain) * smoothstep(0.08, 0.28, thick), 0.0, 1.0) * 0.8);
   }
 #endif
   for (int i = 0; i < 2; i++) {
