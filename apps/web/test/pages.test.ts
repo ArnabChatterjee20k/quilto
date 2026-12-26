@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
-import { startingChoices } from "../src/collage-choices.ts";
-import { choicesOfPage, openPageIndex, pageCount, photoIdsOfAllPages, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
-import type { PagedChoices } from "../src/pages.ts";
+import { photoIdsOfAllPages, startingChoices } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { choicesOfPage, openPageIndex, pageCount, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
 const DAY = 86_400_000;
 const BLUE = { kind: "solid", color: [0.1, 0.2, 0.5, 1], grain: 0 } as const;
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
-const single = (changes: Partial<PagedChoices> = {}): PagedChoices => ({ ...startingChoices, photoIds: idsOf(6), pages: null, ...changes });
+const single = (changes: Partial<CollageChoices> = {}): CollageChoices => ({ ...startingChoices, photoIds: idsOf(6), pages: null, ...changes });
 /** Two photos a day. */
 const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * DAY;
-const three = (changes: Partial<PagedChoices> = {}) => spreadByDate(single(changes), 3, dayOf);
-const photosOn = (choices: PagedChoices) => Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i).photoIds);
+const three = (changes: Partial<CollageChoices> = {}) => spreadByDate(single(changes), 3, dayOf);
+const photosOn = (choices: CollageChoices) => Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i).photoIds);
 const text = (id: string) => ({ id, words: id }) as CollageText;
 
 describe("pages", () => {
@@ -55,14 +55,14 @@ describe("pages", () => {
   });
 
   it("shares the look and the size, but not the layout and the spaces", () => {
-    const changed = { ...three(), background: BLUE, size: "Post 4:5", corners: 12, presetId: "blush", margin: 3, spacesFrom: null, layout: { kind: "scatter", seed: 4 }, usuals: { spaces: "circles", style: "blush" } } as PagedChoices;
+    const changed = { ...three(), background: BLUE, size: "Post 4:5", corners: 12, presetId: "blush", margin: 3, spacesFrom: null, layout: { kind: "scatter", seed: 4 }, usuals: { spaces: "circles", style: "blush" } } as CollageChoices;
     const other = withPageOpen(changed, 1);
     expect(other).toMatchObject({ background: BLUE, size: "Post 4:5", corners: 12, presetId: "blush", margin: 56, spacesFrom: "gallery", layout: startingChoices.layout, usuals: { spaces: "gallery", style: "blush" } });
     expect(withPageOpen(other, 0)).toEqual(changed);
   });
 
   it("adds an empty page behind the open one with its layout", () => {
-    const added = withPageAdded({ ...three(), layout: { kind: "honeycomb" } } as PagedChoices);
+    const added = withPageAdded({ ...three(), layout: { kind: "honeycomb" } } as CollageChoices);
     expect([openPageIndex(added), added.photoIds, added.layout]).toEqual([1, [], { kind: "honeycomb" }]);
     expect(photosOn(added).map(({ length }) => length)).toEqual([2, 0, 2, 2]);
   });

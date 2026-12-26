@@ -4,8 +4,10 @@ import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
-import { KEPT_FORMAT } from "../src/kept-collage.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { KEPT_FORMAT, PAGES_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
+import { spreadByDate, withPageOpen } from "../src/pages.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -65,6 +67,42 @@ test("a collage saved as a file opens again with everything, and once more witho
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await page.getByRole("button", { name: "New collage" }).click();
   await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2);
+});
+
+test("no photo of the pages that aren't open is lost: from a file, after a change and a reload, and when the open page loses its own", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 6);
+  await kept(page);
+  const originals = (await storedOriginals(page)).sort();
+  const bytes = await readFile(await saveFile(page));
+  const textEnd = 12 + bytes.readUInt32LE(8);
+  const content = JSON.parse(bytes.subarray(12, textEnd).toString()) as { collage: { choices: CollageChoices; format: number; places?: unknown } };
+  const choices = withPageOpen(spreadByDate(content.collage.choices, 3, (id) => Number(id.slice(6))), 1);
+  const [text, length] = [Buffer.from(JSON.stringify({ ...content, collage: { ...content.collage, places: undefined, choices, format: PAGES_FORMAT } })), Buffer.alloc(4)];
+  length.writeUInt32LE(text.length);
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles({ name: "pages.quilto", mimeType: "", buffer: Buffer.concat([bytes.subarray(0, 8), length, text, bytes.subarray(textEnd)]) });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await kept(page);
+  await page.getByRole("radio", { name: "Honeycomb", exact: true }).click();
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText(/^Kept on this device/, { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.getByRole("radio", { name: "Honeycomb", exact: true })).toBeChecked();
+  expect((await storedOriginals(page)).sort()).toEqual(originals);
+  expect((await ask<string[]>(page, "getAllKeys", "pictures")).filter(([, id]) => id?.startsWith("photo-"))).toHaveLength(6);
+
+  // The open page can lose its photos without the others.
+  await page.locator("#collage").focus();
+  for (const key of ["Enter", "Delete", "Enter", "Delete"]) await page.keyboard.press(key);
+  await expect(page.locator("#photo-count")).toBeHidden();
+  await page.waitForTimeout(600);
+  await page.reload();
+  // The two that were removed go once nothing can bring them back.
+  await expect.poll(async () => (await ask<string[]>(page, "getAllKeys", "pictures")).filter(([, id]) => id?.startsWith("photo-")).length, { timeout: 20_000 }).toBe(4);
+  expect((await storedOriginals(page)).every((each) => originals.includes(each))).toBe(true);
+  expect(await storedOriginals(page)).toHaveLength(4);
 });
 
 test("a collage file opens when it is dropped, and when the program was started with it", async ({ page }) => {

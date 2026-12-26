@@ -2,10 +2,11 @@ import { arrangementOf, collagePresets, fontForOlder, hasTones, isSame, keptFont
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
-import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, ownOf, photoIdsOfAllPages, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import type { CaptionLook, CollageChoices, Page, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { MOST_PAGES } from "./pages.ts";
 import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -28,9 +29,11 @@ export const SHAPE_FORMAT = 8;
 export const CIRCLE_FORMAT = 9;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
 export const MORE_PRESETS_FORMAT = 14;
-export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
+/** Has several pages. Older versions would show and keep only the open one, and delete the photos of the others. */
+export const PAGES_FORMAT = 18;
+export const NEWEST_FORMAT = PAGES_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13];
+const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13, 15, 16, 17];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -42,16 +45,20 @@ const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
  * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them.
  */
 export function writtenDown(choices: CollageChoices): CollageChoices {
-  const known = withFontsForOlder(choices);
+  const pages = choices?.pages;
+  const known = pages ? { ...withFontsForOlder(choices), pages: { before: pages.before.map(pageWrittenDown), after: pages.after.map(pageWrittenDown) } } : withFontsForOlder(choices);
   const layout = known?.layout;
   if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
   const { example, ...shape } = layout;
   return { ...known, layout: { ...shape, words: example, isExample: true } as Layout };
 }
 
+const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
+
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "pages">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, pages } = choices ?? {};
+  if (pages) return PAGES_FORMAT; // Whatever is on them.
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
@@ -82,7 +89,7 @@ export interface KeptCollage {
   readonly format: typeof KEPT_FORMAT;
   readonly changedAt: number;
   readonly choices: CollageChoices;
-  /** File names in the order of `choices.photoIds`, to name the photos that were not kept in time. */
+  /** File names in the order of `photoIdsOfAllPages`, to name the photos that were not kept in time. */
   readonly photoNames: readonly string[];
   /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
   readonly places?: KeptPlaces | undefined;
@@ -221,6 +228,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (value !== null && typeof value !== "string") throw new Unreadable();
     return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
   },
+  pages: () => null, // They are read one by one, see `readCollage`.
 };
 
 /** Another version can have other looks. */
@@ -231,9 +239,65 @@ function knownLook(value: unknown): string | null {
 
 /**
  * Checks a stored collage as strictly as if a stranger wrote it. Never throws. `pictureIds` are the pictures that are
- * stored: only those stay, and if the list of photos is broken, it is all of them.
+ * stored: if the list of photos is broken, it is all of them. With several pages, it is those that are on no other page.
  */
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
+  const from = fieldsOf(value);
+  const stored = fieldsOf(from?.choices);
+  if (!stored?.pages || (typeof from!.format === "number" && isTooNew(from!.format))) return readPage(value, pictureIds);
+
+  const pages = fieldsOf(stored.pages);
+  const [before, after] = [pages?.before, pages?.after].map((some) => (Array.isArray(some) ? some : [undefined])) as [unknown[], unknown[]]; // One broken page, which gets the photos.
+  const { photoIds: openIds, pages: _, ...rest } = stored;
+  const shared = Object.fromEntries(Object.entries(rest).filter(([name]) => !Object.hasOwn(startingPage, name)));
+  const all = [...before.map(fieldsOf), { ...rest, photoIds: openIds }, ...after.map(fieldsOf)];
+  // The open one is among those that are read, whatever its place.
+  const first = Math.max(0, before.length + 1 - MOST_PAGES);
+  const read = all.slice(first, first + MOST_PAGES);
+
+  const taken = new Set<string>();
+  const lists = read.map((page) => listOfPhotos(page?.photoIds)?.filter((id) => !taken.has(id) && taken.add(id))); // One that is on two pages stays on the first.
+  const isListed = all.length <= MOST_PAGES && !lists.includes(undefined);
+  const isWhole = isListed && lists.every((list, i) => list!.length === (read[i]!.photoIds as unknown[]).length);
+  const left = isListed ? [] : [...pictureIds].filter((id) => id.startsWith("photo-") && !taken.has(id));
+  const brokenAt = lists.includes(undefined) ? lists.indexOf(undefined) : lists.length - 1;
+  const names = listedNames(from!.photoNames, all.flatMap((page) => (Array.isArray(page?.photoIds) ? page.photoIds : [])));
+
+  const opened = read.map((page, i) => {
+    const photoIds = [...(lists[i] ?? []), ...(i === brokenAt ? left : [])];
+    const isOpen = first + i === before.length;
+    const own = isOpen ? page : { ...shared, ...page, usuals: { ...fieldsOf(rest.usuals), spaces: page?.usualSpaces } };
+    return readPage({ ...from, choices: { ...own, photoIds }, places: isOpen ? from!.places : page?.places, photoNames: photoIds.map((id) => names.get(id) ?? "") }, pictureIds) as Extract<ReadCollage, { kind: "collage" }>;
+  });
+  const openAt = before.length - first;
+  const isKept = (i: number) => i === openAt || read[i] !== undefined || opened[i]!.choices.photoIds.length > 0;
+  const pagesFrom = (start: number, end: number) => opened.flatMap(({ choices, places }, i): Page[] => (i >= start && i < end && isKept(i) ? [{ ...ownOf(choices), ...(places && { places }) }] : []));
+  const [readBefore, readAfter] = [pagesFrom(0, openAt), pagesFrom(openAt + 1, opened.length)];
+  const open = opened[openAt]!;
+  return {
+    ...open, nameOf: names, isRepaired: !isWhole || opened.some(({ isRepaired }) => isRepaired),
+    choices: { ...open.choices, pages: readBefore.length + readAfter.length > 0 ? { before: readBefore, after: readAfter } : null },
+  };
+}
+
+const startingPage = ownOf(startingChoices);
+
+function listOfPhotos(value: unknown): string[] | undefined {
+  try {
+    return photoIds(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function listedNames(names: unknown, ids: readonly unknown[]): Map<string, string> {
+  const nameOf = new Map<string, string>();
+  if (Array.isArray(names) && names.length === ids.length) ids.forEach((id, i) => typeof id === "string" && typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
+  return nameOf;
+}
+
+/** A collage with a single page, or one of its pages with what it shares. */
+function readPage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
   if (typeof format === "number" && isTooNew(format)) return { kind: "newer" };
@@ -251,10 +315,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   }
   const choices = read as unknown as CollageChoices;
 
-  const nameOf = new Map<string, string>();
-  const names = from?.photoNames;
-  if (Array.isArray(names) && names.length === choices.photoIds.length)
-    choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
+  const nameOf = listedNames(from?.photoNames, choices.photoIds);
 
   const inCollage = new Set(choices.photoIds);
   // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
@@ -395,7 +456,8 @@ export function pictureIdOf(background: Background): string | undefined {
 }
 
 /** Every picture that the collage needs. One without photos isn't kept, so nothing stays for it. */
-export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<string> {
+export function pictureIdsOf(choices: CollageChoices): Set<string> {
+  const [photoIds, { background }] = [photoIdsOfAllPages(choices), choices];
   if (photoIds.length === 0) return new Set();
   const behind = pictureIdOf(background);
   return new Set(behind === undefined ? photoIds : [...photoIds, behind]);

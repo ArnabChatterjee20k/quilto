@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { noAdjustments } from "@quilto/engine";
+import type { CollageText } from "@quilto/engine";
+import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
+import { createEditing, reachablePhotoIds } from "../src/editing.ts";
+import { packCollage, unpackCollage } from "../src/kept-files.ts";
+import { formatFor, KEPT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage } from "../src/kept-collage.ts";
+import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+
+const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
+const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * 86_400_000;
+const text = (id: string, words = id): CollageText => ({ id, words, x: 0.5, y: 0.5, width: 0.4, size: 0.09, angle: 0, font: "caveat", color: [1, 1, 1, 1], align: "left", backing: { kind: "none" } });
+const places: KeptPlaces = { canvas: { width: 3, height: 2 }, layout: { kind: "scatter" }, gap: 3, margin: 4, shapes: [1, 1], placements: [0, 0, 1, 1, 1, 1, 1, 1] };
+/** Three pages with two photos each, the middle one open, and something of its own on each. */
+const three = (): CollageChoices => {
+  const start = { ...startingChoices, photoIds: idsOf(6), captions: { "photo-0": { words: "Mia" }, "photo-5": { words: "Tom" } }, ownAdjustments: { "photo-4": { ...noAdjustments, warmth: 9 } }, lockedPhotoIds: ["photo-1"] };
+  const first = { ...spreadByDate(start, 3, dayOf), texts: [text("t1", "Summer")], layout: { kind: "scatter" }, usuals: { spaces: "circles", style: "gallery" } } as CollageChoices;
+  return { ...withPageOpen(first, 1, places), margin: 7, spacesFrom: null, layout: { kind: "mosaic", seed: 4 } };
+};
+const keptAs = (choices: CollageChoices): KeptCollage => ({ format: KEPT_FORMAT, changedAt: 5, choices, photoNames: photoIdsOfAllPages(choices).map((id) => `${id}.jpg`) });
+const brokenAs = (choices: unknown) => ({ ...keptAs(three()), choices });
+const read = (value: unknown, ids: Iterable<string> = idsOf(6)) => {
+  const result = readCollage(value, new Set(ids));
+  if (result.kind !== "collage") throw new Error("not a collage");
+  return result;
+};
+const photosOn = (choices: CollageChoices) => Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i).photoIds);
+
+describe("a kept collage with several pages", () => {
+  it("needs the photos of all pages, whichever is open", () => {
+    for (const open of [0, 1, 2]) expect([...pictureIdsOf(withPageOpen(three(), open))].sort()).toEqual(idsOf(6));
+    const emptyOpen = withPageAdded(three());
+    expect(emptyOpen.photoIds).toEqual([]);
+    expect(pictureIdsOf(emptyOpen).size).toBe(6);
+    expect([...pictureIdsOf({ ...three(), background: { kind: "photo", photoId: "photo-9", blur: 0, color: [1, 1, 1, 1], grain: 0 } })]).toContain("photo-9");
+  });
+
+  it("comes back as it was, stored in any way and from a file", async () => {
+    for (const choices of [three(), withPageOpen(three(), 0), withPageOpen(three(), 2), withPageAdded(three())]) {
+      for (const isWebKit of [false, true]) {
+        const packed = packCollage(keptAs(choices), isWebKit);
+        expect(packed.format).toBe(PAGES_FORMAT);
+        const opened = read(await unpackCollage(packed));
+        expect(opened).toMatchObject({ isRepaired: false });
+        expect(opened.choices).toEqual(choices);
+        expect(opened.nameOf.get("photo-5")).toBe("photo-5.jpg");
+      }
+      const file = packCollageFile(keptAs(choices), [...pictureIdsOf(choices)].map((id) => ({ id, picture: new Blob([id]) })));
+      const { collage } = await readCollageFile(file.size, (start, end) => file.slice(start, end).arrayBuffer());
+      expect(collage).toEqual({ choices, photoNames: photoIdsOfAllPages(choices).map((id) => `${id}.jpg`), places: undefined });
+    }
+    expect(placesOfPage(read(keptAs(three())).choices, 0)).toEqual(places);
+  });
+
+  it("has the format it always had with a single page", () => {
+    const single = { ...startingChoices, photoIds: idsOf(2) };
+    expect(formatFor(single)).toBe(KEPT_FORMAT);
+    const { pages: _, ...older } = single;
+    expect(read({ ...keptAs(single), choices: older })).toMatchObject({ choices: single, isRepaired: false });
+  });
+
+  it("keeps an example and later fonts on every page readable", () => {
+    const choices = withPageOpen({ ...three(), layout: { kind: "shape", form: "letters", example: "A" }, texts: [text("t2")] }, 0);
+    expect(read(JSON.parse(JSON.stringify(keptAs(choices)))).choices).toEqual(choices);
+  });
+
+  it("finds the photos of a page that is broken, and leaves the others alone", () => {
+    const whole = three();
+    const [first] = whole.pages!.before;
+    for (const broken of [undefined, null, 4, "x", [], {}, { ...first, photoIds: "photo-0" }, { ...first, photoIds: ["photo-0", 7] }, { ...first, photoIds: ["photo-0", "photo-0"] }]) {
+      const opened = read(brokenAs({ ...whole, pages: { ...whole.pages!, before: [broken] } }));
+      expect(photosOn(opened.choices), JSON.stringify(broken)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3"], ["photo-4", "photo-5"]]);
+      expect(opened.isRepaired).toBe(true);
+      expect(choicesOfPage(opened.choices, 2)).toEqual(choicesOfPage(whole, 2));
+    }
+    for (const pages of [3, "x", [], {}, { before: 1 }, { before: null, after: null }])
+      expect([...photoIdsOfAllPages(read(brokenAs({ ...whole, pages })).choices)].sort()).toEqual(idsOf(6));
+    const openIsBroken = read(brokenAs({ ...whole, photoIds: 5 }));
+    expect(photosOn(openIsBroken.choices)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3"], ["photo-4", "photo-5"]]);
+  });
+
+  it("leaves a photo that is on two pages on the first, and brings no removed photo back", () => {
+    const whole = three();
+    const [last] = whole.pages!.after;
+    const opened = read(keptAs({ ...whole, pages: { ...whole.pages!, after: [{ ...last!, photoIds: ["photo-2", "photo-4", "photo-0"] }] } }));
+    expect(photosOn(opened.choices)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3"], ["photo-4"]]);
+    expect(opened.isRepaired).toBe(true);
+    expect(photosOn(read(keptAs(whole), idsOf(9)).choices).flat()).toHaveLength(6);
+  });
+
+  it("opens only so many pages, but with all photos", () => {
+    const whole = three();
+    const many = Array.from({ length: 300 }, (_, i) => ({ ...whole.pages!.after[0]!, photoIds: [`photo-${i + 10}`] }));
+    const ids = [...idsOf(4), ...many.flatMap(({ photoIds }) => photoIds)];
+    for (const pages of [{ before: whole.pages!.before, after: many }, { before: [...many, ...whole.pages!.before], after: [] }]) {
+      const opened = read(keptAs({ ...whole, pages }), ids).choices;
+      expect(pageCount(opened)).toBe(MOST_PAGES);
+      expect([...photoIdsOfAllPages(opened)].sort()).toEqual([...ids].sort());
+      expect(opened.photoIds.slice(0, 2)).toEqual(whole.photoIds);
+    }
+  });
+
+  it("doesn't fall for anything in place of a page's choices", () => {
+    const whole = three();
+    const [first] = whole.pages!.before;
+    for (const name of [...Object.keys(first!), "__proto__", "constructor", "pages", "background"]) for (const value of [undefined, null, 3, "x", [], {}, { length: 5 }, whole]) {
+      if (name === "photoIds" && Array.isArray(value)) continue; // A page can be empty.
+      const page = JSON.parse(JSON.stringify(first)) as Record<string, unknown>;
+      Object.defineProperty(page, name, { value, enumerable: true, configurable: true });
+      const opened = read(brokenAs({ ...whole, pages: { ...whole.pages!, before: [page] } })).choices;
+      expect([...photoIdsOfAllPages(opened)].sort(), `${name} ${JSON.stringify(value)}`).toEqual(idsOf(6));
+      expect(choicesOfPage(opened, openPageIndex(opened))).toEqual({ ...whole, pages: null });
+      expect(opened.background).toEqual(whole.background);
+      expect(choicesOfPage(opened, 0).pages).toBeNull();
+    }
+  });
+
+  it("lets go of photos that can't be brought back on every page", () => {
+    const left = withoutPhotos(three(), new Set(["photo-0", "photo-3", "photo-5"]));
+    expect(photosOn(left)).toEqual([["photo-1"], ["photo-2"], ["photo-4"]]);
+    expect(choicesOfPage(left, 2).captions).toEqual({});
+    expect(textsOfAllPages(left).map(({ words }) => words)).toEqual(["Summer"]);
+  });
+
+  it("never loses a photo through any steps, Undo, Redo and being kept", async () => {
+    let seed = 3;
+    const random = (below: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * below);
+    for (let run = 0; run < 30; run++) {
+      const ids = idsOf(2 + random(12));
+      const editing = createEditing({ ...startingChoices, photoIds: ids }, () => {});
+      for (let step = 0; step < 30; step++) {
+        const [one, other, { choices }] = [random(5), random(5), editing];
+        [
+          () => editing.change("Spread", spreadByDate(choices, one + 1, dayOf)), () => editing.openPage(one), () => editing.openPage(one, places), () => editing.change("Add page", withPageAdded(choices)),
+          () => editing.change("Move page", withPageMoved(choices, one, other)), () => editing.change("Remove page", withoutPage(choices, one)), () => editing.change("Move photo", withPhotoOnPage(choices, ids[random(ids.length)]!, one)),
+          () => editing.undo(), () => editing.undo(), () => editing.redo(), () => editing.change("Margin", { margin: random(100) }),
+        ][random(11)]!();
+        expect([...photoIdsOfAllPages(editing.choices)].sort()).toEqual([...ids].sort());
+        expect(reachablePhotoIds(editing.history).size).toBe(ids.length);
+      }
+      expect(read(await unpackCollage(packCollage(keptAs(editing.choices), random(2) === 0)), ids)).toMatchObject({ isRepaired: false, choices: editing.choices });
+    }
+  });
+});
+
+describe("Undo with several pages", () => {
+  const start = () => createEditing(three(), () => {});
+
+  it("opens the page that it changes, and Redo does too", () => {
+    const editing = start();
+    editing.change("Margin", { margin: 30 });
+    editing.openPage(2);
+    expect(editing.history.undoSteps).toHaveLength(1);
+    editing.undo();
+    expect([openPageIndex(editing.choices), editing.choices.margin]).toEqual([1, 7]);
+    editing.openPage(0);
+    editing.redo();
+    expect([openPageIndex(editing.choices), editing.choices.margin]).toEqual([1, 30]);
+  });
+
+  it("ends a drag before another page opens", () => {
+    const editing = start();
+    editing.startDrag("Margin");
+    editing.change("Margin", { margin: 30 });
+    editing.openPage(0);
+    editing.change("Margin", { margin: 40 });
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Margin", "Margin"]);
+    expect(choicesOfPage(editing.choices, 1).margin).toBe(30);
+  });
+
+  it("forgets photos that never arrived on every page, with the step that added them", () => {
+    const editing = start();
+    editing.change("Add 1 photo", { photoIds: [...editing.choices.photoIds, "photo-8"] });
+    editing.openPage(0);
+    editing.forgetPhotos(["photo-8"]);
+    expect(editing.history.undoSteps).toEqual([]);
+    expect(reachablePhotoIds(editing.history)).toEqual(new Set(idsOf(6)));
+  });
+
+  it("keeps the background and texts of a collage whose open page is empty", () => {
+    const editing = start();
+    editing.change("Text", { texts: [text("t2")] });
+    editing.change("Add 1 photo", { photoIds: ["photo-8"] });
+    const emptied = createEditing({ ...editing.choices, background: { kind: "image", imageId: "image-1", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } }, () => {});
+    emptied.forgetPhotos(["photo-8"]);
+    expect(emptied.choices).toMatchObject({ photoIds: [], texts: [{ id: "t2" }], background: { kind: "image" } });
+  });
+});

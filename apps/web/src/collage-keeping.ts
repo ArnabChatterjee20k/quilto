@@ -1,4 +1,5 @@
 import type { FaceBox } from "@quilto/engine";
+import { photoIdsOfAllPages } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { FileProblem } from "./collage-file.ts";
 import { pictureIdsOf, withHiddenTiles } from "./kept-collage.ts";
@@ -161,6 +162,8 @@ export interface ReadableCollageFile {
   read(start: number, end: number): Promise<ArrayBuffer | undefined>;
 }
 
+const allPhotosOf = (choices: CollageChoices | undefined): readonly string[] => (choices ? photoIdsOfAllPages(choices) : []);
+
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void, onStorage: (news: StorageNews) => void): CollageKeeping {
   const startWorker = () => (IS_WEBKIT ? runInFrame(new URL(keepingUrl, location.href).href) : new Worker(keepingUrl, { type: "module" }));
   let worker = startWorker();
@@ -249,7 +252,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     if (state.kind === "kept" || (state.kind === "keeping" && state.canBeOpened)) noteOpenIfLast();
     if (state.kind === "kept" && !isStateOld) {
       unsaved.clear();
-      if (IS_WEBKIT) for (const id of sent?.choices.photoIds ?? []) if (!silent.has(id)) everKept.add(id);
+      if (IS_WEBKIT) for (const id of allPhotosOf(sent?.choices)) if (!silent.has(id)) everKept.add(id);
     }
     if (state.kind === "empty") forgetPhotosOf(collageId);
     if (IS_WEBKIT && state.kind === "not kept") forgetLeftChoices(ownId); // It says so, and what is stored stays as it is.
@@ -258,7 +261,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   /** The next start of this tab says which of them aren't in the collage (#1142). */
   function noteAdded(): void {
-    const added = (unwritten ?? written)?.photoIds.filter((id) => !everKept.has(id)).map((id) => ({ id, name: nameOf(id) })) ?? [];
+    const added = allPhotosOf(unwritten ?? written).filter((id) => !everKept.has(id)).map((id) => ({ id, name: nameOf(id) }));
     try {
       if (added.length > 0) sessionStorage.setItem(ADDED_ID, JSON.stringify({ collageId: ownId, photos: added } satisfies AddedPhotos));
     } catch {} // Turned off or full.
@@ -320,7 +323,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       unwritten = undefined;
       return;
     }
-    sent = { choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten), number: ++sentCount, isChange };
+    sent = { choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: allPhotosOf(unwritten).map(nameOf), places: placesOf(unwritten), number: ++sentCount, isChange };
     isChange = false;
     areSentStored = false;
     ask({ task: "keep choices", ...sent });
@@ -406,7 +409,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     sent = undefined;
     areSentStored = true;
     had = new Set(choices && pictureIdsOf(choices));
-    everKept = new Set(choices?.photoIds);
+    everKept = new Set(allPhotosOf(choices));
     try {
       if (id) sessionStorage.removeItem(ADDED_ID); // Without an id the storage failed, and the next start can say it.
     } catch {}
@@ -418,16 +421,16 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
    * does one that says "Not kept". One whose photos are still being kept does.
    */
   function noteOpen(isAskedFor = false): void {
-    if (state.kind === "not kept" || isLettingGo || (!isAskedFor && !written?.photoIds.length)) return;
+    if (state.kind === "not kept" || isLettingGo || (!isAskedFor && allPhotosOf(written).length === 0)) return;
     try {
       localStorage.setItem(placeOf(LAST_OPEN_ID), collageId);
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
-    if (written?.photoIds.length) notePhotosOf(collageId);
+    if (allPhotosOf(written).length > 0) notePhotosOf(collageId);
   }
 
   /** Only with photos. An empty tab doesn't make the next visit forget another one. */
   function comeToFront(): void {
-    if (hasCome || document.visibilityState !== "visible" || !(unwritten ?? written)?.photoIds.length) return;
+    if (hasCome || document.visibilityState !== "visible" || allPhotosOf(unwritten ?? written).length === 0) return;
     hasCome = true;
     try {
       localStorage.setItem(LAST_IN_FRONT, ownName);
@@ -605,7 +608,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("storedChoices" in data) {
           if (data.storedChoices !== sentCount || isLettingGo) return;
           areSentStored = true;
-          if (sent) isStored = sent.choices.photoIds.length > 0; // It goes with its last photo (#1076).
+          if (sent) isStored = allPhotosOf(sent.choices).length > 0; // It goes with its last photo (#1076).
           if (IS_WEBKIT) forgetLeftChoices(ownId);
         } else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part ? [part] : []));
@@ -787,7 +790,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     async keepPicture(draw) {
       write();
       const drawnFor = written;
-      if (!drawnFor?.photoIds.length) return;
+      if (allPhotosOf(drawnFor).length === 0) return;
       const picture = await draw();
       // It could show a photo that was removed meanwhile.
       if (picture && !unwritten && written === drawnFor) ask({ task: "keep collage picture", picture });
