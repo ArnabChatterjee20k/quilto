@@ -50,6 +50,13 @@ try {
   }
   if (named.length < 40) problems.push(`only ${named.length} files were found`);
 
+  const stickers = (await (await page.request.get(new URL("more-stickers/list.json", address).href)).json()) as [id: string, name: string, tags: string][];
+  if (stickers.length < 400) problems.push(`only ${stickers.length} stickers to get`);
+  for (const [id] of stickers) {
+    const file = await page.request.get(new URL(`more-stickers/${id.replace("/stickers/", ".")}.svg`, address).href);
+    if (!file.ok() || !(await file.text()).startsWith("<svg")) problems.push(`${file.status()} ${file.url()}`);
+  }
+
   const icons = await page.locator("link[rel=icon], link[rel=apple-touch-icon]").evaluateAll((links) => links.map((link) => (link as HTMLLinkElement).href));
   const previewPicture = await page.locator("meta[property='og:image']").getAttribute("content");
   if (icons.length !== 3 || !previewPicture?.startsWith(`https://arnabchatterjee20k.github.io${BASE}`)) problems.push(`icons: ${icons.join(" ")}, link preview: ${previewPicture}`);
