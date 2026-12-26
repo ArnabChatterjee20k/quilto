@@ -1,0 +1,331 @@
+diff --git a/apps/web/src/cut-faces.ts b/apps/web/src/cut-faces.ts
+index dbe237d2..b19d5723 100644
+--- a/apps/web/src/cut-faces.ts
++++ b/apps/web/src/cut-faces.ts
+@@ -56,12 +56,14 @@ export type Swap = readonly [photoId: string, otherId: string];
+  */
+ export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<string>, placedAfter: (swaps: readonly Swap[]) => PhotosInPlaces, hasTime: () => boolean): Generator<void, readonly Swap[]> {
+   let cut = photosCuttingFaces(before);
++  yield;
+   let [swaps, now]: [readonly Swap[], PhotosInPlaces] = [[], before];
+   function* goOnWith(more: readonly Swap[]): Generator<void, boolean> {
+     if (more.length === 0) return false;
+     yield;
+     const next = [...swaps, ...more];
+     const after = placedAfter(next);
++    yield;
+     const stillCut = photosCuttingFaces(after);
+     if (stillCut.length >= cut.length || !areStill(staying, before, after)) return false;
+     [swaps, now, cut] = [next, after, stillCut];
+diff --git a/apps/web/src/editing.ts b/apps/web/src/editing.ts
+index 7df44e93..310a4b5d 100644
+--- a/apps/web/src/editing.ts
++++ b/apps/web/src/editing.ts
+@@ -26,8 +26,8 @@ export interface Editing {
+   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
+   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
+   notePlaces(arrangement: Arrangement | null): void;
+-  /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
+-  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers">>): void;
++  /** What a step also does once the photos are in their new places, or a moment later. No step of its own, also during a drag. */
++  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers" | "photoIds" | "placesTaken" | "largePhotoIds">>): void;
+   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
+   forgetPhotos(photoIds: readonly string[]): void;
+ }
+diff --git a/apps/web/src/everybody-note.ts b/apps/web/src/everybody-note.ts
+index efddc185..17309913 100644
+--- a/apps/web/src/everybody-note.ts
++++ b/apps/web/src/everybody-note.ts
+@@ -54,6 +54,8 @@ export interface EverybodyNote {
+   readonly isWanted: boolean;
+   /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
+   noteNewLook(): void;
++  /** Call it when a preset couldn't do that, so the person is asked again. */
++  noteInterrupted(): void;
+   /** Looks at the photos now, and not only once nothing moves. */
+   look(): void;
+   /** Swaps photos, and says what is left. */
+@@ -198,6 +200,10 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
+     noteNewLook() {
+       hasNewLook = true;
+     },
++    noteInterrupted() {
++      hasNewLook = false;
++      lookLater();
++    },
+     follow: lookLater,
+     look,
+     showEverybody,
+diff --git a/apps/web/src/everybody.ts b/apps/web/src/everybody.ts
+index 9a37d2e4..7605783a 100644
+--- a/apps/web/src/everybody.ts
++++ b/apps/web/src/everybody.ts
+@@ -32,6 +32,10 @@ type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTa
+ 
+ export interface ShowingEverybody {
+   readonly showEverybody: ShowEverybody;
++  /** The same for few photos, if a moment is enough for it. Undefined when it takes longer. */
++  showAtOnce(choices: CollageChoices): CollageChoices | undefined;
++  /** As much as `showEverybody` finds, in short parts. Undefined once it isn't wanted any more. */
++  showInParts(choices: CollageChoices, isWanted: () => boolean): Promise<CollageChoices | undefined>;
+   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
+   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
+ }
+@@ -79,7 +83,36 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
+     return undefined;
+   }
+ 
++  /** Without holding up the page. `workedMs` tells the search how long it has worked, without the pauses. */
++  async function inParts<Found>(searchWith: (workedMs: () => number) => Generator<void, Found>, isWanted: () => boolean): Promise<Found | undefined> {
++    let [before, startedAt] = [0, performance.now()];
++    const search = searchWith(() => before + performance.now() - startedAt);
++    while (true) {
++      const step = search.next();
++      if (step.done) return step.value;
++      if (performance.now() - startedAt < PART_MS) continue;
++      before += performance.now() - startedAt;
++      await new Promise((resolve) => setTimeout(resolve));
++      if (!isWanted()) return undefined;
++      startedAt = performance.now();
++    }
++  }
++
+   return {
++    showAtOnce(choices) {
++      if (choices.photoIds.length > FEW_PHOTOS) return undefined;
++      const end = performance.now() + PART_MS;
++      const search = searchSwaps(choices, () => true);
++      while (performance.now() < end) {
++        const step = search.next();
++        if (step.done) return step.value;
++      }
++      return undefined;
++    },
++    showInParts(choices, isWanted) {
++      let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
++      return inParts((workedMs) => searchSwaps(choices, () => triesLeft-- > 0 || workedMs() < USUAL_MS), isWanted);
++    },
+     showEverybody(choices, mostMs = USUAL_MS) {
+       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
+       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
+@@ -96,18 +129,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
+       }));
+     },
+     async layoutForEverybody(choices, isWanted) {
+-      if (choices.isFreeform) return undefined;
+-      let [before, startedAt] = [0, performance.now()];
+-      const search = searchLayouts(choices, () => before + performance.now() - startedAt);
+-      while (true) {
+-        const step = search.next();
+-        if (step.done) return step.value;
+-        if (performance.now() - startedAt < PART_MS) continue;
+-        before += performance.now() - startedAt;
+-        await new Promise((resolve) => setTimeout(resolve));
+-        if (!isWanted()) return undefined;
+-        startedAt = performance.now();
+-      }
++      return choices.isFreeform ? undefined : inParts((workedMs) => searchLayouts(choices, workedMs), isWanted);
+     },
+   };
+ }
+diff --git a/apps/web/src/later-swaps.ts b/apps/web/src/later-swaps.ts
+new file mode 100644
+index 00000000..52e18608
+--- /dev/null
++++ b/apps/web/src/later-swaps.ts
+@@ -0,0 +1,57 @@
++import type { CollageChoices } from "./collage-choices.ts";
++import type { Editing } from "./editing.ts";
++
++/** The undo step of a preset, which the swaps after it belong to. */
++export const PRESET = "Preset";
++/** Until then it looks again whether the person or the collage is at rest. */
++const LOOK_AGAIN_MS = 16;
++
++/** Swaps photos a moment after a preset, so that everybody is shown and the preset doesn't wait for it. */
++export interface LaterSwaps {
++  /** Call it after each preset for which everybody is wanted. */
++  start(): void;
++  readonly isRunning: boolean;
++}
++
++/**
++ * All swaps come at once and in the preset's undo step. Whatever the person presses before that ends it: no photo may move under somebody's hand.
++ * `isBusy` is until the preset is on screen, and while something is dragged. `swapped` runs after photos traded places, and `interrupted` when they won't any more.
++ */
++export function createLaterSwaps(
++  editing: Pick<Editing, "choices" | "history" | "change" | "finishStep">, showInParts: (choices: CollageChoices, isWanted: () => boolean) => Promise<CollageChoices | undefined>,
++  isBusy: () => boolean, swapped: () => void, interrupted: () => void,
++): LaterSwaps {
++  let running: AbortController | undefined;
++
++  async function swapPhotos(mine: AbortController): Promise<void> {
++    const { signal } = mine;
++    while (isBusy() && !signal.aborted) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
++    const { choices, history: { undoSteps } } = editing;
++    // Each new step makes another list, also undo. What a step does later to texts and stickers doesn't.
++    const isWanted = () => !signal.aborted && !isBusy() && editing.history.undoSteps === undoSteps;
++    const next = isWanted() ? await showInParts(choices, isWanted) : undefined;
++    if (running !== mine) return; // Another preset came, and this is about that one now.
++    if (!next || !isWanted()) return interrupted();
++    if (next === choices) return;
++    const { photoIds, placesTaken, largePhotoIds } = next;
++    // Choosing the same preset again made no step.
++    if (undoSteps.at(-1)?.label === PRESET) editing.finishStep({ photoIds, placesTaken, largePhotoIds });
++    else editing.change(PRESET, { photoIds, placesTaken, largePhotoIds, presetId: choices.presetId });
++    swapped();
++  }
++
++  return {
++    start() {
++      running?.abort();
++      const mine = running = new AbortController();
++      for (const press of ["pointerdown", "keydown"] as const) addEventListener(press, () => mine.abort(), { capture: true, signal: mine.signal });
++      void swapPhotos(mine).finally(() => {
++        mine.abort();
++        if (running === mine) running = undefined;
++      });
++    },
++    get isRunning() {
++      return running !== undefined;
++    },
++  };
++}
+diff --git a/apps/web/src/main.ts b/apps/web/src/main.ts
+index 9ae98def..c9b0b894 100644
+--- a/apps/web/src/main.ts
++++ b/apps/web/src/main.ts
+@@ -32,6 +32,7 @@ import { photosCuttingFaces } from "./cut-faces.ts";
+ import { createCoveringNote } from "./covering-note.ts";
+ import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
+ import { createShowEverybody } from "./everybody.ts";
++import { createLaterSwaps } from "./later-swaps.ts";
+ import { createExporting } from "./exporting.ts";
+ import type { PictureScale } from "./exporting.ts";
+ import { createFramePace } from "./frame-pace.ts";
+@@ -448,8 +449,9 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
+   },
+   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
+ }, changesInDrags)), () => textPicking.letStickersFollow());
+-const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame);
++const showing = createShowEverybody(layoutPlaces, freeform, library, cropOf);
++const laterSwaps = createLaterSwaps(editing, showing.showInParts, () => isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged, placeSwapped, () => everybodyNote.noteInterrupted());
++const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showing, laterSwaps.start, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame);
+ const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
+   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
+   () => {
+@@ -741,22 +743,18 @@ const everybodyNote = createEverybodyNote({
+     return editing.history.undoSteps;
+   },
+   get isChanging() {
+-    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
++    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged || laterSwaps.isRunning;
+   },
+   showEverybody() {
+     const { choices } = editing;
+-    const next = showEverybody(choices);
++    const next = showing.showEverybody(choices);
+     if (next === choices) return;
+     editing.change(SHOW_EVERYBODY, next);
+-    textPicking.letStickersFollow();
+-    placeAll();
+-    finishStep(); // Already now, so that the note knows the choices as they stay.
+-    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+-    requestFrame();
++    placeSwapped(); // Already now, so that the note knows the choices as they stay.
+   },
+   async betterLayout() {
+     const { choices } = editing;
+-    const layout = await layoutForEverybody(choices, () => editing.choices === choices);
++    const layout = await showing.layoutForEverybody(choices, () => editing.choices === choices);
+     const name = layout && layoutNames[layout.layout.kind];
+     return layout && { name: name!, use() {
+       editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
+@@ -1822,6 +1820,15 @@ function drawCollageFrame(): void {
+   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+ }
+ 
++/** After photos traded places. */
++function placeSwapped(): void {
++  textPicking.letStickersFollow();
++  placeAll();
++  finishStep();
++  sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
++  requestFrame();
++}
++
+ /** What goes by the new places of the photos belongs to the step that moved them. */
+ function finishStep(): void {
+   if (textPicking.isStepUnfinished && !isMosaicDue && !library.isImporting) {
+diff --git a/apps/web/src/preset-strip.ts b/apps/web/src/preset-strip.ts
+index 8af64e58..15a9d22c 100644
+--- a/apps/web/src/preset-strip.ts
++++ b/apps/web/src/preset-strip.ts
+@@ -5,10 +5,11 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit,
+ import type { Renderer } from "@quilto/renderer";
+ import type { AlikePhotos } from "./alike-photos.ts";
+ import type { BackgroundPictures } from "./background-pictures.ts";
+-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
++import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
+ import type { CollageChoices } from "./collage-choices.ts";
+ import type { Editing } from "./editing.ts";
+-import type { ShowEverybody } from "./everybody.ts";
++import type { ShowingEverybody } from "./everybody.ts";
++import { PRESET } from "./later-swaps.ts";
+ import type { Freeform } from "./freeform.ts";
+ import type { LayoutPlaces } from "./layout-places.ts";
+ import { outlinePath } from "./outline-path.ts";
+@@ -60,8 +61,6 @@ const JUST_CHOSEN_MS = 1000;
+ 
+ /** How long Shuffle makes its order better, all in all. */
+ const MOST_BETTERING_MS = 40;
+-/** A preset swaps photos for about so long, when everybody is wanted and the layout isn't kept. With 1,000 photos, one more look comes on top of it. */
+-const MOST_SWAPPING_MS = 20;
+ /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
+ const MOST_APART_MS = { withFew: 25, withMany: 12 };
+ const MANY_PHOTOS = 100;
+@@ -72,7 +71,7 @@ const SEE_THROUGH = 240;
+ /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
+ export function createPresetStrip(
+   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
+-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
++  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], { showEverybody, showAtOnce }: ShowingEverybody, swapLater: () => void, isEverybodyWanted: () => boolean, announce: (text: string) => void,
+   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
+   requestFrame: () => void,
+   /** Another number when a photomosaic was made. */
+@@ -159,10 +158,11 @@ export function createPresetStrip(
+     return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+   }
+ 
+-  /** What changes so that everybody is shown, if anything. */
+-  function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
+-    const next = showEverybody(choices, MOST_SWAPPING_MS);
+-    if (next === choices) return {};
++  /** What changes so that everybody is shown, if anything. Undefined when finding that would hold up the preset. */
++  function swapsFor(choices: CollageChoices): Partial<CollageChoices> | undefined {
++    if (shapeIn(choices)) return undefined; // Its people get their places with the change.
++    const next = showAtOnce(choices);
++    if (!next || next === choices) return next && {};
+     const { photoIds, placesTaken, largePhotoIds } = next;
+     return { photoIds, placesTaken, largePhotoIds };
+   }
+@@ -180,14 +180,16 @@ export function createPresetStrip(
+       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+       return false;
+     }
+-    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
++    const swaps = choices.keepLayout || !isEverybodyWanted() ? {} : swapsFor({ ...choices, ...chosen });
++    editing.change(PRESET, { ...chosen, ...swaps, presetId });
+     lastChosen = { presetId, at: performance.now() };
+     onLook();
+     if (!editing.choices.keepBackground) onBackground();
+     show(editing.choices);
++    if (!swaps) swapLater();
+     return true;
+   }
+-  joinDrags(strip, "Preset");
++  joinDrags(strip, PRESET);
+   strip.addEventListener("valuechange", (event) => {
+     if (!choose(String(event.detail.value), event.detail.event)) event.preventDefault(); // So the mark stays where it is.
+   });
