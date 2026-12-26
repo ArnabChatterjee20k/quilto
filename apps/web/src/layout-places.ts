@@ -1,5 +1,5 @@
 import { isSame, placeLayout } from "@quilto/engine";
-import type { Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
+import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
 import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
@@ -7,6 +7,9 @@ import type { Photomosaics } from "./photomosaics.ts";
 
 /** Canvas pixels or degrees that nobody sees. Browsers can calculate a little differently. */
 const UNSEEN = 0.5;
+
+/** Shuffle asks for the same places up to six times: to see what changes, to look for alike photos and for faces, to keep them and to draw them. */
+const MOST_REMEMBERED = 6;
 
 /** Where the chosen layout has the photos. A collage that was kept under older rules stays as it was until something changes that the layout goes by. */
 export interface LayoutPlaces {
@@ -22,11 +25,24 @@ export interface LayoutPlaces {
 export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open" | "toKeep">): LayoutPlaces {
   let opened: { readonly choices: CollageChoices; readonly photoIds: ReadonlySet<string>; readonly places: KeptPlaces; isOlder?: boolean } | undefined;
 
+  /** The last ones, the newest first. */
+  const remembered: { readonly photos: readonly Photo[]; readonly collage: Collage; readonly tiles: TilePlacements }[] = [];
+
+  function placed(photos: readonly Photo[], choices: CollageChoices): TilePlacements {
+    const collage = collageFrom(choices, photos.length);
+    const known = remembered.find((one) => isSamePhotos(one.photos, photos) && isSame(one.collage, collage));
+    if (known) remembered.splice(remembered.indexOf(known), 1);
+    const one = known ?? { photos, collage, tiles: placeLayout(photos, collage) };
+    remembered.unshift(one);
+    remembered.length = Math.min(remembered.length, MOST_REMEMBERED);
+    return { photoIds: one.tiles.photoIds, placements: one.tiles.placements.slice(), angles: one.tiles.angles.slice() };
+  }
+
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
     if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
     if (!photos.every(({ id }) => opened!.photoIds.has(id) || Object.hasOwn(choices.replacedShapes, id))) return undefined; // Another collage, after these were removed.
     if (isSame(goneBy(choices), goneBy(opened.choices))) {
-      opened.isOlder ??= !isAsPlaced(opened.places, placeLayout(photos, collageFrom(choices, photos.length)));
+      opened.isOlder ??= !isAsPlaced(opened.places, placed(photos, choices));
       return opened.places;
     }
     // If the rules are still the same, a swap can fit the cells to the photos again.
@@ -38,7 +54,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       const mosaic = photomosaicIn(choices) && photos.length > 0 ? mosaics?.place(photos, choices) : undefined;
       if (mosaic) return mosaic;
       const kept = openedPlacesOf(photos, choices);
-      if (!kept) return placeLayout(photos, collageFrom(choices, photos.length));
+      if (!kept) return placed(photos, choices);
       return {
         photoIds: photos.map(({ id }) => id), placements: Float32Array.from(kept.placements),
         angles: kept.angles ? Float32Array.from(kept.angles) : new Float32Array(photos.length),
@@ -62,7 +78,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       if (photos.length < choices.photoIds.length) return opened && isSame(goneBy(choices), goneBy(opened.choices)) ? opened.places : undefined;
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
-      const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
+      const { placements, angles } = placed(photos, choices);
       return {
         ...common(), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
         ...(angles.some((angle) => angle !== 0) && { angles: Array.from(angles, shortest) }),
@@ -73,6 +89,9 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
 
 /** What the layout arranges the photo as. */
 const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / height;
+
+const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.length === others.length
+  && some.every((photo, i) => photo === others[i] || (photo.id === others[i]!.id && photo.width === others[i]!.width && photo.height === others[i]!.height && photo.placeShape === others[i]!.placeShape));
 
 const goneBy = (choices: CollageChoices) => {
   const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;

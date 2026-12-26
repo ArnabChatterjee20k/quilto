@@ -19,6 +19,29 @@ async function holdMain(page: Page): Promise<() => void> {
   return letGo;
 }
 
+/** The pictures between the turns of getting ready never come, as when someone turned pictures off. With `alsoTime`, the page doesn't go on after a moment either, until the returned function is called. */
+async function holdBetweenTurns(page: Page, alsoTime: boolean): Promise<() => Promise<void>> {
+  await page.addInitScript((alsoTime) => {
+    const { setTimeout } = window;
+    if (alsoTime) window.setTimeout = ((then: () => void, ms?: number, ...rest: unknown[]) => {
+      if (isHeld && ms === 50) held.push(then);
+      else return setTimeout(then, ms, ...rest);
+    }) as typeof setTimeout;
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+    const held: (() => void)[] = [];
+    let isHeld = true;
+    Object.assign(window, { goOn: () => {
+      isHeld = false;
+      for (const show of held) show();
+    } });
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get, set(source: string) {
+      if (isHeld && source.startsWith("data:image/gif")) held.push(() => set!.call(this, source));
+      else set!.call(this, source);
+    } });
+  }, alsoTime);
+  return () => page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+}
+
 /** The names of the photos in the only collage that is kept, in its order. */
 function keptPhotoNames(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -57,12 +80,22 @@ test("photos can be chosen before the scripts are there, and are added right aft
   expect(count).toBe(1);
 });
 
-test("everything chosen, dropped and pasted before the scripts are there is added, each once and in order", async ({ page, browserName }) => {
-  const letGo = await holdMain(page);
+test("it starts also where pictures never load", async ({ page }) => {
+  await holdBetweenTurns(page, false);
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("#preset-strip > *").first()).toBeAttached();
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
+for (const moment of ["before the scripts are there", "between two turns of getting ready"]) test(`everything chosen, dropped and pasted ${moment} is added, each once and in order`, async ({ page, browserName }) => {
+  const isBetween = moment.startsWith("between");
+  const letGo = await (isBetween ? holdBetweenTurns(page, true) : holdMain(page));
   const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     await page.goto("/", { waitUntil: "commit" });
+    if (isBetween) await page.waitForFunction(() => customElements.get("ui-segmented-control"));
     const choose = async (button: string, files: Parameters<FileChooser["setFiles"]>[0]) => {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: button }).click()]);
       await chooser.setFiles(files);
@@ -90,7 +123,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
       count = 8;
     }
     await expect(page.locator("#before-start")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
-    letGo();
+    await letGo();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await page.waitForTimeout(500);
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
@@ -129,7 +162,8 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
   await chooser.setFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("no collage") });
   await expect(page.locator("#before-start")).toBeVisible();
   letGo();
-  await expect(page.getByRole("dialog").filter({ hasText: "Holiday" })).toBeVisible();
+  // "Opening Holiday…" can be gone at once, but the answer stays.
+  await expect(page.getByRole("dialog").filter({ hasText: "It is no collage that was saved with Quilto." })).toBeVisible();
 });
 
 test("the start screen doesn't flash before the last collage", async ({ page }) => {
