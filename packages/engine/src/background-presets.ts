@@ -28,6 +28,7 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("pistachio", "Pistachio", "Soft", 150, "#f1f7da", "#c2dc98"),
   linear("mint", "Mint", "Soft", 160, "#ecf8dc", "#9edbd0"),
   linear("morning-sky", "Morning sky", "Soft", 180, "#a5cdf2", "#e4ecf1", "#fcefdf"),
+  linear("shore", "Shore", "Soft", 180, "#86c5dd", "#d9eeea", "#f5dfb4"),
   linear("lilac", "Lilac", "Soft", 145, "#e2e8fc", "#d2b5ec"),
   linear("sorbet", "Sorbet", "Soft", 120, "#ffd8b8", "#f5b9dc"),
 
@@ -71,6 +72,7 @@ export const meshPresets: readonly BackgroundPreset[] = [
   mesh("wisteria", "Wisteria", "Cool", [[0.1, -0.1, "#cfc4f7"], [1.1, 0.2, "#86a2ee"], [0.8, 1.1, "#5254bd"], [-0.1, 0.8, "#a878d6"]]),
   mesh("aurora", "Aurora", "Dark", [[-0.1, 0, "#081428"], [0.75, -0.1, "#158070"], [1.1, 0.9, "#080e20"], [0.2, 1.1, "#4c3585"], [0.45, 0.5, "#0f3a52"]]),
   mesh("velvet", "Velvet", "Dark", [[0.2, -0.1, "#7a2355"], [1.1, 0.2, "#2f1350"], [0.8, 1.1, "#0d0716"], [-0.1, 0.9, "#451428"]]),
+  mesh("night-out", "Night out", "Dark", [[-0.1, 0, "#5a1056"], [1.1, 0.1, "#0b0814"], [0.5, 0.5, "#0b0814"], [1.05, 1.05, "#123f6b"], [0, 1.1, "#0b0814"]]),
   mesh("carnival", "Carnival", "Vivid", [[0, -0.1, "#ffbb2e"], [1.1, 0.1, "#ff4488"], [0.9, 1.1, "#6a35ea"], [-0.1, 0.9, "#ff6446"]]),
 ];
 

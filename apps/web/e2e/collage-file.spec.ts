@@ -1,5 +1,6 @@
 import { createHash, randomFillSync } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
@@ -173,7 +174,7 @@ test("a damaged, foreign or too large file gets one sentence, and the open colla
   const expectProblem = async (buffer: Buffer, words: string) => {
     await page.locator("#choose-collage-file").setInputFiles({ name: "Lake.quilto", mimeType: "", buffer });
     await expect(text).toHaveText(words);
-    await expect(page.locator("#open-file-title")).toHaveText("This file can’t be opened");
+    await expect(page.locator("#open-file-title")).toHaveText("Lake can’t be opened");
     await page.getByRole("button", { name: "OK" }).click();
     await expect(text).toBeHidden();
   };
@@ -383,7 +384,7 @@ test.describe("while the storage doesn't answer", () => {
     await page.locator("#choose-collage-file").setInputFiles(file);
     await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
     await tell("break");
-    await expect(title(page)).toHaveText("This file can’t be opened");
+    await expect(title(page)).toHaveText(`${basename(file, ".quilto")} can’t be opened`);
     await expect(page.locator("#open-file-text")).toContainText("Close Quilto and open it again.");
   });
 });

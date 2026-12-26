@@ -10,6 +10,11 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body data-empty data-opening>
+    <p id="status" role="status" class="visually-hidden"></p>
+    <input type="file" id="choose-photos" accept="image/*" multiple hidden />
+    <input type="file" id="choose-replacement" accept="image/*" hidden />
+    <input type="file" id="choose-folder" webkitdirectory hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
     <header>
       <strong>Quilto</strong>
       <button type="button" id="undo" class="icon" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
@@ -213,6 +218,110 @@
         <button type="button" class="primary">Try again</button>
       </section>
 
+      <div id="still-loading" class="message" role="status" hidden>
+        <span>Loading takes longer than usual.</span>
+        <button type="button" class="quiet accent" data-load-again>Try again</button>
+      </div>
+
+      <script>
+        // With a slow connection the rest takes many seconds, also of this page, and someone can choose photos meanwhile. This holds them
+        // until the scripts are there. It comes before the start page, so nothing that is in sight does nothing.
+        (function () {
+          if (!document.getElementById("too-old").hidden) return;
+          var body = document.body;
+          var say = function (text) {
+            document.getElementById("status").textContent = text;
+            var line = document.getElementById("before-start"); // Not there yet for a drop at the first moment.
+            if (line) line.textContent = text;
+          };
+          // A phone doesn't know what kind of file a collage is, so it would offer none. And for photos alone it has a better way to pick them.
+          if (matchMedia("(pointer: coarse)").matches) document.getElementById("choose-collage-file").accept = "";
+          else document.getElementById("choose-photos").accept += ",.quilto";
+          document.addEventListener("click", function (event) {
+            var button = event.target.closest("[data-choose]");
+            if (button) document.getElementById("choose-" + button.getAttribute("data-choose")).click();
+            if (event.target.closest("[data-load-again]")) location.reload();
+          });
+          var until = new AbortController();
+          var early = (window.earlyFiles = { given: [], stop: function () { until.abort(); } });
+          var listen = function (type, answer) {
+            addEventListener(type, answer, { signal: until.signal });
+          };
+          var hold = function (source, items) {
+            early.given.push({ source: source, items: items });
+            document.getElementById("choose-again").hidden = false;
+            if (document.getElementById("not-loaded").hidden) say("Quilto is still loading. It opens what you chose right after that.");
+          };
+          var withoutEntry = function (file) { return { entry: null, file: file }; };
+          listen("change", function (event) {
+            var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
+            if (!source || event.target.files.length === 0) return;
+            hold(source[1], Array.from(event.target.files, withoutEntry));
+            event.target.value = ""; // The next choice would replace it.
+          });
+          // Otherwise the browser would leave this page to show a dropped photo.
+          var acceptDrag = function (event) {
+            if (event.dataTransfer.types.indexOf("Files") < 0) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          };
+          // Both can only be read now.
+          listen("drop", function (event) {
+            var items = Array.from(event.dataTransfer.items).filter(function (item) { return item.kind === "file"; });
+            if (items.length === 0) return;
+            event.preventDefault();
+            // What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
+            hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
+          });
+          listen("paste", function (event) {
+            var files = event.clipboardData.files;
+            if (files.length === 0) return;
+            event.preventDefault();
+            hold(undefined, Array.from(files, withoutEntry));
+          });
+          listen("dragenter", acceptDrag);
+          listen("dragover", acceptDrag);
+          listen("keydown", function (event) {
+            if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            document.getElementById("choose-collage-file").click();
+          });
+          // A connection that stops isn't noticed otherwise.
+          var stillLoading = document.getElementById("still-loading");
+          var waiting = setTimeout(function () {
+            stillLoading.hidden = false;
+          }, 20000 - performance.now());
+          var stopWaiting = function () {
+            clearTimeout(waiting);
+            stillLoading.hidden = true;
+          };
+          until.signal.addEventListener("abort", stopWaiting);
+          // A module that doesn't arrive says so here, also one that the main one needs.
+          addEventListener("error", function (event) {
+            if (event.target.tagName !== "SCRIPT") return;
+            document.getElementById("not-loaded").hidden = false;
+            stopWaiting();
+          }, true);
+          try {
+            var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
+            // As the scripts say it, only that those can take seconds to come. It shows half a second later, also while they start.
+            if (id && id === localStorage.getItem("last-collage-with-photos")) {
+              var opening = document.getElementById("opening");
+              opening.hidden = document.getElementById("is-still-kept").hidden = false;
+              setTimeout(function () {
+                if (opening.getClientRects().length > 0) document.getElementById("status").textContent = "Opening your collage…";
+              }, 500);
+              // Beside another tab, a new one starts without.
+              if (!sessionStorage.getItem("collage")) navigator.locks.query().then(function (locks) {
+                if (body.hasAttribute("data-opening") && locks.held.some(function (lock) { return lock.name.indexOf("quilto-collage-") === 0; })) opening.hidden = true;
+              });
+            }
+            if (id) return;
+          } catch (error) {} // Turned off, so there is no collage to come back either.
+          body.setAttribute("data-first-visit", "");
+        })();
+      </script>
+
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div>
@@ -232,11 +341,6 @@
         </section>
         <p class="small-copies" data-small-copies tabindex="-1" hidden><span></span> <button type="button" class="quiet accent">Remove the thumbnails</button></p>
       </section>
-
-      <div id="still-loading" class="message" role="status" hidden>
-        <span>Loading takes longer than usual.</span>
-        <button type="button" class="quiet accent" data-load-again>Try again</button>
-      </div>
 
       <ui-progress id="import-progress" class="message" aria-label="Adding photos" value="0" max="1" hidden>
         <div class="row"><span><span id="import-label">Adding photos.</span> <span class="hint">You can keep editing while they load.</span></span><span id="import-count"></span></div>
@@ -273,8 +377,12 @@
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
       </div>
 
-      <p id="folder-note" hidden></p>
+      <p id="folder-note" hidden>Reading the folder…</p>
       <p id="mosaic-note" hidden>Making the photomosaic…</p>
+      <div id="mosaic-failed" hidden>
+        <span>The photomosaic couldn’t be made.</span>
+        <button type="button" class="quiet accent">Try again</button>
+      </div>
 
       <div id="removed" class="message" hidden>
         <span></span>
@@ -389,10 +497,10 @@
       <div id="preset-controls">
         <h2 id="presets-title">Presets</h2>
         <span id="preset-name"></span>
-        <span class="spacer"></span>
         <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
         <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
         <button type="button" id="shuffle">Shuffle</button>
+        <ui-segmented-control id="preset-groups" aria-label="Kind of presets" default-value="All"></ui-segmented-control>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
     </section>
@@ -1093,100 +1201,6 @@
       <p id="credits">Faces are found on this device only. <a href="./licenses/yunet.txt" target="_blank" rel="noopener">License of the face finder</a></p>
     </aside>
 
-    <p id="status" role="status" class="visually-hidden"></p>
     <div id="drop-hint" aria-hidden="true"><span class="add">Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span><span class="collage">Drop to open this collage</span><span class="unknown">Drop to add photos or to open a collage<span>. A photo replaces the one you drop it on</span></span></div>
-    <input type="file" id="choose-photos" accept="image/*" multiple hidden />
-    <input type="file" id="choose-replacement" accept="image/*" hidden />
-    <input type="file" id="choose-folder" webkitdirectory hidden />
-    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
-    <script>
-      // With a slow connection the rest takes many seconds, and someone can choose photos meanwhile. This holds them until it is there.
-      (function () {
-        if (!document.getElementById("too-old").hidden) return;
-        var body = document.body;
-        var say = function (text) {
-          document.getElementById("before-start").textContent = document.getElementById("status").textContent = text;
-        };
-        // A phone doesn't know what kind of file a collage is, so it would offer none. And for photos alone it has a better way to pick them.
-        if (matchMedia("(pointer: coarse)").matches) document.getElementById("choose-collage-file").accept = "";
-        else document.getElementById("choose-photos").accept += ",.quilto";
-        document.addEventListener("click", function (event) {
-          var button = event.target.closest("[data-choose]");
-          if (button) document.getElementById("choose-" + button.getAttribute("data-choose")).click();
-          if (event.target.closest("[data-load-again]")) location.reload();
-        });
-        var until = new AbortController();
-        var early = (window.earlyFiles = { given: [], stop: function () { until.abort(); } });
-        var listen = function (type, answer) {
-          addEventListener(type, answer, { signal: until.signal });
-        };
-        var hold = function (source, items) {
-          early.given.push({ source: source, items: items });
-          document.getElementById("choose-again").hidden = false;
-          if (document.getElementById("not-loaded").hidden) say("Quilto is still loading. It opens what you chose right after that.");
-        };
-        listen("change", function (event) {
-          var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
-          if (!source || event.target.files.length === 0) return;
-          hold(source[1], Array.from(event.target.files, function (file) { return { entry: null, file: file }; }));
-          event.target.value = ""; // The next choice would replace it.
-        });
-        // Otherwise the browser would leave this page to show a dropped photo.
-        var acceptDrag = function (event) {
-          if (event.dataTransfer.types.indexOf("Files") < 0) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        };
-        var take = function (event) {
-          var items = Array.from((event.dataTransfer || event.clipboardData).items).filter(function (item) { return item.kind === "file"; });
-          if (items.length === 0) return;
-          event.preventDefault();
-          // They can only be read now. What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
-          hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
-        };
-        listen("dragenter", acceptDrag);
-        listen("dragover", acceptDrag);
-        listen("drop", take);
-        listen("paste", take);
-        listen("keydown", function (event) {
-          if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-          event.preventDefault();
-          document.getElementById("choose-collage-file").click();
-        });
-        // A connection that stops isn't noticed otherwise.
-        var stillLoading = document.getElementById("still-loading");
-        var waiting = setTimeout(function () {
-          stillLoading.hidden = false;
-        }, 20000 - performance.now());
-        var stopWaiting = function () {
-          clearTimeout(waiting);
-          stillLoading.hidden = true;
-        };
-        until.signal.addEventListener("abort", stopWaiting);
-        // A module that doesn't arrive says so here, also one that the main one needs.
-        addEventListener("error", function (event) {
-          if (event.target.tagName !== "SCRIPT") return;
-          document.getElementById("not-loaded").hidden = false;
-          stopWaiting();
-        }, true);
-        try {
-          var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
-          // As the scripts say it, only that those can take seconds to come. It shows half a second later, also while they start.
-          if (id && id === localStorage.getItem("last-collage-with-photos")) {
-            var opening = document.getElementById("opening");
-            opening.hidden = document.getElementById("is-still-kept").hidden = false;
-            setTimeout(function () {
-              if (opening.getClientRects().length > 0) document.getElementById("status").textContent = "Opening your collage…";
-            }, 500);
-            // Beside another tab, a new one starts without.
-            if (!sessionStorage.getItem("collage")) navigator.locks.query().then(function (locks) {
-              if (body.hasAttribute("data-opening") && locks.held.some(function (lock) { return lock.name.indexOf("quilto-collage-") === 0; })) opening.hidden = true;
-            });
-          }
-          if (id) return;
-        } catch (error) {} // Turned off, so there is no collage to come back either.
-        body.setAttribute("data-first-visit", "");
-      })();
-    </script>
   </body>
 </html>

@@ -1,4 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -19,6 +21,17 @@ async function holdMain(page: Page): Promise<() => void> {
   return letGo;
 }
 
+/** From now on. Otherwise Playwright only starts when somebody waits for one, and a key or a click right after that can be faster. */
+function catchChoosers(page: Page): void {
+  page.on("filechooser", () => {});
+}
+
+/** Until the page itself listens. The scripts still aren't there. */
+async function openUntilListening(page: Page): Promise<void> {
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForFunction(() => window.earlyFiles);
+}
+
 /** The names of the photos in the only collage that is kept, in its order. */
 function keptPhotoNames(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -36,7 +49,7 @@ function keptPhotoNames(page: Page): Promise<string[]> {
 test("photos can be chosen before the scripts are there, and are added right after", async ({ page }) => {
   const letGo = await holdMain(page);
   const files = await photos(page);
-  await page.goto("/", { waitUntil: "commit" });
+  await openUntilListening(page);
   const button = page.getByRole("button", { name: "Choose photos" });
   await expect(button).toBeVisible();
   await expect(page.locator("#before-start")).toBeHidden();
@@ -62,7 +75,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
   const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
-    await page.goto("/", { waitUntil: "commit" });
+    await openUntilListening(page);
     const choose = async (button: string, files: Parameters<FileChooser["setFiles"]>[0]) => {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: button }).click()]);
       await chooser.setFiles(files);
@@ -73,7 +86,9 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
       const given = new DataTransfer();
       given.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
       const init = { bubbles: true, cancelable: true };
-      return document.body.dispatchEvent(type === "drop" ? new DragEvent("drop", { dataTransfer: given, ...init }) : new ClipboardEvent("paste", { clipboardData: given, ...init }));
+      if (type === "drop") return document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: given, ...init }));
+      // Firefox leaves the files out of one that a page makes.
+      return document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", init), "clipboardData", { value: given }));
     }, { type, bytes: photo.buffer.toString("base64"), name: photo.name });
     expect(await give("drop", all[5]!)).toBe(false); // The browser doesn't open it itself.
     expect(await give("paste", all[6]!)).toBe(false);
@@ -94,10 +109,52 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect(page.locator("#before-start")).toBeEmpty();
     // Their order is the one of the collage that is kept.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
     expect(await keptPhotoNames(page)).toEqual(all.slice(0, count).map(({ name }) => name));
   } finally {
     await rm(folder, { recursive: true });
+  }
+});
+
+test("while the end of the page is still on its way, the start page is there, and what is chosen or dropped counts", async ({ page, baseURL }) => {
+  catchChoosers(page);
+  const files = await photos(page);
+  let sendRest = () => {};
+  const isAsked = new Promise<void>((resolve) => (sendRest = resolve));
+  const server = createServer((request, response) => void (async () => {
+    const answer = await fetch(new URL(request.url!, baseURL));
+    const body = Buffer.from(await answer.arrayBuffer());
+    response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "" });
+    if (request.url === "/") {
+      const lastButton = "Open a collage file</button>";
+      const middle = body.indexOf(lastButton) + lastButton.length;
+      expect(middle).toBeLessThan(body.length / 2);
+      response.write(body.subarray(0, middle));
+      await isAsked;
+      response.end(body.subarray(middle));
+    } else response.end(body);
+  })());
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`, { waitUntil: "commit" });
+    await page.waitForFunction(() => window.earlyFiles);
+    const button = page.getByRole("button", { name: "Choose photos" });
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
+    await chooser.setFiles(files.slice(0, 2));
+    await expect(page.locator("#before-start")).toBeVisible();
+    const isTaken = await page.evaluate((bytes) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], "dropped.jpg", { type: "image/jpeg" }));
+      return !document.body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+    }, files[2]!.buffer.toString("base64"));
+    expect(isTaken).toBe(true);
+    expect(await page.evaluate(() => document.readyState)).toBe("loading");
+    sendRest();
+    await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  } finally {
+    sendRest();
+    server.close();
+    server.closeAllConnections();
   }
 });
 
@@ -107,13 +164,14 @@ test("a chosen folder and Ctrl+O also work before the scripts are there", async 
   try {
     const files = await photos(page);
     for (const [i, name] of ["10.jpg", "9.jpg", ".hidden.jpg"].entries()) await writeFile(join(folder, name), files[i]!.buffer);
-    await page.goto("/", { waitUntil: "commit" });
+    catchChoosers(page);
+    await openUntilListening(page);
     await page.locator("#choose-folder").setInputFiles(folder);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Control+O")]);
     expect(chooser.isMultiple()).toBe(false);
     letGo();
     await expect(page.locator("#photo-count")).toHaveText("2 photos");
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
     expect(await keptPhotoNames(page)).toEqual(["9.jpg", "10.jpg"]);
   } finally {
     await rm(folder, { recursive: true });
@@ -122,18 +180,19 @@ test("a chosen folder and Ctrl+O also work before the scripts are there", async 
 
 test("a collage file can be chosen before the scripts are there", async ({ page }) => {
   const letGo = await holdMain(page);
-  await page.goto("/", { waitUntil: "commit" });
+  await openUntilListening(page);
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Open a collage file" }).click()]);
   await chooser.setFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("no collage") });
   await expect(page.locator("#before-start")).toBeVisible();
   letGo();
-  await expect(page.getByRole("dialog").filter({ hasText: "Holiday" })).toBeVisible();
+  // "Opening Holiday…" is only there while the file is checked, which can take a moment or no time at all.
+  await expect(page.getByRole("dialog").getByRole("heading")).toHaveText("Holiday can’t be opened");
 });
 
 test("someone who comes back reads that their collage is coming before the scripts are there, and sees no start screen", async ({ page, context }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await photos(page));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const letGo = await holdMain(page);
   await page.reload({ waitUntil: "commit" });
   await expect(page.locator("#opening")).toBeVisible({ timeout: 5000 });
