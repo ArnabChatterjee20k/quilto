@@ -37,7 +37,7 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
-import { readFromKept } from "./kept-originals.ts";
+import { noteContent, readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
@@ -249,9 +249,12 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
+/** Others refuse to read a file that was changed after it was chosen. Firefox gives what is in it now, without a word. */
+const READS_CHANGED_FILES = navigator.userAgent.includes("Firefox/");
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
+  if (READS_CHANGED_FILES) noteContent(file);
   keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
   if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
@@ -294,7 +297,10 @@ const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQui
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
-}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => {
+  if (READS_CHANGED_FILES) noteContent(file);
+  keeping.addPicture(id, picture, file);
+});
 /**
  * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
  * the page is empty, or once nothing happens any more.
@@ -456,7 +462,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) });
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -563,7 +569,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
-}, () => textPanel.startTyping(), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
+}, (instead) => textPanel.startTyping(instead), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 const stickerPanel = createStickerPanel(editing, textPicking, settings.joinDrags, () => presetStrip.photoColors, textPanel.stopTyping, showPanel);
 

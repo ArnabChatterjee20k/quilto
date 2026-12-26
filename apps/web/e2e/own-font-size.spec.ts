@@ -78,6 +78,16 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       await addPhotos(page);
       expect.soft(await faults(page), "with photos").toEqual([]);
 
+      const offer = page.locator("#offered-title");
+      for (const name of ["Birthday", "Holidays"]) {
+        await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+        await expect(offer).toBeVisible();
+        expect.soft((await faults(page)).filter((fault) => fault.includes("title") || fault.includes(name)), `with a title offered for ${name}`).toEqual([]);
+        await expect(page.locator("#preset-strip [data-checked]")).toBeInViewport({ ratio: 0.9 });
+        if (name === "Birthday") await offer.click();
+      }
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+
       await panel(page, "Settings");
       const sections = page.locator("aside > details:visible");
       for (let i = 0; i < (await sections.count()); i++) {
