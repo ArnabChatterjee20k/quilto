@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -7,6 +7,7 @@ import type { Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { patternFrom } from "./pattern-choices.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
 import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts";
@@ -95,6 +96,8 @@ export interface CollageChoices {
   readonly captionLook: CaptionLook | null;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
+  /** On the background and under the photos. */
+  readonly patternOnTop: ChosenPattern | null;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
   readonly texts: readonly CollageText[];
   /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
@@ -225,6 +228,7 @@ export const startingChoices: CollageChoices = {
   captions: {},
   captionLook: { size: "medium" },
   background: solid("#ffffff"),
+  patternOnTop: null,
   texts: [],
   stickers: [],
   presetId: "gallery",
@@ -235,7 +239,7 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 }
 
 /** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background];
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -426,6 +430,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(shapeIn(choices) ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle, pixels),
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvasOf(choices.size)),
+    ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvasOf(choices.size)) }),
   };
 }
 
@@ -455,10 +460,17 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   const large = largeInFront(photoIds, choices.largePhotoIds);
   const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
   return {
-    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), layout: withoutFit(choices.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
   };
+}
+
+/** The room that was left around photos goes once fewer than those `left` are there: others may not need it. */
+function withoutFit(layout: Layout, left: number): Layout {
+  if (!("fit" in layout) || !layout.fit || left >= layout.fit.photos) return layout;
+  const { fit: _, ...rest } = layout;
+  return rest;
 }
 
 /** The same object if it has none of them. */
@@ -485,7 +497,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     largePhotoIds: choices.largePhotoIds.map(after),
-    layout: layout.kind !== "photomosaic" ? layout : {
+    layout: layout.kind !== "photomosaic" ? withoutFit(layout, choices.photoIds.length === 1 ? 0 : Infinity) : {
       ...layout, photoId: after(layout.photoId), lockedAt: Object.fromEntries(Object.entries(layout.lockedAt).map(([id, at]) => [after(id), at])),
     },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
