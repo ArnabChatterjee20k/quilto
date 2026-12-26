@@ -88,6 +88,8 @@ export interface Exporting {
   /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
   noteChange(): void;
   readonly isSaving: boolean;
+  /** The whole collage with its photos, as its button in the dialog does it. The message about it has Share, where the device can take such a file. */
+  saveAsFile(): Promise<void>;
   /** Says so when an earlier page was closed in the middle of a save. `backIds` are the photos of the collage that came back. */
   tellCutOff(backIds: readonly string[]): Promise<void>;
   /** One is being made, or it is ready and its message is there. */
@@ -182,6 +184,8 @@ const LONG_WAIT_SECONDS = 180;
 const shareableOf = (outcome: Outcome | undefined) => (outcome?.kind === "ready" ? outcome.picture : outcome?.kind === "collage file" ? outcome.copy : undefined);
 /** Phones and some computers can hand a file to other apps. */
 const canShare = (file: File) => navigator.canShare?.({ files: [file] }) ?? false;
+/** Whether what `saveAsFile` makes can be given to another app. */
+export const canShareCollageFile = () => copiesFirst() && canShare(new File(["x"], `collage${COLLAGE_ENDING}`, { type: "application/octet-stream" }));
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -908,6 +912,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   return {
+    saveAsFile,
     follow(nowIds, nowPossible, waitsFor = "") {
       photoIds = nowIds;
       isPossible = nowPossible;
