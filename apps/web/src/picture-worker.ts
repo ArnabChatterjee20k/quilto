@@ -1,5 +1,7 @@
-import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
+import type { PictureSettings } from "../../../crates/imaging/web/picture-encoder.ts";
+import { startEncoding } from "./picture-encoding.ts";
+import type { PictureEncoding } from "./picture-encoding.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
@@ -23,6 +25,7 @@ export interface PictureRequest extends PictureChoices {
   /** Addresses of what the page holds, like those of the fonts. */
   readonly encoderUrl: string;
   readonly adjustingWorkerUrl: string | undefined;
+  readonly encodingWorkerUrl: string | undefined;
   /** Unset without a sticker that needs it. */
   readonly stickersUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
@@ -67,7 +70,7 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, encodingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -78,14 +81,20 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
-  const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
+  const settings: PictureSettings = format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff };
+  const limits = await limitsFor(memory);
   const file = await openPictureFile(fileName);
+  let encoding: PictureEncoding | undefined;
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
-    file.write(encoder.finish());
+    encoding = await startEncoding(module, settings, (bytes) => file.write(bytes), encodingWorkerUrl, limits.mostWaitingBytes);
+    const { write, finish } = encoding;
+    await drawPicture(picture, size, write, (progress) => tell({ progress }), limits, hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    await finish();
     return await file.finish(`image/${format}`);
   } catch (error) {
     await file.discard();
     throw error;
+  } finally {
+    encoding?.dispose();
   }
 }

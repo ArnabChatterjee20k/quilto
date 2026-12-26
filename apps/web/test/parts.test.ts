@@ -85,7 +85,7 @@ test("without a connection the parts are not asked for all the time, but at once
   expect(asked).toHaveLength(1);
   noteConnection();
   await loadPartsAhead();
-  expect(asked).toHaveLength(7);
+  expect(asked).toHaveLength(8);
   expect(collageFileWorker.url).toMatch(/^blob:/);
 });
 
