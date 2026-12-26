@@ -237,6 +237,9 @@ test("in a number, faces that are found while it is written bring their photos t
   await start(page, "Big number");
   await page.locator("#change-letters").click();
   await page.keyboard.type("2026");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("6"); // The same number again.
+  await page.locator("#shape-words").fill("2026 "); // And with something that isn't drawn.
   await page.waitForTimeout(2_000);
   await expect(note(page)).toBeHidden();
   bringFaceFinder();

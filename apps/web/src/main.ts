@@ -330,19 +330,20 @@ const editing = createEditing(startingChoices, (before) => {
 }, (after, before) => {
   const written = withOwnLetters(after);
   const next = withShapeOrder(written, before, photosWithFaces);
-  if (next !== written) laidInShape = next;
+  // Writing the same letters again gives another layout, in which nobody has moved.
+  if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) laidInShape = next;
   return next;
 });
 /** The last choices whose photos were laid in a shape by themselves. */
 let laidInShape: CollageChoices | undefined;
+const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
   const crop = cropOf(photo.id, choices.crops);
   return crop ? { ...photo, crop } : photo;
 });
 /** More faces are known than when the photos were laid in the shape. Who was moved by the person since then stays, and all others too. */
 function showFoundPeopleInShape(): void {
-  const { layout, photoIds } = editing.choices;
-  if (layout !== laidInShape?.layout || photoIds !== laidInShape.photoIds) return;
+  if (!isAsLaidInShape(editing.choices)) return;
   editing.correct((choices) => (laidInShape = withEverybodyInShape(choices, photosWithFaces)));
 }
 
