@@ -28,7 +28,7 @@ export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
 /** Has a pattern on its background. Older versions would leave it out, and keep the collage without it. */
-export const PATTERN_ON_TOP_FORMAT = 11;
+export const PATTERN_ON_TOP_FORMAT = 10;
 export const NEWEST_FORMAT = PATTERN_ON_TOP_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
