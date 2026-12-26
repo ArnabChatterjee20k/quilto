@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
-const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
+export const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
 export const pagesOf = (page: Page) => page.locator("#page-strip li button");
 
 /** So many photos on each day, one day after the other. */
