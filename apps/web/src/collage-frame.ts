@@ -54,7 +54,7 @@ export function drawnFrame(frame: CollageFrame, words: WordsOnFrame, background:
 
 /** For what loads the fonts. */
 export const frameAsText = (frame: DrawnFrame | undefined): { readonly font: TextFont; readonly words: string }[] =>
-  (frame && kindOf(frame).words || []).flatMap(({ id, font }) => (frame!.words[id] ? [{ font, words: `${frame!.words[id]}…` }] : []));
+  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => (frame.words[id] ? [{ font, words: `${frame.words[id]}…` }] : [])), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
 
 /** For someone who can't see it. */
 export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => frame!.words[id] ?? []).join(", ");
@@ -91,9 +91,10 @@ export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): Fram
   const [around, side, above, below] = [space, sides.side, sides.above, sides.below].map((length) => (zoom === 1 ? Math.round(length * scale) : length * scale)) as [number, number, number, number];
   const outside = { x: around, y: around, width: canvas.width - around * 2, height: canvas.height - around * 2 };
   const outsideRadius = Math.min(corners * scale, outside.width / 2, outside.height / 2);
+  const upperRadius = Math.max(0, outsideRadius - Math.max(side, above));
   return {
     inside: { x: around + side, y: around + above, width: outside.width - side * 2, height: outside.height - above - below },
-    insideRadius: [Math.max(0, outsideRadius - Math.max(side, above)), Math.max(0, outsideRadius - side)],
+    insideRadius: [upperRadius, kindOf(frame).isRoundInside ? upperRadius : Math.max(0, outsideRadius - Math.max(side, below))],
     outside, outsideRadius,
   };
 }
@@ -162,6 +163,8 @@ export interface FrameTools extends FramePlace {
   lineAround(width: number, style: string): void;
   /** The person's words with this id, if there are any. */
   write(id: FrameWords["id"], place: WordsPlace): void;
+  /** What stands on every frame of the kind, such as a time. Its font has to be in the kind's `printed`. */
+  print(words: string, font: TextFont, place: WordsPlace): void;
 }
 
 export interface WordsPlace {
@@ -175,6 +178,8 @@ export interface WordsPlace {
   readonly room: number;
   readonly color: string;
   readonly align?: "left" | "center" | "right";
+  /** Longer words are drawn smaller, down to this size, before anything of them is left out. */
+  readonly leastSize?: number;
   /** They only take the second one when they need it. */
   readonly mostLines?: 1 | 2;
 }
@@ -270,6 +275,7 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
       const words = frame.words[id];
       if (words) writeWords(context, words, kindOf(frame).words!.find((line) => line.id === id)!.font, where);
     },
+    print: (words, font, where) => writeWords(context, words, font, where),
   });
   context.restore();
 }
@@ -285,9 +291,10 @@ function onWholePixels(context: Context, place: FramePlace): FramePlace {
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside: snapped(place.outside, Math.round, Math.round) };
 }
 
-function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): void {
+function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): void {
   const { size, baseline, lineHeight } = fontShapes[font];
-  const letters = wanted * size, room = (width / letters) * EM;
+  const fitting = ((width * 0.995) / size / lineOf(words, font).width) * EM;
+  const letters = Math.min(wanted, Math.max(leastSize, fitting)) * size, room = (width / letters) * EM;
   if (!(room > 0)) return;
   const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
   let lines = [fitted(words)];
