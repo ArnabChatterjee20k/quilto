@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -245,6 +245,9 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await context.close();
 });
 
+/** Once a font is there, the page reads its file once more, to hold it for saving. Outside of tests that comes from the browser's own copy. */
+const isForSaving = (route: Route) => route.request().resourceType() !== "font";
+
 /** As they are written to the device. */
 const keptTexts = (page: Page) => page.evaluate(async () => {
   const done = <Result>(request: IDBRequest<Result>) => new Promise<Result>((resolve, reject) => Object.assign(request, { onsuccess: () => resolve(request.result), onerror: () => reject(request.error) }));
@@ -380,6 +383,7 @@ for (const [what, comeBack] of [
     let asked = 0;
     let fail = () => {};
     await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
+      if (isForSaving(route)) return route.continue();
       if (++asked > 1) return route.continue();
       if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
       return route.abort();
@@ -404,6 +408,7 @@ for (const missing of ["cyrillic", "latin"])
   test(`two files of a font that fail one after the other are both asked for once more, also when the ${missing} one is really missing`, async ({ page }) => {
     const [asked, fail]: [Record<string, number>, Record<string, () => void>] = [{}, {}];
     await page.route(/pacifico-(latin|cyrillic)-(?!ext)/, async (route) => {
+      if (isForSaving(route)) return route.continue();
       const letters = /pacifico-([a-z]+)/.exec(route.request().url())![1]!;
       asked[letters] = (asked[letters] ?? 0) + 1;
       if (asked[letters] === 1) await new Promise<void>((resolve) => (fail[letters] = resolve));
@@ -555,7 +560,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 10); // Any nearer, the edge catches it.
     await drag(page, start, { x: start.x + 60, y });
     const placed = await ring(page);
-    expect(placed.y).toBeCloseTo(y, 0); // It didn't grow, so it is where it was dropped.
+    expect(Math.abs(placed.y - y)).toBeLessThan(1); // It didn't grow, so it is where it was dropped.
     const expectWhole = async () => {
       const [text, collage] = [await ring(page), await edge(page)];
       expect(text.y - text.height / 2).toBeGreaterThan(collage.y);

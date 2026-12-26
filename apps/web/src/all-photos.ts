@@ -1,6 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import type { Collage, Color, Photo, Placements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
+import { writeOnButton } from "./button-words.ts";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
@@ -65,8 +66,7 @@ const SMALL_PHOTOS = "small-photos-in-list";
 const SIZE_ICONS = { large: "M3.5 3.5h5.5v5.5H3.5zM11 3.5h5.5v5.5H11zM3.5 11h5.5v5.5H3.5zM11 11h5.5v5.5H11z", small: "M3 3h3.4v3.4H3zM8.3 3h3.4v3.4H8.3zM13.6 3h3.4v3.4h-3.4zM3 8.3h3.4v3.4H3zM8.3 8.3h3.4v3.4H8.3zM13.6 8.3h3.4v3.4h-3.4zM3 13.6h3.4v3.4H3zM8.3 13.6h3.4v3.4H8.3zM13.6 13.6h3.4v3.4h-3.4z" };
 /** How much farther from each other or closer two fingers have to be for the other size. */
 const PINCHED = 1.3;
-/** What isn't in the middle is left out on a phone. */
-const DATES_FAILED = ["", "No dates", " could be read. Switch the order to try again."];
+const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
@@ -83,7 +83,7 @@ export function createAllPhotos(
     // At once, so that the number that is said is the new one.
     if (isByDate() && !placePhotos()) return;
     if (dates.hasFailed) {
-      if (isByDate()) announce(DATES_FAILED.join(""));
+      if (isByDate()) announce(DATES_FAILED);
     } else if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
       if (!look.isOpen) bringIntoSight(indexOf(currentId));
       say(currentId, saidBefore); // It may still be read out.
@@ -119,7 +119,7 @@ export function createAllPhotos(
   /** A finger rests on a photo and can still turn out to scroll. */
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
-  let ticking: { readonly from: string; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
+  let ticking: { readonly from: string; readonly hasTicked: boolean; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
   /** Two fingers, how far they were from each other, and the photo between them. */
   let pinch: { readonly distance: number; readonly id: string } | undefined;
   /** Letting go after that is no tap. */
@@ -170,8 +170,9 @@ export function createAllPhotos(
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
     const orderNote = element("photo-order-note");
     orderNote.hidden = !isByDate() || !(dates.isReading || dates.hasFailed);
-    const [start, middle, end] = dates.hasFailed ? DATES_FAILED : ["Reading ", "dates…", ""];
-    if (orderNote.children[1]!.textContent !== middle) [start, middle, end].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
+    orderNote.toggleAttribute("data-failed", dates.hasFailed);
+    const [start, middle] = dates.hasFailed ? ["", DATES_FAILED] : ["Reading ", "dates…"];
+    if (orderNote.children[1]!.textContent !== middle) [start, middle].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
     allInOrder = isByDate() ? dates.sorted(listed.photos) : listed.photos;
     noteWhatIsThere();
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
@@ -329,7 +330,8 @@ export function createAllPhotos(
     element("keep-ticked").hidden = goneIds.length === 0;
     element("keep-ticked").querySelector("small")!.textContent = `${numbers.format(goneIds.length)} ${goneIds.length === 1 ? "goes" : "go"}${lockedCount > 0 ? `, ${numbers.format(lockedCount)} locked` : ""}`;
     element("show-ticked").ariaPressed = `${onlyIds !== undefined}`;
-    element("remove-ticked").ariaLabel = element("remove-ticked").querySelector("span")!.textContent = `Remove ${photoCountText(ticked.size)}`;
+    element("remove-ticked").ariaLabel = `Remove ${photoCountText(ticked.size)}`;
+    writeOnButton(element("remove-ticked").querySelector("span")!, element("remove-ticked").ariaLabel!);
     element("ticked-locks").textContent = locksText();
   }
 
@@ -384,7 +386,8 @@ export function createAllPhotos(
   function showSize(): void {
     const button = element("photo-size");
     const text = isSmall ? "Larger photos" : "Smaller photos";
-    button.ariaLabel = button.title = button.querySelector("span")!.textContent = text;
+    button.ariaLabel = button.title = text;
+    writeOnButton(button.querySelector("span")!, text);
     button.querySelector("path")!.setAttribute("d", SIZE_ICONS[isSmall ? "large" : "small"]);
   }
   showSize();
@@ -601,10 +604,11 @@ export function createAllPhotos(
     const index = indexOf(from);
     if (index < 0) return;
     wasHeld = true;
-    if (!ticked.has(from)) tick(index);
+    const hasTicked = !ticked.has(from);
+    if (hasTicked) tick(index);
     currentId = from;
     range = undefined;
-    ticking = { from, pointerId, startY: clientY, clientX, clientY, scrolledAt: performance.now() };
+    ticking = { from, hasTicked, pointerId, startY: clientY, clientX, clientY, scrolledAt: performance.now() };
   }
 
   /** As with Shift: all from the first one on, and going back unticks again. */
@@ -667,7 +671,11 @@ export function createAllPhotos(
     usesKeys = false;
     requestFrame();
     if (event.pointerType === "mouse") return;
-    if (!event.isPrimary) return stopTicking();
+    if (!event.isPrimary) {
+      // Two fingers change the size, also when the second one comes late, and tick nothing.
+      if (ticking?.hasTicked && !range && ticked.has(ticking.from)) tick(indexOf(ticking.from));
+      return stopTicking();
+    }
     ticking = undefined;
     const id = photoAt(event)?.id;
     if (id === undefined) return;

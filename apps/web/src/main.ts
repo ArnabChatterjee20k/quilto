@@ -1,6 +1,11 @@
 import "./own-start.ts";
+import "./focus-of-clicks.ts";
+// All controls at once would hold up the page for a while. Each of these modules gives it a turn.
+import "./controls/segmented-controls.ts";
+import "./controls/sliders.ts";
+import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -39,9 +44,10 @@ import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
+import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
-import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
+import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
@@ -65,6 +71,7 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { listenForStickers } from "./later-stickers.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -97,6 +104,8 @@ const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
 /** So long after the page can be used. */
 const PREPARE_AFTER_MS = 100;
+/** After photos have arrived. */
+const LOAD_PARTS_AFTER_MS = 1000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -123,6 +132,14 @@ const skipped = element("skipped");
 const removed = element("removed");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
+/** What it says. */
+let skippedNames: readonly string[] = [];
+let skippedNoPhotos: readonly string[] = [];
+let skippedIsAboutSilent = false;
+/** Ids of photos whose files don't answer, as they were told last. */
+let silentNoted = "";
+/** Silent ones when the message about them was dismissed. */
+let dismissedSilent: ReadonlySet<string> = new Set();
 /** The names of files that were chosen with the photos that are being opened. */
 let noPhotosChosen: readonly string[] = [];
 const withoutRoom = element("without-room");
@@ -214,7 +231,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -236,12 +254,26 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 }, (photoId, faces) => {
   keeping.addFaces(photoId, faces);
   keepFacesWithCopy(library.fileOf(photoId), faces);
-}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
+}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
+  loadPhotos();
+  layoutChanged = true;
+  keepFocus(showScreen);
+  requestFrame();
+});
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
+  loadPartsSoon();
+});
+/** Saving and the photomosaic should work without a connection, but the photos come first. */
+function loadPartsSoon(): void {
+  if (editing.choices.photoIds.length > 0 && !library.isImporting && !library.isBringingBack) void loadPartsAhead();
+}
+addEventListener("online", () => {
+  noteConnection();
+  loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
@@ -333,6 +365,7 @@ function showChange(before: CollageChoices): void {
 function loadPhotos(): void {
   const { photoIds, background } = editing.choices;
   library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
+  noteSilent();
 }
 
 const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), (photoId) => alikePhotos.to(photoId), () => {
@@ -403,8 +436,12 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
 }, changesInDrags)));
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, () => backgroundPanel.stopOpening(), requestFrame);
-const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, cropOf, () => showPanel("settings"),
-  () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
+  () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
+  () => {
+    cropsChanged = true;
+    requestFrame();
+  });
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf: photoWith,
@@ -514,6 +551,12 @@ listenForFontFiles((hasLettersIn) => {
   if (hasLettersIn([...texts, ...captions, ...wordsOnStickers(choices.stickers)])) exporting.noteChange();
   requestFrame();
 });
+
+listenForStickers(() => {
+  if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
+  stickerPanel.showLaterDrawings();
+  requestFrame();
+}, () => laterStickers.load());
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -792,6 +835,7 @@ element("load-again").addEventListener("click", () => void leave(() => {
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
+  dismissedSilent = new Set(library.silentIds);
 }));
 // A key that is held removes one thing, presses a button once and goes back one step. The focus can have moved on to something else by the next repeat.
 addEventListener("keydown", (event) => {
@@ -947,6 +991,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
     return void setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
+  void exporting.tellCutOff(opened.choices?.photoIds ?? []);
   if (!opened.choices) keeping.listOthers();
   if (!library.isImporting) {
     if (news || hasSaidSo) announce(news || (opened.choices ? "Your collage is open" : "Add your photos"));
@@ -968,7 +1013,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
 function setAsideHidden(problem: string): boolean {
   const { photoIds } = editing.choices;
-  if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
+  if (photoIds.length === 0 || library.isImporting || library.silentIds.length > 0 || library.photosOf(photoIds).length > 0) return false;
   void setAside(problem);
   return true;
 }
@@ -1132,15 +1177,23 @@ function finishPhotos(completedIds: readonly string[]): void {
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
 }
 
+/** Nobody knows whether a silent one ever comes. */
+function isReplacementComing(): boolean {
+  const silentIds = library.silentIds;
+  return [...replacements.keys()].some((id) => !silentIds.includes(id));
+}
+
 /** Whether files are being opened that will be in the collage. What comes back is stored already. */
 function isMoreComing(): boolean {
-  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || replacements.size > 0 || backgroundPanel.isOpening;
+  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || isReplacementComing() || backgroundPanel.isOpening;
 }
 
 function whatIsLost(): string {
   const picture = exporting.isSaving ? "Your collage is still being saved as a file, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
-  return [picture, photos].filter(Boolean).join(" ");
+  const count = library.silentIds.length;
+  const silent = count > 0 ? `${photoCountText(count)} ${count === 1 ? "hasn’t" : "haven’t"} arrived yet, so ${count === 1 ? "it" : "they"} would be missing.` : "";
+  return [picture, silent, photos].filter(Boolean).join(" ");
 }
 
 /** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
@@ -1598,6 +1651,7 @@ function drawCollageFrame(): void {
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
     preparation.goOn();
+    setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   }
   showWithoutRoom();
   finishReplacing();
@@ -1660,7 +1714,7 @@ function showPicked(): void {
   if (picking.pickedId !== cameFromAllPhotos) cameFromAllPhotos = undefined;
   keepFocus(() => {
     element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
-    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
+    picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
     captionLayer.show(shownCaptions(), view, draggedPhoto());
@@ -1715,12 +1769,15 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
-  if (unreadableIds.length + noPhotosChosen.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name), noPhotosChosen));
+  // Adding others took the message away, and those before are still waited for.
+  if (unreadableIds.length + noPhotosChosen.length > 0 || library.silentIds.some((id) => !dismissedSilent.has(id))) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name), noPhotosChosen));
+  noteSilent();
   noPhotosChosen = [];
   if (untriedIds.length > 0) void tellUntried(untriedIds.length);
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of [...unreadableIds, ...untriedIds]) replacements.delete(id);
   editing.forgetPhotos([...unreadableIds, ...untriedIds]);
+  if (editing.choices.isFreeform && !isComingBack) editing.notePlaces(freeform.kept);
   keeping.notePlaces();
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
@@ -1729,6 +1786,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
   preparation.goOn();
+  setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
@@ -1769,11 +1827,11 @@ function placeAll(): void {
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
   const hasFailed = mosaic !== undefined && !isMosaicDue && photomosaics.hasFailed(photos, shownChoices());
-  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : hasFailed ? "failed" : "made");
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : !hasFailed ? "made" : photomosaics.missesPart ? "not loaded" : "failed");
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (!hasFailed ? "The photomosaic is ready" : photomosaics.missesPart ? `${PHOTOMOSAIC_NOT_LOADED}, then choose the photomosaic’s photo again` : PHOTOMOSAIC_FAILED), news].filter(Boolean).join(". "));
   if (isReady && hasFailed) void hasNewVersion().then((isNew) => isNew && tellNewVersion("The photomosaic couldn’t be made."));
   keepFocus(showScreen);
 }
@@ -1798,7 +1856,10 @@ function sendCollage(): void {
   if (allPhotos.isOpen) return; // It is sent when that closes.
   const { ids, placements, angles, tints } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf), tints);
+  const { shownAsTheyWere } = photoColorsPanel;
+  const collage = shownAsTheyWere === "all" ? { ...collageNow(), adjustments: noAdjustments } : collageNow();
+  const own = ids.map((id) => (shownAsTheyWere === "all" ? undefined : shownAsTheyWere === id ? noAdjustments : ownAdjustmentsOf(id)));
+  renderer.setCollage(collage, ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, own, tints);
   drawnCanvas = collageNow().canvas;
   sentStrips = captionStripsNow();
   photoRounds.follow();
@@ -1882,7 +1943,7 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
-  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0 || library.silentIds.length > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
   const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
@@ -1925,18 +1986,43 @@ function showWithoutRoom(): void {
   shownWithoutRoom = count;
 }
 
-/** Names the chosen files that aren't in the collage, and returns the summary. */
+/** After an import, an answer or a change. */
+function noteSilent(): void {
+  const ids = library.silentIds;
+  if (ids.join() === silentNoted) return;
+  silentNoted = ids.join();
+  keeping.noteSilent(new Map(ids.map((id) => [id, library.fileOf(id)])));
+  if (skipped.hidden || !skippedIsAboutSilent) return;
+  if (library.silentIds.length > 0 || skippedNames.length + skippedNoPhotos.length > 0) showSkipped(skippedNames, skippedNoPhotos);
+  else keepFocus(() => (skipped.hidden = true));
+}
+
+/** Names the chosen files that aren't in the collage, and those that don't answer. Returns the summary. */
 function showSkipped(unreadable: readonly string[], noPhotos: readonly string[]): string {
-  const summary = [
-    unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
-    noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
-  ].filter(Boolean).join(", and ");
-  return showFilesNote(summary, [...unreadable, ...noPhotos]);
+  const silent = library.silentIds.map((id) => library.fileOf(id).name);
+  const names = [...unreadable, ...noPhotos, ...silent];
+  const summaryWith = (name: string) => {
+    const skippedOnes = [
+      unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
+      noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
+    ].filter(Boolean).join(", and ");
+    const [count, them] = [photoCountText(silent.length), silent.length === 1 ? "it" : "them"];
+    const silentOnes = `${count} ${silent.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${name}. Quilto goes on waiting, and adds ${them} later.`;
+    return silent.length === 0 ? skippedOnes + name : skippedOnes ? `${skippedOnes}. ${silentOnes}` : silentOnes;
+  };
+  showFilesNote(summaryWith(names.length === 1 ? `: ${names[0]}` : ""), names);
+  skippedNames = unreadable;
+  skippedNoPhotos = noPhotos;
+  skippedIsAboutSilent = silent.length > 0;
+  skipped.toggleAttribute("data-is-long", skippedIsAboutSilent);
+  return summaryWith("");
 }
 
 /** Everything about files that were chosen is said here, one thing after the other. It stays until the next ones or until it is dismissed, so it can be read after a dialog. */
 function showFilesNote(summary: string, names: readonly string[] = []): string {
-  element("skipped-summary").textContent = names.length === 1 ? `${summary}: ${names[0]}` : summary;
+  skippedIsAboutSilent = false;
+  skipped.removeAttribute("data-is-long");
+  element("skipped-summary").textContent = summary;
   element("skipped-list").hidden = names.length < 2;
   element("skipped-list").querySelector("ul")!.replaceChildren(
     ...names.map((name) => {

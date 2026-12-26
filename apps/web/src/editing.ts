@@ -1,7 +1,8 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
+import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { withHiddenTiles } from "./kept-collage.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
@@ -23,6 +24,8 @@ export interface Editing {
    * gets the choices of each step, also where no text changed.
    */
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
+  /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
+  notePlaces(arrangement: Arrangement | null): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -58,7 +61,9 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
           ...changed,
         }, history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
-        moveTo(recordEdit(history, isFromPreset ? next : { ...next, presetId: null }, label));
+        // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
+        const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
+        moveTo(recordEdit(history, { ...next, arrangement, ...(isFromPreset ? {} : { presetId: null }) }, label));
       }
     },
     startDrag(label) {
@@ -92,6 +97,9 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
       const { current, undoSteps, redoSteps, gesture } = history;
       moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
+    notePlaces(arrangement) {
+      if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
     },
     forgetPhotos(photoIds) {
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));

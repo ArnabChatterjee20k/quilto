@@ -1,5 +1,5 @@
 import { adjustPixels } from "@quilto/engine";
-import type { AdjustmentAmounts } from "@quilto/engine";
+import type { AdjustmentAmounts, PhotoPlace } from "@quilto/engine";
 import type { RowsToAdjust } from "./adjusting-worker.ts";
 import { noteFailures } from "./new-version.ts";
 import type { PictureSize } from "./picture.ts";
@@ -13,8 +13,8 @@ const MOST_WORKERS = 4;
 const FEWEST_PIXELS = 8_000_000;
 
 export interface PhotoAdjusting {
-  /** Changes the colors of a whole canvas. `left` and `top` say where it is in the picture. */
-  adjust(context: OffscreenCanvasRenderingContext2D, left: number, top: number, amounts: AdjustmentAmounts): Promise<void>;
+  /** Changes the colors of a whole canvas. `left` and `top` say where it is in the picture, and `place` where the photo is. */
+  adjust(context: OffscreenCanvasRenderingContext2D, left: number, top: number, amounts: AdjustmentAmounts, place: PhotoPlace): Promise<void>;
   dispose(): void;
 }
 
@@ -23,13 +23,13 @@ export function adjustingWorkersFor({ width, height }: PictureSize): number {
   return width * height < FEWEST_PIXELS || cores === 1 ? 0 : cores;
 }
 
-/** Changes colors in this many workers, which start with the first photo that needs it. The pixels are the same without any. */
-export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
+/** Changes colors in this many workers with this script, which start with the first photo that needs it. The pixels are the same without any, also when there is no script. */
+export function createPhotoAdjusting(workerCount: number, workerUrl: string | undefined): PhotoAdjusting {
   let workers: AdjustingWorker[] | undefined;
   return {
-    async adjust(context, left, top, amounts) {
+    async adjust(context, left, top, amounts, place) {
       const { width, height } = context.canvas;
-      workers ??= Array.from({ length: workerCount }, startWorker);
+      workers ??= workerUrl === undefined ? [] : Array.from({ length: workerCount }, () => startWorker(workerUrl));
       let nextRow = 0;
       const adjustRows = async (worker?: AdjustingWorker) => {
         while (nextRow < height) {
@@ -37,11 +37,11 @@ export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
           nextRow += STRIP_ROWS;
           const read = () => context.getImageData(0, row, width, Math.min(STRIP_ROWS, height - row));
           let strip = read();
-          const pixels = await worker?.adjusted({ pixels: strip.data, width, left, top: top + row, amounts });
+          const pixels = await worker?.adjusted({ pixels: strip.data, width, left, top: top + row, amounts, place });
           if (pixels) strip = new ImageData(pixels, width);
           else {
             if (worker) strip = read(); // It took the pixels along.
-            adjustPixels(strip.data, width, left, top + row, amounts);
+            adjustPixels(strip.data, width, left, top + row, amounts, place);
           }
           context.putImageData(strip, 0, row);
         }
@@ -60,8 +60,8 @@ interface AdjustingWorker {
   stop(): void;
 }
 
-function startWorker(): AdjustingWorker {
-  const worker = noteFailures(new Worker(new URL("./adjusting-worker.ts", import.meta.url), { type: "module" }));
+function startWorker(url: string): AdjustingWorker {
+  const worker = noteFailures(new Worker(url, { type: "module" }));
   const waiting: ((pixels: Uint8ClampedArray<ArrayBuffer> | undefined) => void)[] = [];
   let hasFailed = false;
   worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) => waiting.shift()!(data); // In the order they were asked for.

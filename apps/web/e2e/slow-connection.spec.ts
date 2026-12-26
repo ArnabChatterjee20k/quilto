@@ -32,6 +32,29 @@ async function openUntilListening(page: Page): Promise<void> {
   await page.waitForFunction(() => window.earlyFiles);
 }
 
+/** The pictures between the turns of getting ready never come, as when someone turned pictures off. With `alsoTime`, the page doesn't go on after a moment either, until the returned function is called. */
+async function holdBetweenTurns(page: Page, alsoTime: boolean): Promise<() => Promise<void>> {
+  await page.addInitScript((alsoTime) => {
+    const { setTimeout } = window;
+    if (alsoTime) window.setTimeout = ((then: () => void, ms?: number, ...rest: unknown[]) => {
+      if (isHeld && ms === 50) held.push(then);
+      else return setTimeout(then, ms, ...rest);
+    }) as typeof setTimeout;
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+    const held: (() => void)[] = [];
+    let isHeld = true;
+    Object.assign(window, { goOn: () => {
+      isHeld = false;
+      for (const show of held) show();
+    } });
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get, set(source: string) {
+      if (isHeld && source.startsWith("data:image/gif")) held.push(() => set!.call(this, source));
+      else set!.call(this, source);
+    } });
+  }, alsoTime);
+  return () => page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+}
+
 /** The names of the photos in the only collage that is kept, in its order. */
 function keptPhotoNames(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -70,12 +93,22 @@ test("photos can be chosen before the scripts are there, and are added right aft
   expect(count).toBe(1);
 });
 
-test("everything chosen, dropped and pasted before the scripts are there is added, each once and in order", async ({ page, browserName }) => {
-  const letGo = await holdMain(page);
+test("it starts also where pictures never load", async ({ page }) => {
+  await holdBetweenTurns(page, false);
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("#preset-strip > *").first()).toBeAttached();
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
+for (const moment of ["before the scripts are there", "between two turns of getting ready"]) test(`everything chosen, dropped and pasted ${moment} is added, each once and in order`, async ({ page, browserName }) => {
+  const isBetween = moment.startsWith("between");
+  const letGo = await (isBetween ? holdBetweenTurns(page, true) : holdMain(page));
   const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     await openUntilListening(page);
+    if (isBetween) await page.waitForFunction(() => customElements.get("ui-segmented-control"));
     const choose = async (button: string, files: Parameters<FileChooser["setFiles"]>[0]) => {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: button }).click()]);
       await chooser.setFiles(files);
@@ -103,7 +136,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
       count = 8;
     }
     await expect(page.locator("#before-start")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
-    letGo();
+    await letGo();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await page.waitForTimeout(500);
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
@@ -117,7 +150,6 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
 });
 
 test("while the end of the page is still on its way, the start page is there, and what is chosen or dropped counts", async ({ page, baseURL }) => {
-  catchChoosers(page);
   const files = await photos(page);
   let sendRest = () => {};
   const isAsked = new Promise<void>((resolve) => (sendRest = resolve));
@@ -137,11 +169,13 @@ test("while the end of the page is still on its way, the start page is there, an
   await new Promise<void>((resolve) => server.listen(0, resolve));
   try {
     await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.earlyFiles);
-    // In Firefox, Playwright doesn't notice a chooser that opens while a page is loading, so this looks at the click that opens it.
+    // WebKit draws nothing before the whole page is there, and Playwright would wait for that here and with a click.
+    await page.waitForFunction(() => window.earlyFiles, null, { polling: 50 });
     const input = page.locator("#choose-photos");
     await input.evaluate((element) => element.addEventListener("click", () => element.setAttribute("data-clicked", "")));
-    await page.getByRole("button", { name: "Choose photos" }).click();
+    const button = page.getByRole("button", { name: "Choose photos" });
+    await expect(button).toBeVisible();
+    await button.dispatchEvent("click");
     await expect(input).toHaveAttribute("data-clicked");
     await input.setInputFiles(files.slice(0, 2));
     await expect(page.locator("#before-start")).toBeVisible();
@@ -188,8 +222,8 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
   await chooser.setFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("no collage") });
   await expect(page.locator("#before-start")).toBeVisible();
   letGo();
-  // "Opening Holiday…" is only there while the file is checked, which can take a moment or no time at all.
-  await expect(page.getByRole("dialog").getByRole("heading")).toHaveText("Holiday can’t be opened");
+  // "Opening Holiday…" can be gone at once, but the answer stays.
+  await expect(page.getByRole("dialog").filter({ hasText: "It is no collage that was saved with Quilto." })).toBeVisible();
 });
 
 test("someone who comes back reads that their collage is coming before the scripts are there, and sees no start screen", async ({ page, context }) => {

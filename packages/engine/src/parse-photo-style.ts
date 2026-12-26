@@ -1,5 +1,5 @@
 import { color, fields, InvalidValue, number, oneOf } from "./checked-values.ts";
-import { photoStyleLimits as limits } from "./photo-style.ts";
+import { frameKinds, photoStyleLimits as limits } from "./photo-style.ts";
 import type { PhotoFrame, PhotoShadow, PhotoStyle } from "./photo-style.ts";
 
 export type ParsedPhotoStyle =
@@ -37,7 +37,7 @@ function photoShadow(value: unknown): PhotoShadow {
 
 function photoFrame(value: unknown): PhotoFrame {
   const from = fields(value, "frame");
-  const kind = oneOf(from.kind, "frame.kind", ["border", "print", "paper"]);
+  const kind = oneOf(from.kind, "frame.kind", frameKinds);
   const width = number(from.width, "frame.width", 0, limits.maxFrameWidth);
-  return kind === "border" ? { kind, width, color: color(from.color, "frame.color") } : { kind, width };
+  return kind === "border" || kind === "double" || kind === "framed" || kind === "tape" ? { kind, width, color: color(from.color, "frame.color") } : { kind, width };
 }
