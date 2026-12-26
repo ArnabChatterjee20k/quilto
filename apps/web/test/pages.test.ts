@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
-import { photoIdsOfAllPages, startingChoices } from "../src/collage-choices.ts";
+import { clearedIfEmpty, photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { createEditing } from "../src/editing.ts";
 import { choicesOfPage, openPageIndex, pageCount, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
 const DAY = 86_400_000;
@@ -139,5 +140,35 @@ describe("pages", () => {
         expect(choices.background).toBe(before.background);
       }
     }
+  });
+});
+
+describe("texts of all pages", () => {
+  const titled = () => {
+    const [first, second] = [{ ...three(), texts: [text("first")] }, { texts: [text("second")] }];
+    return { ...withPageOpen(first, 1), ...second };
+  };
+
+  it("go with the last photo, and Undo brings the pages back", () => {
+    const editing = createEditing(titled(), () => {});
+    editing.change("Remove photos", clearedIfEmpty(withoutPhotos(editing.choices, new Set(idsOf(5)))));
+    expect(textsOfAllPages(editing.choices)).toHaveLength(2);
+    editing.change("Remove photo", clearedIfEmpty(withoutPhotos(editing.choices, new Set(idsOf(6)))));
+    expect([editing.choices.pages, editing.choices.texts, editing.choices.photoIds]).toEqual([null, [], []]);
+    editing.undo();
+    editing.undo();
+    expect(photosOn(editing.choices)).toEqual(photosOn(three()));
+    expect(textsOfAllPages(editing.choices).map(({ words }) => words)).toEqual(["first", "second"]);
+  });
+
+  it("are corrected together, and nothing else changes", () => {
+    const editing = createEditing(titled(), () => {});
+    const before = editing.choices;
+    editing.correctTexts((each) => each, (_, after) => after);
+    expect(editing.choices.pages).toBe(before.pages);
+    editing.correctTexts((each) => (each.id === "first" ? { ...each, size: 0.2 } : each), (_, after) => after);
+    expect(textsOfAllPages(editing.choices).map(({ size }) => size)).toEqual([0.2, undefined]);
+    expect(editing.history.undoSteps).toHaveLength(0);
+    expect(editing.choices.pages!.after[0]).toBe(before.pages!.after[0]);
   });
 });

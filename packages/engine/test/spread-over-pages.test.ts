@@ -56,6 +56,6 @@ describe("spreadOverPages", () => {
   });
 
   it("starts with about six photos on a page, and with 2 to 10 pages", () => {
-    expect([1, 2, 6, 18, 42, 60, 1000].map(usualPageCount)).toEqual([1, 2, 2, 3, 7, 10, 10]);
+    expect([1, 2, 9, 18, 27, 48, 60, 1000].map(usualPageCount)).toEqual([1, 2, 2, 2, 3, 5, 7, 10]);
   });
 });

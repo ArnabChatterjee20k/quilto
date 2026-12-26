@@ -286,10 +286,10 @@ export function withoutPersonalThings({ background }: Pick<CollageChoices, "back
   return { frameWords: startingChoices.frameWords, background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
-/** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
+/** Nothing personal is left with the last photo, and only one page. The preset stays marked if it still looks the same. */
 export function clearedIfEmpty(left: CollageChoices): CollageChoices {
   if (photoIdsOfAllPages(left).length > 0) return left;
-  const cleared = { ...left, ...withoutPersonalThings(left) };
+  const cleared = { ...left, ...withoutPersonalThings(left), pages: null };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 

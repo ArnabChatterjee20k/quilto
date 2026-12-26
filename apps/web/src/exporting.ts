@@ -2,7 +2,7 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { wholeCanvas } from "@quilto/engine";
-import type { CanvasSize } from "@quilto/engine";
+import type { CanvasSize, CollageText } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -19,6 +19,7 @@ import type { Picture, PictureFormat, PictureSize } from "./picture.ts";
 import { withoutNames } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { collageFileName, pictureName } from "./picture-name.ts";
+import type { PageOfPicture } from "./picture-name.ts";
 import { textNote, printNote, purposeOf, zoomNote } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
 import type { PackedCollageFile } from "./collage-keeping.ts";
@@ -39,11 +40,17 @@ import { sizeToZoomIn } from "./zoom-size.ts";
 export interface ExportedCollage {
   /** The picture as it is now, or nothing while photos are still being added or a photomosaic is being made. */
   picture(): Picture | undefined;
+  /** The person wants to export, and there is no picture. */
+  showWhyNot(): void;
   /** Whether the photos are still being measured to match each other. `picture` doesn't have it yet then. */
   readonly isMatchingDue: boolean;
   /** Once they match. */
   allMatched(): Promise<void>;
   readonly size: ChosenSize;
+  /** Of all pages, those of the first page first. */
+  readonly textsForName: readonly CollageText[];
+  /** The page that is saved. Undefined when there is only one. */
+  readonly page: PageOfPicture | undefined;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
   asFile(): Promise<PackedCollageFile | undefined>;
   /** What the last collage file has: nothing when there is none, the collage as it is now, or an earlier state of it. */
@@ -346,7 +353,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
   showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
 
-  const sayWhatItWaitsFor = () => announce(button.title || "Photos are still being added");
+  const sayWhatItWaitsFor = () => {
+    collage.showWhyNot();
+    announce(button.title || "Photos are still being added");
+  };
   // Before the trigger opens the dialog. Until the next frame after a change, the button can still be pressed.
   button.addEventListener("click", (event) => {
     if (collage.picture()) return;
@@ -460,7 +470,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const { format } = choices;
     const fileFor = (scale: PictureScale) => {
       const factor = scaleOf(picture, scale);
-      return { factor, dpi: pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), name: pictureName(collage.size, scale, factor, picture.texts, new Date()) };
+      return { factor, dpi: pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), name: pictureName(collage.size, scale, factor, collage.textsForName, new Date(), collage.page) };
     };
     const madeFor = JSON.stringify([format, fileFor(choices.scale)]);
     // A smaller one than chosen is only used to share what was saved, or the other way round. The same press again can be meant as another try.
@@ -602,7 +612,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!picture) return sayWhatItWaitsFor();
     if (isChoosingPlace) return;
     isChoosingPlace = true;
-    const name = collageFileName(picture.texts, new Date()) + COLLAGE_ENDING;
+    const name = collageFileName(collage.textsForName, new Date()) + COLLAGE_ENDING;
     const writing = new AbortController();
     let hasBegun = false;
     let packed: Awaited<ReturnType<ExportedCollage["asFile"]>>;

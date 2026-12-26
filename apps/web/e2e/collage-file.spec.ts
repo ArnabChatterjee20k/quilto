@@ -82,13 +82,13 @@ test("no photo of the pages that aren't open is lost: from a file, after a chang
   length.writeUInt32LE(text.length);
   await deleteAll(page);
   await page.locator("#choose-collage-file").setInputFiles({ name: "pages.quilto", mimeType: "", buffer: Buffer.concat([bytes.subarray(0, 8), length, text, bytes.subarray(textEnd)]) });
-  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos", { timeout: 20_000 });
   await kept(page);
   await page.getByRole("radio", { name: "Honeycomb", exact: true }).click();
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText(/^Kept on this device/, { timeout: 20_000 });
   await page.reload();
-  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos", { timeout: 20_000 });
   await expect(page.getByRole("radio", { name: "Honeycomb", exact: true })).toBeChecked();
   expect((await storedOriginals(page)).sort()).toEqual(originals);
   expect((await ask<string[]>(page, "getAllKeys", "pictures")).filter(([, id]) => id?.startsWith("photo-"))).toHaveLength(6);
@@ -96,7 +96,7 @@ test("no photo of the pages that aren't open is lost: from a file, after a chang
   // The open page can lose its photos without the others.
   await page.locator("#collage").focus();
   for (const key of ["Enter", "Delete", "Enter", "Delete"]) await page.keyboard.press(key);
-  await expect(page.locator("#photo-count")).toBeHidden();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 0 of 4 photos");
   await page.waitForTimeout(600);
   await page.reload();
   // The two that were removed go once nothing can bring them back.

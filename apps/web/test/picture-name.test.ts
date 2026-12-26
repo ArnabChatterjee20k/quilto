@@ -74,3 +74,10 @@ test("a long title ends after a whole word, and never inside a sign", () => {
   expect(signs.replaceAll(family, "")).toBe(", square");
   for (const name of [long, signs]) expect(new TextEncoder().encode(name).length).toBeLessThan(200);
 });
+
+test("a page has its number behind the name, so that folders show the pages in their order", () => {
+  const named = (number: number, count: number, ...words: string[]) => pictureName("Story 9:16", "full-quality", 1, words.map((words) => ({ words, size: 0.1 }) as CollageText), day, { number, count });
+  expect(named(2, 3, "Summer")).toBe("Summer 2, story");
+  expect(named(2, 12, "Summer")).toBe("Summer 02, story");
+  expect(named(2, 3)).toMatch(/^Quilto story \d{4}-\d\d-\d\d 2$/);
+});

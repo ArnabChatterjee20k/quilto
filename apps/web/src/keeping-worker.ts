@@ -2,6 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } from "./collage-file.ts";
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { pageCount } from "./pages.ts";
 import { photoIdsOfAllPages, textsForName, textsOfAllPages, withoutPhotos } from "./collage-choices.ts";
 import { isDate, isTooNew, KEPT_FORMAT, numbersUsedBy, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
@@ -134,6 +135,7 @@ export interface OtherCollage {
   /** Zero when it isn't known. */
   readonly changedAt: number;
   readonly photoCount: number;
+  readonly pageCount: number;
   /** The words of its title, or else of its largest text. */
   readonly words: string | undefined;
   /** Until its words change. */
@@ -845,7 +847,7 @@ async function otherCollages(): Promise<OtherCollage[]> {
     // Small copies that are missing can still come.
     const isUsable = before?.changedAt === changedAt && (picture || before.firstPhotos.length === Math.min(before.photoCount, LISTED_PHOTOS));
     // One that can't be read is in the list too, or nobody could delete it.
-    const unread: ListedContents = { changedAt, photoCount: 0, words: undefined, isCopy: false, firstPhotos: [] };
+    const unread: ListedContents = { changedAt, photoCount: 0, pageCount: 1, words: undefined, isCopy: false, firstPhotos: [] };
     const contents = isUsable ? before : await contentsOf(id, picture ? 0 : LISTED_PHOTOS).catch((error: unknown) => (noteProblem(error), unread));
     if (!contents) continue;
     if (contents !== unread) listed.set(id, contents);
@@ -868,7 +870,7 @@ async function contentsOf(id: string, listedPhotos: number): Promise<ListedConte
   const photoIds = read.kind === "collage" ? photoIdsOfAllPages(read.choices) : [];
   const words = read.kind === "collage" ? wordsOf(read.choices) : undefined;
   return {
-    changedAt: collage.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words, isCopy: read.kind === "collage" && read.copiedWords === (words ?? ""),
+    changedAt: collage.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), pageCount: read.kind === "collage" ? pageCount(read.choices) : 1, words, isCopy: read.kind === "collage" && read.copiedWords === (words ?? ""),
     firstPhotos: await smallCopiesOf(id, photoIds.slice(0, listedPhotos)),
   };
 }

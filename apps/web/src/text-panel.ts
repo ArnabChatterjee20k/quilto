@@ -391,7 +391,7 @@ export function createTextPanel(
     pauseTyping,
     noteOpened(texts) {
       texts.forEach(fitOnScreen);
-      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, chosenSize: text.size, again: () => text })); // For its room.
+      fittedEarly = [...fittedEarly, ...texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, chosenSize: text.size, again: () => text }))]; // For its room.
     },
     get awaited() {
       const id = lastAwaited();

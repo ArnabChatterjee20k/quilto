@@ -144,7 +144,7 @@ describe("a kept collage with several pages", () => {
       for (let step = 0; step < 30; step++) {
         const [one, other, { choices }] = [random(5), random(5), editing];
         [
-          () => editing.change("Spread", spreadByDate(choices, one + 1, dayOf)), () => editing.openPage(one), () => editing.openPage(one, places), () => editing.change("Add page", withPageAdded(choices)),
+          () => editing.change("Spread", spreadByDate(choices, one + 1, dayOf)), () => editing.openPage(one), () => editing.openPage(one), () => editing.change("Add page", withPageAdded(choices)),
           () => editing.change("Move page", withPageMoved(choices, one, other)), () => editing.change("Remove page", withoutPage(choices, one)), () => editing.change("Move photo", withPhotoOnPage(choices, ids[random(ids.length)]!, one)),
           () => editing.undo(), () => editing.undo(), () => editing.redo(), () => editing.change("Margin", { margin: random(100) }),
         ][random(11)]!();

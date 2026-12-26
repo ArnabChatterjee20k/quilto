@@ -8,6 +8,9 @@ export const MOST_PAGES = 100;
 
 const pagesOf = (choices: CollageChoices): readonly Page[] => [...(choices.pages?.before ?? []), ownOf(choices), ...(choices.pages?.after ?? [])];
 
+/** Counted from 0, or -1. */
+export const pageWithPhoto = (choices: CollageChoices, photoId: string): number => pagesOf(choices).findIndex(({ photoIds }) => photoIds.includes(photoId));
+
 export const openPageIndex = ({ pages }: CollageChoices): number => pages?.before.length ?? 0;
 
 export const pageCount = ({ pages }: CollageChoices): number => (pages ? pages.before.length + 1 + pages.after.length : 1);
@@ -31,11 +34,13 @@ export function withPageOpen(choices: CollageChoices, index: number, places?: Ke
 /** Where the photos of a page were when it was last open. */
 export const placesOfPage = (choices: CollageChoices, index: number): KeptPlaces | undefined => pagesOf(choices)[index]?.places;
 
-/** An empty one behind the open page, with the same layout. It is open then. */
-export function withPageAdded(choices: CollageChoices): CollageChoices {
+/** An empty one behind the open page, with the same layout. It is open then. `places` are where the photos of the page that was open are. */
+export function withPageAdded(choices: CollageChoices, places?: KeptPlaces): CollageChoices {
   if (pageCount(choices) >= MOST_PAGES) return choices;
   const at = openPageIndex(choices) + 1;
-  return withPages(choices, pagesOf(choices).toSpliced(at, 0, pageWith(choices, [])), at);
+  const all = pagesOf(choices);
+  const left = places ? all.with(at - 1, { ...all[at - 1]!, places }) : all;
+  return withPages(choices, left.toSpliced(at, 0, pageWith(choices, [])), at);
 }
 
 /** A page's place among the others. The open one stays open. */
@@ -60,7 +65,7 @@ export function withoutPage(choices: CollageChoices, index: number): CollageChoi
 /** The photo comes last on its new page, with its crop, colors, caption and lock. The open page stays open. */
 export function withPhotoOnPage(choices: CollageChoices, photoId: string, index: number): CollageChoices {
   const all = pagesOf(choices);
-  const from = all.findIndex(({ photoIds }) => photoIds.includes(photoId));
+  const from = pageWithPhoto(choices, photoId);
   if (from < 0 || from === index || !all[index]) return choices;
   const [left, reached] = [withoutPhotos(choicesOfPage(choices, from), new Set([photoId])), withPhotosOf(choicesOfPage(choices, index), all[from]!, [photoId])];
   return withPages(choices, all.with(from, ownOf(left)).with(index, reached), openPageIndex(choices));

@@ -20,12 +20,12 @@ export interface Editing {
   cancelDrag(): boolean;
   undo(): void;
   redo(): void;
-  /** No step of its own. Undo and redo open the page that they change. `places` are where the photos of the page that was open are. */
-  openPage(index: number, places?: KeptPlaces): void;
+  /** No step of its own. Undo and redo open the page that they change. */
+  openPage(index: number): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
   /**
-   * Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. `alsoCorrect`
+   * Corrects texts in every step and on every page, so it is no step of its own. The same text if there is nothing to correct. `alsoCorrect`
    * gets the choices of each step, also where no text changed.
    */
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
@@ -39,8 +39,8 @@ export interface Editing {
   forgetPhotos(photoIds: readonly string[]): void;
 }
 
-/** `placed` can add to a change which photo goes where. `onChange` runs after every change to the choices or the undo steps, and when a change is ignored. */
-export function createEditing(start: CollageChoices, onChange: (before: CollageChoices) => void, placed: (after: CollageChoices, before: CollageChoices) => CollageChoices = (after) => after): Editing {
+/** `placed` can add to a change which photo goes where. `placesOf` tells where the photos of a page are that is left. `onChange` runs after every change to the choices or the undo steps, and when a change is ignored. */
+export function createEditing(start: CollageChoices, onChange: (before: CollageChoices) => void, placed: (after: CollageChoices, before: CollageChoices) => CollageChoices = (after) => after, placesOf: (choices: CollageChoices) => KeptPlaces | undefined = () => undefined): Editing {
   let history = startHistory(start);
   let isCancelled = false;
 
@@ -92,19 +92,19 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       return true;
     },
     startFrom: (choices) => moveTo(startHistory(choices)),
-    openPage(index, places) {
+    openPage(index) {
       const settled = endGesture(history);
-      moveTo({ ...settled, current: withPageOpen(settled.current, index, places) });
+      moveTo({ ...settled, current: withPageOpen(settled.current, index, placesOf(settled.current)) });
     },
-    undo: () => moveTo(undo(onPageOf(history, history.undoSteps))),
-    redo: () => moveTo(redo(onPageOf(history, history.redoSteps))),
+    undo: () => moveTo(undo(onPageOf(history, history.undoSteps, placesOf))),
+    redo: () => moveTo(redo(onPageOf(history, history.redoSteps, placesOf))),
     correctTexts(correct, alsoCorrect) {
       const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
       const corrected = (choices: CollageChoices) => {
         if (!known.has(choices)) {
           const texts = choices.texts.map(correct);
           const isSameTexts = texts.every((text, i) => text === choices.texts[i]);
-          known.set(choices, withKeepLayout(alsoCorrect(choices, isSameTexts ? choices : { ...choices, texts }), choices));
+          known.set(choices, withOtherPages(withKeepLayout(alsoCorrect(choices, isSameTexts ? choices : { ...choices, texts }), choices), (page) => page.texts.map(correct)));
         }
         return known.get(choices)!;
       };
@@ -127,12 +127,13 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
 }
 
 /** Opens the page that the last of the steps is about, so that what comes next can be seen, and the way back leads there too. Where pages came or went, the step itself says which is open. */
-function onPageOf(history: EditHistory<CollageChoices>, steps: readonly EditStep<CollageChoices>[]): EditHistory<CollageChoices> {
+function onPageOf(history: EditHistory<CollageChoices>, steps: readonly EditStep<CollageChoices>[], placesOf: (choices: CollageChoices) => KeptPlaces | undefined): EditHistory<CollageChoices> {
   const next = steps.at(-1)?.state;
-  return !next || history.gesture ? history : { ...history, current: onPage(history.current, next) };
+  if (!next || history.gesture || openPageIndex(next) === openPageIndex(history.current)) return history;
+  return { ...history, current: onPage(history.current, next, placesOf(history.current)) };
 }
 
-const onPage = (choices: CollageChoices, other: CollageChoices): CollageChoices => (pageCount(choices) === pageCount(other) ? withPageOpen(choices, openPageIndex(other)) : choices);
+const onPage = (choices: CollageChoices, other: CollageChoices, places?: KeptPlaces): CollageChoices => (pageCount(choices) === pageCount(other) ? withPageOpen(choices, openPageIndex(other), places) : choices);
 
 /** The same object until a look brings others. */
 function usualsOf({ usuals, spacesFrom, cornersFrom }: CollageChoices): CollageChoices["usuals"] {
@@ -201,14 +202,22 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
 
 /** The background is behind all pages, so the titles on the others follow it too. */
 function withAllTitlesFollowing(choices: CollageChoices, before: CollageChoices): CollageChoices {
-  const next = withTitlesFollowing(choices, before);
-  if (!next.pages) return next;
-  const following = (some: readonly Page[]) => some.map((page) => {
-    const { texts } = withTitlesFollowing({ texts: page.texts, background: next.background }, { texts: page.texts, background: before.background });
-    return texts === page.texts ? page : { ...page, texts };
+  const { background } = choices;
+  return withOtherPages(withTitlesFollowing(choices, before), ({ texts }) => withTitlesFollowing({ texts, background }, { texts, background: before.background }).texts);
+}
+
+/** With other texts on the pages that aren't open. The same choices if all texts stay. */
+function withOtherPages(choices: CollageChoices, textsOn: (page: Page) => readonly CollageText[]): CollageChoices {
+  if (!choices.pages) return choices;
+  let isSameTexts = true;
+  const changed = (some: readonly Page[]) => some.map((page) => {
+    const texts = textsOn(page);
+    if (texts.every((text, i) => text === page.texts[i])) return page;
+    isSameTexts = false;
+    return { ...page, texts };
   });
-  const pages = { before: following(next.pages.before), after: following(next.pages.after) };
-  return [...pages.before, ...pages.after].every((page, i) => page === [...next.pages!.before, ...next.pages!.after][i]) ? next : { ...next, pages };
+  const pages = { before: changed(choices.pages.before), after: changed(choices.pages.after) };
+  return isSameTexts ? choices : { ...choices, pages };
 }
 
 /** Where photos were when their page was open last is nothing that a step did. */

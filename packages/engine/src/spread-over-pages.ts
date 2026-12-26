@@ -1,5 +1,5 @@
 /** About this many photos are on a page, unless the person chooses another number of pages. */
-const PHOTOS_ON_PAGE = 6;
+const PHOTOS_ON_PAGE = 9;
 export const pageCountLimits = { min: 2, max: 10 } as const;
 /** No page has more than this many times what each would have if all had the same. */
 const MOST_FULL = 2;
@@ -26,7 +26,7 @@ export function usualPageCount(photoCount: number): number {
  */
 export function spreadOverPages(takenAt: readonly (number | undefined)[], pageCount: number): PhotoSpread {
   const times = takenAt.map((at) => (at !== undefined && Number.isFinite(at) ? at : undefined));
-  const isByDate = times.filter((at) => at !== undefined).length * 2 >= times.length && times.length > 0;
+  const isByDate = canSpreadByDate(times);
   const count = Math.min(times.length, Math.max(1, Math.floor(pageCount) || 1));
   if (count === 0) return { pages: [], isByDate };
 
@@ -35,6 +35,11 @@ export function spreadOverPages(takenAt: readonly (number | undefined)[], pageCo
   const breakBefore = Float64Array.from(sorted, ({ at }, i) => (i === 0 ? 0 : WORTH_OF_BREAK * Math.log1p((at - sorted[i - 1]!.at) / MINUTE)));
   const starts = bestStarts(breakBefore, count);
   return { pages: starts.map((start, page) => sorted.slice(start, starts[page + 1]).map(({ photo }) => photo)), isByDate };
+}
+
+/** Whether enough of these photos say when they were taken. */
+export function canSpreadByDate(takenAt: readonly (number | undefined)[]): boolean {
+  return takenAt.length > 0 && takenAt.filter((at) => at !== undefined && Number.isFinite(at)).length * 2 >= takenAt.length;
 }
 
 /** Where each page starts, so that the breaks between them are worth the most, less what uneven pages cost. */

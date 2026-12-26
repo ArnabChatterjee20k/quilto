@@ -29,7 +29,7 @@ export interface KeepingNotes {
   /** A collage can't be shown. Nothing works when none of the kept ones (`otherCount`) was found. Returns what to announce. */
   showFailed(otherCount: number, problem: string): string;
   /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
-  showUnreadable(names: readonly string[]): string;
+  showUnreadable(names: readonly string[], more?: string): string;
   /** Photos that were only in this window are kept at last. It goes by itself, unless it also offers the last collage. Returns what to announce. */
   showKept(): string;
   /** Returns what to announce. */
@@ -211,8 +211,8 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),
-    showUnreadable(names) {
-      const text = hiddenText(names.length);
+    showUnreadable(names, more) {
+      const text = [names.length > 0 && hiddenText(names.length), more].filter(Boolean).join(" ");
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
       return text;
