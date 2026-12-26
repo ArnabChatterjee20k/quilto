@@ -1011,7 +1011,7 @@ test("on a phone, the buttons stay while the note about people waits behind the 
   await choosePreset(page, "Beehive");
   await expect(note(page)).toBeVisible(FACE_WAIT);
   await expect(page.locator("#zoom")).toBeHidden(); // It takes their place.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect.poll(async () => (await placesKept(page)).layout.kind, { timeout: 20_000 }).toBe("honeycomb"); // "Kept on this device" can still be about the photos alone.
   const next = await page.context().newPage();
   await next.setViewportSize({ width: 390, height: 844 });
   await page.close();
