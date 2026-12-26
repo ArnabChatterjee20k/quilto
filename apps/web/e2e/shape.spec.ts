@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 
 let pageErrors: Error[];
@@ -75,6 +75,36 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await page.keyboard.press("Enter");
   await section(page, "Text");
   await expect(page.locator("#caption-hidden")).toContainText("no captions");
+});
+
+test("This way goes from the oldest photo to the newest, as a part of choosing it", async ({ page }) => {
+  // Red ones are the oldest and blue ones the newest, but they come in another order.
+  const photos = await generatePhotos(page, Array.from({ length: 20 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 300, color: i % 2 ? "#e02020" : "#2040e0" })));
+  await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
+  await expect(page.locator("#status")).toContainText("Added 20 photos", { timeout: 20_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "This way" }).click();
+  /** Of red and blue pixels, how much is red in the left and in the right third. */
+  const red = () => page.locator("#collage").screenshot().then((shot) => page.evaluate(async (base64) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [0, 2].map((third) => {
+      const { data } = context.getImageData(Math.floor((third * image.width) / 3), 0, Math.floor(image.width / 3), image.height);
+      let [reds, blues] = [0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 180 && data[i + 2]! < 80) reds++;
+        if (data[i]! < 80 && data[i + 2]! > 180) blues++;
+      }
+      return reds / (reds + blues);
+    });
+  }, shot.toString("base64")));
+  await expect.poll(async () => { const [left, right] = await red(); return left! > 0.95 && right! < 0.05; }).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#preset-strip").getByRole("radio", { name: "Gallery" })).toBeChecked();
+  await section(page, "Layout");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(form(page, "Arrow")).toBeChecked();
+  await expect.poll(async () => (await red())[0]! > 0.95).toBe(true);
 });
 
 test("outside of the shape nothing is there to pick", async ({ page }) => {

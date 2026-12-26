@@ -614,8 +614,9 @@ for (const [name, changes] of Object.entries(inShape))
     const picture = await pictureOf({ ...changes, gap: 8 });
     for (const scale of [0.5, 1]) {
       const { width } = pictureSize(picture.collage, scale);
-      const { count, most, at } = compare(await drawn(picture, scale), await preview(picture, scale), 40);
-      expect(count <= 60, `at ${scale}: ${count} pixels are far off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+      // Edges are smoothed a little differently, but nothing may be much brighter or darker than what is around it.
+      const { count, most, at } = compareAround(premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale)), width, 20);
+      expect(count <= 0.15 * width && most <= 40, `at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
     }
   };
 
