@@ -286,6 +286,9 @@ export function lossIn(state: KeepingState): string {
   return `Of ${photos(state.partlyKept)}, only a small copy could be kept. When you open this collage again, you would have to add the same files again.`;
 }
 
+/** Whether the next visit has everything. */
+export const isAllKept = (state: KeepingState) => state.kind === "kept" && state.partlyKept === 0 && state.smallPhotoCount === 0 && !state.hasSmallImage;
+
 /** The message about opening says this too, but it can be dismissed. */
 function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<KeepingState, { kind: "kept" }>): string {
   const aboutPhotos = `Only a small copy of ${photos(count)} is kept. Add the same files again to complete ${count === 1 ? "it" : "them"}.`;

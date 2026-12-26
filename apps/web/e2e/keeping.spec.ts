@@ -2733,15 +2733,23 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
   const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
   await page.reload();
   await choose(page, await photos(page, 3, "cloud"));
-  await expect(page.locator("#skipped-summary")).toContainText("3 photos haven’t arrived yet");
+  const [summary, whatHelps] = [page.locator("#skipped-summary"), "If they don’t come, close the browser, open Quilto again, and add photos that are on this device."];
+  await expect(summary).toHaveText(`3 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later. ${whatHelps}`);
   const save = page.locator("#export");
   await expect(save).toBeHidden();
   await expect(page.locator("#empty")).toBeVisible();
   expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)).toBe(true); // Read as a whole.
   await page.screenshot({ path: test.info().outputPath("none.png") });
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator("#skipped")).toBeInViewport({ ratio: 1 });
+  expect(await summary.evaluate((text) => text.scrollHeight <= text.clientHeight + 1)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("none-320.png") });
+  await page.setViewportSize({ width, height });
   await arrive("cloud-0.jpg");
   await expectPhotos(page, 1);
   await expect(save).toBeEnabled();
+  await expect(summary).toHaveText("2 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
 
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
