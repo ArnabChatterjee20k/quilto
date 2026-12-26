@@ -158,6 +158,27 @@ test.describe("on a phone", () => {
     await expect(change).toBeHidden();
   });
 
+  test("a double tap on the button writes nothing, and Enter goes back to it", async ({ page }) => {
+    await start(page, 12);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).tap();
+    const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
+    await change.dblclick();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await page.keyboard.type("70");
+    await expect(field).toHaveValue("70");
+    await page.keyboard.press("Enter");
+    await expect(change).toBeFocused();
+    // What is there stays chosen.
+    await change.dblclick();
+    await page.keyboard.type("8");
+    await expect(field).toHaveValue("8");
+    await page.keyboard.press("Escape");
+    await expect(change).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(field).toBeFocused();
+  });
+
   test("the field comes into sight when somebody chooses letters, and stays above a keyboard", async ({ page }) => {
     await start(page, 12);
     await page.getByRole("radio", { name: "Settings" }).tap();
