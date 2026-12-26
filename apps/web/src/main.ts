@@ -20,7 +20,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, withShapeOrder, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -43,6 +43,7 @@ import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, isAllKept, lossIn } from "./keeping-notes.ts";
 import { noteContent, readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
+import { createShapeLaying } from "./shape-laying.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
@@ -372,14 +373,34 @@ const editing = createEditing(startingChoices, (before) => {
   arrowDates.sort();
 }, (after, before) => {
   const written = withOwnLetters(fitting.fittedToTitles(after, before));
-  const next = arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
+  // A slider asks many times a second, and would never get to see any of it.
+  const next = arrowDates.sorted(shapeLaying.begin(written, shapeOrderInSteps(written, before, photosWithFaces), isDragging() || library.isImporting));
   // Writing the same letters again gives another layout, in which nobody has moved.
-  if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
+  if (next !== written || shapeLaying.isUnderway || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
     laidInShape = next;
     layAgain = areFacesKnown(next.photoIds) ? undefined : () => arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
   }
   return next;
 }, (choices) => placesToKeep(choices));
+const shapeLaying = createShapeLaying(
+  ({ layout, photoIds }) => [editing.choices, ...[...editing.history.undoSteps, ...editing.history.redoSteps].map(({ state }) => state)].some((choices) => choices.layout === layout && choices.photoIds === photoIds),
+  ({ layout, photoIds }, laid) => {
+    const isLast = laidInShape?.layout === layout && laidInShape.photoIds === photoIds;
+    if (isLast) laidInShape = laid;
+    if (placedEarly?.layout === layout && placedEarly.photoIds === photoIds) placedEarly = { ...placedEarly, layout: laid.layout };
+    editing.correctLayout(layout, photoIds, laid.layout);
+    if (isLast && layAgain) useFacesSoon(); // They can have been found meanwhile.
+    requestFrame();
+  },
+);
+/** Whether the photos are still being laid in a shape. Until then, what was drawn before stays on screen as it was. */
+function isShapeDue(): boolean {
+  const { choices } = editing;
+  if (shapeLaying.isUnderway) return true;
+  if (!layoutChanged || !shapeIn(choices) || library.isImporting || isDragging() || layoutPlaces.prepare(photosNow(), shownChoices())) return false;
+  requestFrame();
+  return true;
+}
 /** Of all pages, those of the open one first. The same list as in the choices with one page. */
 let allIds: { readonly choices: CollageChoices; readonly ids: readonly string[] } | undefined;
 function allPhotoIds(): readonly string[] {
@@ -402,7 +423,7 @@ const arrowDates = createArrowDates(editing, library, photosWithFaces);
 /** All faces are known now, and weren't when the photos were laid in the shape: they move once. After the person has locked or moved a photo, all stay, and so they do in a kept collage. */
 function showFoundPeopleInShape(): void {
   const { choices } = editing;
-  if (!layAgain || isByDate(choices) || !isAsLaidInShape(choices) || choices.lockedPhotoIds.length > 0 || Object.keys(choices.placesTaken).length > 0 || !areFacesKnown(choices.photoIds)) return;
+  if (!layAgain || shapeLaying.isUnderway || isByDate(choices) || !isAsLaidInShape(choices) || choices.lockedPhotoIds.length > 0 || Object.keys(choices.placesTaken).length > 0 || !areFacesKnown(choices.photoIds)) return;
   const { layout } = layAgain();
   layAgain = undefined;
   editing.correct((now) => (laidInShape = { ...now, layout }));
@@ -415,7 +436,7 @@ function notePlaced(): void {
 }
 /** The photos get the places that a tap on the marked preset would give them, once all their faces are known: they move once at most. Not after any change by the person. */
 function placeWell(): void {
-  if (!placedEarly || editing.history.gesture) return;
+  if (!placedEarly || shapeLaying.isUnderway || editing.history.gesture) return;
   const { choices, history: { undoSteps, redoSteps } } = editing;
   const isUnchanged = choices.layout === placedEarly.layout && choices.photoIds === placedEarly.photoIds && undoSteps.at(-1)?.state === placedEarly.before && redoSteps.length === 0;
   if (isUnchanged && !areFacesKnown(choices.photoIds)) return;
@@ -428,6 +449,7 @@ function placeWell(): void {
 }
 
 function noteChange(): void {
+  if (shapeLaying.isUnderway) return; // It is kept with the places of its photos, which are known soon.
   const { gesture, undoSteps, redoSteps } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
   askBeforeLosing();
@@ -2166,6 +2188,7 @@ function mayUseFaces(): boolean {
 
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
+  if (isShapeDue()) return; // The end of it asks for another frame.
   if (isCollageDue) drawCollageFrame();
   // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved) presetStrip.wait();
@@ -2385,6 +2408,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
 }
 
 function placeAll(): void {
+  shapeLaying.finish(); // Saving doesn't wait for it.
   layoutChanged = false;
   allPlacesAreNew = false;
   const photos = photosNow();
@@ -2417,6 +2441,7 @@ function placeAll(): void {
   backgroundPictures.show(editing.choices.background);
   loadPatternNow();
   findEdge();
+  if (collage.layout.kind === "shape") performance.mark("photos-laid-in-shape"); // For the benchmark.
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
   const hasFailed = mosaic !== undefined && !isMosaicDue && photomosaics.hasFailed(photos, shownChoices());
