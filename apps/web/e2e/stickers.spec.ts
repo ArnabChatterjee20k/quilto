@@ -264,7 +264,8 @@ test("stickers that nobody has put somewhere give way to a title in the same ste
   await page.keyboard.press("Escape");
   const stickers = page.locator("#sticker-list button");
   const places = async () => {
-    if (await stickers.first().isHidden()) await page.locator("#sticker-section > summary").click();
+    // The list itself is also gone for a moment after a sticker was let go.
+    if (!(await page.locator("#sticker-section").evaluate((section: HTMLDetailsElement) => section.open))) await page.locator("#sticker-section > summary").click();
     const all = [];
     for (const button of await stickers.all()) {
       await button.click();
