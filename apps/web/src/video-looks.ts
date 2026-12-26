@@ -199,7 +199,7 @@ const videoLooks = {
   light: (collage) => {
     const { still } = start(collage);
     const lasts = collage.seconds - STILL_SECONDS;
-    const move = isOfLeaves(collage.light!) ? inTheWind : (second: number) => wandered(second / lasts);
+    const move = movements[collage.light!] ?? (isOfLeaves(collage.light!) ? inTheWind : (second: number) => wandered(second / lasts));
     return (second) => {
       still.light = second > 0 && second < lasts ? move(second, lasts) : undefined;
       return still;
@@ -562,6 +562,37 @@ function wandered(part: number): Swayed {
   const away = Math.sin(Math.PI * part) ** 2;
   return { x: -0.1 * away, y: 0.035 * away, turn: 0 };
 }
+
+type Movement = (second: number, lasts: number) => Swayed;
+/** From 0 to 1 and back to 0, without a jump at either end. */
+const inAndOut = (second: number, lasts: number) => smooth(second / 1.2) * smooth((lasts - second) / 1.2);
+const wave = (second: number, seconds: number, at = 0) => Math.sin((2 * Math.PI * second) / seconds + at);
+const HOP_SECONDS = 0.45;
+/** What moves in a way of its own. All begin and end where they are in the collage. */
+const movements: Readonly<Partial<Record<ShadeKind, Movement>>> = {
+  /** The surface rocks, and its lines part and meet. */
+  water(second, lasts) {
+    const most = inAndOut(second, lasts);
+    return { x: 0.022 * most * wave(second, 4.1), y: 0.016 * most * wave(second, 3.3, 1), turn: 1.2 * most * wave(second, 5.3), parted: { x: 0.026 * most * wave(second, 2.9, 0.6), y: 0.022 * most * wave(second, 2.3) } };
+  },
+  /** The ball turns, and its spots cross the collage. */
+  disco: (second, lasts) => ({ x: -0.24 * Math.sin(Math.PI * between(second / lasts)) ** 2, y: 0.03 * inAndOut(second, lasts) * wave(second, 3), turn: 7 * Math.sin(Math.PI * between(second / lasts)) ** 2 }),
+  /** The glass is turned a little in the hand. */
+  glass: (second, lasts) => ({ x: 0.05 * inAndOut(second, lasts) * wave(second, 5), y: 0, turn: 5 * inAndOut(second, lasts) * wave(second, 4.2) }),
+  prism: (second, lasts) => ({ x: -0.13 * Math.sin(Math.PI * between(second / lasts)) ** 2, y: 0, turn: 4 * inAndOut(second, lasts) * wave(second, 5) }),
+  /** The strings swing slowly, and the lights shimmer. */
+  fairy(second, lasts) {
+    const most = inAndOut(second, lasts);
+    return { x: 0.005 * most * wave(second, 3.4), y: 0.004 * most * wave(second, 2.6, 1), turn: 0.7 * most * wave(second, 3.8), glow: 1 - most * (0.16 + 0.1 * wave(second, 1.7) + 0.06 * wave(second, 0.9, 2)) };
+  },
+  /** It searches the collage, and comes back. */
+  spotlight: (second, lasts) => ({ x: 0.2 * inAndOut(second, lasts) * wave(second, Math.max(4, lasts * 0.7)), y: 0.09 * inAndOut(second, lasts) * wave(second, Math.max(3, lasts * 0.45)), turn: 0 }),
+  /** Two hops, and quiet in between. */
+  birds(second, lasts) {
+    const since = [0.2, 0.32, 0.68].map((part) => (second - lasts * part) / HOP_SECONDS).find((part) => part > 0 && part < 1);
+    return { x: 0, y: since === undefined ? 0 : 0.016 * Math.sin(Math.PI * since), turn: since === undefined ? 0 : 0.5 * Math.sin(2 * Math.PI * since) };
+  },
+};
 
 export type VideoLook = keyof typeof videoLooks;
 
