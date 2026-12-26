@@ -38,6 +38,8 @@ export interface BackgroundPanel {
   stopOpening(): void;
   /** Whether an image is about to be the background. */
   readonly isOpening: boolean;
+  /** Of the image that is being opened. */
+  readonly openingName: string | undefined;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
   /** The picture behind the collage was fine once but can't be read any more. */
@@ -77,7 +79,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
   let imagesChosen = 0;
-  let isOpening = false;
+  let opening: File | undefined;
   let swatches: { readonly input: HTMLInputElement; readonly canvas: HTMLCanvasElement; readonly background: Background }[] = [];
   let suggested: typeof swatches = [];
   const addedImages: BackgroundChoice[] = [];
@@ -88,9 +90,9 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const canvasSize = () => canvasOf(editing.choices.size);
 
   /** What is chosen now counts, and not an image that is still opening. Returns which one it is. */
-  function beginTurn(opening?: File): number {
-    sayProblem(opening ? `Opening “${opening.name}”…` : "");
-    isOpening = opening !== undefined;
+  function beginTurn(file?: File): number {
+    sayProblem(file ? `Opening “${file.name}”…` : "");
+    opening = file;
     onOpening();
     return ++imagesChosen;
   }
@@ -406,7 +408,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     },
     stopOpening: () => void beginTurn(),
     get isOpening() {
-      return isOpening;
+      return opening !== undefined;
+    },
+    get openingName() {
+      return opening?.name;
     },
     showPicked(photoId) {
       if (photoId === pickedId) return;

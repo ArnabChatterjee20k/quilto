@@ -412,7 +412,8 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await expect.poll(() => asks(page)).toBe(false);
 });
 
-test("leaving asks while an image of one's own is opened for the background, until it is kept", async ({ page }) => {
+/** The image behind the collage can be opened slowly, from the next visit on. */
+async function holdImages(page: Page): Promise<(what: "hold" | "go on") => Promise<void>> {
   await page.route(/background-worker/, async (route) => {
     const answer = await route.fetch();
     await route.fulfill({ response: answer, body: `{
@@ -423,7 +424,11 @@ test("leaving asks while an image of one's own is opened for the background, unt
       self.createImageBitmap = async (...input) => { if (isHeld) await new Promise((resolve) => (goOn = resolve)); return createImageBitmap(...input); };
     }\n${await answer.text()}` });
   });
-  const images = (what: "hold" | "go on") => page.evaluate((what) => new BroadcastChannel("open images").postMessage(what), what);
+  return (what) => page.evaluate((what) => new BroadcastChannel("open images").postMessage(what), what);
+}
+
+test("leaving asks while an image of one's own is opened for the background, until it is kept", async ({ page }) => {
+  const images = await holdImages(page);
   await page.reload();
   await choose(page, 2);
   await kept(page, 2);
@@ -487,6 +492,64 @@ test("a file that can't be opened while the storage doesn't answer never costs t
   await page.reload();
   await expectPhotos(page, 3);
   await kept(page, 3);
+});
+
+test("an image of one's own that wasn't kept before the page went is named at the next start, once, and never one that is there", async ({ page }) => {
+  const images = await holdImages(page);
+  const note = page.locator("#kept-note");
+  const lost = "The background image “#204060.jpg” couldn’t be brought back. Choose it again.";
+  await page.reload();
+  await choose(page, 2);
+  await kept(page, 2);
+  await images("hold");
+  await putImageBehind(page, "#204060");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toContainText(lost);
+  await expect(page.locator("#background-summary")).toHaveText("White");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(note).toBeHidden();
+
+  await putImageBehind(page, "#204060");
+  await kept(page, 3);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(note).toBeHidden();
+
+  // The message goes once another image is chosen, and a long name doesn't push it out of sight.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await images("hold");
+  const [long] = await generatePhotos(page, [{ name: `${"long".repeat(28)}.jpg`, width: 900, height: 600, color: "#208040" }]);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toContainText("couldn’t be brought back");
+  expect(await page.locator("#kept-note-text").evaluate((text) => {
+    const words = document.createRange();
+    words.selectNodeContents(text);
+    const [inner, outer] = [words.getBoundingClientRect(), text.closest(".message")!.getBoundingClientRect()];
+    return inner.left >= outer.left && inner.right <= outer.right;
+  })).toBe(true);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(note).toBeHidden();
+  await kept(page, 4);
+  await page.setViewportSize({ width: 1200, height: 800 });
+
+  // The image was given up for something else.
+  await images("hold");
+  await putImageBehind(page, "#806040");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await layout(page, "Grid").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#background-problem")).toHaveText("");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toBeHidden();
 });
 
 async function putImageBehind(page: Page, color: string): Promise<void> {

@@ -17,7 +17,7 @@ export interface KeepingNotes {
   /** `inFile` is what the last collage file has. */
   showState(state: KeepingState, inFile: CollageKeeping["inFile"]): void;
   /** Returns what to announce. */
-  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean }): string;
+  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean; readonly lostBackground?: string | undefined }): string;
   /** The storage answered, so the message that it hasn't yet goes. */
   hideWaiting(): void;
   /** What is made now goes into the second storage. Returns what to announce. */
@@ -37,21 +37,22 @@ export interface KeepingNotes {
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
+  /** Another background was chosen, so nothing more has to be said about the one that is missing. */
+  noteBackground(): void;
   /** The person changed the collage, so a message that only says that it is back has done its work. */
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
-  /**
-   * After files were added again. The names are of photos of which nothing is here yet (`absent`), that are still small copies (`incomplete`),
-   * and that can't be shown at all (`hidden`). Returns what to announce.
-   */
-  showCompleted(count: number, names: { readonly absent: readonly string[]; readonly incomplete: readonly string[]; readonly hidden: readonly string[] }): string;
+  /** After files were added again. `absent` are names of photos of which nothing is here yet, `incomplete` of those that are still small copies, `hidden` of those that can't be shown at all. Returns what to announce. */
+  showCompleted(count: number, absent: readonly string[], incomplete: readonly string[], hidden: readonly string[]): string;
 }
 
 export function createKeepingNotes(keepFocus: (change: () => void) => void): KeepingNotes {
   const note = element("kept-note");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let problem = "";
+  /** What the message says about a missing background, and whether that is all of its news. */
+  let aboutBackground: { readonly text: string; readonly isAll: boolean } | undefined;
   /** A message that is only hidden while there are no photos. */
   let putAside = "";
   let hadPhotos = false;
@@ -108,7 +109,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }));
   openButton.addEventListener("click", () => openLast?.());
 
-  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
+  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening, lostBackground }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
     if (isStillOpening) return problem; // `showState` shows it.
     const partly = pictures.filter(({ id, file, isUnreadable, isAbsent }) => !file && !isUnreadable && !isAbsent && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
@@ -121,11 +122,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} not here, because ${absent.length === 1 ? "it" : "they"} hadn’t arrived when the collage was saved. Add the same ${absent.length === 1 ? "file" : "files"} again, and ${absent.length === 1 ? "it takes its place" : "they take their places"}.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
+    const lost = `The background image “${lostBackground}” couldn’t be brought back. Choose it again.`;
+    if (lostBackground !== undefined) sentences.push(lost);
     if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
     if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
     if (sentences.length === 0) return "";
     isAboutOpening = !hasFailed || otherCount > 0; // Otherwise it is also about the next collage.
     say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...absent, ...partly]);
+    if (lostBackground !== undefined) aboutBackground = { text: lost, isAll: sentences.length === allIsWell + 1 };
     if (sentences.length === allIsWell) {
       isOnlyBack = true;
       goAfter(BACK_MESSAGE_S);
@@ -197,13 +201,9 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       goAfter(KEPT_MESSAGE_S);
       return words;
     },
-    showCompleted(count, { absent, incomplete, hidden }) {
+    showCompleted(count, absent, incomplete, hidden) {
       isAboutOpening = true;
-      const sentences = [`${photos(count)} ${count === 1 ? "is" : "are"} complete again.`];
-      if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} still not here.`);
-      if (incomplete.length > 0) sentences.push(`Of ${photos(incomplete.length)} there is still only a small copy.`);
-      if (hidden.length > 0) sentences.push(hiddenText(hidden.length, "still "));
-      const text = sentences.join(" ");
+      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${absent.length > 0 ? ` ${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} still not here.` : ""}${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}${hidden.length > 0 ? ` ${hiddenText(hidden.length, "still ")}` : ""}`;
       say(text, [...absent, ...incomplete, ...hidden]);
       return text;
     },
@@ -239,6 +239,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     hideOpened() {
       if (isAboutOpening && !openLast) note.hidden = true;
       isAboutOpening = false;
+    },
+    noteBackground() {
+      const about = aboutBackground;
+      aboutBackground = undefined;
+      const text = element("kept-note-text");
+      if (!about || !text.textContent!.includes(about.text)) return; // It says something else by now.
+      if (about.isAll) goNow();
+      else text.textContent = text.textContent!.replace(about.text, () => "").replace("  ", " ").trim();
     },
     noteChange() {
       if (isOnlyBack) goNow();
