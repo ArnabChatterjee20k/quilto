@@ -527,15 +527,15 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await expect(note(page)).toContainText("3 photos don’t show everybody.");
   await note(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(note(page)).toBeHidden();
-  await choosePreset(page, "Classic"); // Another photo is cut there as well.
+  await choosePreset(page, "Classic"); // Another photo is cut there. The two widest groups get wide places.
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
   await page.waitForTimeout(900);
   await expect(note(page)).toBeHidden();
   await page.getByRole("button", { name: "Export", exact: true }).click();
-  await expect(page.locator("#faces-note")).toHaveText("3 photos don’t show everybody.");
+  await expect(page.locator("#faces-note")).toHaveText("1 photo doesn’t show everybody.");
   await page.keyboard.press("Escape");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "later.jpg", color: "#405060", width: 600, height: 800 }]));
-  await expect(note(page)).toContainText("don’t show everybody.", FACE_WAIT);
+  await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
 });
 
 test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {

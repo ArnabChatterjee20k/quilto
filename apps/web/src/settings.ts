@@ -16,6 +16,7 @@ import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
 import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
@@ -256,7 +257,7 @@ export function createSettings(
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
         const number = isOutdated && chosen !== "auto" ? chosen : drawnCount; // The next press goes on from here.
         const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${number})` : "Auto") : `${number}`;
-        countLabel.textContent = counts;
+        setText(countLabel, counts);
         count.querySelector("ui-slider-thumb")!.ariaLabel = counts;
         if (text !== shownCount) count.format = () => text;
         shownCount = text;
@@ -323,7 +324,7 @@ export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): vo
   const text = changed.length > 2 ? `${changed.length} changed`
     : changed.map(({ children, format, value }) => `${children[0]!.firstElementChild!.textContent} ${typeof format === "function" ? format(value as number) : value}`).join(", ");
   const said = adjust.querySelector("summary > span")!;
-  if (said.textContent !== text) said.textContent = text;
+  setText(said, text);
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
@@ -338,7 +339,7 @@ export function slider(id: string): Slider {
 
 /** The current value, next to a section's title. */
 export function summarize(section: string, text: string): void {
-  document.querySelector(`#${section}-summary`)!.textContent = text;
+  setText(document.querySelector(`#${section}-summary`)!, text);
 }
 
 /** The number beside a slider. */
