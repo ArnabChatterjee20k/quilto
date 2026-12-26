@@ -1,4 +1,4 @@
-import type { GridLayout, Photo } from "./collage.ts";
+import type { Photo } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { cellRatio } from "./slices.ts";
 
@@ -19,7 +19,7 @@ const FEW = 40;
 const FAR_OFF = 3;
 
 /** Strips with pictures of one size. They all begin at the same side, and the last ones can be one picture shorter. */
-export function placeStrips(photos: readonly Photo[], strips: NonNullable<GridLayout["strips"]>, columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
+export function placeStrips(photos: readonly Photo[], strips: "columns" | "film", columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
   const count = photos.length;
   const ratios = photos.map((photo) => Math.log(cellRatio(photo, 1 / 3, 3)));
   const [shortest, longest] = ALONG[strips];
@@ -59,6 +59,55 @@ export function placeStrips(photos: readonly Photo[], strips: NonNullable<GridLa
     const strip = Math.floor(place / inStrip) + (inLonger ? 0 : longer);
     const [from, at] = [firstAcross + strip * (thick + between), firstAlong + (place % inStrip) * long];
     placements.set(isUpright ? [x + from, y + at, thick, long] : [x + at, y + from, long, thick], photo * 4);
+  }
+  return placements;
+}
+
+/** A strip has at least this many photos, once there are enough for two of them. */
+const FEWEST_IN_STRIP = 3;
+/** What each photo counts that the one shorter strip lacks, beyond the first: a hole there is seen before an even margin is. As a part of the area. */
+const HOLE_WEIGHT = 0.02;
+
+/** Upright strips with pictures of one size, side by side in one or more rows, so that they fill the space. At most one is shorter, in the middle of the last row. */
+export function placeStripsInRows(photos: readonly Photo[], columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
+  const count = photos.length;
+  const ratios = photos.map((photo) => Math.log(cellRatio(photo, 1 / 3, 3)));
+  const [shortest, longest] = ALONG.columns;
+  const sized = (rows: number, number: number) => {
+    const most = Math.ceil(count / (rows * number)), missing = rows * number * most - count;
+    const between = (space: number, parts: number) => Math.min(requestedGap, space / (parts * 2 - 1));
+    const widest = (width - between(width, number) * (number - 1)) / number;
+    const highest = (height - between(height, rows) * (rows - 1)) / rows / most;
+    const long = Math.min(highest, widest * longest), thick = Math.min(widest, long / shortest);
+    const shape = Math.log(thick / long);
+    const cut = ratios.reduce((sum, ratio) => sum + (ratio - shape) ** 2 * (ratio < shape ? HEIGHT_WEIGHT : 1), 0) / count;
+    return { rows, number, most, missing, thick, long, score: (count * thick * long) / (width * height) - cut * CUT_WEIGHT - Math.max(0, missing - 1) * HOLE_WEIGHT };
+  };
+  const chosen = columns === "auto" ? undefined : Math.max(1, Math.min(Math.floor(columns), count));
+  let best = sized(1, chosen ?? 1);
+  for (let number = chosen ?? 1; number <= (chosen ?? count); number++) for (let rows = 1; rows * number <= count; rows++) {
+    const tried = sized(rows, number);
+    if (tried.missing >= tried.most || (rows * number > 1 && tried.most < FEWEST_IN_STRIP && (rows > 1 || count >= FEWEST_IN_STRIP * 2))) continue;
+    if (tried.score > best.score) best = tried;
+  }
+  const { rows, number, most, thick, long } = best;
+  // What the strips leave free goes between them and around them.
+  const spread = (space: number, size: number, parts: number) => {
+    const free = space - size * parts, between = parts > 1 ? Math.min(free / (parts - 1), Math.max(requestedGap, free / (parts + 1))) : 0;
+    return { first: (free - between * (parts - 1)) / 2, step: size + between };
+  };
+  const [across, down] = [spread(width, thick, number), spread(height, long * most, rows)];
+  // With a chosen number, more than one strip can be shorter. They stand around the middle.
+  const lengths = Array.from({ length: rows * number }, () => most), last = (rows - 1) * number;
+  for (let missing = rows * number * most - count; missing > 0;) {
+    const isOne = missing < most, others = Math.min(missing, number), from = last + Math.floor((number - (isOne ? 1 : others)) / 2);
+    for (let i = 0; i < (isOne ? 1 : others); i++) lengths[from + i]! -= isOne ? missing : 1;
+    missing -= isOne ? missing : others;
+  }
+  const placements = new Float32Array(count * 4);
+  let photo = 0;
+  for (const [strip, length] of lengths.entries()) for (let place = 0; place < length; place++, photo++) {
+    placements.set([x + across.first + across.step * (strip % number), y + down.first + down.step * Math.floor(strip / number) + place * long, thick, long], photo * 4);
   }
   return placements;
 }

@@ -39,7 +39,7 @@ export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
 }
 
 /** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => (last.form === "heart" ? { ...last, isTall: true } : last);
+export const shapeToStart = (): ShapeLayout => (last.form === "heart" || last.form === "letters" ? { ...last, isTall: true } : last);
 
 /** Letters that come with a preset say what the person wrote before, if anything. */
 export function withOwnLetters(choices: CollageChoices): CollageChoices {
@@ -53,7 +53,7 @@ export function filledByShape(choices: CollageChoices, photoCount: number): numb
   const [area, boxes] = [areaForPhotos(collage), (figuresOf(collage) ?? []).map(({ box }) => box)];
   if (boxes.length === 0) return 1;
   const [left, right] = [Math.min(...boxes.map(({ x }) => x)), Math.max(...boxes.map(({ x, width }) => x + width))];
-  return ((right - left) * Math.max(...boxes.map(({ height }) => height))) / (area.width * area.height);
+  return ((right - left) * (Math.max(...boxes.map(({ y, height }) => y + height)) - Math.min(...boxes.map(({ y }) => y)))) / (area.width * area.height);
 }
 
 export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arrowDates: ArrowDates): ShapePanel {
@@ -77,7 +77,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, isTall: chosen === "heart" ? true : undefined, words: chosen === "letters" ? lastWords : undefined });
+    change("Shape", { form: chosen, isTall: chosen === "heart" || chosen === "letters" ? true : undefined, words: chosen === "letters" ? lastWords : undefined });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));
@@ -94,7 +94,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
       const { gesture } = editing.history;
       const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
       if (gesture?.label !== label) editing.startDrag(label);
-      change(label, { words });
+      change(label, { words, isTall: true });
     }
     leftOut = said; // The change showed other letters than those in the field, which ends the note.
     showWritten(words);

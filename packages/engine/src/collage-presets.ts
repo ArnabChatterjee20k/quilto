@@ -131,13 +131,13 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
   preset("love", "Love", "Occasions", oneLarge("corner", 35), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
   preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart", isTall: true }, 8, 36, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
-  preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
-  preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
+  preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters", isTall: true }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
+  preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", isTall: true, example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
   preset("neon-number", "Neon number", "Dark", letters("25"), 14, 40, 0, solid("#0b0614", 0.1), ["Dark"], { frame: { kind: "border", width: 2, edge: 12, color: colorFromHex("#ff4fd0") } }),
   preset("paper-number", "Paper number", "Handmade", letters("30"), 14, 72, 0, pattern("paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"), ["Neutral", "Warm"], { frame: { kind: "border", width: 3, edge: 9, color: colorFromHex("#fffdf8") } }),
   preset("gold-initials", "Gold initials", "Occasions", letters("A&B"), 8, 76, 0, builtIn("linen"), ["Neutral"], { frame: { kind: "double", width: 12, color: colorFromHex("#a87a2a") } }),
   preset("monogram", "Monogram", "Calm", letters("M"), 0, 46, 0, solid("#ffffff"), ["Neutral"], { frame: { kind: "border", width: 2, edge: 6, color: colorFromHex("#161616") } }),
-  preset("pastel-name", "Pastel name", "Calm", letters("MIA"), 10, 40, 0, pattern("dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"), ["Soft"]),
+  preset("pastel-name", "Pastel name", "Calm", letters("LUNA"), 10, 40, 0, pattern("dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"), ["Soft"]),
   preset("new-year", "New Year", "Occasions", letters(comingYear()), 6, 50, 0, pattern("confetti", 40, 0.35, 0, "#f3c969", "#131a45"), ["Dark"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffd64f") } }),
   preset("this-way", "This way", "Handmade", { kind: "shape", form: "arrow", byDate: "due" }, 8, 50, 0, pattern("grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"), ["Neutral", "Cool"], { frame: border(4, "#1f5f66") }),
   preset("bright-star", "Bright star", "Colorful", { kind: "shape", form: "star" }, 8, 46, 0, solid("#ffc400"), ["Vivid"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffffff") } }),
@@ -170,7 +170,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("festival-of-colors", "Festival of colors", "Occasions", mosaic(10), 22, 64, 34, builtIn("color-powder", 0.5), ["Vivid"], { frame: border(8, "#ffffff"), shadow: shadow(0.25, 26, 6) }),
   preset("best-friends", "Best friends", "Occasions", mosaic(14), 28, 44, 0, pattern("hearts", 58, 0.34, 0, "#ffffff", "#d3bdf5"), ["Soft", "Vivid"], { frame: { kind: "tape", width: 11, color: colorFromHex("#ff7f9f") }, shadow: shadow(0.25, 16, 4) }),
   preset("my-pet", "My pet", "Occasions", columns, 30, 62, 28, pattern("paws", 76, 0.5, 0, "#dba872", "#f9ead3"), ["Warm", "Neutral"], { frame: border(7, "#ffffff"), shadow: shadow(0.25, 18, 5) }),
-  preset("photo-booth", "Photo booth", "Handmade", { kind: "grid", columns: "auto", strips: "columns" }, 44, 44, 0, pattern("lines", 44, 0.5, 90, "#a63831", "#bd483f", 0.2), ["Warm", "Vivid"], { frame: { kind: "print", width: 11 }, shadow: shadow(0.4, 22, 6) }),
+  preset("photo-booth", "Photo booth", "Handmade", { kind: "grid", columns: "auto", strips: "rows" }, 44, 44, 0, pattern("lines", 44, 0.5, 90, "#a63831", "#bd483f", 0.2), ["Warm", "Vivid"], { frame: { kind: "print", width: 11 }, shadow: shadow(0.4, 22, 6) }),
   preset("film-strip", "Film strip", "Handmade", { kind: "grid", columns: "auto", strips: "film" }, 34, 40, 0, solid("#e8e2d6", 0.25), ["Neutral"], { frame: { kind: "film", width: 24 }, shadow: shadow(0.35, 18, 5) }),
   preset("corkboard", "Corkboard", "Handmade", scatter, 14, 72, 0, pattern("paper", 13, 1, 0, "#8a5a30", "#cf9f68"), ["Wood", "Neutral"], { frame: { kind: "tape", width: 12, color: colorFromHex("#7fb7c4") }, shadow: shadow(0.45, 12, 5) }),
   preset("comic", "Comic", "Colorful", mosaic(15), 18, 34, 0, pattern("dots", 26, 0.5, 45, "#f59a23", "#ffd93d"), ["Vivid"], { frame: border(9, "#15131a"), shadow: shadow(0.9, 0, 7) }),
@@ -184,7 +184,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("team", "Team", "Occasions", grid, 22, 54, 10, pattern("lines", 150, 0.5, 90, "#1c5fd0", "#134aa8"), ["Vivid", "Cool"], { frame: border(9, "#ffffff"), shadow: shadow(0.45, 0, 7) }),
   preset("fridge-door", "Fridge door", "Handmade", scatter, 14, 60, 0, solid("#a8d5ca", 0.08), ["Soft", "Cool"], { frame: { kind: "magnet", width: 11 }, shadow: shadow(0.4, 16, 5) }),
   preset("passport", "Passport", "Handmade", mosaic(3), 20, 74, 0, pattern("postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"), ["Neutral", "Cool"], { frame: { kind: "stamp", width: 12 }, shadow: shadow(0.3, 12, 3) }),
-  preset("checkerboard", "Checkerboard", "Colorful", rows, 9, 72, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(10, "#ffcf1f") }),
+  preset("checkerboard", "Checkerboard", "Colorful", rows, 0, 62, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(8, "#f7f2e8") }),
   preset("disco", "Disco", "Dark", { kind: "circles", isCentered: true }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
   preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
 ];
@@ -211,7 +211,7 @@ export function comingYear(now = new Date()): string {
 }
 
 function letters(example: string): Layout {
-  return { kind: "shape", form: "letters", example };
+  return { kind: "shape", form: "letters", isTall: true, example };
 }
 
 function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {

@@ -355,3 +355,27 @@ it("makes a heart taller where the space is tall, only if it may", () => {
   expect(outsideNearTip(450)).toBeLessThan(0);
   for (const x of [330, 570]) expect(outsideNearTip(x)).toBeGreaterThan(0);
 });
+
+it("puts letters in rows where the space is tall and that makes them larger, only if it may", () => {
+  const [tall, wide] = [{ x: 50, y: 50, width: 900, height: 1650 }, { x: 0, y: 0, width: 1800, height: 900 }];
+  const rowsOf = (words: string, area = tall) => {
+    const boxes = figuresIn({ form: "letters", words, isTall: true }, area).map(({ box }) => box), letters = [...words];
+    for (const { x, y, width, height } of boxes) expect(x >= area.x - 0.1 && y >= area.y - 0.1 && x + width <= area.x + area.width + 0.1 && y + height <= area.y + area.height + 0.1, words).toBe(true);
+    const tops = [...new Set(boxes.map(({ y }) => Math.round(y)))];
+    return tops.map((top) => letters.filter((_, i) => Math.round(boxes[i]!.y) === top).join(""));
+  };
+  expect(rowsOf("2027")).toEqual(["20", "27"]);
+  expect(rowsOf("A&B")).toEqual(["A", "&", "B"]);
+  expect(rowsOf("A♥B")[0]).toBe("A");
+  for (const words of ["7", "50", "MIA", "365"]) expect(rowsOf(words)).toEqual([words]);
+  for (const words of ["2027", "A&B"]) {
+    expect(figuresIn({ form: "letters", words, isTall: true }, wide)).toEqual(figuresIn({ form: "letters", words }, wide));
+    expect(new Set(figuresIn({ form: "letters", words }, tall).map(({ box }) => box.y)).size, "a kept one stays").toBe(1);
+  }
+  const heights = figuresIn({ form: "letters", words: "2027", isTall: true }, tall).map(({ box }) => box.height);
+  expect(Math.max(...heights)).toBeCloseTo(Math.min(...heights));
+  expect(heights[0]! * 2).toBeGreaterThan(1650 * 0.9);
+  // Marks have their room in each row, and all photos have a place.
+  expect(new Set(figuresIn({ form: "letters", words: "ÉÇAÑ", isTall: true }, tall).map(({ box }) => Math.round(box.y + box.height))).size).toBeGreaterThan(1);
+  for (const count of [4, 12, 40, 300]) expect(placesInShape(photos(count), { form: "letters", words: "2027", isTall: true }, tall, 6)).toHaveLength(count);
+});
