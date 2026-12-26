@@ -258,12 +258,12 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (!isUseful && tab === value) tab = tabOf(current());
   }
 
-  function showColor(background: Background): void {
+  function showColor(background: Background, chosenPart = part.value): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
     picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
-    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
+    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[chosenPart as "color" | "shapeColor"])
       : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
@@ -363,7 +363,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     choose({ kind: "transparent" }, "none");
   }
 
-  part.addEventListener("valuechange", () => showColor(current()));
+  part.addEventListener("valuechange", ({ detail }) => showColor(current(), detail.value)); // The control has it only after this.
   fit.addEventListener("valuechange", (event) => {
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
