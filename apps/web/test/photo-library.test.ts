@@ -21,6 +21,7 @@ let answer: (data: readonly ShapeResult[] | FacesOfPhoto) => void;
 beforeEach(() => {
   vi.useFakeTimers();
   answerOf = () => true;
+  isAnyUnanswered = false;
   unanswered = [];
   searched = [];
   msPerFile = now = 0;
@@ -49,7 +50,13 @@ afterEach(() => {
 /** The files answer at once, unless a test says something else. */
 let answerOf: FileChecks["check"];
 let onNews = () => {};
-vi.mock("../src/silent-files.ts", () => ({ createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }) }));
+let isAnyUnanswered = false;
+vi.mock("../src/silent-files.ts", () => ({
+  LONGEST_MS: 30_000,
+  isAnyUnanswered: () => isAnyUnanswered,
+  readableOnes: async (files: File[]) => ({ readable: new Set(files.filter((file) => answerOf(file) === true)) }),
+  createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }),
+}));
 const tellNews = () => (onNews(), vi.advanceTimersByTime(1));
 
 function answerFirst(): void {
@@ -209,13 +216,15 @@ function withRenderer(room = Infinity, onAnswered = () => {}) {
     noSmallCopies: () => (hasSmallCopies = false),
     waitingForDecode: () => waiting.ids,
     /** All that wait now. */
-    decode(isReadable = true) {
-      const { ids, onDecoded } = waiting;
-      waiting = { ids: [], onDecoded };
+    decode(isReadable = true, ids: readonly string[] = waiting.ids) {
+      const { onDecoded } = waiting;
+      waiting = { ids: waiting.ids.filter((id) => !ids.includes(id)), onDecoded };
       const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
       for (const photoId of ids) onDecoded(isReadable ? { photoId, bitmap: bitmap(), width: 30, height: 20, sample } : { photoId, bitmap: null });
       return library.takeArrivals(false);
     },
+    /** One that a worker had before others were asked for. */
+    decodeUnderway: (photoId: string) => waiting.onDecoded({ photoId, bitmap: bitmap(), width: 30, height: 20, sample: undefined } as unknown as DecodedPhoto),
     answer(ids: readonly string[]) {
       for (const id of ids) library.takeThumbnail(id, bitmap());
       return library.takeArrivals(false);
@@ -263,6 +272,33 @@ test("silent files hold up nothing, and their photos come once they answer", () 
   expect(onGpu.size).toBe(4);
 });
 
+test("photos that answered, but can't be read before a silent one, are given up too, and come with the first that is read", () => {
+  const onAnswered = vi.fn(() => library.show(ids.slice(0, 3)));
+  const { library, decode, decodeUnderway } = withRenderer(100, onAnswered);
+  const ids: readonly string[] = library.add(files(4));
+  library.show(ids);
+  vi.advanceTimersByTime(29_000);
+  expect(decode(true, [ids[0]!])).toBeUndefined();
+  vi.advanceTimersByTime(29_000); // Counted from the last one that was read.
+  expect(library.silentIds).toEqual([]);
+  vi.advanceTimersByTime(60_000); // Nothing is silent, so they are only slow.
+  expect(library.silentIds).toEqual([]);
+  isAnyUnanswered = true;
+  vi.advanceTimersByTime(30_000);
+  expect(library.takeArrivals(false)).toMatchObject({ openedIds: [ids[0]], silentIds: ids.slice(1), unreadableIds: [] });
+  tellNews(); // Their files answered long ago, so that says nothing.
+  expect(library.silentIds).toEqual(ids.slice(1));
+
+  isAnyUnanswered = false;
+  library.keepOnly(new Set(ids.slice(0, 3)));
+  library.show(ids.slice(0, 3));
+  expect(onAnswered).not.toHaveBeenCalled();
+  decodeUnderway(ids[1]!);
+  expect(onAnswered).toHaveBeenCalledTimes(1);
+  expect(library.silentIds).toEqual([]);
+  expect(decode()).toMatchObject({ openedIds: [ids[1], ids[2]], silentIds: [] });
+});
+
 test.each(["answers", "is added again"])("a photo is not lost when its silent file %s before the next frame", (how) => {
   let isBack = false;
   const same = new File([], "0.jpg", { lastModified: 1 });
@@ -274,7 +310,7 @@ test.each(["answers", "is added again"])("a photo is not lost when its silent fi
   if (how === "answers") {
     isBack = true;
     tellNews();
-  } else library.complete([same], ids);
+  } else library.complete([same], ids, new Map());
   library.show(ids);
   expect(decode()).toEqual({ openedIds: ids, unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [] });
 });
@@ -300,7 +336,7 @@ test("a photo whose file is silent takes the same file when it is added again", 
   expect(library.takeArrivals(false)?.silentIds).toEqual(ids);
   const same = new File([], "a.jpg", { lastModified: 1 });
   answerOf = (file) => file === same || "silent";
-  expect(library.complete([same], ids)).toEqual({ completedIds: ids, others: [] });
+  expect(library.complete([same], ids, new Map())).toEqual({ completedIds: ids, others: [] });
   expect(library.silentIds).toEqual([]);
   library.show(ids);
   expect(library.isImporting).toBe(true);
@@ -429,7 +465,7 @@ test("photos whose date was once stored as 0 are recognized by name and size, bu
   ]);
   const ids = ["photo-0", "photo-1", "photo-2"];
   const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80_000), photo("a.jpg", 6, 90_000), photo("a.jpg", 5, 70_000), photo("a.jpg", 5, 90_000), photo("a.jpg", 5, 91_000)];
-  expect(library.complete([b, larger, dated, a, again], ids)).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
+  expect(library.complete([b, larger, dated, a, again], ids, new Map())).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
 });
 
 describe("a photo whose file has another date", () => {
@@ -439,7 +475,7 @@ describe("a photo whose file has another date", () => {
     const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
     const ids = kept.map((_, i) => `photo-${i}`);
     library.restore(kept.map((fileDate, i) => ({ id: ids[i]!, name: "a.jpg", fileSize: 5, fileDate, small: false, width: 3, height: 2 })));
-    const { completedIds, others } = library.complete(files, ids);
+    const { completedIds, others } = library.complete(files, ids, new Map());
     expect(completedIds.length + others.length).toBe(files.length);
     return Object.fromEntries(completedIds.map((id) => [id, files.indexOf(library.fileOf(id))]));
   };
@@ -465,7 +501,56 @@ describe("a photo whose file has another date", () => {
   it("isn't guessed when more than one fits", () => {
     expect(completed([7000], [photo(7100), photo(7800)])).toEqual({});
     expect(completed([7100, 7800], [photo(7000)])).toEqual({});
-    expect(completed([7000, 7000], [photo(7000), photo(7000)])).toEqual({ "photo-0": 0, "photo-1": 1 }); // Two exact ones.
+    expect(completed([7100, 7100], [photo(7100), photo(7100)])).toEqual({ "photo-0": 0, "photo-1": 1 }); // Two exact ones.
+  });
+});
+
+describe("photos with the same name, size and second", () => {
+  const photo = (content: string, lastModified = 7000) => new File([content], "a.jpg", { lastModified });
+  /** Undefined in place of a photo whose original is missing. Which file each of those got, and which files are left. */
+  const completed = async (kept: readonly (File | undefined)[], files: readonly File[]) => {
+    const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+    const ids = kept.map((_, i) => `photo-${i}`);
+    library.restore(kept.map((file, i) => ({ id: ids[i]!, name: "a.jpg", fileSize: 5, fileDate: files[0]!.lastModified, small: false, width: 3, height: 2, ...(file && { file }) })));
+    const { completedIds, others } = library.complete(files, ids, await library.marksOfTwins(files, ids));
+    return [Object.fromEntries(completedIds.map((id) => [id, files.indexOf(library.fileOf(id))])), others.map((file) => files.indexOf(file))];
+  };
+
+  it("get their own originals, not the one of the other", async () => {
+    const [one, other] = [photo("11111"), photo("22222")];
+    expect(await completed([undefined, one], [photo("11111")])).toEqual([{}, [0]]);
+    expect(await completed([undefined, one], [other])).toEqual([{ "photo-0": 0 }, []]);
+    expect(await completed([undefined, one], [photo("11111"), other])).toEqual([{ "photo-0": 1 }, []]);
+    expect(await completed([one, undefined], [other, photo("11111")])).toEqual([{ "photo-1": 0 }, []]);
+  });
+
+  it("get none when it can't be told whose it is", async () => {
+    const [one, other] = [photo("11111"), photo("22222")];
+    expect(await completed([undefined, undefined], [other, one])).toEqual([{}, [0, 1]]);
+    expect(await completed([undefined, undefined], [one])).toEqual([{}, [0]]);
+    expect(await completed([undefined], [other, one])).toEqual([{}, [0, 1]]);
+    const unreadable = photo("11111");
+    unreadable.slice = () => {
+      throw new Error("It can’t be read");
+    };
+    expect(await completed([undefined, one], [unreadable])).toEqual([{}, [0]]);
+  });
+
+  it("hold up nothing when one of them is silent", async () => {
+    const [one, silent] = [photo("11111"), photo("22222")];
+    silent.slice = () => {
+      throw new Error("Nobody should read it");
+    };
+    answerOf = (file) => file !== silent || "silent";
+    expect(await completed([undefined, one], [silent])).toEqual([{}, [0]]);
+    const read = vi.spyOn(silent, "slice");
+    await completed([undefined, one], [silent]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("are completed as ever when it is the same file twice, or the dates are exact", async () => {
+    expect(await completed([undefined], [photo("11111"), photo("11111")])).toEqual([{ "photo-0": 0 }, [1]]);
+    expect(await completed([undefined, undefined], [photo("11111", 7004), photo("11111", 7004)])).toEqual([{ "photo-0": 0, "photo-1": 1 }, []]);
   });
 });
 

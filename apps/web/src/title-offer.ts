@@ -1,4 +1,5 @@
 import type { CollageText } from "@quilto/engine";
+import { shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
@@ -43,7 +44,9 @@ export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands,
     return dates.isReading ? undefined : yearOfMost(photoIds.map(dates.of));
   }
 
-  function offerFor({ presetId, photoIds, texts }: CollageChoices): Offer | undefined {
+  function offerFor(choices: CollageChoices): Offer | undefined {
+    if (shapeIn(choices)?.form === "letters") return undefined; // The button for them is in the same place.
+    const { presetId, photoIds, texts } = choices;
     const preset = presetTitles[presetId ?? ""];
     if (!preset || photoIds.length === 0) return undefined;
     const instead = unchangedTitle(texts, () => yearOf(photoIds));

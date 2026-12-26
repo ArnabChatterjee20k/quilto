@@ -112,6 +112,23 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   await expect(texts(page)).toContainText("None");
 });
 
+test("beside a number of photos, only the button for the number is there", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  const change = page.locator("#change-letters");
+  await preset(page, "Big number").click();
+  await expect(change).toBeVisible();
+  await expect(offer(page)).toBeHidden();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset(page, "Birthday").click();
+  await expect(preset(page, "Birthday")).toBeChecked();
+  await expect(change).toBeVisible();
+  await expect(offer(page)).toBeHidden();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset(page, "Love").click();
+  await expect(change).toBeHidden();
+  await expect(offer(page)).toBeVisible();
+});
+
 test("Undo with the button in focus goes on to the collage when the button goes", async ({ page }) => {
   await addPhotos(page, [2024, 2024]);
   await preset(page, "Birthday").click();

@@ -38,14 +38,16 @@ export interface BackgroundPanel {
   stopOpening(): void;
   /** Whether an image is about to be the background. */
   readonly isOpening: boolean;
+  /** Of the image that is being opened. */
+  readonly openingName: string | undefined;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
   /** The picture behind the collage was fine once but can't be read any more. */
   sayUnreadable(background: Background): void;
 }
 
-/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so pressing the tab chooses it too. */
-export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos): BackgroundPanel {
+/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so pressing the tab chooses it too. `onOpening` is called when `isOpening` may be another one. */
+export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos, onOpening: () => void): BackgroundPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("background-tab").closest("details")!;
   const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
@@ -77,7 +79,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
   let imagesChosen = 0;
-  let turnOpening: number | undefined;
+  let opening: File | undefined;
   let swatches: { readonly input: HTMLInputElement; readonly canvas: HTMLCanvasElement; readonly background: Background }[] = [];
   let suggested: typeof swatches = [];
   const addedImages: BackgroundChoice[] = [];
@@ -87,9 +89,16 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const current = () => editing.choices.background;
   const canvasSize = () => canvasOf(editing.choices.size);
 
+  /** What is chosen now counts, and not an image that is still opening. Returns which one it is. */
+  function beginTurn(file?: File): number {
+    sayProblem(file ? `Opening “${file.name}”…` : "");
+    opening = file;
+    onOpening();
+    return ++imagesChosen;
+  }
+
   function change(background: Background, label = "Background"): void {
-    imagesChosen++;
-    sayProblem("");
+    beginTurn();
     editing.change(label, { background });
   }
 
@@ -369,18 +378,16 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const chosen = file.files?.[0];
     file.value = ""; // So choosing the same file again counts as a change.
     if (!chosen) return;
-    const turn = ++imagesChosen;
-    sayProblem(`Opening “${chosen.name}”…`);
-    turnOpening = turn;
+    const turn = beginTurn(chosen);
     const imageId = await pictures.addImage(chosen);
     if (imageId) {
       addedImages.push({ name: chosen.name, background: { kind: "image", imageId, fit: "cover", blur: 0, color: colorOf(lastColor), grain: 0 } });
       builtFor = undefined;
     }
     if (turn !== imagesChosen) return showControls();
-    turnOpening = undefined;
-    if (imageId) choose(addedImages.at(-1)!.background, "image");
-    else sayProblem(`“${chosen.name}” couldn’t be opened. Choose a picture such as a JPEG, PNG or WebP file.`);
+    if (imageId) return choose(addedImages.at(-1)!.background, "image");
+    beginTurn();
+    sayProblem(`“${chosen.name}” couldn’t be opened. Choose a picture such as a JPEG, PNG or WebP file.`);
   });
 
   return {
@@ -399,12 +406,12 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       }
       showControls();
     },
-    stopOpening() {
-      imagesChosen++;
-      sayProblem("");
-    },
+    stopOpening: () => void beginTurn(),
     get isOpening() {
-      return turnOpening === imagesChosen;
+      return opening !== undefined;
+    },
+    get openingName() {
+      return opening?.name;
     },
     showPicked(photoId) {
       if (photoId === pickedId) return;

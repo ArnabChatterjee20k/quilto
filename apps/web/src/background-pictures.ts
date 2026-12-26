@@ -3,7 +3,7 @@ import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
 import { readable } from "./kept-originals.ts";
-import { standInFor } from "./missing-originals.ts";
+import { isStandIn, standInFor } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
@@ -27,6 +27,8 @@ export interface BackgroundPictures {
   /** New ids count from here at least. */
   countFrom(number: number): void;
   imageName(imageId: string): string;
+  /** Those with their original. */
+  imagesNow(): readonly (SwatchPicture & { readonly id: string; readonly file: File })[];
   /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
   originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
   /** Whether the color behind the image shows through it. */
@@ -227,6 +229,7 @@ export function createBackgroundPictures(
       return { file, width: picture.width, height: picture.height };
     },
     pixelsOf: (background) => pictureOf(background)?.sample.pixels,
+    imagesNow: () => [...images].filter(([, { file }]) => !isStandIn(file)).map(([id, image]) => ({ id, ...image })),
     imageName: (imageId) => images.get(imageId)!.file.name,
     hasClearParts: (imageId) => images.get(imageId)!.sample.pixels.some((value, i) => i % 4 === 3 && value < 255),
     show(background) {
