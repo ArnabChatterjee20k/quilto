@@ -796,7 +796,10 @@ test.describe("in a browser", () => {
   const chosenFiles = () => page.evaluate(async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> };
     const files: { name: string; bytes: number[] }[] = [];
-    for await (const handle of folder.values()) files.push({ name: handle.name, bytes: [...new Uint8Array(await (await handle.getFile()).arrayBuffer())] });
+    for await (const handle of folder.values()) {
+      const file = await handle.getFile().catch(() => undefined); // It can be removed just now.
+      if (file) files.push({ name: handle.name, bytes: [...new Uint8Array(await file.arrayBuffer())] });
+    }
     return files;
   });
   const save = async () => {
