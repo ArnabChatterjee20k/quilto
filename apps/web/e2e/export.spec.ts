@@ -106,6 +106,22 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
+for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
+  test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
+    // What is behind a picture's end makes each file another one.
+    await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
+    const shape = page.getByRole("radio", { name: "Shape", exact: true });
+    if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+    await shape.click({ timeout: 20_000 });
+    await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
+    await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+    await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
+  });
+
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
   test.setTimeout(90_000); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));

@@ -125,6 +125,8 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("year-in-review", "Year in review", "Occasions", grid, 12, 60, 0, presetPatterns.midnight, ["Dark"], { frame: border(3, "#e8c878") }),
   preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
   preset("love", "Love", "Occasions", oneLarge("corner", 35), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
+  preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart" }, 8, 44, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
+  preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
 
   preset("contact-sheet", "Contact sheet", "Handmade", grid, 0, 44, 0, solid("#eceae4"), ["Neutral"], { frame: border(8, "#121212") }),
   preset("magazine", "Magazine", "Calm", oneLarge("corner", 35), 10, 0, 0, solid("#ffffff"), []),
