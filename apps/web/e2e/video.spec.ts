@@ -445,3 +445,23 @@ test("where the browser can't make videos, there is no choice", async ({ page })
   await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
   await expect(page.locator("#export-kind")).toBeHidden();
 });
+
+test("a video that nothing goes on with ends with words after a while, and Cancel works until then", async ({ page }) => {
+  test.slow();
+  await page.route(/video-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "addEventListener('message', () => { postMessage({ progress: 0.1 }); setTimeout(() => { while (true); }, 200); });" }));
+  await page.clock.install();
+  const save = async () => {
+    await openVideo(page);
+    await page.getByRole("button", { name: "Save video" }).click();
+    await expect(page.locator("#saving-percent")).toHaveText("10%");
+  };
+  await save();
+  await page.locator("#cancel-saving").click();
+  await expect(page.locator("#saving")).toBeHidden();
+  await save();
+  await page.clock.runFor(60_000);
+  await expect(page.locator("#saving")).toBeVisible();
+  await page.clock.runFor(35_000);
+  await expect(page.locator("#saving-result")).toContainText("Nothing was saved. This device couldn’t make the video.");
+  await expect(page.locator("#saving")).toBeHidden();
+});

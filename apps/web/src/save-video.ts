@@ -18,6 +18,8 @@ import type { VideoLook } from "./video-looks.ts";
 import type { VideoNews, VideoRequest } from "./video-worker.ts";
 
 const MP4 = "video/mp4";
+/** The longest that nothing may go on. One photo can take a minute, when neither its file nor its copy answers. */
+const LONGEST_STANDSTILL_SECONDS = 90;
 
 /** The best first. The other is for a device that would take too long. */
 export function videoKinds(canvas: CanvasSize): readonly [VideoKind, VideoKind] {
@@ -75,6 +77,7 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
   const kinds = videoKinds(wholeCanvas(picture.collage));
   let worker: Worker | undefined;
   let progress: number | undefined;
+  let secondsStill = 0;
   const unknown = (reason: string): PictureProblem => ({
     kind: "unknown", hasStarted: progress !== undefined,
     reason: `${kinds[0].width} × ${kinds[0].height} video of ${seconds} seconds, ${look}, ${picture.photos.length} photos, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
@@ -98,14 +101,20 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
       stop();
       resolve(outcome);
     };
+    // Counted, because a clock also goes on while the device sleeps.
+    const watch = setInterval(() => ++secondsStill > LONGEST_STANDSTILL_SECONDS && finish(unknown(`Nothing went on for ${LONGEST_STANDSTILL_SECONDS} seconds`)), 1000);
+    stopping.signal.addEventListener("abort", () => clearInterval(watch));
     const start = async () => {
       const closest = Math.max(FIRST_ZOOM, movement(look, movingCollage(picture, seconds))(CLOSEST_AT).zoom);
       const [url, parts, surfaceSheet, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), sheetForVideo(picture.collage, kinds[0], closest), withReadableFiles(picture)]);
       if (stopping.signal.aborted) return;
+      secondsStill = 0;
       worker = new Worker(url, { type: "module", name: "video-worker" });
       worker.onmessage = ({ data }: MessageEvent<VideoNews>) => {
         if (stopping.signal.aborted) return;
+        secondsStill = 0;
         if ("progress" in data) onProgress({ part: (progress = data.progress), secondsLeft: data.secondsLeft, kind: data.kind });
+        else if ("isGoingOn" in data) return;
         else if ("silentAt" in data) noteSilent(chosenIn(picture)[data.silentAt]!);
         else if ("file" in data) finish({ kind: "finished", file: videoFile(name, [data.file]), release() {} });
         else finish(problemHere(data.problem));

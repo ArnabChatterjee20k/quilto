@@ -146,11 +146,18 @@ export function createVideoLookTiles(drawSamples: (canvas: CanvasSize, placement
     const begunAt = performance.now();
     let last = begunAt;
     while (!signal.aborted) {
+      if (wantsLessMotion.matches) {
+        for (const tile of tiles) draw(tile, 0);
+        await new Promise((resolve) => {
+          wantsLessMotion.addEventListener("change", resolve, { once: true, signal });
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+      }
       const now = await new Promise<number>(requestAnimationFrame); // Not while the page is hidden.
       if (signal.aborted) return;
       if (now - last < MS_BETWEEN) continue;
       last = now;
-      const second = wantsLessMotion.matches ? 0 : Math.max(0, (now - begunAt) / 1000) % SECONDS;
+      const second = Math.max(0, (now - begunAt) / 1000) % SECONDS;
       for (const tile of tiles) if (tile.isInSight && !tile.item.hidden) draw(tile, tile.reason.textContent ? 0 : second);
     }
   }
