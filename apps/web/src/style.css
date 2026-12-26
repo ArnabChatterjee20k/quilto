@@ -3887,7 +3887,7 @@ body[data-keyboard] {
   }
 
   #preset-controls :is(h2, #preset-name),
-  #preset-strip :is(span, small) {
+  #preset-strip span {
     display: none;
   }
 
@@ -3898,6 +3898,14 @@ body[data-keyboard] {
     padding: 6px 8px;
     overflow: visible;
     mask-image: none;
+  }
+
+  #preset-strip[data-for-you] {
+    min-height: calc(var(--preview-height) + 12px); /* No names here. */
+
+    & ui-segmented-control-item {
+      row-gap: 0; /* Two lines are as high as the picture. */
+    }
   }
 }
 

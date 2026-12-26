@@ -60,14 +60,18 @@ test("the six stay while the collage changes, and photos that come later get the
   expect((await labels(page)).join("\n")).toMatch(/13 photos|days in May/);
 });
 
-test("on a phone the reasons are in sight, and the row is as high as for the other groups", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await addPhotos(page, 12);
-  const height = async () => (await page.locator("#preset-strip").boundingBox())!.height;
-  await expect(shown(page).first()).toBeVisible();
-  const before = await height();
-  await group(page, "For you").click();
-  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 20_000 });
-  await expect(shown(page).first().locator("small")).toBeInViewport({ ratio: 1 });
-  expect(await height()).toBe(before);
-});
+for (const [held, size] of [["upright", { width: 390, height: 844 }], ["sideways", { width: 844, height: 390 }]] as const) {
+  test(`on a phone held ${held} the reasons are in sight, and the row is as high as for the other groups`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await addPhotos(page, 12);
+    const height = async () => (await page.locator("#preset-strip").boundingBox())!.height;
+    await expect(shown(page).first()).toBeVisible();
+    const before = await height();
+    if (held === "upright") await group(page, "For you").click();
+    else await page.locator("#preset-group").selectOption("For you");
+    expect(await height()).toBe(before); // Also while it looks at the photos.
+    await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-looking", { timeout: 20_000 });
+    await expect(shown(page).first().locator("small")).toBeInViewport({ ratio: 1 });
+    expect(await height()).toBe(before);
+  });
+}
