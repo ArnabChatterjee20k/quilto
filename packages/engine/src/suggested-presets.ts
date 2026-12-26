@@ -1,0 +1,219 @@
+import type { Background } from "./background.ts";
+import type { FaceBox } from "./collage.ts";
+import { presetsInOrder } from "./collage-presets.ts";
+import type { CollagePreset } from "./collage-presets.ts";
+import { oklabFromSrgb } from "./oklab.ts";
+import type { Oklab } from "./oklab.ts";
+import type { PhotoColor } from "./photo-colors.ts";
+
+/** What is known about one photo, in collage order. */
+export interface PhotoFacts {
+  readonly width: number;
+  readonly height: number;
+  /** Unset while nobody has looked for them. */
+  readonly faces?: readonly FaceBox[];
+  /** By the camera's clock, in milliseconds. A file's own date doesn't count, because copying changes it. */
+  readonly takenAt?: number;
+}
+
+/** Why a preset fits. Each says only what was found in the photos, so it is always true. */
+export type SuggestionReason =
+  | { readonly kind: "faces" | "groups" | "dark" | "bright" | "own-colors" | "alike-color" | "upright" | "wide" | "mixed-shapes" | "same-shape" | "count" | "first-large" }
+  | { readonly kind: "day"; readonly from: number }
+  | { readonly kind: "days"; readonly from: number; readonly to: number; readonly days: number }
+  | { readonly kind: "months"; readonly from: number; readonly to: number };
+
+export interface SuggestedPreset {
+  readonly presetId: string;
+  readonly reason: SuggestionReason;
+}
+
+/** Occasions nobody can see in faces, colors and dates are never suggested: a wrong guess about somebody's life hurts more than none helps. */
+const occasionReasons: Readonly<Record<string, readonly SuggestionReason["kind"][]>> = {
+  travel: ["days"], "year-in-review": ["months"], "best-friends": ["groups"], party: ["groups"],
+};
+/** So many photos carry a layout well. Outside, it is still possible, but hardly the best. */
+const goodCounts: Readonly<Record<string, readonly [least: number, most: number]>> = {
+  justified: [1, 500], masonry: [4, 500], grid: [2, 1000], mosaic: [5, 200], feature: [4, 40], scatter: [4, 45], honeycomb: [10, 400], circles: [7, 300],
+  strips: [4, 60], heart: [25, 600], letters: [40, 1000], shape: [25, 600],
+};
+const DAY = 86_400_000;
+/** Better a reason twice than fewer to choose from. */
+const SAME_REASON = 0.7;
+
+/**
+ * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
+ * that they are a real choice. `isGood` leaves out others. Pure and quick, so it can run after every import.
+ */
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = 6, isGood = () => true }: {
+  readonly count?: number;
+  readonly isGood?: (presetId: string) => boolean;
+} = {}): SuggestedPreset[] {
+  if (photos.length === 0) return [];
+  const known = factsOf(photos, colors);
+  const candidates = presetsInOrder.filter(({ id }) => isGood(id)).flatMap((preset, place) => {
+    const general = generalFit(preset, known);
+    // Among equals, the one that is shown earlier.
+    return reasonsFor(preset, known).map(({ reason, fit }) => ({ preset, reason, fit: fit + general - place * 0.001 }));
+  });
+
+  const chosen: typeof candidates = [];
+  while (chosen.length < count) {
+    let best: (typeof candidates)[number] | undefined;
+    let bestFit = -Infinity;
+    for (const candidate of candidates) {
+      if (chosen.some(({ preset }) => preset === candidate.preset)) continue;
+      const fit = candidate.fit - chosen.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
+      if (fit > bestFit) [best, bestFit] = [candidate, fit];
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  return chosen.map(({ preset, reason }) => ({ presetId: preset.id, reason }));
+}
+
+interface Facts {
+  readonly count: number;
+  /** Shares of the photos. */
+  readonly withFaces: number;
+  readonly withGroups: number;
+  readonly upright: number;
+  readonly wide: number;
+  /** How different the photos' shapes are: 0 when all have one. */
+  readonly spread: number;
+  readonly when: Extract<SuggestionReason, { kind: "day" | "days" | "months" }> | undefined;
+  /** Of all colors, 0 to 1. */
+  readonly lightness: number;
+  readonly dark: number;
+  /** The color most of the colorful parts have. */
+  readonly hue: Oklab | undefined;
+}
+
+function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): Facts {
+  const share = (is: (photo: PhotoFacts) => boolean) => photos.filter(is).length / photos.length;
+  const shapes = photos.map(({ width, height }) => Math.log(width / height)).sort((one, other) => one - other);
+  const labs = colors.map(({ color: [red, green, blue], share }) => ({ lab: oklabFromSrgb(red, green, blue), share }));
+  let a = 0, b = 0, colorful = 0;
+  for (const { lab, share } of labs) [a, b, colorful] = [a + lab[1] * share, b + lab[2] * share, colorful + Math.hypot(lab[1], lab[2]) * share];
+  const together = Math.hypot(a, b);
+  return {
+    count: photos.length,
+    withFaces: share(({ faces }) => (faces?.length ?? 0) > 0),
+    withGroups: share(({ faces }) => (faces?.length ?? 0) > 1),
+    upright: share(({ width, height }) => height > width * 1.05),
+    wide: share(({ width, height }) => width > height * 1.05),
+    spread: shapes[Math.floor((shapes.length - 1) * 0.9)]! - shapes[Math.floor((shapes.length - 1) * 0.1)]!,
+    when: whenTaken(photos),
+    lightness: labs.reduce((sum, { lab, share }) => sum + lab[0] * share, 0),
+    dark: labs.reduce((sum, { lab, share }) => sum + (lab[0] < 0.42 ? share : 0), 0),
+    // Red and green photos have no color in common.
+    hue: together > 0.025 && together > colorful * 0.6 ? [0, a / together, b / together] : undefined,
+  };
+}
+
+/** Only when it is known of most photos, and only what holds for nearly all of those. */
+function whenTaken(photos: readonly PhotoFacts[]): Facts["when"] {
+  const times = photos.flatMap(({ takenAt }) => takenAt ?? []).sort((one, other) => one - other);
+  if (times.length < 3 || times.length < photos.length * 0.7) return undefined;
+  // A party goes on after midnight.
+  const dayOf = (time: number) => new Date(time - DAY / 6).toDateString();
+  const days = new Set(times.map(dayOf)).size;
+  const [from, to] = [times[0]!, times.at(-1)!];
+  if (days === 1) return { kind: "day", from };
+  const span = (to - from) / DAY;
+  if (span <= 24 && days <= 22) return { kind: "days", from, to, days: new Set(times.map(dayOf)).size };
+  const months = new Set(times.map((time) => new Date(time).getFullYear() * 12 + new Date(time).getMonth())).size;
+  return months >= 4 ? { kind: "months", from, to } : undefined;
+}
+
+interface Backdrop {
+  /** Undefined when it is made from the photos. */
+  readonly lab: Oklab | undefined;
+  readonly chroma: number;
+}
+
+/** The background at a glance: the middle of its colors. */
+function backdropOf(background: CollagePreset["background"]): Backdrop {
+  if (typeof background === "string") return { lab: undefined, chroma: 0.05 };
+  const parts = colorsIn(background);
+  const lab: [number, number, number] = [0, 0, 0];
+  const all = parts.reduce((sum, [, weight]) => sum + weight, 0);
+  for (const [[red, green, blue], weight] of parts) oklabFromSrgb(red, green, blue).forEach((value, i) => (lab[i]! += value * weight / all));
+  return { lab, chroma: Math.hypot(lab[1], lab[2]) };
+}
+function colorsIn(background: Background): (readonly [color: readonly [number, number, number, ...number[]], weight: number])[] {
+  switch (background.kind) {
+    case "solid": return [[background.color, 1]];
+    case "pattern": return [[background.color, 0.7], [background.shapeColor, 0.3]];
+    case "mesh": return background.points.map(({ color }) => [color, 1]);
+    case "linear-gradient": case "radial-gradient": return background.stops.map(({ color }) => [color, 1]);
+    default: return [[[0.5, 0.5, 0.5, 1], 1]];
+  }
+}
+
+const formOf = ({ layout }: CollagePreset) => layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind;
+const cutsRound = (form: string) => form === "circles" || form === "honeycomb";
+/** The photos keep their own shapes, or nearly. */
+const keepsShapes = (form: string) => form === "justified" || form === "masonry";
+
+/** What counts for every reason: the number of photos, the background next to them, and people that aren't cut. */
+function generalFit(preset: CollagePreset, { count, withFaces, withGroups, lightness, spread, hue }: Facts): number {
+  const form = formOf(preset);
+  const [least, most] = goodCounts[form] ?? [1, 1000];
+  let fit = count < least ? -1.5 * (least / count - 1) - 0.5 : count > most ? -Math.log2(count / most) - 0.3 : 0;
+  // Wide frames and gaps leave little of many photos.
+  if (count > 45) fit -= (Math.max(0, preset.gap - 18) + ("width" in (preset.photoStyle.frame ?? {}) ? Math.max(0, preset.photoStyle.frame!.width - 8) : 0)) * 0.012 * Math.log2(count / 45 + 1);
+  if (cutsRound(form)) fit -= withGroups * 1.2;
+  if (form === "grid" || form === "strips") fit -= Math.min(0.6, spread * 0.35) + withGroups * 0.3;
+  if (keepsShapes(form)) fit += withFaces * 0.15;
+
+  const { lab, chroma } = backdropOf(preset.background);
+  if (!lab) return fit + 0.2;
+  // Loud ones go with colors they share, and are too much next to others.
+  if (chroma > 0.06) fit += hue ? ((lab[1] * hue[1] + lab[2] * hue[2]) / chroma) * 0.45 - 0.15 : -0.25;
+  // Photos shine on a background that is darker, or much lighter, but dark ones look lost on white.
+  if (lightness < 0.5) fit -= Math.max(0, lab[0] - 0.55) * 3;
+  else fit -= Math.max(0, 0.12 - Math.abs(lab[0] - lightness)) * 2;
+  return fit;
+}
+
+/** Every reason that is true for these photos and to which this preset is an answer. */
+function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionReason; fit: number }[] {
+  const form = formOf(preset);
+  const found: { reason: SuggestionReason; fit: number }[] = [];
+  const add = (reason: SuggestionReason, fit: number) => found.push({ reason, fit });
+  const { lab, chroma } = backdropOf(preset.background);
+  const { count, withFaces, withGroups, upright, wide, spread, when, dark, lightness, hue } = facts;
+  const isHandmade = preset.group === "Handmade";
+
+  if (withGroups >= 0.3 && !cutsRound(form)) add({ kind: "groups" }, 0.75 + withGroups * 0.5 + (preset.id === "best-friends" || preset.id === "party" ? 0.5 : 0));
+  else if (withFaces >= 0.5 && (cutsRound(form) || form === "feature" || form === "strips")) add({ kind: "faces" }, 0.8 + withFaces * 0.4);
+  if (when?.kind === "days") add(when, 0.75 + (preset.id === "travel" ? 0.6 : isHandmade ? 0.35 : 0));
+  if (when?.kind === "day") add(when, 0.6 + (isHandmade ? 0.3 : 0));
+  if (when?.kind === "months") add(when, 0.75 + (preset.id === "year-in-review" ? 0.7 : form === "grid" ? 0.2 : 0));
+  if (dark > 0.5 && lab && lab[0] < 0.42) add({ kind: "dark" }, 0.7 + dark * 0.6);
+  if (lightness > 0.68 && dark < 0.15 && lab && lab[0] > 0.85 && chroma < 0.05) add({ kind: "bright" }, 0.8);
+  if (!lab) add({ kind: "own-colors" }, 0.85);
+  if (hue && lab && chroma > 0.03 && (lab[1] * hue[1] + lab[2] * hue[2]) / chroma > 0.85) add({ kind: "alike-color" }, 0.9);
+  if (upright > 0.75 && form === "masonry") add({ kind: "upright" }, 0.9);
+  if (spread > 0.45 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
+  if (spread < 0.1 && count >= 4 && (form === "grid" || form === "strips")) add({ kind: "same-shape" }, 0.8);
+  if (wide > 0.75 && form === "justified") add({ kind: "wide" }, 0.8);
+  const [least, most] = goodCounts[form] ?? [1, 0];
+  if (count >= least && count <= most) add({ kind: "count" }, 0.5 + (count >= 60 && ["honeycomb", "circles", "grid"].includes(form) ? 0.2 : 0));
+  if (count >= 4 && count <= 60 && form === "feature") add({ kind: "first-large" }, 0.6);
+
+  const needed = occasionReasons[preset.id];
+  if (preset.group !== "Occasions") return found;
+  return needed ? found.filter(({ reason }) => needed.includes(reason.kind)) : [];
+}
+
+/** What two presets have in common, as a price for showing both. */
+function alikeness(one: CollagePreset, other: CollagePreset): number {
+  const [from, to] = [backdropOf(one.background), backdropOf(other.background)];
+  const apart = from.lab && to.lab ? Math.hypot(from.lab[0] - to.lab[0], from.lab[1] - to.lab[1], from.lab[2] - to.lab[2]) : from.lab || to.lab ? 1 : 0;
+  return (formOf(one) === formOf(other) ? 0.8 : 0)
+    + Math.max(0, 1 - apart / 0.25) * 0.6
+    + (one.group === other.group ? 0.12 : 0)
+    + (one.photoStyle.frame?.kind === other.photoStyle.frame?.kind ? 0.12 : 0);
+}
