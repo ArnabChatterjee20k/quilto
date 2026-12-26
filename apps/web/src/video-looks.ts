@@ -1,15 +1,20 @@
 import type { CanvasSize, Placements } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
 
+/** Each video begins with the finished collage, because galleries and chats show the first picture. In a loop, the end goes on into it. */
+export const WHOLE_SECONDS = 0.4;
+/** Then that fades softly, and the photos begin to move. */
+export const CHANGE_SECONDS = 0.3;
+
 /** At the end nothing moves for so long, so that people can look at the finished collage. */
 export const STILL_SECONDS = 1;
 const FADE_SECONDS = 0.6;
 /** Before the first photo comes in. */
 const START_SECONDS = 0.25;
 const FLIGHT_SECONDS = 0.7;
-/** How much larger the photos are at the start. */
+/** How much larger the photos are halfway. */
 const ZOOM = 0.05;
-/** In the first picture, because apps show it as the cover. */
+/** Of the photos, before the others come. */
 const MOST_AT_START = 3;
 const MOST_TURN = 28;
 
@@ -26,6 +31,8 @@ export interface VideoStill {
   zoom: number;
   /** From 0 to 1. */
   textOpacity: number;
+  /** How much of the finished collage lies above all that, from 0 to 1. */
+  whole: number;
 }
 
 export interface MovingCollage {
@@ -37,10 +44,21 @@ export interface MovingCollage {
   readonly hasTexts: boolean;
 }
 
-/** The photos come in from below, one after the other in reading order. What it gives is the same object each time. */
-export function flyIn({ canvas, placements, angles, seconds, hasTexts }: MovingCollage): (second: number) => VideoStill {
+/** What a video shows at each second. It gives the same object each time. */
+export function movement(collage: MovingCollage): (second: number) => VideoStill {
+  const begins = WHOLE_SECONDS + CHANGE_SECONDS;
+  const at = flyIn({ ...collage, seconds: collage.seconds - begins });
+  return (second) => {
+    const still = at(Math.max(0, second - begins));
+    still.whole = 1 - smooth((second - WHOLE_SECONDS) / CHANGE_SECONDS);
+    return still;
+  };
+}
+
+/** The photos come in from below, one after the other in reading order. */
+function flyIn({ canvas, placements, angles, seconds, hasTexts }: MovingCollage): (second: number) => VideoStill {
   const count = placements.length / 4;
-  const still: VideoStill = { placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, textOpacity: 1 };
+  const still: VideoStill = { placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, textOpacity: 1, whole: 0 };
   const order = readingOrder(placements);
   const atStart = Math.min(MOST_AT_START, Math.ceil(count / 2));
   const textsFrom = seconds - STILL_SECONDS - (hasTexts ? FADE_SECONDS : 0);
@@ -54,7 +72,7 @@ export function flyIn({ canvas, placements, angles, seconds, hasTexts }: MovingC
       still.placements[photo * 4 + 1] = placements[photo * 4 + 1]! + left * 1.1 * canvas.height;
       still.angles[photo] = (angles?.[photo] ?? 0) + left * side * MOST_TURN;
     });
-    still.zoom = 1 + ZOOM * (1 - smooth(second / (seconds - STILL_SECONDS)));
+    still.zoom = 1 + ZOOM * Math.sin(Math.PI * between(second / (seconds - STILL_SECONDS))) ** 2; // None at either end, so nothing jumps.
     still.textOpacity = hasTexts ? smooth((second - textsFrom) / FADE_SECONDS) : 1;
     return still;
   };

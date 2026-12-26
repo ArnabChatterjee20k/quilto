@@ -23,7 +23,7 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-test("a video begins with some photos, ends as the saved picture, and nothing of it is loaded before", async ({ page }) => {
+test("a video begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before", async ({ page }) => {
   test.slow();
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
@@ -72,15 +72,15 @@ test("a video begins with some photos, ends as the saved picture, and nothing of
       }
       return { different: different / (width * height), others: sum / same };
     };
-    return { width, height, seconds: video.duration, first: await differenceAt(0.01), middle: await differenceAt(2), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+    return { width, height, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
   }, [still, moving] as [string, string]);
   expect(seen).toMatchObject({ width: 1080, height: 270 });
   expect(seen.seconds).toBeCloseTo(5, 1);
   // Three of eight photos are there.
-  expect(seen.first.different).toBeGreaterThan(0.3);
-  expect(seen.first.different).toBeLessThan(0.9);
-  expect(seen.middle.different).toBeLessThan(seen.first.different);
-  for (const { different, others } of [seen.last, seen.end]) {
+  expect(seen.start.different).toBeGreaterThan(0.2);
+  expect(seen.start.different).toBeLessThan(0.9);
+  expect(seen.middle.different).toBeLessThan(seen.start.different);
+  for (const { different, others } of [seen.first, seen.last, seen.end]) {
     expect(different).toBeLessThan(0.02);
     expect(others).toBeLessThan(3);
   }

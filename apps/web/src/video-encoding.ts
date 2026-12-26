@@ -26,8 +26,8 @@ export async function videoConfig({ width, height, picturesPerSecond, bitsPerSec
 }
 
 export interface VideoEncoding {
-  /** The next picture, as opaque RGBA pixels. Waits while too many are still being worked on. */
-  add(rgba: Uint8ClampedArray): Promise<void>;
+  /** The next picture, as opaque RGBA pixels. Waits while too many are still being worked on. `isFresh` leaves no trace of what was there before. */
+  add(rgba: Uint8ClampedArray, isFresh?: boolean): Promise<void>;
   finish(): Promise<Blob>;
   /** Also after an error. */
   stop(): void;
@@ -54,14 +54,15 @@ export function createVideoEncoding(config: VideoEncoderConfig, { width, height,
     if (problem) throw problem;
   };
   return {
-    async add(rgba) {
+    async add(rgba, isFresh = false) {
       check();
       videoColors(rgba, { width, height }, bytes);
       const frame = new VideoFrame(bytes, {
         format: "I420", codedWidth: width, codedHeight: height, timestamp: Math.round(count * lengthOfOne), duration: Math.round(lengthOfOne),
         colorSpace: { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false },
       });
-      encoder.encode(frame, { keyFrame: count++ % (picturesPerSecond * SECONDS_BETWEEN_KEYS) === 0 });
+      encoder.encode(frame, { keyFrame: isFresh || count % (picturesPerSecond * SECONDS_BETWEEN_KEYS) === 0 });
+      count++;
       frame.close();
       while (encoder.encodeQueueSize >= MOST_WAITING && !problem) await new Promise<void>((resolve) => {
         encoder.addEventListener("dequeue", () => resolve(), { once: true });

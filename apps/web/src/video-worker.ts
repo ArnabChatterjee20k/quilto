@@ -17,7 +17,7 @@ import { drawTexts } from "./text-drawing.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { flyIn } from "./video-looks.ts";
+import { movement } from "./video-looks.ts";
 import type { VideoStill } from "./video-looks.ts";
 
 export interface VideoRequest {
@@ -91,18 +91,21 @@ async function encode(picture: Picture, drawing: Drawing, kind: VideoKind, confi
   drawing.resize(kind);
   const encoding = createVideoEncoding(config, kind);
   try {
-    const at = flyIn({ canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: drawing.hasTexts });
+    const at = movement({ canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: drawing.hasTexts });
     const count = seconds * kind.picturesPerSecond;
     let [toldAt, brokeAt] = [0, performance.now()];
     const doneAt: number[] = [];
+    let wholeBefore = 1;
     for (let i = 0; i < count; i++) {
       // The last picture is the finished collage, and also what is seen when a player stops there.
-      await encoding.add(drawing.draw(at(i / kind.picturesPerSecond)));
+      const still = at(i / kind.picturesPerSecond);
+      await encoding.add(drawing.draw(still), still.whole === 0 && wholeBefore > 0); // Else the finished collage would show faintly for a while.
+      wholeBefore = still.whole;
       const now = performance.now();
-      doneAt.push(now);
-      const half = i >> 1; // Only the later half counts.
-      const secondsLeft = i + 1 >= PICTURES_TO_MEASURE ? ((now - doneAt[half]!) / (i - half) / 1000) * (count - i - 1) : undefined;
-      if (i + 1 === PICTURES_TO_MEASURE && secondsLeft! > mostSeconds) return undefined;
+      if (still.whole < 1) doneAt.push(now); // The finished collage at the beginning takes hardly any time.
+      const last = doneAt.length - 1, half = last >> 1; // Only the later half counts.
+      const secondsLeft = doneAt.length >= PICTURES_TO_MEASURE ? ((now - doneAt[half]!) / (last - half) / 1000) * (count - i - 1) : undefined;
+      if (doneAt.length === PICTURES_TO_MEASURE && secondsLeft! > mostSeconds) return undefined;
       if (now - toldAt > NEWS_EVERY_MS) {
         toldAt = now;
         tell({ progress: READING_SHARE + (1 - READING_SHARE) * (i / count), kind, ...(secondsLeft !== undefined && { secondsLeft }) });
@@ -172,11 +175,25 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   const captions = placeCaptions(picture);
   const hasTexts = captions.length > 0 || picture.stickers.length > 0 || picture.texts.length > 0;
   let above: OffscreenCanvas | undefined;
+  /** The finished collage, from the first picture on. */
+  let whole: OffscreenCanvas | undefined;
   let now = size;
+  const drawAt = (still: VideoStill) => {
+    renderer.setView(viewFor(picture, now, still.zoom));
+    renderer.setCollage(collage, ids, still.placements, still.angles, crops, undefined, adjustments, tints);
+    renderer.draw();
+    context.globalAlpha = 1;
+    context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
+    context.fillRect(0, 0, now.width, now.height);
+    context.drawImage(element, 0, 0);
+    context.globalAlpha = still.textOpacity;
+    if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
+  };
   return {
     hasTexts,
     resize(size) {
       now = size;
+      whole = undefined;
       for (const one of [element, flat]) [one.width, one.height] = [size.width, size.height];
       renderer.resize(size.width, size.height, 1);
       if (!hasTexts) return;
@@ -189,15 +206,14 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
       drawTexts(context, picture.texts, canvas, view);
     },
     draw(still) {
-      renderer.setView(viewFor(picture, now, still.zoom));
-      renderer.setCollage(collage, ids, still.placements, still.angles, crops, undefined, adjustments, tints);
-      renderer.draw();
-      context.globalAlpha = 1;
-      context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
-      context.fillRect(0, 0, now.width, now.height);
-      context.drawImage(element, 0, 0);
-      context.globalAlpha = still.textOpacity;
-      if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
+      if (still.whole < 1 || !whole) drawAt(still.whole < 1 ? still : { ...still, placements: picture.placements, angles: picture.angles ?? new Float32Array(photos.length), zoom: 1, textOpacity: 1 });
+      if (!whole) {
+        whole = new OffscreenCanvas(now.width, now.height);
+        whole.getContext("2d", { alpha: false, willReadFrequently: true })!.drawImage(flat, 0, 0);
+      } else if (still.whole > 0) {
+        context.globalAlpha = still.whole;
+        context.drawImage(whole, 0, 0);
+      }
       return context.getImageData(0, 0, now.width, now.height).data;
     },
     check,
