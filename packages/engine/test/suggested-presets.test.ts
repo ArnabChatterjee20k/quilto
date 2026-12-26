@@ -154,6 +154,28 @@ describe("suggestPresets", () => {
     expect(ideasFor([])).toEqual([]);
   });
 
+  it.each([1, 2, 5, 12, 39, 300, 1000])("has six for %i photos before anybody looked at them, and the others come behind these", (count) => {
+    const first = suggestPresets(photos(count), [], { isLookedAt: false });
+    expect(first).toHaveLength(count === 1 ? 5 : 6); // Others for one photo need its colors.
+    for (const { presetId, reason } of first) {
+      const { layout, background } = named.get(presetId)!;
+      expect(["circles", "honeycomb"]).not.toContain(layout.kind); // They could cut faces.
+      expect(typeof background).not.toBe("string"); // Colors aren't known yet.
+      expect(["wide", "upright", "count", "mixed-shapes", "same-shape", "first-large"]).toContain(reason.kind);
+    }
+    const all = suggestPresets(photos(count, () => ({ faces: people(3), takenAt: on(6, 13, 18) })), night, { count: 12, first });
+    expect(all.slice(0, first.length)).toEqual(first);
+    expect(new Set(all.map(({ presetId }) => presetId)).size).toBe(all.length);
+    expect(all.length).toBeGreaterThan(first.length);
+  });
+
+  it("speaks of wide photos only when most are", () => {
+    const some = (wide: number) => suggestPresets(Array.from({ length: 39 }, (_, i) => (i < wide ? { width: 3, height: 2 } : { width: 2, height: 3 })), [], { count: 60, isLookedAt: false });
+    const isWide = ({ reason, otherReasons }: ReturnType<typeof some>[number]) => [reason, ...otherReasons].some(({ kind }) => kind === "wide");
+    expect(some(19).some(isWide)).toBe(false);
+    expect(some(35).some(isWide)).toBe(true);
+  });
+
   it("is quick with ten thousand photos", () => {
     const many = photos(10_000, (i) => ({ faces: people(i % 3), takenAt: on(1, 1) + i * 36e5 }));
     const start = performance.now();

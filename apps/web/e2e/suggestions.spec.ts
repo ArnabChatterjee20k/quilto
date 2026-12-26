@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
@@ -243,6 +244,42 @@ test("20 photos can go on several pages in one step, and then that idea is gone"
   await expect(page.locator("#page-strip")).toBeHidden();
 });
 
+test("six are there at once, before anybody knows of faces, and the others come behind them without moving anything", async ({ page }) => {
+  const release = await holdFaceFinder(page);
+  await page.goto("/");
+  await addPhotos(page, 12);
+  await group(page, "For you").click();
+  await expect(shown(page)).toHaveCount(6, { timeout: 5000 });
+  await expect(strip(page)).toHaveAttribute("data-looking");
+  const six = await labels(page);
+  await shown(page).nth(3).click();
+  await expect(shown(page).nth(3)).toBeChecked();
+  const places = () => shown(page).evaluateAll((items) => items.slice(0, 6).map((item) => Math.round(item.getBoundingClientRect().x)));
+  const before = await places();
+  release();
+  await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+  await expect(strip(page)).not.toHaveAttribute("data-looking");
+  expect((await labels(page)).slice(0, 6)).toEqual(six);
+  expect(await places()).toEqual(before);
+  await expect(shown(page).nth(3)).toBeFocused();
+});
+
+test("several pages are offered in one place only: below the collage, or among the ideas", async ({ page }) => {
+  test.slow();
+  const note = page.locator("#pages-note"), idea = ideas(page).filter({ hasText: /^Spread over/ });
+  await addPhotos(page, 40);
+  await expect(note).toBeVisible();
+  await group(page, "For you").click();
+  await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+  await expect(idea).toBeHidden();
+  await expect(note).toBeVisible();
+  await page.locator("#dismiss-pages-note").click();
+  await group(page, "All").click();
+  await group(page, "For you").click();
+  await expect(idea).toBeVisible();
+  await expect(note).toBeHidden();
+});
+
 test.describe("somebody's first collage", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -266,6 +303,15 @@ test.describe("somebody's first collage", () => {
     await expect(page.locator("#photo-count")).toHaveText("18 photos", { timeout: 30_000 });
     await page.waitForTimeout(500);
     await expect(group(page, "All")).toBeChecked();
+  });
+
+  test("forty photos are offered several pages only among the suggestions", async ({ page }) => {
+    test.slow();
+    await addPhotos(page, 40);
+    await expect(group(page, "For you")).toBeChecked();
+    await expect(shown(page)).toHaveCount(12, { timeout: 30_000 });
+    await expect(ideas(page).filter({ hasText: /^Spread over/ })).toBeVisible();
+    await expect(page.locator("#pages-note")).toBeHidden();
   });
 
   test("a group that the person opened while the photos arrive stays", async ({ page }) => {

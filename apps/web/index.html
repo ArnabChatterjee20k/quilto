@@ -1039,15 +1039,28 @@
       <details name="settings" id="light-section">
         <summary><span>Light and shadow</span><span class="summary"><span id="light-summary"></span></span></summary>
         <div class="controls">
+          <div id="light-times" role="group" aria-label="Time of day"></div>
+          <ui-segmented-control id="light-group" class="tabs" aria-label="Kind of light and shadow" default-value="leaves"></ui-segmented-control>
           <ui-segmented-control id="light-kind" class="tiles" aria-label="Shadow over the collage" default-value="none"></ui-segmented-control>
           <p id="light-problem" role="status" hidden>This shadow couldn’t be loaded. Check your connection and choose it again.</p>
           <div id="light-controls" hidden>
+            <div class="light-color"><h2 id="light-color-label">Light</h2><div class="swatches" id="light-color" role="radiogroup" aria-labelledby="light-color-label"></div></div>
+            <div class="light-color"><h2 id="shadow-color-label">Shadow</h2><div class="swatches" id="shadow-color" role="radiogroup" aria-labelledby="shadow-color-label"></div></div>
             <ui-slider id="light-strength" min="0" max="100" default-value="0">
               <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
                   <ui-slider-thumb aria-label="Strength of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-brightness" min="0" max="100" default-value="0">
+              <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Brightness of the light"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>

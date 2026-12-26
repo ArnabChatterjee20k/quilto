@@ -22,6 +22,8 @@ export interface Suggestions {
   goOn(photoIds: readonly string[]): void;
   /** The best first. For the same photos it stays the same, in any order. Undefined until they are known. */
   readonly suggested: readonly SuggestedPreset[] | undefined;
+  /** For somebody who doesn't want to wait for `suggested`: six that need only the number and shapes of the photos, once these are there. `suggested` then begins with them. */
+  readonly first: readonly SuggestedPreset[] | undefined;
   /** What else can be made of them. Empty until that is known. */
   readonly ideas: readonly Idea[];
   /** Somebody waits for them. */
@@ -37,6 +39,7 @@ export function createSuggestions(
   let ids: readonly string[] = [];
   let known: ReadonlySet<string> = new Set();
   let suggested: readonly SuggestedPreset[] | undefined;
+  let first: readonly SuggestedPreset[] | undefined;
   let ideas: readonly Idea[] = [];
   let undated: string[] = [];
   let isSearchAsked = false;
@@ -49,7 +52,7 @@ export function createSuggestions(
     if (now.length === known.size && now.every((id) => known.has(id))) return; // Quick, because it is for every change of the order.
     known = new Set(now);
     ids = [];
-    suggested = undefined;
+    suggested = first = undefined;
     ideas = [];
     dates.stop();
     isSearchAsked = hasWaitedLong = false;
@@ -88,7 +91,7 @@ export function createSuggestions(
       const [found, date] = [faces.get(id), dates.of(id)];
       return { width, height, ...(typeof found === "object" && { faces: found }), ...(date && !date.isOfFile && { takenAt: date.at }) };
     });
-    suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED });
+    suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED, first });
     ideas = ideasFor(facts);
     dates.stop();
     // Showing them is another piece of work.
@@ -105,6 +108,10 @@ export function createSuggestions(
     },
     get suggested() {
       return suggested;
+    },
+    get first() {
+      if (known.size > 0 && !library.isImporting) first ??= suggestPresets(library.photosOf(photoIds), [], { isLookedAt: false });
+      return first;
     },
     get ideas() {
       return ideas;
