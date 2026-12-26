@@ -110,7 +110,7 @@ export interface TextPicking extends PhotoCommands {
   letStickersFollow(): void;
   readonly isStepUnfinished: boolean;
   /** Call it when the photos are in their new places. Returns what it was about. */
-  finishStep(): "stickers" | undefined;
+  finishStep(): "stickers" | "text" | undefined;
   /** One step. Returns false when there is no place without a face. */
   moveOffFaces(stickerIds: readonly string[]): boolean;
   /** The stickers that somebody put where faces are now. */
@@ -151,8 +151,10 @@ export function createTextPicking(
   let draftFitsFiles = 0;
   let drag: { readonly label: string; readonly thing: Thing; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
-  /** A step whose photos aren't in their places yet. */
-  let unfinished: { readonly startedFrom: CollageChoices | undefined; readonly stickers: readonly CollageSticker[] } | undefined;
+  /** A step whose photos aren't in their places yet: about this text, or about all stickers. */
+  let unfinished: { readonly startedFrom: CollageChoices | undefined; readonly stickers: readonly CollageSticker[]; readonly textId: string | undefined } | undefined;
+  /** Texts as somebody had put them on the photos before they went to a strip. */
+  const putOnPhotos = new Map<string, CollageText>();
   /** Picks again what was picked before the last `pickUp`. */
   let pickAgain = () => {};
   let heldKey: string | undefined;
@@ -348,14 +350,21 @@ export function createTextPicking(
   function moveTitle(to: TitleRoom["side"] | undefined): void {
     const text = pickedText();
     if (!text || text.titleAt === to) return;
-    if (to) return change("Move text", asTitle(text, to, editing.choices.background));
+    if (to) {
+      if (!text.titleAt) unmovedText(storedText(text.id)!) ? putOnPhotos.delete(text.id) : putOnPhotos.set(text.id, text);
+      return change("Move text", asTitle(text, to, editing.choices.background));
+    }
     const place = onPhotos(text);
+    const put = putOnPhotos.get(text.id);
+    if (put) return change("Move text", { ...place, angle: put.angle, ...placeOf(onCanvas(seen(put), { ...seen(text), ...place, ...placeOf(put), angle: put.angle } as CollageText, shown.canvas)) });
     const placed = changeText([seen(text)], text.id, place)[0]!;
     const texts = draft ? [...editing.choices.texts, placed] : editing.choices.texts.map((one) => (one.id === text.id ? placed : one));
     const others = textsOf({ ...editing.choices, texts }).filter(({ id }) => id !== text.id);
     const y = isApart(areaIn(textFrame(placed, shown.canvas)), others.map(frameOf).map(areaIn)) ? undefined : clearPlace(text.id, texts);
     change("Move text", { ...place, ...(y !== undefined && { y }) });
-    noteUnmoved(storedText(text.id)!, undefined); // Nobody has said where on the photos.
+    noteUnmoved(storedText(text.id)!, undefined);
+    unfinished = { ...whenDone(), textId: text.id }; // The photos get the room of the strip back first.
+    requestFrame();
   }
 
   /** What changes when a text leaves its strip. */
@@ -529,10 +538,19 @@ export function createTextPicking(
   const whenDone = () => ({ startedFrom: startOfStep(), stickers: editing.choices.stickers });
   const startOfStep = () => (editing.history.gesture ?? editing.history.undoSteps.at(-1))?.state;
 
-  function finishStep(): "stickers" | undefined {
+  function finishStep(): "stickers" | "text" | undefined {
     const step = unfinished;
     unfinished = undefined;
     if (!step || step.startedFrom !== startOfStep() || step.stickers !== editing.choices.stickers) return undefined; // Undone, or something else came after it.
+    if (step.textId !== undefined) {
+      const text = storedText(step.textId);
+      if (!text || text.titleAt) return undefined;
+      const placed = changeText([text], text.id, { y: freePlace(text) })[0]!;
+      noteUnmoved(placed, undefined); // Nobody has said where on the photos.
+      if (text === draft) draft = placed;
+      else if (placed !== text) editing.finishStep({ texts: editing.choices.texts.map((one) => (one === text ? placed : one)) });
+      return "text";
+    }
     const stickers = stickersInPlace();
     if (stickers !== editing.choices.stickers) editing.finishStep({ stickers });
     return "stickers";
@@ -575,7 +593,7 @@ export function createTextPicking(
   }
 
   const areaIn = ({ x, y, width, height, angle }: TextFrame): Area => areaOf(x, y, width, height, angle);
-  const takenByThings = () => [...editing.choices.stickers, ...textsOf(editing.choices)].map(frameOf).map(areaIn);
+  const takenByThings = (exceptId?: string) => [...editing.choices.stickers, ...textsOf(editing.choices)].filter(({ id }) => id !== exceptId).map(frameOf).map(areaIn);
 
   /** In a story below what apps cover, also with a second line. */
   function topPlace(text: CollageText): number {
@@ -597,7 +615,7 @@ export function createTextPicking(
   /** With room for more lines, if nothing at all is in the way of them. */
   function freePlace(text: CollageText): number {
     const { canvas, takenAreas } = shown;
-    const [width, edge, taken] = [WIDEST * canvas.width, EDGE_MARGIN * canvas.width, { ...takenAreas, texts: takenByThings() }];
+    const [width, edge, taken] = [WIDEST * canvas.width, EDGE_MARGIN * canvas.width, { ...takenAreas, texts: takenByThings(text.id) }];
     const roomy = heightWith(seen(text), LINES_TO_COME);
     const y = placeForText(width, roomy, canvas, taken, edge);
     const isFree = taken.texts.length > 0 && isApart(areaOf(canvas.width / 2, y * canvas.height, width, roomy, 0), [...taken.texts, ...taken.faces, ...(taken.largePhoto ? [taken.largePhoto] : [])]);
@@ -805,7 +823,7 @@ export function createTextPicking(
     addTitle: () => startWith(editing.choices.isFreeform ? "text at the top" : "title"),
     addSticker: startWithSticker,
     changeSticker: changePickedSticker,
-    letStickersFollow: () => (unfinished = editing.choices.stickers.length > 0 ? whenDone() : undefined),
+    letStickersFollow: () => (unfinished = editing.choices.stickers.length > 0 ? { ...whenDone(), textId: undefined } : undefined),
     get isStepUnfinished() {
       return unfinished !== undefined;
     },

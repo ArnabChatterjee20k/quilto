@@ -155,6 +155,33 @@ test.describe("on a phone, once faces are found", () => {
     }
     expect(await placeOf(page)).toEqual(put);
   });
+
+  test("a title that goes onto the photos keeps off faces, and one that somebody had put there goes back", async ({ page }) => {
+    await tab(page, "Text");
+    await page.locator("#add-title").tap();
+    await page.keyboard.type("What a night!");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const at = (name: string) => page.getByRole("radio", { name, exact: true });
+    for (const side of ["Top", "Bottom"]) {
+      if (side === "Bottom") await at(side).tap();
+      const step = await page.locator("#undo").getAttribute("title");
+      await at("On the photos").tap();
+      expect(await mouthsCovered(page), side).toBeLessThan(5);
+      await page.locator("#undo").tap();
+      await expect(page.locator("#undo")).toHaveAttribute("title", step!);
+      await expect(at(side)).toBeChecked();
+    }
+    await at("On the photos").tap();
+    const found = await ring(page);
+    await swipe(page, found, { x: found.x + 15, y: found.y - 90 });
+    const put = await ring(page);
+    expect(Math.abs(put.y - found.y)).toBeGreaterThan(60);
+    await at("Top").tap();
+    await at("On the photos").tap();
+    const back = await ring(page);
+    expect(back.x).toBeCloseTo(put.x, 0);
+    expect(back.y).toBeCloseTo(put.y, 0);
+  });
 });
 
 test("a caption goes off a face as soon as that is found, on screen and in the saved picture, unless it is wanted there", async ({ page }) => {
