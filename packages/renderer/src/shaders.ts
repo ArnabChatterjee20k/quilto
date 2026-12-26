@@ -485,6 +485,7 @@ vec4 tapeAt(vec2 point, float edgePx) {
 
 /** A round magnet on the paper's upper edge, with a rim, a shine and a little shadow below. */
 vec4 magnetAt(vec2 point, float edgePx) {
+  if (shadowPx.y < -1.5) return vec4(0);
   const vec3 colors[${magnetColors.length}] = vec3[${magnetColors.length}](${magnetColors.map((color) => `vec3(${color.slice(0, 3).join(", ")})`).join(", ")});
   vec3 color = shadowPx.y < 0.0 ? secondColor.rgb : colors[int(shadowPx.y)];
   float radius = edgePx * 1.2, away;

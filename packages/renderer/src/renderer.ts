@@ -1,5 +1,5 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetColors, outlineOf, paperArea, photoArea, photoInTile, photoShadow, seedOf, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
   type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
@@ -663,7 +663,7 @@ export function createRenderer(
       }
       const area = part === "whole"
         ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline, stripUnder(collage!, photo));
-      const magnet = frame?.kind !== "magnet" ? 0 : frame.color ? -1 : seedOf(photoIds[photo]!) % magnetColors.length;
+      const magnet = frame?.kind === "magnet" ? magnetOf(frame, photoIds[photo]!, photoIds.length) : 0;
       stylings.set([area.x, area.y, area.width, area.height, -1, magnet, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
     upload(placementBuffer, tiles);

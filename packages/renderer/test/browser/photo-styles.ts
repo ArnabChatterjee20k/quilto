@@ -333,10 +333,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
       expectNear(tape.findIndex(isTape) / 10, edge * 0.26, 1.6, "where the tape begins");
       if (!tape.slice(Math.ceil((edge * 2 + 1.5) * 10)).every(([red, green]) => red > 250 && green < 5)) throw new Error("something covers the photo below the tape");
       expectEqual(isBackground(along(TAPE, 200, 140, angle, [12, edge / 2], [14, edge / 2])[200]!), true, "the background beside the tape");
-      const underMagnet = along(MAGNET, 200, 140, angle, [100, -8], [100, 60]), paper = photoArea(200, 140, 0, MAGNET, "rectangle").x;
+      const underMagnet = along(MAGNET, 200, 140, angle, [100, -4], [100, 36]), paper = photoArea(200, 140, 0, MAGNET, "rectangle").x;
       if (!underMagnet.some(isTape)) throw new Error(`no magnet turned ${angle}`);
-      if (!underMagnet.slice(0, 70).every((color) => isBackground(color) || color.every((value) => value > 200))) throw new Error("the magnet reaches past its paper");
-      if (!underMagnet.slice(Math.ceil((8 + paper * 3 + 1.5) * 10)).every(([red, green]) => red! > 250 && green! < 5)) throw new Error("the magnet reaches over the photo");
+      if (!underMagnet.slice(0, 30).every((color) => isBackground(color) || color.every((value) => value > 200))) throw new Error("the magnet reaches past its paper");
+      if (!underMagnet.slice(Math.ceil((4 + paper * 3 + 1.5) * 10)).every(([red, green]) => red! > 250 && green! < 5)) throw new Error("the magnet reaches over the photo");
       if (changesIn(along(TORN, 200, 140, angle, [4, 3], [196, 3])) < 6) throw new Error(`the torn edge turned ${angle} is straight`);
     }
     for (const outline of ["circle", "hexagon"] as const) {

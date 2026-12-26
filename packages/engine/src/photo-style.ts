@@ -2,6 +2,7 @@ import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 import type { Collage, Outline } from "./collage.ts";
 import { cornerRadiusOf, outlineOf } from "./outline.ts";
+import { seedOf } from "./photo-effects.ts";
 
 /*
  * Lengths are in canvas pixels, as for the gap and the corner radius. On small photos they are held back to a share of
@@ -88,6 +89,16 @@ const FILM_BETWEEN = 0.2;
 const MAGNET_EDGE = 3;
 /** Red, yellow, blue and green. */
 export const magnetColors: readonly Color[] = [[0.886, 0.282, 0.239, 1], [0.965, 0.773, 0.184, 1], [0.184, 0.435, 0.788, 1], [0.243, 0.62, 0.384, 1]];
+/** So many magnets are restless. From here on about every third photo has one. */
+const MANY_MAGNETS = 40;
+
+/** Which of `magnetColors` holds a photo. -1 is the color that was chosen for all, and -2 none. A photo always gets the same one. */
+export function magnetOf({ color }: Extract<PhotoFrame, { readonly kind: "magnet" }>, photoId: string, photoCount: number): number {
+  const seed = seedOf(photoId);
+  if (photoCount >= MANY_MAGNETS && seed % 3 !== 0) return -2;
+  return color ? -1 : Math.floor(seed / 3) % magnetColors.length;
+}
+
 /** In a circle or hexagon, as a part of its width. */
 const FILM_WITHOUT_HOLES = 0.4;
 /** What a frame has at its outer edge that isn't paper: a line, a bar, or what is cut or torn off. As parts of its width. */

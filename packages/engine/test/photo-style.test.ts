@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverCrop, frameKinds, frameMaterial, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
+import { coverCrop, frameKinds, frameMaterial, magnetColors, magnetOf, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
 import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -73,6 +73,15 @@ describe("photoArea", () => {
     expect(paperArea(300, 200, magnet, "rectangle")).toEqual({ x: 0, y: 0, width: 300, height: 200, cutInto: 0 });
     expect(paperArea(300, 200, { kind: "stamp", width: 10 }, "circle").cutInto).toBe(10);
     expect(paperArea(300, 200, undefined, "rectangle")).toEqual({ x: 0, y: 0, width: 300, height: 200, cutInto: 0 });
+  });
+
+  it("gives each photo a magnet of its own color, and with many photos about every third one", () => {
+    const names = Array.from({ length: 600 }, (_, i) => `photo-${i}`), frame = { kind: "magnet", width: 9 } as const;
+    const few = names.map((id) => magnetOf(frame, id, 39)), many = names.map((id) => magnetOf(frame, id, 40));
+    for (const color of magnetColors.keys()) expect(few.filter((one) => one === color).length / 600).toBeCloseTo(1 / magnetColors.length, 1);
+    expect(many.filter((one) => one >= 0).length / 600).toBeCloseTo(1 / 3, 1);
+    many.forEach((one, i) => expect([few[i], -2]).toContain(one)); // Those that stay keep their color.
+    expect(names.map((id) => magnetOf({ ...frame, color: [0, 0, 1, 1] }, id, 40))).toEqual(many.map((one) => (one < 0 ? -2 : -1)));
   });
 
   it("rounds the paper of a print, but only the photo in film, a stamp, tape, torn paper and under a magnet", () => {
