@@ -499,7 +499,7 @@ test.describe("above a phone's keyboard", () => {
       await expect(page.locator("#status")).toHaveText(/^Photo 7 of 7: stripes\.png/);
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await openKeyboard(page, 300);
-      // Too fine for the small copy, in which they are grey.
+      // In the small copy few of the stripes are quite black or white.
       const look = () => photo.evaluate((canvas: HTMLCanvasElement) => {
         const { width, height } = canvas;
         const context = canvas.getContext("2d")!;
@@ -508,7 +508,7 @@ test.describe("above a phone's keyboard", () => {
           return red! - green! > 100;
         };
         const middle = context.getImageData(width * 0.3, height / 2, width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
-        return { isSharp: Math.max(...middle) - Math.min(...middle) > 150, isRedAbove: isRed(width / 2, 6), isRedBeside: isRed(6, height / 2) };
+        return { isSharp: middle.filter((value) => value < 3 || value > 252).length > middle.length / 2, isRedAbove: isRed(width / 2, 6), isRedBeside: isRed(6, height / 2) };
       });
       await expect.poll(look).toEqual({ isSharp: true, isRedAbove: true, isRedBeside: false }); // Its frame is narrower than the photo.
       await page.locator("#next-caption").tap();
@@ -543,23 +543,22 @@ test.describe("above a phone's keyboard", () => {
         const context = canvas.getContext("2d")!;
         const put = context.putImageData.bind(context);
         context.putImageData = (image: ImageData, x: number, y: number) => {
-          canvas.title += "|";
+          const from = (Math.floor(image.height / 2) * image.width + Math.floor(image.width * 0.3)) * 4;
+          const middle = image.data.slice(from, from + Math.floor(image.width * 0.4) * 4).filter((_, i) => i % 4 === 1);
+          canvas.title += middle.filter((value) => value < 3 || value > 252).length > middle.length / 2 ? "sharp " : "coarse ";
           put(image, x, y);
         };
       });
       await page.keyboard.press("Enter");
-      // From the original. The small copy comes before it, or not at all when the graphics card is slower.
-      await expect.poll(() => photo.evaluate((canvas: HTMLCanvasElement) => {
-        const middle = canvas.getContext("2d")!.getImageData(canvas.width * 0.3, canvas.height / 2, canvas.width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
-        return canvas.title !== "" && Math.max(...middle) - Math.min(...middle) > 150;
-      })).toBe(true);
+      // The small copy comes before it, or not at all when the graphics card is slower.
+      await expect(photo).toHaveAttribute("title", /^(coarse )?sharp $/);
       const drawings = (await photo.getAttribute("title"))!;
       const shape = () => photo.evaluate(({ width, height }: HTMLCanvasElement) => height / width);
       const before = await shape();
       await page.keyboard.type("M");
       await expect.poll(shape).toBeLessThan(before - 0.01);
       await page.waitForTimeout(1000);
-      await expect(photo).toHaveAttribute("title", `${drawings}|`); // Not from the small copy again.
+      await expect(photo).toHaveAttribute("title", new RegExp(`^${drawings}(sharp )+$`)); // Not from the small copy again.
     });
   });
 });

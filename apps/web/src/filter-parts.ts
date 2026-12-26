@@ -1,3 +1,4 @@
+import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow } from "./settings.ts";
 
 const element = <Kind extends HTMLElement>(selector: string) => document.querySelector<Kind>(selector)!;
@@ -35,8 +36,8 @@ export function createFilterParts(): FilterParts {
 
   parts.addEventListener("valuechange", ({ detail }) => show(detail.value ?? "filters"));
   // Other things open them, too.
-  colors.addEventListener("toggle", () => colors.open && now === "frames" && showInstead("filters"));
-  style.addEventListener("toggle", () => style.open && now !== "frames" && showInstead("frames"));
+  onOpenOrClose(colors, () => colors.open && now === "frames" && showInstead("filters"));
+  onOpenOrClose(style, () => style.open && now !== "frames" && showInstead("frames"));
   return {
     get section() { return sectionNow(); },
     leaveFrames: () => {

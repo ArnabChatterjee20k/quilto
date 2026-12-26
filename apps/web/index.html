@@ -850,6 +850,7 @@
               <ui-color-picker-input><input aria-label="Border color code" spellcheck="false" /></ui-color-picker-input>
             </details>
           </ui-color-picker>
+          <button type="button" id="magnet-mixed" class="quiet" hidden>Magnets in several colors</button>
           <div class="adjusted" id="corners-row">
             <button type="button" class="back">Corners</button>
             <ui-slider id="corners" min="0" max="80" default-value="0">
@@ -1010,6 +1011,7 @@
           <ui-segmented-control id="background-tab" class="tabs" aria-label="Kind of background" default-value="color">
             <ui-segmented-control-item value="color">Color</ui-segmented-control-item>
             <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
+            <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
             <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
             <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
@@ -1029,6 +1031,11 @@
           </ui-segmented-control>
           <ui-segmented-control id="pattern-part" class="tabs" aria-label="Which color to change" default-value="shapeColor">
             <ui-segmented-control-item value="shapeColor">Pattern color</ui-segmented-control-item>
+            <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="glow-part" class="tabs" aria-label="Which color to change" default-value="first">
+            <ui-segmented-control-item value="first">First color</ui-segmented-control-item>
+            <ui-segmented-control-item value="second">Second color</ui-segmented-control-item>
             <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
           </ui-segmented-control>
           <ui-color-picker id="background-color" aria-label="Background color" default-value="#ffffff">
@@ -1198,6 +1205,7 @@
               <ui-segmented-control-item value="film"><i></i>Film</ui-segmented-control-item>
               <ui-segmented-control-item value="stamp"><i></i>Stamp</ui-segmented-control-item>
               <ui-segmented-control-item value="tape"><i></i>Tape</ui-segmented-control-item>
+              <ui-segmented-control-item value="magnet"><i></i>Magnet</ui-segmented-control-item>
               <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="frame-note" hidden></p>
@@ -1231,6 +1239,18 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
+          <label id="match-switch"><ui-checkbox id="match-on"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Match photos</label>
+          <ui-slider id="match-photos" min="0" max="100" default-value="0" hidden>
+            <div class="row"><span>Match strength</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Match strength"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="match-note" hidden>Brings light and colors of all photos closer together.</p>
+          <button type="button" id="match-to" hidden></button>
           <h2 id="photo-effects-label">Effects</h2>
           <ui-segmented-control id="photo-effects" class="tiles" aria-labelledby="photo-effects-label" default-value="none"></ui-segmented-control>
           <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>
