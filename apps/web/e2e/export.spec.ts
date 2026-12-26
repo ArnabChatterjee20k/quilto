@@ -1483,6 +1483,35 @@ test("a save that was cut off is told once at the next visit, and the next one t
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
 });
 
+test("a save that fails while the page is about to go begins again when the person stays", async ({ page }) => {
+  let leave = () => {};
+  const isLeaving = new Promise<void>((resolve) => (leave = resolve));
+  let tries = 0;
+  await page.route("**/begins", async (route) => {
+    const isFirst = tries++ < 2; // Each save tries twice.
+    await isLeaving;
+    await route.fulfill({ body: isFirst ? "fails" : "works" });
+  });
+  await beforePictureWorker(page, `{ // As WebKit breaks off reading then.
+    const begins = fetch(self.origin + "/begins").then((answer) => answer.text());
+    const create = createImageBitmap;
+    globalThis.createImageBitmap = async (...args) => {
+      if (await begins === "fails") throw new DOMException("Broken off", "InvalidStateError");
+      return create(...args);
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+  const asks = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await asks()).toBe(true);
+  leave();
+  await download;
+  expect(tries).toBe(3);
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
+});
+
 test("on a phone, the message about many files that are gone can be read in full", async ({ page }) => {
   const letGo = await holdSaving(page, "unreadable");
   await choose(page, await generatePhotos(page, photos));
