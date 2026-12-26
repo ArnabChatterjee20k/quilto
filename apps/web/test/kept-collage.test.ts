@@ -181,6 +181,25 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
+  it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
+    const words = { text: "7", font: "anton" } as const;
+    const changed = {
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
+    } as unknown as CollageChoices;
+    for (const isWebKit of [false, true]) {
+      const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
+      const { choices: kept } = unpacked as KeptCollage;
+      expect(kept.texts.map(({ font }) => font)).toEqual(["caveat", "oswald"]);
+      expect(kept.stickers[0]!.words!.font).toBe("oswald");
+      expect(kept.captionLook!.font).toBe("shantell-sans");
+      expect(read(unpacked)).toMatchObject({ isRepaired: false, choices: { texts: changed.texts, captionLook: { font: "kalam" } } });
+      // One from a newer version has the font that is kept with it.
+      const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
+      expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
+      expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
+  });
+
   it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
     for (const shape of patternShapes) for (const isWebKit of [false, true]) {
       const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };

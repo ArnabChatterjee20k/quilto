@@ -88,3 +88,9 @@ test("without a connection the parts are not asked for all the time, but at once
   expect(asked).toHaveLength(7);
   expect(collageFileWorker.url).toMatch(/^blob:/);
 });
+
+test("an app that has all files at hand gives whole addresses, because a worker made from another part can't complete them", async () => {
+  vi.stubGlobal("window", { saveFile() {} });
+  const { encoder } = await import("../src/parts.ts");
+  expect(URL.canParse(encoder.url!)).toBe(true);
+});
