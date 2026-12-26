@@ -67,7 +67,12 @@ export interface Exposure {
   readonly isVeryDark: boolean;
   /** Which part of the photo is white, from 0 to 1. */
   readonly white: number;
+  /** Up to 1. A photo that is washed out, too dark or too bright has less than another one of the same thing. */
+  readonly light: number;
 }
+
+/** Between these parts of all pixels are the lights that say how far a photo goes from dark to light. The rest can be a lamp or a hole. */
+const [DARKEST, LIGHTEST] = [0.05, 0.95];
 
 /** From a very small copy. */
 export function exposureOf({ pixels }: Thumbnail): Exposure {
@@ -81,5 +86,12 @@ export function exposureOf({ pixels }: Thumbnail): Exposure {
   }
   /** Which part of the photo is darker. */
   const below = (light: number) => counts.subarray(0, light).reduce((sum, some) => sum + some, 0) / (count || 1);
-  return { isVeryDark: below(DARK_LIGHTS) > 0.98 && below(DARK_MIDDLE) > 0.5, white: count === 0 ? 0 : 1 - below(WHITE) };
+  /** The light that so large a part of the photo stays below. */
+  const lightAt = (part: number) => {
+    let light = 0;
+    for (let sum = counts[0]!; sum < part * count && light < 255; sum += counts[light]!) light++;
+    return light / 255;
+  };
+  const light = lightAt(LIGHTEST) - lightAt(DARKEST) - Math.abs(lightAt(0.5) - 0.5) / 2;
+  return { light, isVeryDark: below(DARK_LIGHTS) > 0.98 && below(DARK_MIDDLE) > 0.5, white: count === 0 ? 0 : 1 - below(WHITE) };
 }

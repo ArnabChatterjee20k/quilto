@@ -8,20 +8,28 @@ export interface PhotosToSort {
   /** Another object after photos came or went. */
   readonly photoIds: readonly string[];
   look(groups: readonly SortGroup[]): void;
+  /** Whether faces are still to be looked for in one of them. They say which photo is the best. */
+  areFacesToCome(photoIds: readonly string[]): boolean;
+  findFacesSooner(photoIds: readonly string[]): void;
 }
+
+/** Finding faces can take long, or never end. The line comes after so long anyway. */
+const LONGEST_WAIT_MS = 15_000;
 
 /** One quiet line after photos were added, when some of them are alike, blurry or very dark. */
 export interface SortingNote {
   /** These were just added. Nothing is said about them yet. */
   add(photoIds: readonly string[]): void;
-  /** Call it once photos are compared. */
+  /** Call it once photos are compared. The line can wait for faces then. */
   ask(): void;
+  /** Call it when faces were looked for in a photo. */
+  noteFaces(): void;
   /** Call it in each frame. The line says what is true now, or goes. */
   follow(): void;
   /** The person has seen them. Only photos that come later bring the line back. */
   answer(): void;
-  /** Another note that was there first covers it. */
-  readonly isInSight: boolean;
+  /** It is in sight or about to come. Another note that was there first can cover it. */
+  readonly goesFirst: boolean;
 }
 
 /** `onShown` runs after it came or went. */
@@ -31,10 +39,24 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   const added = new Set<string>();
   let shown: readonly SortGroup[] = [];
   let shownFor: object | undefined;
+  let faceWait: ReturnType<typeof setTimeout> | undefined;
+
+  const groupsToShow = () => (added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id))));
+  const alikeIds = () => groupsToShow().flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : []));
+
+  function tell(): void {
+    const wasAwaited = faceWait !== undefined;
+    clearTimeout(faceWait);
+    faceWait = undefined;
+    const before = note.hidden ? "" : text.textContent;
+    show();
+    if (!note.hidden && text.textContent !== before) announce(text.textContent!);
+    if (wasAwaited && note.hidden) onShown(); // Nothing goes first any more.
+  }
 
   function show(): void {
     shownFor = photos.photoIds;
-    shown = added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id)));
+    shown = groupsToShow();
     if (shown.length > 0) text.textContent = sortText(shown);
     if (note.hidden === (shown.length === 0)) return;
     keepFocus(() => (note.hidden = shown.length === 0));
@@ -59,16 +81,20 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
       for (const id of photoIds) added.add(id);
     },
     ask() {
-      const before = note.hidden ? "" : text.textContent;
-      show();
-      if (!note.hidden && text.textContent !== before) announce(text.textContent!);
+      const photoIds = alikeIds();
+      if (!photos.areFacesToCome(photoIds)) return tell();
+      photos.findFacesSooner(photoIds);
+      faceWait ??= setTimeout(tell, LONGEST_WAIT_MS);
+    },
+    noteFaces() {
+      if (faceWait !== undefined && !photos.areFacesToCome(alikeIds())) tell();
     },
     follow() {
       if (!note.hidden && shownFor !== photos.photoIds) show();
     },
     answer,
-    get isInSight() {
-      return note.checkVisibility();
+    get goesFirst() {
+      return faceWait !== undefined || note.checkVisibility();
     },
   };
 }

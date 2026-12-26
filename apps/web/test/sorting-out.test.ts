@@ -4,9 +4,10 @@ import { groupsWith, kindsText, sortOut, sortText } from "../src/sorting-out.ts"
 import type { MeasuredPhotos } from "../src/sorting-out.ts";
 
 interface Known {
-  readonly light?: number;
+  /** The darkest and the lightest part. */
+  readonly light?: number | readonly [number, number];
   readonly sharpness?: number;
-  readonly faces?: number;
+  readonly faces?: number | "to come";
   readonly like?: readonly string[];
   readonly size?: readonly [number, number];
 }
@@ -19,9 +20,13 @@ function groupsOf(photos: Readonly<Record<string, Known>>) {
   const measured: MeasuredPhotos = {
     pictureOf(id) {
       const { light = 120, sharpness, size: [width, height] = [4000, 3000] } = photos[id]!;
-      return { sample: { width: 2, height: 1, pixels: new Uint8ClampedArray([light, light, light, 255, light, light, light, 255]) }, width, height, ...(sharpness !== undefined && { sharpness }) };
+      const [dark, bright] = typeof light === "number" ? [light, light] : light;
+      return { sample: { width: 2, height: 1, pixels: new Uint8ClampedArray([dark, dark, dark, 255, bright, bright, bright, 255]) }, width, height, ...(sharpness !== undefined && { sharpness }) };
     },
-    facesOf: (id) => photos[id]!.faces === undefined ? undefined : Array.from({ length: photos[id]!.faces! }, () => face),
+    facesOf(id) {
+      const { faces } = photos[id]!;
+      return typeof faces === "number" ? Array.from({ length: faces }, () => face) : faces;
+    },
     nearlySameAs: (id) => ids.filter((other) => photos[id]!.like?.includes(other) || photos[other]!.like?.includes(id)),
   };
   return sortOut(ids, measured).map(({ kind, photoIds }) => `${kind} ${photoIds.join("")}`);
@@ -34,6 +39,23 @@ test("of alike photos, the best has everybody in it, then it is sharp, then not 
   expect(groupsOf({ a: { light: 255, sharpness: 1, like: ["b"] }, b: { sharpness: 0.8 } })).toEqual(["alike ba"]);
   expect(groupsOf({ a: { light: 5, faces: 1, like: ["b"] }, b: { faces: 0 } })).toEqual(["alike ba"]);
   expect(groupsOf({ a: { sharpness: 0.93, like: ["b"] }, b: { sharpness: 0.94 } })).toEqual(["alike ab"]); // Nobody sees that.
+});
+
+test("of equally sharp ones with the same faces, the best has good light and contrast, not the first place", () => {
+  const [good, pale, dark] = [[30, 220], [150, 215], [15, 130]] as const;
+  expect(groupsOf({ a: { light: pale, sharpness: 0.99, like: ["b", "c"] }, b: { light: good, sharpness: 0.93, like: ["c"] }, c: { light: dark, sharpness: 1 } })).toEqual(["alike bac"]);
+  // A clear difference in sharpness counts more.
+  expect(groupsOf({ a: { light: pale, sharpness: 0.95, like: ["b"] }, b: { light: good, sharpness: 0.75 } })).toEqual(["alike ab"]);
+});
+
+test("how sharp the photos are in another window doesn't change the best one", () => {
+  const [good, dark] = [[30, 220], [25, 190]] as const;
+  for (const [a, b] of [[0.94, 0.97], [0.97, 0.98], [0.95, 0.949], [0.99, 0.91]]) expect(groupsOf({ a: { light: dark, sharpness: a!, like: ["b"] }, b: { light: good, sharpness: b! } })).toEqual(["alike ba"]);
+});
+
+test("faces say nothing while one of the photos is still to be looked at", () => {
+  expect(groupsOf({ a: { light: [30, 220], faces: "to come", like: ["b"] }, b: { light: [60, 180], faces: 3 } })).toEqual(["alike ab"]);
+  expect(groupsOf({ a: { light: [30, 220], faces: 2, like: ["b"] }, b: { light: [60, 180], faces: 3 } })).toEqual(["alike ba"]);
 });
 
 test("all of a group look like the best one, so a long series falls apart instead of joining strangers", () => {
