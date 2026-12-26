@@ -155,7 +155,7 @@ export async function createVideoPictures(
     layLight(movedLight);
   }
 
-  /** The plain side of a card. */
+  /** The plain side of a card, in the shape that its photo has when it is as narrow. */
   function drawBack({ x, y, width, height, angle }: Back, behind: readonly [number, number, number]): void {
     const { scale, offsetX, offsetY } = view, [wide, high] = [width * scale, height * scale];
     context.save();
@@ -167,9 +167,7 @@ export async function createVideoPictures(
     if (outline === "hexagon") {
       hexagonCorners.forEach(([right, down]) => context.lineTo((right * wide) / 2, (down * high) / 2));
       context.closePath();
-    } else if (outline === "circle") // From the side, an ellipse.
-      context.ellipse(0, 0, wide / 2, high / 2, 0, 0, 2 * Math.PI);
-    else context.roundRect(-wide / 2, -high / 2, wide, high, round);
+    } else context.roundRect(-wide / 2, -high / 2, wide, high, round);
     context.fillStyle = cardColor(behind);
     context.fill();
     context.clip();
