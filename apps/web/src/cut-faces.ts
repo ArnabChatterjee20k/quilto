@@ -8,6 +8,8 @@ const MOST_CUT = 0.3;
 const IN_BACKGROUND = 0.4;
 /** Nobody can tell who it is when a face is smaller than this part of the canvas's short side. */
 const SMALLEST = 0.01;
+/** Where the hair above a face still is, as a part of the face's height. The usual crop leaves a little more room. */
+const HAIR = 0.27;
 /** Points across and down a face that are looked at. */
 const [ACROSS, DOWN] = [7, 9];
 
@@ -37,6 +39,13 @@ export function photosCuttingFaces({ collage, photos, placements, angles, crops 
   const { width, height } = collage.canvas;
   const smallest = SMALLEST * Math.min(width, height);
   return photos.flatMap((photo, i) => (isCut(photo, crops[i], i, smallest) ? [i] : []));
+}
+
+/** Which photos show their faces, but not the hair above one of them. */
+export function photosCuttingHair({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): number[] {
+  const { isCut } = faceLooker(collage, placements, angles);
+  const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
+  return photos.flatMap((photo, i) => (!isCut(photo, crops[i], i, smallest) && isCut(photo, crops[i], i, smallest, true) ? [i] : []));
 }
 
 /** In so many places a photo is looked at in all, so that 1,000 photos on top of each other don't take seconds. */
@@ -171,8 +180,8 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
     return outsideFigures(figures, x, y) <= -Math.hypot(width, height) / 2;
   };
 
-  /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. */
-  function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number): boolean {
+  /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. With `withHair`, the hair above it counts as well. */
+  function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number, withHair = false): boolean {
     const faces = crop?.faces;
     if (!faces?.length) return false;
     const tile = tileOf(place);
@@ -219,6 +228,10 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
         const from = fromTile(middle, other);
         return Math.abs(from.x) < other.width / 2 + reach && Math.abs(from.y) < other.height / 2 + reach;
       });
+      if (withHair && face.y >= HAIR * face.height) {
+        const hair = placeOf(face.x + face.width / 2, face.y - HAIR * face.height);
+        if (!isShown(hair) || onTop.some((other) => isCovered(hair, other))) return true;
+      }
       // Nothing between corners that are seen is cut off, but another photo can cover it.
       if (near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
       const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))

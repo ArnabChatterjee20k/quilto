@@ -1,9 +1,9 @@
-import { outlineOf, placeTiles } from "@quilto/engine";
+import { areaForPhotos, outlineOf, placeTiles } from "@quilto/engine";
 import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
 import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { inOneGo, photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
+import { inOneGo, photosCuttingFaces, photosCuttingHair, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
@@ -25,11 +25,20 @@ const MOST_LAYOUTS_MS = 300;
 /** Between two parts of about this length, the page is free for something else. */
 const PART_MS = 12;
 
+/** The others have places of a fixed form. */
+const fittingKinds: ReadonlySet<Layout["kind"]> = new Set(["grid", "justified", "masonry", "mosaic", "feature", "scatter"]);
+/** With more photos, their places are small and nearly suit them anyway. */
+const MOST_FITTED = 9;
+/** What photos can leave of the width or the height of their space, a little less each time. */
+const FITS = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7];
+
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
+  /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes to show the most faces and the hair above them. The same layout if that isn't needed, or doesn't help. */
+  fitted(choices: CollageChoices): Layout;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
 }
@@ -78,6 +87,26 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return {
+    fitted(choices) {
+      const { layout, margin, isFreeform } = choices;
+      const count = library.photosOf(choices.photoIds).length;
+      // Without a margin, the photos are meant to reach the edges.
+      if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind)) return layout;
+      const lostWith = (layout: Layout) => {
+        const placed = placedIn({ ...choices, layout }, undefined);
+        return photosCuttingFaces(placed).length * 2 + photosCuttingHair(placed).length;
+      };
+      let [best, least] = [layout, lostWith(layout)];
+      if (least === 0) return layout;
+      const area = areaForPhotos(collageFrom(choices, count));
+      for (const part of FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
+        const next = { ...layout, fit: { photos: count, shape: area.width / area.height, width, height } } as Layout;
+        const lost = lostWith(next);
+        if (lost < least) [best, least] = [next, lost];
+        if (least === 0) return best;
+      }
+      return best;
+    },
     showEverybody(choices, mostMs = USUAL_MS) {
       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
