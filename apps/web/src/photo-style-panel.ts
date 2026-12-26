@@ -13,7 +13,7 @@ import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface PhotoStylePanel {
   /** Puts the shadow and the frame in the controls. */
-  show(choices: CollageChoices, placements: Placements): void;
+  show(choices: CollageChoices, placements: Placements, shape?: "Circles" | "Hexagons"): void;
 }
 
 /** The shadow and the frame of all photos, in the Photo style section. */
@@ -52,26 +52,29 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   picker.addEventListener("valuechange", (event) => {
     const { frame: shown } = current();
     const hex = event.detail.value.slice(0, 7).toLowerCase();
-    if (shown?.kind === "border" && hexOf(shown.color) !== hex) editing.change("Frame color", { photoStyle: { ...current(), frame: { ...shown, color: colorOf(hex) } } });
+    if (shown && "color" in shown && hexOf(shown.color) !== hex) editing.change("Frame color", { photoStyle: { ...current(), frame: { ...shown, color: colorOf(hex) } } });
   });
   // The library has names of its own for these colors.
   for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
 
   return {
-    show({ photoStyle, background, size }, placements) {
+    show({ photoStyle, background, size }, placements, shape) {
       const { frame: shown } = photoStyle;
       if (shown) earlier.set(shown.kind, shown);
       const [shadowChoice, frameChoice] = [shadowChoiceOf(photoStyle), shown?.kind ?? "none"];
       if (shadow.value !== shadowChoice) shadow.value = shadowChoice;
       if (frame.value !== frameChoice) frame.value = frameChoice;
       note.hidden = shadowChoice === "none" || shown !== undefined || !hidesShadows(background);
-      lostNote.hidden = !isLostOn(background, photoStyle);
-      const help = [...(shown?.kind === "border" ? ["another color"] : []), ...(hidesShadows(background) ? [] : ["a shadow"])].join(" or ");
-      lostNote.textContent = `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
+      const isLost = isLostOn(background, photoStyle);
+      const isPlain = shape !== undefined && (shown?.kind === "film" || shown?.kind === "tape");
+      lostNote.hidden = !isLost && !isPlain;
+      const help = [...(shown && "color" in shown && shown.kind !== "tape" ? ["another color"] : []), ...(hidesShadows(background) ? [] : ["a shadow"])].join(" or ");
+      lostNote.textContent = isPlain && !isLost ? `${shape} have this frame without ${shown!.kind === "film" ? "holes" : "tape"}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`
+        : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
       width.hidden = !shown;
       if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
-      picker.hidden = shown?.kind !== "border";
-      if (shown?.kind === "border" && picker.value.slice(0, 7).toLowerCase() !== hexOf(shown.color)) picker.value = hexOf(shown.color);
+      picker.hidden = !shown || !("color" in shown);
+      if (shown && "color" in shown && picker.value.slice(0, 7).toLowerCase() !== hexOf(shown.color)) picker.value = hexOf(shown.color);
     },
   };
 }
