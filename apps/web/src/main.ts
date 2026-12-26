@@ -1,6 +1,6 @@
 import "./own-start.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -65,6 +65,7 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { listenForStickers } from "./later-stickers.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -515,6 +516,12 @@ listenForFontFiles((hasLettersIn) => {
   const texts = textsOf(choices);
   const captions = captionsAsText({ captions: Object.values(choices.captions).map(({ words }) => words), captionFont: captionFontNow() });
   if (hasLettersIn([...texts, ...captions, ...wordsOnStickers(choices.stickers)])) exporting.noteChange();
+  requestFrame();
+});
+
+listenForStickers(() => {
+  if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
+  stickerPanel.showLaterDrawings();
   requestFrame();
 });
 
@@ -1662,7 +1669,7 @@ function showPicked(): void {
   if (picking.pickedId !== cameFromAllPhotos) cameFromAllPhotos = undefined;
   keepFocus(() => {
     element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
-    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
+    picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
     captionLayer.show(shownCaptions(), view, draggedPhoto());

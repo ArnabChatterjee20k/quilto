@@ -86,6 +86,7 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
+      expect(await letterSize(page, "#preset-groups ui-segmented-control-item")).toBeCloseTo(14 * grown, 1);
       expect(await letterSize(page, "#photo-colors-section .row span")).toBeCloseTo(15 * grown, 1);
 
       await page.locator("#show-all-photos").click();
@@ -105,10 +106,10 @@ test("messages have room for large letters on a small phone", async () => {
     await addPhotos(page);
     for (const [id, words] of Object.entries({
       skipped: "3 files aren’t photos that this browser can read.", "added-twice": "12 photos look the same as others.", "kept-note": "4 photos of this collage couldn’t be found any more.",
-      "new-version": undefined, "without-room": "This device has no graphics memory left, so 312 photos stay grey in the collage and in what you export.", "everybody-note": "3 people are cut off in 2 photos.",
+      "new-version": undefined, "without-room": "This device has no graphics memory left, so 312 photos stay grey in the collage and in what you export.", "everybody-note": "3 people are cut off in 2 photos.", "mosaic-failed": undefined,
     })) {
       await page.evaluate(([id, words]) => {
-        for (const message of document.querySelectorAll<HTMLElement>(".message")) message.hidden = message.id !== id;
+        for (const message of document.querySelectorAll<HTMLElement>(".message, #mosaic-failed")) message.hidden = message.id !== id;
         if (words) document.querySelector(`#${id} > span`)!.textContent = words;
         for (const button of document.querySelectorAll<HTMLElement>(`#${id} button`)) button.textContent ||= "Show them";
       }, [id, words] as const);
