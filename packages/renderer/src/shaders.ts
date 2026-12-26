@@ -1,4 +1,4 @@
-import { ABOVE_MAGNET_PAPER, frameRims, magnetColors, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, magnetColors, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -483,12 +483,12 @@ vec4 tapeAt(vec2 point, float edgePx) {
   return secondColor * 0.86 * clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
 }
 
-/** A round magnet at the paper's upper edge, with a rim, a shine and a little shadow below. */
+/** A round magnet on the paper's upper edge, with a rim, a shine and a little shadow below. */
 vec4 magnetAt(vec2 point, float edgePx) {
   const vec3 colors[${magnetColors.length}] = vec3[${magnetColors.length}](${magnetColors.map((color) => `vec3(${color.slice(0, 3).join(", ")})`).join(", ")});
   vec3 color = shadowPx.y < 0.0 ? secondColor.rgb : colors[int(shadowPx.y)];
-  float radius = edgePx * 1.3, away;
-  vec2 fromMiddle = point - vec2(0, edgePx * 1.45 - halfSizePx.y);
+  float radius = edgePx * 1.2, away;
+  vec2 fromMiddle = point - vec2(0, edgePx * 1.5 - halfSizePx.y);
   away = length(fromMiddle);
   float shade = 0.38 * (1.0 - smoothstep(radius * 0.8, radius * 1.25, length(fromMiddle - vec2(0.12, 0.25) * radius)));
   vec3 lit = color * (away > radius * 0.72 ? 0.84 : 1.0);
@@ -590,9 +590,8 @@ void main() {
 #ifdef STYLED
   float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} || frameShape == ${FRAME_SHAPES.magnet} ? halfSizePx.x - photoAreaPx.z : 0.0;
   if (tapeEdgePx > 0.0) {
-    // The paper begins in the middle of the tape, or behind the magnet.
-    float above = tapeEdgePx * (frameShape == ${FRAME_SHAPES.tape} ? 1.0 : ${ABOVE_MAGNET_PAPER});
-    outsidePx = max(outsidePx, above - halfSizePx.y - tilePointPx.y);
+    // The paper begins in the middle of the tape.
+    if (frameShape == ${FRAME_SHAPES.tape}) outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);

@@ -44,7 +44,7 @@ export type PhotoFrame =
   | { readonly kind: "stamp"; readonly width: number }
   /** White paper held by a strip of tape in one color. The tape reaches past the paper, so the paper begins lower than the tile. */
   | { readonly kind: "tape"; readonly width: number; readonly color: Color }
-  /** White paper under a round magnet, which never reaches over the photo. Without a color for all, each photo has one of `magnetColors` and keeps it. */
+  /** White paper under a round magnet, which lies wholly on it and covers no photo. Without a color for all, each photo has one of `magnetColors` and keeps it. */
   | { readonly kind: "magnet"; readonly width: number; readonly color?: Color }
   /** Warm paper with a torn edge. */
   | { readonly kind: "torn"; readonly width: number };
@@ -84,8 +84,8 @@ const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper:
 const PAPER_LOWER_EDGE = 3.5;
 /** Between two pictures on film, as a part of the frame's width. */
 const FILM_BETWEEN = 0.2;
-/** From the tile's edge down to the photo under a magnet, and to its paper, in widths of the frame. */
-export const [MAGNET_EDGE, ABOVE_MAGNET_PAPER] = [3, 1.1];
+/** The paper above a photo under a magnet, in widths of the frame. The magnet fits on it, so it covers no photo. */
+const MAGNET_EDGE = 3;
 /** Red, yellow, blue and green. */
 export const magnetColors: readonly Color[] = [[0.886, 0.282, 0.239, 1], [0.965, 0.773, 0.184, 1], [0.184, 0.435, 0.788, 1], [0.243, 0.62, 0.384, 1]];
 /** In a circle or hexagon, as a part of its width. */
@@ -169,7 +169,7 @@ export function rimsOfStrip(tileWidth: number, tileHeight: number, frame: PhotoF
 /** What casts the shadow of a tile, from its top left corner, and how deep the frame's edge can be cut into. */
 export function paperArea(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined, outline: Outline): Omit<PhotoArea, "cornerRadius"> & { readonly cutInto: number } {
   const edge = edgeOf(tileWidth, tileHeight, frame, outline);
-  const above = outline !== "rectangle" ? 0 : frame?.kind === "tape" ? edge : frame?.kind === "magnet" ? edge * ABOVE_MAGNET_PAPER : 0;
+  const above = outline !== "rectangle" ? 0 : frame?.kind === "tape" ? edge : 0;
   return { x: 0, y: above, width: tileWidth, height: tileHeight - above, cutInto: frame?.kind === "stamp" || frame?.kind === "torn" ? edge : 0 };
 }
 
