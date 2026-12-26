@@ -91,6 +91,32 @@ test("a title in a look follows the background, also after a reload, and gets wh
   expect((await ink(page))!.colors).toEqual(["#ffd23f"]);
 });
 
+test("a text beside the photos gets something behind it when a preset puts photos there, and loses it when they are gone again", async ({ page }) => {
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const preset = (name: string) => page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).click();
+  await addText(page, "With love");
+  await look(page, "Magazine").click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp"); // Up to the edge of the collage.
+  await page.keyboard.up("ArrowUp");
+  await expect(behind("Nothing")).toBeChecked();
+  await preset("Spotlight");
+  await expect(behind("Box")).toBeChecked();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  await page.locator("#undo").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await page.locator("#redo").click();
+  await expect(behind("Box")).toBeChecked();
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset("Gallery");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(behind("Nothing")).toBeChecked();
+});
+
 test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
   const letIn = await holdFont(page, /anton.*woff2/);
   await addText(page, "Our summer");

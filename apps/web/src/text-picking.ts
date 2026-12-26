@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
@@ -87,6 +87,7 @@ export interface ShownCollage {
 }
 
 type Thing = CollageText | CollageSticker;
+type ShownLook = Pick<CollageText, "color" | "backing">;
 const isSticker = (thing: Thing): thing is CollageSticker => "drawing" in thing;
 
 /** Picking, moving, resizing and turning texts and stickers on the collage. What isn't for one of them goes on to the photos. */
@@ -119,7 +120,7 @@ export interface TextPicking extends PhotoCommands {
   addSticker(drawing: StickerDrawingId): void;
   /** Changes the picked sticker. One undo step with this label, or part of the open drag with the same one. */
   changeSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void;
-  /** After a step that moves all photos. Once they are in their places, `finishStep` moves the stickers that nobody has put somewhere, if they cover something then. */
+  /** After a step that moves all photos. Once they are in their places, `finishStep` moves the stickers that nobody has put somewhere, if they cover something then, and texts that were beside the photos can be read where they are on them. */
   letStickersFollow(): void;
   /** Faces can be found long after that. Until another step comes, the stickers follow then as well. */
   noteFaces(): void;
@@ -167,7 +168,9 @@ export function createTextPicking(
   let drag: { readonly label: string; readonly thing: Thing; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
   /** A step whose photos aren't in their places yet: about this text, or about all stickers. */
-  let unfinished: { readonly step: string; readonly stickers: readonly CollageSticker[]; readonly textId: string | undefined } | undefined;
+  let unfinished: { readonly step: string; readonly stickers: readonly CollageSticker[]; readonly textId: string | undefined; readonly besideIds?: ReadonlySet<string> } | undefined;
+  /** By their id, how texts looked before photos came under them, and what they got then. Back beside the photos they look as before, unless somebody has changed that. */
+  const gotUnderneath = new Map<string, { readonly was: ShownLook; readonly given: ShownLook }>();
   /** The last step that `letStickersFollow` was about, or that added a sticker. */
   let followedIn: string | undefined;
   /** Texts as somebody had put them on the photos before they went to a strip. */
@@ -590,7 +593,8 @@ export function createTextPicking(
   }
 
   function letStickersFollow(): void {
-    unfinished = editing.choices.stickers.length > 0 ? { ...whenDone(), textId: undefined } : undefined;
+    const besideIds = textsBesidePhotos();
+    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 ? { ...whenDone(), textId: undefined, besideIds } : undefined;
     if (!unfinished) return;
     followedIn = lastStep();
     requestFrame();
@@ -609,9 +613,41 @@ export function createTextPicking(
       else if (placed !== text) editing.finishStep({ texts: editing.choices.texts.map((one) => (one === text ? placed : one)) });
       return "text";
     }
+    const texts = textsToRead(step.besideIds ?? new Set());
+    if (texts !== editing.choices.texts) editing.finishStep({ texts });
+    if (editing.choices.stickers.length === 0) return undefined;
     const stickers = stickersInPlace();
     if (stickers !== editing.choices.stickers) editing.finishStep({ stickers });
     return "stickers";
+  }
+
+  /** In another size the texts are in other places already, while the photos are still in their old ones. */
+  function textsBesidePhotos(): ReadonlySet<string> {
+    const { gesture, undoSteps, current } = editing.history;
+    const { size } = gesture?.state ?? undoSteps.at(-1)?.state ?? current;
+    if (!isSame(size, editing.choices.size)) return new Set();
+    return new Set(editing.choices.texts.filter((text) => !text.titleAt && isBeside(text)).map(({ id }) => id));
+  }
+
+  const isBeside = (text: CollageText) => shown.isBesidePhotos(textFrame(seen(text), shown.canvas));
+
+  /** The texts, with something behind each that was beside the photos and now is on them. The same list when all can stay. One that somebody left bare on the photos stays so. */
+  function textsToRead(besideIds: ReadonlySet<string>): readonly CollageText[] {
+    let { texts } = editing.choices;
+    for (const text of texts) {
+      const now: ShownLook = { color: text.color, backing: text.backing };
+      const got = gotUnderneath.get(text.id);
+      const isAsGiven = got !== undefined && isSame(got.given, now);
+      if (text.titleAt || !(isAsGiven || besideIds.has(text.id))) continue;
+      const was = isAsGiven ? got.was : now;
+      const before = { ...text, ...was };
+      const isBesideNow = isBeside(before);
+      const given = isBesideNow && !lookNameOf(before) ? was : lookWhereItLands(before, isBesideNow, editing.choices.background);
+      if (isBesideNow) gotUnderneath.delete(text.id);
+      else gotUnderneath.set(text.id, { was, given });
+      if (!isSame(given, now)) texts = texts.map((one) => (one === text ? asUnmovedAs(text, changeText([text], text.id, given)[0]!) : one));
+    }
+    return texts;
   }
 
   /** With each goes what lies on it, or below it. */
