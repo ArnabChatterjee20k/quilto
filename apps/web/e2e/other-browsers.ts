@@ -11,16 +11,18 @@ export function fitTestsTo(browserType: BrowserType): void {
     const browser = await launch(options);
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (ofTest) => {
+      /** Playwright adds the options of the test to it while it opens the browser. */
+      const persistent = { ...options, ...ofTest };
       // Playwright's own contexts are private windows, in which WebKit can't store files.
       const context = browserType.name() === "webkit"
-        ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
+        ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), persistent)
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
       if (browserType.name() === "webkit") {
         context.on("page", pressAsOnMac);
         context.on("page", withoutCanceledRequests);
         await context.route(/\.woff2/, withoutCache);
         await emptyPrivateFolder(context, ofTest?.baseURL);
-        if (ofTest?.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
+        if (persistent.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
       }
       // The tests read the choices as a file, but in WebKit they are bytes.
       await context.addInitScript(() => Object.assign(Uint8Array.prototype, { text: async function (this: Uint8Array) { return new TextDecoder().decode(this); } }));
