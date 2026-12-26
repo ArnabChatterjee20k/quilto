@@ -522,8 +522,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     const files = Array.from({ length: 40 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
     await choose(page, [...files, { ...photo!, name: `${"long name ".repeat(30)}.jpg`, buffer: Buffer.from("no") }]);
     await importFinished(page, "40 photos");
-    const { width, height } = (await page.locator("#stage").boundingBox())!;
-    expect([width % 1, height % 1], "whole pixels, or the canvas is stretched and gets blurry").toEqual([0, 0]);
     await showSettings(page);
     await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
@@ -1278,7 +1276,7 @@ test("with many photos, the corners slider stays where it is put and shows what 
 test("undoing an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
-  const progress = page.getByText(/^\d+ of 150$/);
+  const progress = page.getByText(/^\d+ of\s150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
   await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
@@ -1287,7 +1285,7 @@ test("undoing an import cancels it", async ({ page }) => {
   // Redo brings it back, and it carries on by itself.
   await page.locator("#redo").click();
   await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of\s\d+$/); // Fewer than 150: the first ones were done.
   await page.locator("#undo").click();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));
