@@ -672,7 +672,7 @@ test.describe("on a phone", () => {
     expect(moved.y).toBeGreaterThan(now.y + 5); // It catches at the edge.
     expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
     await letGo(page);
-    await page.touchscreen.tap(now.x, now.y + 10); // A tap in its empty middle, too.
+    await page.touchscreen.tap(moved.x, moved.y + 20); // A tap in its empty middle, too.
     await expect(page.locator("#photo-toolbar")).toBeVisible();
     await expect(page.locator("#text-toolbar")).toBeHidden();
     await page.locator("#photo-toolbar [data-photo=done]").tap();
