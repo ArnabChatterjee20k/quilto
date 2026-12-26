@@ -423,7 +423,7 @@ export function createTextPicking(
 
   /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: title.followsBackground === false ? false : undefined, clearOfApps: undefined };
   }
 
   /** Undo can take it away, and only the next frame lets go of it. */
@@ -575,9 +575,12 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, withShadow } = title;
-    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, ...(!withShadow && { backing }) };
-    for (const name of ["followsBackground", "withShadow"] as const) if (!title[name]) delete (details as { -readonly [Name in keyof CollageText]: CollageText[Name] })[name];
+    const { font, color, backing, followsBackground, withShadow } = title;
+    const { followsBackground: _, withShadow: __, ...start } = startingTitle;
+    const details: CollageText = {
+      ...start, id, titleAt: "bottom", size: DETAILS_SIZE, font, color,
+      ...(followsBackground !== undefined && { followsBackground }), ...(withShadow ? { withShadow } : { backing }),
+    };
     return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
 
