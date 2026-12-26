@@ -189,10 +189,10 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
 };
 /** An older Quilto doesn't know these names, so they are kept as the person's own size. */
 const laterNames = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
-/** What people also call a size, below its name. */
+/** What people also call a size, below its name. With large letters, a line can break before the "×". */
 export const otherMeasures: Readonly<Record<string, string>> = {
-  "10 × 15 cm": "4\u00a0×\u00a06\u00a0in", "15 × 10 cm": "6\u00a0×\u00a04\u00a0in", "13 × 18 cm": "5\u00a0×\u00a07\u00a0in", "18 × 13 cm": "7\u00a0×\u00a05\u00a0in",
-  "A5 portrait": "14.8\u00a0×\u00a021\u00a0cm, 5.8\u00a0×\u00a08.3\u00a0in", "A5 landscape": "21\u00a0×\u00a014.8\u00a0cm, 8.3\u00a0×\u00a05.8\u00a0in",
+  "10 × 15 cm": "4 ×\u00a06\u00a0in", "15 × 10 cm": "6 ×\u00a04\u00a0in", "13 × 18 cm": "5 ×\u00a07\u00a0in", "18 × 13 cm": "7 ×\u00a05\u00a0in",
+  "A5 portrait": "14.8 ×\u00a021\u00a0cm\n5.8 ×\u00a08.3\u00a0in", "A5 landscape": "21 ×\u00a014.8\u00a0cm\n8.3 ×\u00a05.8\u00a0in",
 };
 
 /** Names in kept collages that don't say which way the sheet is. */

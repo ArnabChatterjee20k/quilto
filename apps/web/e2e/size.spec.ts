@@ -75,7 +75,7 @@ test("a usual poster is one press away, and stays picked when it is turned", asy
 test("photo prints and cards come first among the prints, with their size in both units, and are found again", async ({ page }) => {
   const summary = page.locator("#size-summary");
   const prints = page.getByRole("group", { name: "To print" }).getByRole("radio");
-  await expect(prints).toHaveText(["10 × 15 cm4 × 6 in", "13 × 18 cm5 × 7 in", "A514.8 × 21 cm, 5.8 × 8.3 in", "A4", "A3", "30 × 40 cm", "50 × 70 cm", "60 × 80 cm", "70 × 100 cm"]);
+  await expect(prints).toHaveText(["10 × 15 cm4 × 6 in", "13 × 18 cm5 × 7 in", "A514.8 × 21 cm 5.8 × 8.3 in", "A4", "A3", "30 × 40 cm", "50 × 70 cm", "60 × 80 cm", "70 × 100 cm"]);
   const names = await prints.evaluateAll((tiles) => tiles.map((tile) => tile.scrollWidth <= tile.clientWidth));
   expect(names).toEqual(names.map(() => true));
   await prints.nth(0).click();
