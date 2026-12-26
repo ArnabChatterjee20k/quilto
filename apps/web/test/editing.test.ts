@@ -4,6 +4,7 @@ import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingFrame } from "../src/collage-frame.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
@@ -21,6 +22,15 @@ test("remembers what a look brought until somebody changes that part, also with 
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, fromLook: [] });
   editing.undo();
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, matching: startingChoices.matching, fromLook: [] });
+});
+
+test("only a frame that a look brought goes with the next one, and Keep background holds on to it", () => {
+  const collageFrame = startingFrame("wood", startingChoices.background);
+  const framed = { ...startingChoices, collageFrame };
+  expect(withoutFormerLook(framed)).toEqual({ fromLook: [] });
+  const brought = { ...framed, fromLook: ["collageFrame"] as const };
+  expect(withoutFormerLook(brought)).toEqual({ collageFrame: null, fromLook: [] });
+  expect(withoutFormerLook({ ...brought, keepBackground: true })).toEqual({ fromLook: ["collageFrame"] });
 });
 
 test("doesn't place photos anew when somebody changes what a look brought", () => {

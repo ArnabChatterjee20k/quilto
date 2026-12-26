@@ -2435,6 +2435,57 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   padding: 0 16px;
 }
 
+/* A phone shows them once somebody asks for them. */
+#keep {
+  display: none;
+}
+
+#keep-choices {
+  display: contents;
+}
+
+@media (width < 680px), (height <= 520px) {
+  #keep {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+
+    & svg {
+      width: 12px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &[aria-expanded="true"] svg {
+      rotate: 180deg;
+    }
+
+    &[data-keeps] span {
+      color: var(--accent);
+    }
+
+    &[aria-expanded="false"] + #keep-choices {
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
+
+  #keep-choices {
+    position: fixed;
+    z-index: 3;
+    display: grid;
+    padding: 6px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
+}
+
 #presets-title {
   margin: 0;
   font-size: 0.9375rem;
@@ -2659,6 +2710,16 @@ ui-checkbox svg {
 
   [data-kind="photomosaic"] > & {
     background: conic-gradient(#e2725b 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 28px 28px;
+  }
+
+  [data-kind="pages"] > &::before {
+    width: 26px;
+    height: 34px;
+    margin: 0 10px 8px 0;
+    border-radius: 3px;
+    background: #e2725b;
+    box-shadow: 5px 4px 0 -1px var(--panel), 6px 5px #f2c14e, 11px 9px 0 -1px var(--panel), 12px 10px #4f8a8b;
+    content: "";
   }
 
   [data-kind="video"] > &::before {

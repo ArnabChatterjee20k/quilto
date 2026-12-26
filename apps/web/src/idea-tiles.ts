@@ -8,7 +8,7 @@ export interface IdeaTiles {
   show(ideas: readonly Idea[], hasMore: boolean): void;
 }
 
-const wordsOf = (idea: Idea) => ({ photomosaic: "One picture made of all", video: "A short video", year: "As a number" })[idea.kind];
+const wordsOf = (idea: Idea) => (idea.kind === "pages" ? `Spread over ${idea.count} pages` : { photomosaic: "One picture made of all", video: "A short video", year: "As a number" }[idea.kind]);
 
 /** What else can be made of the photos, and other suggestions, as buttons after the suggested presets. */
 export function createIdeaTiles(choose: (idea: Idea) => void, showMore: () => void): IdeaTiles {

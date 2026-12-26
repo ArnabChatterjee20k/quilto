@@ -43,8 +43,8 @@ describe("finished looks", () => {
     expect(finishedWith(filter!, with_({ adjustments: brought[0]!.adjustments!, fromLook: ["adjustments"] }), {})).toBeDefined();
     expect(finishedWith(light!, with_({ lightAndShadow: startingLight("window") }), {})).toBeUndefined();
     expect(finishedWith(light!, with_({ lightAndShadow: startingLight("window"), fromLook: ["lightAndShadow"] }), {})).toBeDefined();
-    const own = startingFrame("wood", startingChoices.background);
-    expect(finishedWith(frame!, with_({ collageFrame: { ...own, width: own.width + 1 } }), {})).toBeUndefined();
-    expect(finishedWith(frame!, with_({ collageFrame: brought[2]!.collageFrame! }), {})).toBeDefined();
+    const wood = startingFrame("wood", startingChoices.background);
+    expect(finishedWith(frame!, with_({ collageFrame: wood }), {})).toBeUndefined(); // Also as it comes.
+    expect(finishedWith(frame!, with_({ collageFrame: wood, fromLook: brought[2]!.fromLook! }), {})).toBeDefined();
   });
 });
