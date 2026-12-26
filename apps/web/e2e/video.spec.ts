@@ -23,7 +23,7 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const isRich of [false, true]) test(`a video ${isRich ? "with a frame, a shadow, a title and a sticker " : ""}begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before`, async ({ page }) => {
+for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies around and over the photos " : ""}begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
   if (isRich) {
     await page.locator("#text-section > summary").click();
@@ -39,6 +39,18 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with a frame, a sh
     await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
+  }
+  if (isRich) {
+    await page.locator("#adjust-section > summary").click();
+    // Room for the pattern, and a border that is seen in a picture this small.
+    for (const [name, value] of [["Padding", "120"], ["Border", "30"]] as const) {
+      await page.getByRole("textbox", { name: `${name} as a number` }).fill(value);
+      await page.keyboard.press("Enter");
+    }
+    await page.locator("#background-section > summary, summary:has(#background-summary)").first().click();
+    await page.locator("#pattern-on-top > summary").click();
+    await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+    await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
   }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));

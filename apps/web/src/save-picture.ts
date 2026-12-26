@@ -1,25 +1,17 @@
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
-import { needsDrawings } from "@quilto/renderer";
-import { loadShade } from "./later-shades.ts";
-import { needsLaterStickers } from "./later-stickers.ts";
-import { drawnLight } from "./light-and-shadow.ts";
 import { drawTilesFor } from "./page-tiles.ts";
-import { loadPattern } from "./later-patterns.ts";
-import { adjustingWorker, encoder, fontPart, laterStickers, patternDrawings, pictureWorker } from "./parts.ts";
+import { adjustingWorker, encoder, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
+import { readPictureParts } from "./picture-parts.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
-import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
+import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
 import { hasLittleMemory, noteShortage } from "./saving-memory.ts";
 import type { savingMemory } from "./saving-memory.ts";
-import { captionsAsText } from "./captions.ts";
-import { frameAsText } from "./collage-frame.ts";
-import { wordsOnStickers } from "./sticker-drawing.ts";
-import { loadedFontFiles } from "./text-fonts.ts";
 
 export interface PictureSaving {
   /** The finished file, or what went wrong. Never settles after `cancel`. */
@@ -85,19 +77,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       resolve(outcome);
     };
     const start = async () => {
-      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
-      const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
-        throw new MissingFont("A font can't be read", { cause });
-      });
-      const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
-        throw new MissingSticker("The stickers can't be read", { cause });
-      }) : undefined;
-      const { light } = picture;
-      const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
-      const { patternOnTop } = picture.collage;
-      // The page needs them too, where it draws for the worker.
-      const readingPattern = patternOnTop && needsDrawings(patternOnTop) ? patternDrawings.load().then((address) => loadPattern(patternOnTop, address).then(() => address)) : undefined;
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, patternsUrl, shade, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, readingPattern, drawingShade, withReadableFiles(picture), areFilesHeld]);
+      const [url, encoderUrl, parts, adjustingWorkerUrl, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readPictureParts(picture), soon(adjustingWorker.load()), withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -116,7 +96,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl, shade } satisfies PictureRequest);
+      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, encoderUrl, adjustingWorkerUrl, parts } satisfies PictureRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
