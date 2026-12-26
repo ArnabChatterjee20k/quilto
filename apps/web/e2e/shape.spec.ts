@@ -357,7 +357,7 @@ test.describe("on a phone", () => {
     await start(page, 5);
     const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
     const note = page.locator("#nothing-new-note");
-    for (const [name, says] of [["Monogram", "“M” looks best with 10 photos or more."], ["Pastel name", "“MIA” looks best with 15 photos or more."], ["Bright star", "A star looks best with 10 photos or more."]] as const) {
+    for (const [name, says] of [["Monogram", "“M” looks best with 10 photos or more."], ["Pastel name", "“LUNA” looks best with 20 photos or more."], ["Bright star", "A star looks best with 10 photos or more."]] as const) {
       await preset(name).tap();
       await expect(note).toHaveText(says);
       await expect(note).toBeInViewport({ ratio: 1 });

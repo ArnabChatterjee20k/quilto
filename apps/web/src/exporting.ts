@@ -2,7 +2,7 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { wholeCanvas } from "@quilto/engine";
-import type { CanvasSize, CollageText } from "@quilto/engine";
+import type { CanvasSize, CollageText, Placements } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -42,6 +42,7 @@ import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 import { createVideoPreview } from "./video-preview.ts";
+import { createVideoLookTiles } from "./video-look-tiles.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
 import { sizeToZoomIn } from "./zoom-size.ts";
 
@@ -64,6 +65,7 @@ export interface ExportedCollage {
   showWhyNot(): void;
   /** Whether the photos are still being measured to match each other. `picture` doesn't have it yet then. */
   readonly isMatchingDue: boolean;
+  readonly isPhotomosaic: boolean;
   /** Once they match. */
   allMatched(): Promise<void>;
   readonly size: ChosenSize;
@@ -75,6 +77,8 @@ export interface ExportedCollage {
   pages(): readonly PageToExport[];
   /** The whole collage as it is on the screen, at once and with what is loaded, so that it fills the canvas. */
   drawFromScreen(context: CanvasRenderingContext2D): void;
+  /** The first photos of the collage at these places, without the background, for small pictures. */
+  drawSamples(canvas: CanvasSize, placements: Placements, scale: number): Promise<ImageData | undefined>;
   /** The photos and the background at a moment of a video, without its zoom, from the copies on the screen. Without a moment, only the background. */
   drawSmall(size: PictureSize, still: VideoStill | undefined): Promise<ImageData | undefined>;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
@@ -256,7 +260,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const pagesChoice = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-pages");
   const savePictureButton = element<HTMLButtonElement>("save-picture");
   const sharePictureButton = element<HTMLButtonElement>("share-picture");
-  const chosenLook = () => look.value as VideoLook;
+  const looks = createVideoLookTiles(collage.drawSamples);
   const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
   const isForVideo = () => !kind.hidden && kind.value === "video";
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
@@ -349,6 +353,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showPages();
     showSizes();
   };
+  const openPage = () => collage.pages().find(({ isOpen }) => isOpen)!;
+  const emptyText = () => `Page ${openPage().number} is open and has no photos, so there is nothing to save.`;
   /** What is saved, on the buttons too. */
   const showPages = () => {
     const pages = collage.pages();
@@ -358,28 +364,43 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const isAll = chosenPages() === "all";
     pictureCount = isPdf || isForVideo() || !isAll ? 1 : pagesFor("all").length;
     const isSeveral = pictureCount > 1;
+    const [isOpenEmpty, isOnlyOpen] = [openPage().isEmpty, isForVideo() || !isAll];
+    for (const button of [savePictureButton, sharePictureButton]) button.disabled = isOpenEmpty && isOnlyOpen;
     const empty = isAll ? pages.filter(({ isEmpty }) => isEmpty).map(({ number }) => number) : [];
-    element("export-pages-note").textContent = [
+    element("export-pages-note").textContent = isOpenEmpty && !isAll ? emptyText() : [
       ...(empty.length > 0 ? [`${pagesText(empty)} ${empty.length === 1 ? "has no photos and is" : "have no photos and are"} left out.`] : []),
       ...(isSeveral && canChooseFolder() ? ["You pick a folder for the pictures."] : isSeveral ? ["Save puts the pictures in one ZIP file."] : []),
     ].join(" ");
-    element("notes-page").textContent = isAll ? `About page ${pages.find(({ isOpen }) => isOpen)!.number}, which is open:` : "";
+    element("notes-page").textContent = isAll && !isOpenEmpty ? `About page ${openPage().number}, which is open:` : "";
     const files = isForVideo() ? [videoFile("collage", ["x"])] : isPdf ? [new File(["x"], "collage.pdf", { type: "application/pdf" })]
       : Array.from({ length: pictureCount }, (_, i) => pictureFile(`collage ${i}`, drawnFormat(), ["x"]));
     sharePictureButton.hidden = !canShare(files);
-    const onlyPage = isForVideo() || !isAll ? collage.page : undefined;
+    const onlyPage = isOnlyOpen ? collage.page : undefined;
     writeOnButton(sharePictureButton, onlyPage ? `Share page ${onlyPage.number}` : "Share");
     writeOnButton(savePictureButton, onlyPage ? `Save page ${onlyPage.number}` : isForVideo() ? "Save video" : isPdf ? "Save PDF" : !isSeveral ? "Save image" : canChooseFolder() ? `Save ${pictureCount} images…` : "Save as ZIP");
     const sharesFirst = isSeveral && isTouched.matches && !sharePictureButton.hidden;
     sharePictureButton.classList.toggle("primary", sharesFirst);
     savePictureButton.classList.toggle("primary", !sharesFirst);
   };
+  let areLooksShown = false;
   const showKind = () => {
     content.toggleAttribute("data-video", isForVideo());
     showPages();
     const picture = collage.picture();
-    if (!picture || !isForVideo() || !dialog.open) return preview.stop();
-    preview.play(picture, chosenLook(), Number(length.value));
+    if (!picture || !isForVideo() || !dialog.open) {
+      looks.rest();
+      areLooksShown = false;
+      return preview.stop();
+    }
+    if (openPage().isEmpty) {
+      looks.rest();
+      areLooksShown = false;
+      element("video-note").textContent = emptyText();
+      return preview.stop();
+    }
+    if (!areLooksShown) looks.show(picture, collage.isPhotomosaic);
+    areLooksShown = true;
+    preview.play(picture, looks.chosen, Number(length.value));
     const [{ width, height, bitsPerSecond }] = videoKinds(wholeCanvas(picture.collage));
     element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}${pagesChoice.hidden ? "" : " It has only the page that is open."}`;
   };
@@ -398,7 +419,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     for (const [name, item] of Object.entries(scaleItems)) {
       const size = pictureSize(picture.collage, scaleOf(picture, name as PictureScale));
       const isPerPage = chosenPages() === "all" && name === "full-quality" && !sheetOf(collage.size); // Smaller photos need more of it.
-      item.lastElementChild!.textContent = `${isPerPage ? "This page " : ""}${size.width} × ${size.height}, about ${sizeText(roughSize(pixelsIn(size), drawnFormat()))}${chosenPages() === "all" && !isPerPage ? " each" : ""}`;
+      const text = `${size.width} × ${size.height}`, bytes = sizeText(roughSize(pixelsIn(size), drawnFormat()));
+      item.lastElementChild!.textContent = isPerPage && openPage().isEmpty ? `${text} or larger, from about ${bytes}` : `${isPerPage ? "This page " : ""}${text}, about ${bytes}${chosenPages() === "all" && !isPerPage ? " each" : ""}`;
     }
   };
 
@@ -503,7 +525,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }, { capture: true });
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
-    if (!picture) return preview.stop();
+    areLooksShown = false;
+    if (!picture) {
+      looks.rest();
+      return preview.stop();
+    }
     content.removeAttribute("final-focus");
     requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
     collage.loadFonts();
@@ -517,9 +543,6 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     useFormatForScale();
-    look.querySelector("[value=light]")!.toggleAttribute("disabled", !picture.light);
-    element("video-light-note").textContent = picture.light ? "Only the shadow moves" : "First add Light and shadow";
-    if (look.value === "light" && !picture.light) look.value = "fly-in";
     void showWhetherVideo(wholeCanvas(picture.collage));
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";
@@ -593,7 +616,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   void removeOldPictures();
 
   function saveAsChosen(forSharing: boolean): void {
-    choices = { forSharing, pages: isForVideo() ? "this" : chosenPages(), isCollageFile: false, video: isForVideo() ? { look: chosenLook(), seconds: Number(length.value) } : undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
+    choices = { forSharing, pages: isForVideo() ? "this" : chosenPages(), isCollageFile: false, video: isForVideo() ? { look: looks.chosen, seconds: Number(length.value) } : undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
     void save();
   }
 
@@ -633,11 +656,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!open) return sayWhatItWaitsFor();
     const canvas = wholeCanvas(open.collage);
     const works = pagesFor(choices.pages).map((page) => ({ number: page.number, ...(page.isOpen ? { files: originalsOf(open), picture: async () => open } : page.prepare()) }));
-    const [size, texts, now, openPage] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
-    const pageOf = (number: number) => openPage && { ...openPage, number };
+    if (works.length === 0) { // The page became empty since.
+      collage.showWhyNot();
+      return announce(emptyText());
+    }
+    const [size, texts, now, pageNow] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
+    const pageOf = (number: number) => pageNow && { ...pageNow, number };
     const nameOf = (scale: PictureScale, factor: number, page: PageOfPicture | undefined) => pictureName(size, scale, factor, texts, now, page);
     const factorOf = (picture: Picture, scale: PictureScale) => pictureScales[scale](canvas, sizeOfZoom(picture, size).scale);
-    const madeFor = JSON.stringify(isVideo ? ["video", video, openPage?.number] : [format, works.map(({ number }) => number), factorOf(open, choices.scale), nameOf(choices.scale, factorOf(open, choices.scale), openPage)]);
+    const madeFor = JSON.stringify(isVideo ? ["video", video, pageNow?.number] : [format, works.map(({ number }) => number), factorOf(open, choices.scale), nameOf(choices.scale, factorOf(open, choices.scale), pageNow)]);
     // A smaller one than chosen is only used to share what was saved, or the other way round. The same press again can be meant as another try.
     if (finished?.madeFor === madeFor && (isVideo || finished.outcome.smallerSize === undefined || finished.forSharing !== forSharing)) return useFinished(finished.outcome, folder);
     forgetFinished();
@@ -715,7 +742,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     for (const [i, { number, picture }] of works.entries()) {
       const showPartOfPage = (part: number) => showPart(((i + part) / works.length) * drawingPart);
       if (works.length > 1) {
-        pageUnderway = `page ${number} of ${openPage!.count}`;
+        pageUnderway = `page ${number} of ${pageNow!.count}`;
         isTryingAgain = false;
         showPartOfPage(0);
         showWhichCollage();

@@ -106,7 +106,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
     expect(alone.name).toBe(name);
     if (isDrawn) expect(alone.bytes.equals(bytes), `page ${i + 1} is the same`).toBe(true);
     else {
-      const [open, among] = [alone.bytes, bytes].map((one) => ({ ...JSON.parse(one.toString()), focus: undefined })); // Only a video needs its focus.
+      const [open, among] = [alone.bytes, bytes].map((one) => ({ ...JSON.parse(one.toString()), focus: undefined, stops: undefined })); // Only a video needs these two.
       expect(among).toEqual(open);
       expect(open.photos.length > 100).toBe(i === 2);
       if (i === 0) expect(open.crops.some((crop?: { faces?: unknown }) => crop?.faces)).toBe(true);
