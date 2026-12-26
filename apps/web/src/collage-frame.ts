@@ -123,12 +123,14 @@ interface View {
   readonly scale: number;
   readonly offsetX: number;
   readonly offsetY: number;
+  /** Where a picture of the whole collage ends. Its height is rounded for itself, so that can be a pixel after the collage. */
+  readonly end?: number;
 }
 
-/** For a picture of the whole collage that is `width` pixels wide, on a context that starts `top` pixels further down. */
-export function viewIn(collage: Collage, width: number, top = 0): View {
+/** For a picture of the whole collage in this size, on a context that starts `top` pixels further down. */
+export function viewIn(collage: Collage, { width, height }: CanvasSize, top = 0): View {
   const scale = width / wholeCanvas(collage).width;
-  return { scale, offsetX: (collage.within?.x ?? 0) * scale, offsetY: (collage.within?.y ?? 0) * scale - top };
+  return { scale, offsetX: (collage.within?.x ?? 0) * scale, offsetY: (collage.within?.y ?? 0) * scale - top, end: height - top };
 }
 
 /** Inside of a frame, nothing of the collage is drawn over it. Without one, nothing changes. */
@@ -209,11 +211,11 @@ export function keepCorners(context: Context, shape: Rectangle, radius: number |
 }
 
 /** `drawCollageFrame` for a collage of which the view is known. */
-export function drawFrameAround(context: Context, frame: DrawnFrame, collage: Collage, { scale, offsetX, offsetY }: View): void {
+export function drawFrameAround(context: Context, frame: DrawnFrame, collage: Collage, { scale, offsetX, offsetY, end }: View): void {
   const { x, y } = collage.within!;
   context.save();
   context.transform(scale, 0, 0, scale, offsetX - x * scale, offsetY - y * scale);
-  drawCollageFrame(context, frame, wholeCanvas(collage), scale);
+  drawCollageFrame(context, frame, wholeCanvas(collage), scale, 1, end);
   context.restore();
 }
 
@@ -281,10 +283,10 @@ const drawingOf = ({ kind }: CollageFrame): FrameDrawing | undefined => (frameDr
  * Draws the frame. On the screen and in a file it is the same drawing: `context` has the canvas's pixels as its units, and `pixels` is
  * how many of its own one of them takes.
  */
-export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1): void {
+export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number): void {
   const drawing = drawingOf(frame);
   if (!drawing) return;
-  const place = onWholePixels(context, placeOf(frame, canvas, zoom));
+  const place = onWholePixels(context, placeOf(frame, canvas, zoom), frame.space === 0 ? end : undefined);
   const { inside, insideRadius, outside, outsideRadius } = place;
   const unit = (Math.min(canvas.width, canvas.height) / 1000) * zoom;
   const addOutline = () => (drawing.outline ? drawing.outline(context, place, unit) : addRound(context, outside, outsideRadius));
@@ -344,14 +346,16 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
 }
 
 /** Two smoothed edges that touch let what is behind them through as a thin line. So the frame covers all pixels where the photos end. */
-function onWholePixels(context: Context, place: FramePlace): FramePlace {
+function onWholePixels(context: Context, place: FramePlace, end: number | undefined): FramePlace {
   const { a: scale, e: startX, f: startY } = context.getTransform();
-  const snapped = ({ x, y, width, height }: Rectangle, start: (length: number) => number, end: (length: number) => number): Rectangle => {
+  const snapped = ({ x, y, width, height }: Rectangle, start: (length: number) => number, end: (length: number) => number) => {
     const [left, right] = [start(x * scale + startX), end((x + width) * scale + startX)].map((at) => (at - startX) / scale) as [number, number];
     const [top, bottom] = [start(y * scale + startY), end((y + height) * scale + startY)].map((at) => (at - startY) / scale) as [number, number];
     return { x: left, y: top, width: right - left, height: bottom - top };
   };
-  return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside: snapped(place.outside, Math.round, Math.round) };
+  const outside = snapped(place.outside, Math.round, Math.round);
+  if (end !== undefined) outside.height = (end - startY) / scale - outside.y;
+  return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
 function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): void {

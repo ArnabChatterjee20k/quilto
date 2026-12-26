@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("a frame around the collage has only its own settings, is one step to undo, and is there in the next visit", async ({ page }) => {
+  test.slow(); // It goes through all frames.
   await start(page, 6);
   const summary = page.locator("#collage-frame-summary");
   await expect(summary).toHaveText("None");
@@ -29,6 +30,7 @@ test("a frame around the collage has only its own settings, is one step to undo,
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(summary).toHaveText("Double line");
   await page.getByRole("button", { name: "Redo" }).click();
+  await expect(summary).toHaveText("Wood");
   const before = Number(await valueOf(width));
   await width.focus();
   for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowRight");
@@ -100,6 +102,12 @@ test("window bars have one switch for light and dark, and keep their words", asy
   await expect(page.locator("#collage-frame-tone").getByRole("radio", { name: "Light" })).toBeChecked();
   await kind(page, "Browser").click();
   await expect(page.locator("#collage-frame-tone").getByRole("radio", { name: "Dark" })).toBeChecked();
+  // The same words are written by hand on a print, so that font has to come then.
+  const isLoaded = (name: string) => page.evaluate((name) => [...document.fonts].some(({ family, status }) => family.includes(name) && status === "loaded"), name);
+  expect(await isLoaded("caveat")).toBe(false);
+  await kind(page, "Print").click();
+  await expect(page.locator("#collage-frame-title")).toHaveValue("Our summer");
+  await expect.poll(() => isLoaded("caveat")).toBe(true);
 });
 
 test("thin lines are dark or light, whichever can be seen, until a color is chosen", async ({ page }) => {
