@@ -11,6 +11,21 @@ export const textFonts = [
 
 export type TextFont = (typeof textFonts)[number];
 
+/** Fonts that older versions don't know, and what they show instead: they would leave out the whole text. */
+const fontsBefore: Partial<Record<TextFont, TextFont>> = {
+  "dancing-script": "caveat", kalam: "shantell-sans", anton: "oswald", "bebas-neue": "oswald", "abril-fatface": "fraunces", righteous: "montserrat",
+};
+
+/** A font as it is kept, for `keptFont`. */
+export function fontForOlder<Font>(font: Font): { readonly font: Font | TextFont; readonly laterFont?: Font } {
+  const before = fontsBefore[font as TextFont];
+  return before ? { font: before, laterFont: font } : { font };
+}
+
+/** What was kept with `fontForOlder`. Of a font from a newer version, it is the one that this version shows instead. */
+export const keptFont = ({ font, laterFont }: { readonly [Name in "font" | "laterFont"]?: unknown }): TextFont | undefined =>
+  textFonts.find((one) => one === laterFont) ?? textFonts.find((one) => one === font);
+
 export type TextAlign = "left" | "center" | "right";
 
 /** What keeps a text readable on a busy photo. */

@@ -1,6 +1,6 @@
 import type { Color } from "./background.ts";
 import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
-import { textFonts, textLimits as limits, usableWords } from "./text.ts";
+import { keptFont, textFonts, textLimits as limits, usableWords } from "./text.ts";
 import type { CollageText, TextBacking } from "./text.ts";
 import { usualAngle } from "./arrangement.ts";
 
@@ -56,7 +56,7 @@ function text(value: unknown, name: string): CollageText {
     width: number(from.width, `${name}.width`, limits.minWidth, limits.maxWidth),
     size: number(from.size, `${name}.size`, limits.minSize, limits.maxSize),
     angle: usualAngle(number(from.angle, `${name}.angle`, -360, 360)),
-    font: oneOf(from.font, `${name}.font`, textFonts),
+    font: oneOf(keptFont(from), `${name}.font`, textFonts),
     color: opaqueColor(from.color, `${name}.color`),
     align: oneOf(from.align, `${name}.align`, ["left", "center", "right"]),
     backing: backing(from.backing, `${name}.backing`),
@@ -70,7 +70,10 @@ function backing(value: unknown, name: string): TextBacking {
   const from = fields(value, name);
   const kind = oneOf(from.kind, `${name}.kind`, ["none", "shadow", "outline", "box"]);
   if (kind === "none") return { kind };
-  return { kind, color: (kind === "outline" ? opaqueColor : color)(from.color, `${name}.color`) };
+  return {
+    kind, color: (kind === "outline" ? opaqueColor : color)(from.color, `${name}.color`),
+    ...(kind === "shadow" && from.isHard === true && { isHard: true }), ...(kind === "box" && from.isSquare === true && { isSquare: true }),
+  };
 }
 
 function opaqueColor(value: unknown, name: string): Color {

@@ -4,6 +4,7 @@ import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from ".
 import { isWordCutOff, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
+import { lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -218,13 +219,14 @@ export const heightOf = ({ height, other }: TitleRoom): number => height + (othe
 
 const colored = new WeakMap<CollageText, CollageText>();
 
-/** A text in a strip, in a color that is readable on the background, unless the person chose one. The same text while neither changes. */
+/** A text in a strip, in a color that is readable on the background, unless the person chose one, or in its look as that is on the background. The same text while neither changes. */
 export function coloredTitle(title: CollageText, background: Background): CollageText {
-  if (!title.followsBackground) return title;
-  const color = clearestOn(background);
+  const look = title.followsBackground ? undefined : lookNameOf(title);
+  if (!title.followsBackground && !look) return title;
+  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background), backing: title.backing };
   const last = colored.get(title);
-  if (last && isSame(last.color, color)) return last;
-  const text = { ...title, color };
+  if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
+  const text = { ...title, color, backing };
   colored.set(title, text);
   return text;
 }
@@ -233,6 +235,8 @@ export function coloredTitle(title: CollageText, background: Background): Collag
 export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
   const { color, backing } = text;
   const place = { titleAt: side, clearOfApps: true } as const;
+  const look = lookNameOf(text);
+  if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
   if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
@@ -242,6 +246,8 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
 export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
+  const look = lookNameOf(text);
+  if (look) return { ...text, ...lookOn(look, undefined) };
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }
 

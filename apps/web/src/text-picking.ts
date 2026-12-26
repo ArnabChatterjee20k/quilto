@@ -1,5 +1,5 @@
 import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
-import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
 import type { Editing } from "./editing.ts";
@@ -18,6 +18,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, isApart, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
+import { lookNameOf, lookOn } from "./text-looks.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -87,6 +88,8 @@ export interface TextPicking extends PhotoCommands {
   asChosen(text: CollageText): CollageText;
   /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. It gets a box when that is on photos, unless the person chose its look. */
   apart(text: CollageText, before: CollageText): CollageText;
+  /** What is behind this text of the collage as it is drawn, or undefined when that can be a photo. */
+  backgroundBehind(text: CollageText): Background | undefined;
   /** Removes the other texts. What went out of their way comes back if that was in the same step. */
   keepOnly(label: string, stays: (text: CollageText) => boolean): void;
   readonly pickedSticker: CollageSticker | undefined;
@@ -233,13 +236,23 @@ export function createTextPicking(
   function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts } = editing.choices;
     if (!draft || textId !== draft.id) {
-      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...changes }));
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) }));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
       changeTexts(label, addText(texts, text));
-    } else draft = changeText([draft], draft.id, changes)[0];
+    } else draft = changeText([draft], draft.id, withLook(seen(draft), changes))[0];
     requestFrame();
+  }
+
+  const textOf = (textId: string) => textsOf(editing.choices).find(({ id }) => id === textId);
+  const backgroundBehind = (text: CollageText) => (text.titleAt || shown.isBesidePhotos(textFrame(seen(text), shown.canvas)) ? editing.choices.background : undefined);
+  /** The changes with all of the look that the text has or gets, for the place where it is then. `text` is as it is drawn. */
+  function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
+    if (!text) return changes;
+    const next = { ...text, ...changes } as CollageText;
+    const look = lookNameOf(next);
+    return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, backgroundBehind(next))) };
   }
 
   const storedText = (textId: string | undefined) => (draft && draft.id === textId ? draft : editing.choices.texts.find(({ id }) => id === textId));
@@ -269,7 +282,7 @@ export function createTextPicking(
 
   /** A kept text can be drawn with more room for its words. A change starts from what is seen, or the rest of it would jump. */
   function drawnShape(textId: string): Partial<CollageText> {
-    const text = textsOf(editing.choices).find(({ id }) => id === textId);
+    const text = textOf(textId);
     return !text || text.titleAt ? {} : { x: text.x, y: text.y, width: text.width, size: text.size };
   }
 
@@ -715,6 +728,7 @@ export function createTextPicking(
       const chosen = text.titleAt && (draft?.id === text.id ? draft : editing.choices.texts.find(({ id }) => id === text.id));
       return chosen ? { ...text, size: chosen.size } : text;
     },
+    backgroundBehind,
     get pickedSticker() {
       return pickedSticker();
     },

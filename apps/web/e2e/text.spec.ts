@@ -34,6 +34,79 @@ test("a long text or a long word stays in one line of its section's heading", as
   }
 });
 
+const look = (page: Page, name: string) => page.locator("#text-looks").getByRole("radio", { name, exact: true });
+
+test("a look changes the letters and what is behind them, not the words, as one step", async ({ page }) => {
+  await addText(page, "Our summer");
+  const size = (await page.locator("#text-size ui-slider-value").textContent())!;
+  await look(page, "Poster").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await expect(look(page, "Poster")).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Anton" })).toBeChecked();
+  await expect(page.locator("#text-words")).toHaveValue("Our summer");
+  await expect(page.locator("#text-size ui-slider-value")).toHaveText(size);
+  if (process.env.SHOTS) for (const [width, height] of [[1280, 900], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${process.env.SHOTS}/row-${width}.png` });
+    await page.locator("#text-looks").screenshot({ path: `${process.env.SHOTS}/only-${width}.png` });
+  }
+  await page.locator("#text-backing").getByRole("radio", { name: "Nothing" }).click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0); // It is the person's own now.
+  await page.locator("#undo").click();
+  await expect(look(page, "Poster")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+});
+
+test("a title in a look follows the background, also after a reload, and gets what it needs on the photos", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await look(page, "Magazine").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c"]);
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#ffffff"]);
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Abril Fatface" })).toBeChecked();
+  await page.locator("#title-place").getByRole("radio", { name: "On the photos" }).click();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c", "#ffffff"]);
+  await expect(look(page, "Magazine")).toBeChecked();
+  // Another color is the person's own, on the next background, too.
+  await page.locator("#title-place").getByRole("radio", { name: "Top" }).click();
+  await page.locator("#text-colors").getByRole("radio", { name: "Yellow", exact: true }).click();
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#ffd23f"]);
+});
+
+test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
+  const letIn = await holdFont(page, /anton.*woff2/);
+  await addText(page, "Our summer");
+  await look(page, "Poster").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await expect(look(page, "Poster")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0);
+  await look(page, "Bold outline").click();
+  letIn();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Anton" })).toBeChecked();
+  await expect(look(page, "Bold outline")).toBeChecked();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+});
+
 test("a typed text is one undo step, and presets, layouts, sizes and Shuffle leave it", async ({ page }) => {
   await addText(page, "Mia is 7! 100+ - 0");
   await expect(page.locator("#text-words")).toHaveValue("Mia is 7! 100+ - 0");

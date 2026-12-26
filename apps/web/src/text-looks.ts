@@ -1,5 +1,6 @@
-import type { CollageText } from "@quilto/engine";
-import { colorOf } from "./background-choices.ts";
+import type { Background, CollageText } from "@quilto/engine";
+import { isSame } from "@quilto/engine";
+import { clearestOn, colorOf, colorsOf, contrast, READABLE_CONTRAST, WHITE as WHITE_COLOR } from "./background-choices.ts";
 
 /** What is under a text: the collage's background, when it is in its own strip, or photos, which can have any color. */
 export type TextGround = "light" | "dark" | "photo";
@@ -7,6 +8,7 @@ export type TextGround = "light" | "dark" | "photo";
 /** What a look sets. The words, the size, the place and the lines stay. */
 export type LookOfText = Pick<CollageText, "font" | "color" | "backing">;
 
+/** A look is no field of a text: a text has one as long as it looks like it. */
 export interface TextLook {
   readonly name: string;
   on(ground: TextGround): LookOfText;
@@ -30,7 +32,7 @@ const look = (name: string, on: (ground: TextGround) => readonly [font: CollageT
 
 /** In the order they are offered. Each can be read on every ground. */
 export const textLooks = {
-  soft: look("Soft shadow", (ground) => (ground === "light" ? ["montserrat", INK, shadow("#9aa3b5", 0.45)] : ["montserrat", WHITE, shadow("#000000")])),
+  soft: look("Soft shadow", (ground) => (ground === "light" ? ["montserrat", INK, shadow("#9aa3b5", 0.45)] : ["montserrat", WHITE, shadow("#000000", 0.85)])),
   label: look("Label", () => ["montserrat", WHITE, box("#d2402f")]),
   handwritten: look("Handwritten", (ground) => (ground === "light" ? ["kalam", "#1f3a6e", none] : ["kalam", WHITE, ground === "dark" ? none : shadow("#000000", 1)])),
   bold: look("Bold outline", () => ["anton", WHITE, outline(INK)]),
@@ -47,3 +49,44 @@ export const textLooks = {
   glass: look("Glass", (ground) => (ground === "dark" ? ["oswald", WHITE, box("#ffffff", 0.22)] : ["oswald", WHITE, box(INK, 0.55)])),
   pastel: look("Pastel", () => ["fraunces", "#6b2440", box("#ffd6e0")]),
 } satisfies Record<string, TextLook>;
+
+export type TextLookName = keyof typeof textLooks;
+
+const names = Object.keys(textLooks) as TextLookName[];
+const grounds = ["light", "dark", "photo"] as const;
+const known = new WeakMap<LookOfText, TextLookName | undefined>();
+
+/** The look that a text has now, on whichever ground it was chosen. None once its font, color or what is behind it is another one. */
+export function lookNameOf(text: LookOfText): TextLookName | undefined {
+  if (!known.has(text)) {
+    const { font, color, backing } = text;
+    known.set(text, names.find((name) => grounds.some((ground) => isSame(textLooks[name].on(ground), { font, color, backing }))));
+  }
+  return known.get(text);
+}
+
+/** The look as it can be read on this background, or without one on photos. A background that can show anything counts as one. */
+export function lookOn(name: TextLookName, background: Background | undefined): LookOfText {
+  const onPhotos = textLooks[name].on("photo");
+  if (!background || ["photo", "image", "transparent"].includes(background.kind)) return onPhotos;
+  const look = textLooks[name].on(isSame(clearestOn(background), WHITE_COLOR) ? "dark" : "light");
+  const { kind } = look.backing;
+  // Between light and dark, letters can need the line or the box that they have on photos.
+  return kind === "box" || kind === "outline" || colorsOf(background).every((behind) => contrast(look.color, behind) >= READABLE_CONTRAST) ? look : onPhotos;
+}
+
+/** Letters of the person's words on a tile. More would be too small to tell the looks apart. */
+const MOST_LETTERS = 10;
+/** While there are no words yet. */
+const SAMPLE = "Summer";
+
+const letters = new Intl.Segmenter("und", { granularity: "grapheme" });
+
+/** The first word, and the second when both are short. */
+export function firstWords(words: string): string {
+  const [first, second] = words.split(/\s+/).filter(Boolean);
+  if (!first) return SAMPLE;
+  const lengthOf = (text: string) => [...letters.segment(text)].length;
+  if (second && lengthOf(`${first} ${second}`) <= MOST_LETTERS) return `${first} ${second}`;
+  return lengthOf(first) <= MOST_LETTERS ? first : [...letters.segment(first)].slice(0, MOST_LETTERS - 1).map(({ segment }) => segment).join("") + "…";
+}

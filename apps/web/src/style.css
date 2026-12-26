@@ -2440,6 +2440,18 @@ ui-checkbox svg {
   text-align: center;
 }
 
+#text-looks ui-segmented-control-item {
+  gap: 4px;
+  padding: 5px 5px 6px;
+  text-align: center;
+}
+
+#text-looks canvas {
+  width: 100%;
+  aspect-ratio: 96 / 52;
+  border-radius: 6px;
+}
+
 #photo-looks canvas {
   width: 100%;
   height: 48px;
@@ -3499,7 +3511,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
+  :is(#background-tab, #filter-groups, #photo-looks, #text-looks, #frame, #sticker-group) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3510,11 +3522,11 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #text-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #text-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
@@ -3536,6 +3548,17 @@ body[data-keyboard] {
 
   #photo-looks canvas {
     width: 68px;
+  }
+
+  #text-looks canvas {
+    width: 96px;
+  }
+
+  /* Down each column first, so that six are in sight and the row is half as long. */
+  #text-looks {
+    display: grid;
+    grid-template: repeat(2, auto) / auto-flow max-content;
+    justify-content: start;
   }
 
   #background-adjustments {
@@ -3560,6 +3583,10 @@ body[data-keyboard] {
   #photo-looks ui-segmented-control-item {
     gap: 4px;
     padding-block: 5px;
+  }
+
+  #text-looks {
+    grid-template-rows: auto;
   }
 
   #photo-looks canvas {
