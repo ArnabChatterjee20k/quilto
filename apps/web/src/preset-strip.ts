@@ -5,12 +5,13 @@ import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, Photos
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withArrowByDate } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
+import { createPhotoDates } from "./photo-dates.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { cutToShape } from "./shape-cutting.ts";
@@ -83,6 +84,7 @@ export function createPresetStrip(
   onColors: () => void,
   titles: TitleCommands,
   writeLetters: () => void,
+  photosWithFaces: (choices: CollageChoices) => readonly Photo[],
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -181,6 +183,21 @@ export function createPresetStrip(
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
 
+  /** The choices that the arrow came with. Anything else by the time the dates are read, and the photos stay where they are. */
+  let isForDates: CollageChoices | undefined;
+  const dates = createPhotoDates(library.fileOf, sortArrow);
+  function sortArrow(): void {
+    const sorting = isForDates;
+    if (!sorting || dates.isReading) return;
+    isForDates = undefined;
+    const takenAt = (photoId: string) => {
+      const date = dates.of(photoId);
+      return date && !date.isOfFile ? date.at : undefined; // Copying changes the dates of files.
+    };
+    // Part of choosing the preset, so undo has one step.
+    if (editing.choices === sorting) editing.correct((choices) => withArrowByDate(choices, takenAt, photosWithFaces));
+  }
+
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
@@ -196,6 +213,11 @@ export function createPresetStrip(
     }
     editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
     lastChosen = { presetId, at: performance.now() };
+    if (shapeIn(editing.choices)?.form === "arrow" && !editing.choices.keepLayout && !library.isImporting) {
+      isForDates = editing.choices;
+      dates.find(isForDates.photoIds);
+      sortArrow();
+    }
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
