@@ -2232,6 +2232,25 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   opacity: 0.45;
 }
 
+/* Beside two buttons in full, no page would be in sight. */
+@media (width < 480px) {
+  #move-to-page,
+  #continue-photo {
+    width: 88px;
+    padding: 0 6px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  #continue-hint {
+    max-width: 130px;
+    margin-left: 4px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+}
+
 [data-empty] #page-strip,
 [data-keyboard] #page-strip,
 [data-all-photos] #page-strip,
@@ -2390,8 +2409,9 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
       height: 44px;
     }
 
-    & #move-to-page {
-      width: 64px;
+    & #move-to-page,
+    & #continue-photo {
+      width: 78px;
       margin: 0;
       padding: 0 4px;
       font-size: 0.75rem;

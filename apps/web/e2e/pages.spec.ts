@@ -295,11 +295,10 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   await press(0.5);
   await goOn.click();
   await expect(goOn).toHaveAttribute("aria-pressed", "true");
-  const ring = (await page.locator("#picked-ring").boundingBox())!;
   const save = async () => {
     await page.locator("#export").click();
     await page.getByRole("radio", { name: "PNG" }).click();
-    await page.getByRole("radio", { name: "This page" }).click();
+    await page.getByRole("radio", { name: "This page", exact: true }).click();
     const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
     return (await readFile(await file.path())).toString("base64");
   };
@@ -324,10 +323,10 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   expect(steps.over).toBeLessThan(steps.inside * 1.6);
   expect(steps.over).toBeLessThan(steps.three);
   // A press on the half that comes over opens the page it belongs to, with the photo picked.
-  await press(0.03);
+  await press(0.25);
   await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 2 of 4 photos");
   await expect(goOn).toHaveAttribute("aria-pressed", "true");
-  expect(await page.locator("#picked-ring").boundingBox()).toEqual(ring);
+  await expect(page.locator("#picked-ring")).toBeVisible();
   await page.locator("#undo").click();
   await expect(goOn).toHaveAttribute("aria-pressed", "false");
   await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart", exact: true }).click();

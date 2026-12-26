@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, KEPT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, KEPT_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -78,6 +78,20 @@ describe("a kept collage with several pages", () => {
       expect(opened).toMatchObject({ isRepaired: false });
       expect(choicesOfPage(opened.choices, 1).layout).toEqual(written.layout);
     }
+  });
+
+  it("keeps a photo that goes over the cut, on whichever page it begins, in a format of its own", async () => {
+    const goesOver = { photoId: "photo-2", share: 0.3 };
+    for (const open of [0, 1, 2]) {
+      const choices = withPageOpen({ ...three(), layout: { kind: "grid", columns: 1 }, goesOver }, open);
+      expect(formatFor(choices)).toBe(OVER_CUT_FORMAT);
+      const { choices: opened, isRepaired } = read(unpackCollage(packCollage(keptAs(choices), false)));
+      expect([opened, isRepaired]).toEqual([choices, false]);
+      expect(choicesOfPage(opened, 1).goesOver).toEqual(goesOver);
+    }
+    expect(formatFor({ ...three(), goesOver: null })).toBe(PAGES_FORMAT);
+    const broken = read(brokenAs({ ...three(), goesOver: { photoId: "photo-5", share: 0.3 } })); // It is on another page.
+    expect(broken.choices.goesOver).toBeNull();
   });
 
   it("has the format it always had with a single page", () => {

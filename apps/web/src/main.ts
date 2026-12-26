@@ -539,6 +539,8 @@ function idsOnPage(choices: CollageChoices): readonly string[] {
   if (onPage?.photoIds !== choices.photoIds || onPage.coming !== coming) onPage = { photoIds: choices.photoIds, coming, ids: photoIdsOnPage(choices) };
   return onPage.ids;
 }
+/** Without the one that comes over from the page before. */
+const photosOnPageItself = () => drawn.photoCount - (edgesOf(editing.choices).left ? 1 : 0);
 const placesToKeep = (choices: CollageChoices) => layoutPlaces.toKeep(photosInPlaces(library.photosOf(choices.photoIds), choices), choices);
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
 
@@ -676,10 +678,10 @@ const cropping = createPhotoCropping(editing, {
 }, settings.changesInDrags, announce);
 const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   get ids() {
-    return drawn.ids;
+    return edgesOf(editing.choices).left ? drawn.ids.slice(0, -1) : drawn.ids; // The one that comes over is the last, and is picked on its own page.
   },
   get count() {
-    return drawn.photoCount;
+    return photosOnPageItself();
   },
   idAt,
   openPageOfPhoto(at) {
@@ -720,7 +722,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   revealWhole,
-  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.photoCount)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(photosOnPageItself())}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   get formedPhoto() {
     const mosaic = photomosaicIn(editing.choices);
     const id = mosaic && formedPhotoId(photosNow().map(({ id }) => id), mosaic);
@@ -999,7 +1001,7 @@ const photoRounds = createPhotoRounds((id) => {
 function findCutPhotos(): readonly string[] {
   if (photomosaicIn(editing.choices)) return []; // Its photos are many and small, and together they show something else.
   const { ids, placements, angles } = drawn;
-  const byId = new Map(library.photosOf(editing.choices.photoIds).map((photo) => [photo.id, photo]));
+  const byId = new Map(library.photosOf(idsOnPage(editing.choices)).map((photo) => [photo.id, photo]));
   const cut = new Set(photosCuttingFaces({ collage: collageNow(), photos: ids.map((id) => byId.get(id)!), placements, angles, crops: ids.map((id) => cropOf(id)) }).map((index) => ids[index]!));
   return editing.choices.photoIds.filter((id) => cut.has(id));
 }
@@ -2020,7 +2022,7 @@ function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
 }
 
 function photoOf(photoId: string) {
-  return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
+  return library.photosOf(idsOnPage(editing.choices)).find(({ id }) => id === photoId);
 }
 
 const ownAdjustmentsOf = (photoId: string) => adjustmentsOnPage(editing.choices, photoId);

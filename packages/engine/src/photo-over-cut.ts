@@ -6,7 +6,7 @@ import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
 /** How much of each page such a photo takes. With one at each side, there is still room between them. */
 export const overCutLimits = { min: 0.2, max: 0.4 };
 /** As much room beside a face as part of its width, so that the cut goes past ears and hair too. */
-const BESIDE_FACE = 0.15;
+const BESIDE_FACE = 0.25;
 /** So much is zoomed in at most for it. */
 const MOST_CLOSER = 1.6;
 
