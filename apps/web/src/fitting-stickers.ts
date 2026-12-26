@@ -4,4 +4,5 @@ import type { stickerGroups } from "@quilto/engine";
 export const fittingStickers: Readonly<Record<string, (typeof stickerGroups)[number]>> = {
   birthday: "party", wedding: "love", travel: "travel", baby: "love", holidays: "holidays", "year-in-review": "party", garden: "seasons", love: "love", sweetheart: "love", "big-number": "party",
   party: "party", "our-day": "love", "love-notes": "love",
+  diwali: "party", "festival-of-colors": "party", "best-friends": "love", "my-pet": "seasons",
 };

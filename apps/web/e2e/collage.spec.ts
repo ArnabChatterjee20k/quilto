@@ -1751,6 +1751,27 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
 
+test("Photo booth and Film strip join photos into strips, and stay so with another number of strips and after a reload", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([400, 400])));
+  await importFinished(page, "7 photos");
+  const count = page.locator("#count ui-slider-value");
+  const strips = page.getByRole("slider", { name: "Strips" });
+  for (const name of ["Photo booth", "Film strip"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await expect(count).toHaveText(/^Auto \(\d\)$/);
+    await strips.press("ArrowRight");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("2");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("3");
+    await expect(page.getByRole("slider", { name: "Columns" })).toBeHidden();
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("7 photos");
+  await expect(count).toHaveText("3");
+});
+
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
   // Trading 6 and 7 in the order alone would fill the columns in the same way again.
   const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
@@ -2628,11 +2649,12 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#adjust-summary")).toHaveText(new RegExp(`Corners ${Math.round(spacesOf(presetsInOrder.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · Shadow \\d+$`));
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.09)); // Blush, which has no frame or shadow.
-  await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(presetsInOrder[0]!, photos), photos, { layout: false, background: false }, () => 0.09);
-  expect(expected.spacesFrom).toBe("blush");
+  const shuffled = (random: number) => shuffledLook(lookOf(presetsInOrder[0]!, photos), photos, { layout: false, background: false }, () => random);
+  const luck = Array.from({ length: 1000 }, (_, i) => i / 1000).find((random) => shuffled(random).spacesFrom === "blush")!; // It has no frame or shadow.
+  await page.evaluate((random) => (Math.random = () => random), luck);
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  const expected = shuffled(luck);
   await expect(page.locator("#adjust-summary")).toHaveText(new RegExp(`Gap ${expected.gap} · Corners ${Math.round(expected.corners / 2)}$`));
 });
 

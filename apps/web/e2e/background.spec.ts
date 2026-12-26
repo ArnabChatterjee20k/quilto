@@ -98,7 +98,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await page.keyboard.press("Control+z");
   await expect(summary(page)).toHaveText("Linen");
   // A choice below the sliders that stay at the bottom comes into view.
-  const last = page.locator("aside").getByRole("radio", { name: "Carnival" });
+  const last = page.locator("aside").getByRole("radio", { name: gradientChoices.at(-1)![1].at(-1)!.name });
   await page.keyboard.press("ArrowLeft");
   if (browserName === "webkit") await last.focus(); // There, the arrow keys stop at the first choice.
   else await page.keyboard.press("ArrowLeft");
