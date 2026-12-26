@@ -357,6 +357,96 @@ test("after Show everybody, no preset asks again, and each shows everybody it ca
   }
 });
 
+/** The photos in the collage's order, or where they are in Freeform, as that is kept. */
+function photoOrder(page: Page, what: "photoIds" | "arrangement" = "photoIds"): Promise<string> {
+  return page.evaluate(async (what) => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const [collage] = await new Promise<{ data: Blob }[]>((resolve) => {
+      const request = database.transaction("collages").objectStore("collages").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    return JSON.stringify(JSON.parse(await collage!.data.text()).choices[what]);
+  }, what);
+}
+
+/** Once they are kept in another order than before. */
+async function newOrder(page: Page, before: string): Promise<string> {
+  await expect.poll(() => photoOrder(page)).not.toBe(before);
+  return photoOrder(page);
+}
+/** A change is kept by then. */
+const KEPT_AFTER_MS = 1500;
+
+/** With the keyboard: the first photo and the one after it. */
+async function swapFirstTwo(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Swap" }).press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Swap photos");
+  await page.keyboard.press("Escape");
+}
+
+/** The order once a preset with this name is chosen and kept. */
+async function orderWith(page: Page, preset: string): Promise<string> {
+  await choosePreset(page, preset);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  return photoOrder(page);
+}
+
+test("photos swapped by hand after Show everybody stay there in the next preset, until that is undone", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  const before = await photoOrder(page);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  const everybodyShown = await newOrder(page, before);
+  await swapFirstTwo(page);
+  const swapped = await newOrder(page, everybodyShown);
+  expect(await orderWith(page, "Centerpiece")).toBe(swapped);
+  await expect(note(page)).toBeVisible(); // It can be answered again.
+  await undo(page).click();
+  await undo(page).click();
+  expect(await orderWith(page, "Centerpiece")).not.toBe(everybodyShown); // It swaps photos for everybody again.
+});
+
+test("after Dismiss, a preset swaps no photos, also when everybody was wanted before", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toContainText("The Rows layout shows everybody.");
+  await note(page).getByRole("button", { name: "Dismiss" }).click();
+  const dismissed = await photoOrder(page);
+  expect(await orderWith(page, "Snapshots")).toBe(dismissed);
+});
+
+test("with Keep layout on, a preset moves no photo, also in Freeform and when everybody is wanted", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  const before = await photoOrder(page);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  const everybodyShown = await newOrder(page, before);
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "", exact: true }).click(); // Somebody is cut off there.
+  await expect(note(page)).toBeVisible();
+  await page.locator("#keep-layout").click();
+  expect(await orderWith(page, "Classic")).toBe(everybodyShown);
+
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await swapFirstTwo(page);
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const places = await photoOrder(page, "arrangement");
+  await choosePreset(page, "Gallery");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page, "arrangement")).toBe(places);
+});
+
 test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {
   await start(page, "Beehive");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
