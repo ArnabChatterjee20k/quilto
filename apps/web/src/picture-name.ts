@@ -29,6 +29,11 @@ export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales
   return title ? `${title}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}`;
 }
 
+/** The same for a video, which has only one size. */
+export function videoName(texts: readonly CollageText[], now: Date): string {
+  return titleIn(texts) ?? `Quilto video ${dayOf(now)}`;
+}
+
 /** The same for a collage that is saved as a file, such as "Quilto 2026-12-24". */
 export function collageFileName(texts: readonly CollageText[], now: Date): string {
   return titleIn(texts) ?? `Quilto ${dayOf(now)}`;

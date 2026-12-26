@@ -61,8 +61,18 @@ export const repeats = (kind: ShadeKind) => kind === "canopy";
 /** From a point of the collage to its place on the sheet, both from 0 to 1: `[a, b, c, d, e, f]` gives ax + cy + e and bx + dy + f. */
 export type OnSheet = readonly [number, number, number, number, number, number];
 
-/** `moved` lets the shadow sway: in units and degrees, from where it is. */
-export function onSheet(light: LightAndShadow, { width, height }: CanvasSize, moved = { x: 0, y: 0, turn: 0 }): OnSheet {
+/** Leaves sway in the wind, where the light through a window only wanders. */
+export const isOfLeaves = (kind: ShadeKind) => hangsFromCorner.has(kind) || kind === "canopy";
+
+/** How far a shadow has swayed from where it is: in units and in clockwise degrees. */
+export interface Swayed {
+  readonly x: number;
+  readonly y: number;
+  readonly turn: number;
+}
+const UNMOVED: Swayed = { x: 0, y: 0, turn: 0 };
+
+export function onSheet(light: LightAndShadow, { width, height }: CanvasSize, moved = UNMOVED): OnSheet {
   const [mirrorX, mirrorY] = [light.from.endsWith("left") ? -1 : 1, light.from.startsWith("bottom") ? -1 : 1];
   const isHung = hangsFromCorner.has(light.kind);
   const unit = (Math.sqrt(1.5 * width * height) * light.size) / 100;
@@ -135,8 +145,8 @@ const STEPS = 4096;
  * Lays light and shadow over rows of a finished picture, `top` rows down in it. What is see-through stays as it is.
  * Soft edges get a little noise, less than anyone can see, so that they have no steps.
  */
-export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: number, { light, mask, side }: DrawnLight): void {
-  const [a, b, c, d, e, f] = onSheet(light, picture);
+export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: number, { light, mask, side }: DrawnLight, moved = UNMOVED): void {
+  const [a, b, c, d, e, f] = onSheet(light, picture, moved);
   const colors = shadeColors(light.strength);
   const [reds, greens, blues] = [0, 1, 2].map((channel) => Float32Array.from({ length: STEPS + 1 }, (_, i) => brightness(colors, channel, i / STEPS))) as [Float32Array, Float32Array, Float32Array];
   const isRepeated = repeats(light.kind), { width, height } = picture;
@@ -162,10 +172,10 @@ function grain(x: number, y: number): number {
 }
 
 /** The same over a finished small picture. */
-export function shadeCanvas(context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, drawn: DrawnLight): void {
+export function shadeCanvas(context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, drawn: DrawnLight, moved = UNMOVED): void {
   const { width, height } = context.canvas;
   const image = context.getImageData(0, 0, width, height);
-  shadeRows(image.data, { width, height }, 0, drawn);
+  shadeRows(image.data, { width, height }, 0, drawn, moved);
   context.putImageData(image, 0, 0);
 }
 

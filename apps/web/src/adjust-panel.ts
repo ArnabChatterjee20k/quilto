@@ -7,9 +7,10 @@ import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing,
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength, hasColor, widestUsefulFrame } from "./photo-style-choices.ts";
+import { setText } from "./set-text.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
-import { createTypedNumber } from "./typed-number.ts";
+import { createTypedNumber, showNumberIn } from "./typed-number.ts";
 
 export interface AdjustPanel {
   /** Puts the spaces, the border, the corners and the shadow in the controls. Hexagons and circles, `shape`, have no corners. */
@@ -34,6 +35,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
   const choices = () => editing.choices;
   let photoCount = 0;
+  let shownChoices: CollageChoices | undefined;
   let scaleFor = (kind: PhotoFrame["kind"]) => frameScaleFor(kind, new Float32Array(), 1000, "rectangle");
   /** The last border, whose color a new one has. */
   let lastBorder: PhotoFrame | undefined;
@@ -112,7 +114,8 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     createTypedNumber(field, { maximumFractionDigits: 1, useGrouping: false }, () => ({}), (value) => {
       const { step = 1, max = value } = control;
       const chosen = Math.max(0, Math.min(max, Math.round(value / step) * step));
-      if (chosen !== control.value) editing.change(name, changed(chosen));
+      // The slider gets the last change with the next frame, so until then it says nothing about this number.
+      if (chosen !== control.value || editing.choices !== shownChoices) editing.change(name, changed(chosen));
       field.value = chosen; // Between two steps, or more than there is room for.
     });
     button.addEventListener("click", () => !isUsual && editing.change(name, back()));
@@ -124,7 +127,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       show(value, max, usual, isUsualNow) {
         showWithin(control, value, max);
         if (field.max !== max) field.max = max;
-        if (field.value !== control.value) field.value = control.value as number;
+        showNumberIn(field, control.value as number);
         isUsual = isUsualNow;
         button.ariaDisabled = `${isUsual}`;
         button.title = isUsual ? "" : `Back to ${usual}`;
@@ -157,6 +160,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   return {
     show(shown, count, placements, shape) {
       photoCount = count;
+      shownChoices = shown;
       const { photoStyle, background, isFreeform } = shown;
       const { frame, shadow: falling } = photoStyle;
       if (frame?.kind === "border") lastBorder = frame;
@@ -199,10 +203,10 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
         if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
       }
       noCorners.hidden = shape === undefined;
-      if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
+      if (shape) setText(noCorners, `${shape} have no corners to round. The other layouts do.`);
       shadowNote.hidden = !mosaic && !isCut && (!falling || frame !== undefined || !hidesShadows(background));
-      shadowNote.textContent = mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
-        : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.";
+      setText(shadowNote, mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
+        : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.");
 
       const values = [[padding, drawnMargin], [gap, drawnGap], [border, drawnBorder], [corners, drawnCorners], [shadow, strength]] as const;
       reset.hidden = all.every(({ row, isUsual }) => row.hidden || isUsual);

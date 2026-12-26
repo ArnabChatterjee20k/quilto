@@ -4,6 +4,22 @@ import type { Units } from "./written-number.ts";
 
 export type NumberField = HTMLElementTagNameMap["ui-number-input"];
 
+/** What the app has to show in fields in which somebody is typing. */
+const later = new WeakMap<NumberField, number>();
+
+/** Puts the app's number in the field. While somebody types another one there, their text stays, and this one waits. */
+export function showNumberIn(field: NumberField, value: number): void {
+  if (field.hasAttribute("data-typed")) later.set(field, value);
+  else if (field.value !== value) field.value = value;
+}
+
+/** Without this, the field would compare what was typed with a number that is gone, and Escape would bring that one back. */
+function takeLater(field: NumberField): void {
+  const value = later.get(field);
+  later.delete(field);
+  if (value !== undefined && field.value !== value) field.value = value;
+}
+
 /**
  * A number that can be typed. `apply` runs on Enter, on leaving the field and at each step of an arrow key, and has to
  * put the number in the field. Text that is no number, and Escape, bring the old one back. `data-typed` is on the field while the text isn't applied.
@@ -41,7 +57,9 @@ export function createTypedNumber(
   }, { capture: true });
   const read = () => {
     if (!field.hasAttribute("data-typed")) return;
-    const value = writtenNumber(input.value, units());
+    const typed = input.value;
+    takeLater(field);
+    const value = writtenNumber(typed, units());
     const isUsable = value !== undefined && (value >= 0 || (field.min ?? -1) < 0);
     // "?" is no number, so the old one comes back. The field has its limits, and a longer number would be written with an "e".
     input.value = isUsable ? `${Number(Math.min(value, 1e9).toFixed(6))}` : "?";
@@ -61,6 +79,7 @@ export function createTypedNumber(
     input.setSelectionRange(selectionStart, selectionStart);
   }, { capture: true });
   const putBack = (event: KeyboardEvent) => {
+    takeLater(field);
     const { value } = field;
     field.value = null; // The same number alone would leave the text.
     field.value = value;
