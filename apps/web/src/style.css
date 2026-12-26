@@ -1721,7 +1721,8 @@ ui-progress-indicator {
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round, #removed) {
-  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  --lifted-by: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  bottom: var(--lifted-by);
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
@@ -1790,12 +1791,12 @@ details.names summary {
 }
 
 /* Opens upward, over the collage, only when asked for. */
-details.names ul {
+details.names > :is(ul, div) {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
   left: 0;
-  max-height: 220px;
+  max-height: min(220px, 100cqh - 100% - var(--lifted-by, 14px) - 16px); /* Below the header. */
   margin: 0;
   padding: 12px 16px;
   overflow: auto;
@@ -1805,6 +1806,25 @@ details.names ul {
   list-style: none;
   color: var(--soft);
   overflow-wrap: anywhere;
+}
+
+/* What is wrong with the files below it. */
+details.names > div {
+  & p {
+    margin: 0 0 2px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & ul + p {
+    margin-top: 12px;
+  }
 }
 
 #zoom {

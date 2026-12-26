@@ -10,6 +10,7 @@ import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choi
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { unitsFor } from "../src/own-size.ts";
 import { writtenNumber } from "../src/written-number.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
@@ -234,8 +235,46 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Couldn’t be opened" })).toHaveText(brokenName);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Not photos" })).toHaveText("clip.mp4");
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
 });
+
+test("a JPEG that ends too early is named, also where the browser opens it with an empty part", async ({ page }) => {
+  const [first, second, cut] = await solidPhotos(page, [[300, 200], [200, 300], [300, 300]]);
+  await beforeWorker(page, "photo-worker", `{
+    const open = createImageBitmap;
+    const upperHalf = new OffscreenCanvas(300, 200);
+    upperHalf.getContext("2d").fillRect(0, 0, 300, 100);
+    self.createImageBitmap = (from, ...rest) => open(from.name === "cut.jpg" || from.name === "drawing.png" ? upperHalf : from, ...rest);
+  }`);
+  await choose(page, [first!, { ...cut!, name: "cut.jpg" }, second!]);
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: cut.jpg");
+  // Others can be transparent.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await page.locator("#choose-photos").setInputFiles([{ name: "drawing.png", mimeType: "image/png", buffer: png }]);
+  await importFinished(page, "3 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const)
+  test(`at ${width}x${height}, what is wrong with chosen files can be read in full, and so can all names`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const broken = (name: string) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+    await choose(page, [...await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]), broken("first.jpg"), broken("last.jpg"), ...Array.from({ length: 12 }, (_, i) => ({ name: `notes-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("no photo") }))]);
+    await expect(page.locator("#import-progress")).toBeHidden();
+    const summary = page.locator("#skipped-summary");
+    await expect(summary).toHaveText("2 photos couldn’t be opened, and 12 files aren’t photos");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
+    await page.locator("#skipped-list summary").click();
+    const [list, stage] = await Promise.all([page.locator("#skipped-list > div").boundingBox(), page.locator("#stage").boundingBox()]);
+    expect(list!.y).toBeGreaterThanOrEqual(stage!.y);
+    expect(list!.height).toBeGreaterThan(80);
+    await expect(page.getByText("first.jpg")).toBeInViewport({ ratio: 1 });
+    await page.getByText("notes-11.txt").scrollIntoViewIfNeeded();
+    await expect(page.getByText("notes-11.txt")).toBeInViewport({ ratio: 1 });
+  });
 
 test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {
   const photos = await solidPhotos(page, Array.from({ length: 5 }, () => [60, 60] as [number, number]));

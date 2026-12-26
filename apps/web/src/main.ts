@@ -2038,26 +2038,34 @@ function showSkipped(unreadable: readonly string[], noPhotos: readonly string[],
     return reason && rest ? `${reason} ${rest}${silent.length === 0 ? "." : ""}` : reason || rest;
   };
   // A name can be too long to stand after a reason.
-  showFilesNote(summaryWith(names.length === 1 && !reason ? `: ${names[0]}` : ""), names, reason !== "");
+  showFilesNote(summaryWith(names.length === 1 && !reason ? `: ${names[0]}` : ""), { "Couldn’t be opened": unreadable, "Not photos": noPhotos, "Not arrived yet": silent }, reason !== "");
   skippedNames = unreadable;
   skippedNoPhotos = noPhotos;
   skippedReason = reason;
   skippedIsAboutSilent = silent.length > 0;
-  skipped.toggleAttribute("data-is-long", skippedIsAboutSilent || (reason !== "" && names.length > 0));
+  skipped.toggleAttribute("data-is-long", names.length > 0);
   return summaryWith("");
 }
 
 /** Everything about files that were chosen is said here, one thing after the other. It stays until the next ones or until it is dismissed, so it can be read after a dialog. */
-function showFilesNote(summary: string, names: readonly string[] = [], hasReason = names.length === 0): string {
+function showFilesNote(summary: string, namesByKind: Readonly<Record<string, readonly string[]>> = {}, hasReason = true): string {
+  const kinds = Object.entries(namesByKind).filter(([, names]) => names.length > 0);
   skippedIsAboutSilent = false;
   skipped.removeAttribute("data-is-long");
   element("skipped-summary").textContent = summary;
-  element("skipped-list").hidden = names.length < (hasReason ? 1 : 2);
-  element("skipped-list").querySelector("ul")!.replaceChildren(
-    ...names.map((name) => {
-      const item = document.createElement("li");
-      item.textContent = name;
-      return item;
+  element("skipped-list").hidden = kinds.flatMap(([, names]) => names).length < (hasReason ? 1 : 2);
+  element("skipped-list").querySelector("div")!.replaceChildren(
+    ...kinds.flatMap(([kind, names]) => {
+      const list = document.createElement("ul");
+      list.append(...names.map((name) => {
+        const item = document.createElement("li");
+        item.textContent = name;
+        return item;
+      }));
+      if (kinds.length === 1) return [list]; // The summary says it.
+      const heading = document.createElement("p");
+      heading.textContent = list.ariaLabel = kind;
+      return [heading, list];
     }),
   );
   skipped.toggleAttribute("data-has-reason", hasReason); // Its few lines are read as a whole, and the collage makes room.

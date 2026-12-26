@@ -2310,6 +2310,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
   await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
+  await expect(page.locator("#skipped-list p")).toHaveCount(0); // All of one kind.
   await expectPhotos(page, 2);
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
@@ -2319,6 +2320,11 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#status")).toContainText("Added 2 photos. 4 photos haven’t arrived yet");
   await expectPhotos(page, 4);
   await expect(page.locator("#skipped li")).toHaveCount(4);
+  await choose(page, [{ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") }]);
+  await page.locator("#skipped-list summary").click();
+  await expect(page.locator("#skipped-list p")).toHaveText(["Couldn’t be opened", "Not arrived yet"]);
+  await expect(page.locator("#skipped-list ul").first()).toHaveText("broken.jpg");
+  await expect(page.locator("#skipped-list ul").last().locator("li")).toHaveCount(4);
   await page.locator("#dismiss-skipped").click();
   await choose(page, await photos(page, 1, "last"));
   await expectPhotos(page, 5);
