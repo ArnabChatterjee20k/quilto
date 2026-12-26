@@ -1,8 +1,9 @@
 import {
   gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
-  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
+  topPatterns, type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop,
 } from "@quilto/engine";
-import { createRenderer } from "../../src/index.ts";
+import { patternDrawings } from "../../../engine/drawings/patterns.ts";
+import { createRenderer, givePatternDrawings } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
   type Color, type Stage,
@@ -712,6 +713,59 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
         }
       }
     }
+  },
+
+  async "every pattern over a background is there, is the same in tiles, and is under the photos"() {
+    givePatternDrawings(patternDrawings);
+    for (const pattern of topPatterns) {
+      const patternOnTop: PatternOnTop = { pattern, strength: 1, spacing: 60, angle: 20, colors: [[1, 1, 1, 1], [1, 0, 0, 1], [0, 1, 1, 1]] };
+      const draw = async (tileWidth: number, tileHeight: number, background: Background | readonly [number, number, number, number]) => {
+        const picture = new Uint8Array(240 * 160 * 4);
+        const stage = openStage(tileWidth, tileHeight);
+        await stage.set("a", photo(16, 16, () => GREEN));
+        const collage = collageOf(240, 160, { background, patternOnTop });
+        await stage.renderer.preparePattern(patternOnTop);
+        for (let top = 0; top < 160; top += tileHeight) for (let left = 0; left < 240; left += tileWidth) {
+          stage.renderer.setCollage(collage, ["a"], Float32Array.of(100, 60, 40, 40));
+          stage.renderer.setView({ scale: 1, offsetX: -left, offsetY: -top });
+          const pixels = stage.pixels();
+          for (let y = 0; y < tileHeight; y++) picture.set(pixels.subarray(y * tileWidth * 4, (y + 1) * tileWidth * 4), ((top + y) * 240 + left) * 4);
+        }
+        return picture;
+      };
+      const whole = await draw(240, 160, [0, 0, 0.4, 1]);
+      try {
+        expectSame(await draw(80, 80, [0, 0, 0.4, 1]), whole);
+      } catch (error) {
+        throw new Error(`${pattern}: ${error}`);
+      }
+      const colored = whole.filter((value, i) => i % 4 === 0 && value > 128).length / (240 * 160);
+      if (colored < 0.01 || colored > 0.7) throw new Error(`${pattern} covers ${Math.round(colored * 100)} %`);
+      for (let y = 62; y < 98; y++) for (let x = 102; x < 138; x++) if (whole[(y * 240 + x) * 4]) throw new Error(`${pattern} is on the photo`);
+      // Without a background, only the pattern is there.
+      const alone = await draw(240, 160, CLEAR);
+      const [empty, full] = [0, 255].map((alpha) => alone.filter((value, i) => i % 4 === 3 && value === alpha).length);
+      if (!empty || !full) throw new Error(`${pattern} alone has ${empty} empty and ${full} full pixels`);
+    }
+  },
+
+  async "a pattern on top follows its strength, waits until it is built, and comes back after a lost context"() {
+    givePatternDrawings(patternDrawings);
+    const stage = openStage(200, 200);
+    const patternOnTop: PatternOnTop = { pattern: "hearts", strength: 1, spacing: 50, angle: 0, colors: [[1, 0, 0, 1]] };
+    const draw = (strength: number) => {
+      stage.renderer.setCollage(collageOf(200, 200, { patternOnTop: { ...patternOnTop, strength } }), [], new Float32Array());
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      return Math.max(...stage.pixels().filter((_, i) => i % 4 === 0));
+    };
+    expectEqual(draw(1), 0, "the red before it is built");
+    await stage.renderer.preparePattern(patternOnTop);
+    expectNear(draw(1), 255, 1, "the red at full strength");
+    expectNear(draw(0.5), 128, 2, "the red at half strength");
+    expectEqual(draw(0), 0, "the red without strength");
+    await loseAndRestore(stage);
+    await stage.renderer.preparePattern(patternOnTop);
+    expectNear(draw(1), 255, 1, "the red after a lost context");
   },
 
   async "no background shows beside a photo at the canvas edge"() {

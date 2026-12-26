@@ -64,6 +64,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (gl.getError() !== gl.NO_ERROR) throw new RangeError("No graphics memory for the background's picture");
     },
     async draw(context, { x, y, level }, toX, toY) {
+      await renderer.preparePattern(); // Only the first time.
       renderer.setView({ scale, offsetX: (collage.within?.x ?? 0) * scale - x, offsetY: (collage.within?.y ?? 0) * scale - y });
       renderer.drawUnderPhotos(level);
       context.drawImage(canvas, toX, toY);
