@@ -23,7 +23,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts e2e/stickers.spec.ts e2e/photo-style.spec.ts e2e/collage-file.spec.ts e2e/presets.spec.ts e2e/collage.spec.ts --shard=${{ matrix.part }}
+      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts e2e/stickers.spec.ts e2e/export.spec.ts e2e/photo-style.spec.ts e2e/collage-file.spec.ts e2e/presets.spec.ts e2e/collage.spec.ts --shard=${{ matrix.part }}
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -35,14 +35,14 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/stickers.spec.ts
+      - run: npm run e2e -w @quilto/web -- e2e/stickers.spec.ts e2e/background.spec.ts
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        run: ["npx vitest run packages apps/web", "npm run check:pictures -w @quilto/web"]
+        run: ["npx vitest run packages apps/web", "npm run check:pictures -w @quilto/web", "npm run check:pixels -w @quilto/renderer"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
