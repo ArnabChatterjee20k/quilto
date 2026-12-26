@@ -12,7 +12,7 @@ import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
 import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
-import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
+import { coloredText, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
 
 export interface PhotoCaption {
@@ -402,10 +402,10 @@ export function textsForName(texts: readonly CollageText[]): readonly CollageTex
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
-/** The texts as they are drawn: one beside the photos follows the size, the margin and the background, and words are whole. The same list until one looks different. */
+/** The texts as they are drawn: one in a strip follows the size and the margin, one beside the photos the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
-  const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredTitle(title, choices.background)]));
-  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(text, insideOf(choices)));
+  const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredText(title, choices.background)]));
+  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(coloredText(text, choices.background), insideOf(choices)));
   const last = textsFor.get(choices.texts) ?? choices.texts;
   if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
