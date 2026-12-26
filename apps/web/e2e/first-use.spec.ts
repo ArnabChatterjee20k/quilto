@@ -36,3 +36,24 @@ test("photos are added, shown and saved as a picture, and are still there in the
     if (problems.length > 0) console.log(`The page said:\n${problems.join("\n")}`);
   }
 });
+
+test("the page gets ready in several turns", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "It loads the pictures between the turns before it does anything else");
+  await page.addInitScript(() => {
+    const seen = { turns: {} as Record<string, number>, wasReady: false };
+    Object.assign(window, { seen });
+    let turn = 0;
+    const { define } = CustomElementRegistry.prototype;
+    CustomElementRegistry.prototype.define = function (name, ...how) {
+      seen.turns[name] = turn;
+      setTimeout(() => turn++);
+      define.call(this, name, ...how);
+    };
+    addEventListener("load", () => (seen.wasReady = document.querySelector("#preset-strip")!.childElementCount > 0));
+  });
+  await page.goto("/");
+  await expect(page.locator("#empty")).toBeVisible();
+  const { turns, wasReady } = await page.evaluate(() => (window as unknown as { seen: { turns: Record<string, number>; wasReady: boolean } }).seen);
+  if (browserName === "chromium") expect(wasReady).toBe(true); // Many tests go by it.
+  expect(new Set(["ui-segmented-control", "ui-slider", "ui-color-picker"].map((name) => turns[name])).size).toBe(3);
+});
