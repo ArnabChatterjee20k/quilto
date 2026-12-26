@@ -1923,6 +1923,12 @@ ui-progress-indicator {
 }
 
 /* Above any other message, so it can always be canceled and read. */
+/* It can stay for long, so everything else comes first, but not what stays even longer. */
+#stage:has(.message:not([hidden], #part-missing, #kept-note)) #part-missing,
+#stage:has(#part-missing:not([hidden])) #kept-note {
+  display: none;
+}
+
 #stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
   bottom: var(--room-for-messages);
 }
