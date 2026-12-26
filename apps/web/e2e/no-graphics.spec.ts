@@ -210,6 +210,7 @@ test("a large photo and the own colors of one photo are there again after the gr
   const sharp = () => page.evaluate(() => window.rendererStats().sharperCopyCount);
   await expect.poll(sharp).toBe(4); // The small tiles need none.
   await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It lies over the collage.
+  for (let n = 0; n < 3; n++) { const one = await picture(); await page.waitForTimeout(1000); console.log("## steady before", one === await picture()); }
   const before = await picture();
   await page.evaluate(async () => {
     const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
@@ -218,7 +219,13 @@ test("a large photo and the own colors of one photo are there again after the gr
     lost.restoreContext();
   });
   await expect.poll(sharp).toBe(4);
-  await expect.poll(async () => (await picture()) === before).toBe(true);
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(test.info().outputPath("before.png"), Buffer.from(before, "base64"));
+  let same = false;
+  for (const n of [0, 1, 2, 5, 10]) { await page.waitForTimeout(n * 1000); const now = await picture(); same = now === before; console.log("##", n, same); await writeFile(test.info().outputPath(`after-${n}.png`), Buffer.from(now, "base64")); }
+  await page.locator("#collage").evaluate(() => dispatchEvent(new Event("resize"))); await page.waitForTimeout(1500);
+  await writeFile(test.info().outputPath("after-resize.png"), Buffer.from(await picture(), "base64"));
+  expect(same).toBe(true);
 });
 
 test("when the graphics memory is full, the page says how many photos stay grey, and they come once others are gone", async ({ page }) => {
