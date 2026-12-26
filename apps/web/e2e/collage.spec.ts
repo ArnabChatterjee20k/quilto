@@ -274,6 +274,10 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
     await expect(page.getByText("first.jpg")).toBeInViewport({ ratio: 1 });
     await page.getByText("notes-11.txt").scrollIntoViewIfNeeded();
     await expect(page.getByText("notes-11.txt")).toBeInViewport({ ratio: 1 });
+
+    await page.locator("#choose-photos").setInputFiles([broken("IMG_20261219_1905.jpg")]);
+    await expect(summary).toHaveText("1 photo couldn’t be opened: IMG_20261219_1905.jpg");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
   });
 
 test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {

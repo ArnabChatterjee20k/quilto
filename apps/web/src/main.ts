@@ -2078,7 +2078,7 @@ function showSkipped(unreadable: readonly string[], noPhotos: readonly string[],
   skippedNoPhotos = noPhotos;
   skippedReason = reason;
   skippedIsAboutSilent = silent.length > 0;
-  skipped.toggleAttribute("data-is-long", names.length > 0);
+  skipped.toggleAttribute("data-is-long", names.length > 1 || skippedIsAboutSilent || (reason !== "" && names.length > 0));
   return summaryWith("");
 }
 
