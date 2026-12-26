@@ -301,11 +301,12 @@ test("in Mine too, the chosen look stays in sight in another size, and looks far
   await page.evaluate(() => void setInterval(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true })), 50)); // Somebody goes on doing something.
   for (const [size, ratio] of [["Story", 9 / 16], ["Square", 1]] as const) {
     await page.getByRole("radio", { name: size }).click();
-    await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+    // The row gets busy only in the next frame, so this waits for the picture of the chosen one.
+    await expect.poll(() => looks(page).locator("canvas").evaluateAll((canvases, ratio) => {
+      const areNew = canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02);
+      return { chosen: areNew[5], all: !areNew.includes(false) };
+    }, ratio), { message: size, timeout: 20_000 }).toEqual({ chosen: true, all: false });
     await expect(chosen).toBeInViewport({ ratio: 1 });
-    const shapes = await looks(page).locator("canvas").evaluateAll((canvases, ratio) => canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02), ratio);
-    expect(shapes[5], size).toBe(true);
-    expect(shapes, size).toContain(false);
   }
 });
 
