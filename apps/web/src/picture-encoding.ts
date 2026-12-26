@@ -3,6 +3,9 @@ import type { PictureSettings } from "../../../crates/imaging/web/picture-encode
 import type { EncodingAnswer, EncodingRequest } from "./encoding-worker.ts";
 import { adjustingWorkersFor } from "./photo-adjusting.ts";
 
+/** After so long, a worker that hasn't started isn't worth more waiting. A browser can hold one back without a word. */
+const MOST_STARTING_MS = 1000;
+
 export interface PictureEncoding {
   /** Takes the next rows along. Resolves when there is room for more, so that drawing doesn't get too far ahead. */
   write(rgba: Uint8ClampedArray<ArrayBuffer>): Promise<void>;
@@ -27,7 +30,7 @@ export async function startEncoding(module: WebAssembly.Module, settings: Pictur
   };
 }
 
-/** Undefined when the worker doesn't start. */
+/** Undefined when the worker doesn't start, or not soon. */
 async function encodeBeside(workerUrl: string, module: WebAssembly.Module, settings: PictureSettings, onBytes: (bytes: Uint8Array<ArrayBuffer>) => void, mostWaitingBytes: number): Promise<PictureEncoding | undefined> {
   const worker = new Worker(workerUrl, { type: "module" });
   /** The sizes of what it hasn't answered yet. */
@@ -64,11 +67,14 @@ async function encodeBeside(workerUrl: string, module: WebAssembly.Module, setti
       fail(error);
     }
   };
+  const timer = setTimeout(() => fail(new Error("The encoding didn't start")), MOST_STARTING_MS);
   try {
     ask({ module, settings }, 0);
     await answered(() => waiting.length === 0);
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
   return {
     async write(rgba) {
