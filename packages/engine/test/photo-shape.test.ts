@@ -3,7 +3,7 @@ import { figuresOf, orderInShape, outlineOf, placeLayout } from "../src/index.ts
 import type { Collage, Photo, ShapeLayout } from "../src/index.ts";
 import { placesForPeople, placesInShape } from "../src/photo-shape.ts";
 import type { ShapePlace } from "../src/photo-shape.ts";
-import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/shape-outline.ts";
+import { figuresIn, isInFigures, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/shape-outline.ts";
 import { drawingFrom, mapOf, parseWordDrawing } from "../src/word-drawing.ts";
 import type { ShapeForm } from "../src/shape-outline.ts";
 
@@ -455,4 +455,23 @@ it("ends a row exactly where the bar of a neat T ends, not where the raster has 
   const nearest = (shape: ShapeForm) => Math.min(...placesInShape(photos(9), shape, area, 0).map(({ y, height }) => Math.abs(y + height - end)));
   expect(nearest(letters("T"))).toBeGreaterThan(1);
   expect(nearest(form)).toBeLessThan(0.1);
+});
+
+it("gives the same places for a gap, whatever gap was asked for before", () => {
+  const photos = Array.from({ length: 240 }, (_, i) => ({ id: `${i}`, width: i % 3 ? 4 : 3, height: i % 3 ? 3 : 4 }));
+  const area = { x: 5, y: 9, width: 900, height: 700 }, form = { form: "letters", words: "R2", isTall: true, isNeat: true } as const;
+  const asked = (words: string, gaps: readonly number[]) => gaps.map((gap) => placesInShape(photos, { ...form, words }, area, gap)).at(-1)!;
+  const alone = asked("R2", [6]);
+  asked("A", [1]); asked("B", [1]); asked("C", [1]); asked("D", [1]); // So that nothing of R2 is remembered.
+  expect(asked("R2", [2, 9, 6])).toEqual(alone);
+  expect(asked("R2", [2])).not.toEqual(alone);
+});
+
+it("knows whether a point is in a figure just as the distance says it", () => {
+  const area = { x: 0, y: 0, width: 300, height: 260 };
+  const forms = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥", "É", "Ç"].map((words) => ({ form: "letters", words }) as const);
+  for (const form of [...forms, { form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }] as const) {
+    const figures = figuresIn(form, area, true);
+    for (let y = 1.3; y < 260; y += 7) for (let x = 0.7; x < 300; x += 7) expect(isInFigures(figures, x, y), JSON.stringify([form, x, y])).toBe(outsideFigures(figures, x, y) <= 0);
+  }
 });

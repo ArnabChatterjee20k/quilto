@@ -5,12 +5,16 @@ import type { DrawSheet, SheetRequest, SurfaceSheet } from "@quilto/renderer";
 import { surfaceWorker } from "./parts.ts";
 import { GraphicsStopped } from "./picture-problem.ts";
 import type { PictureSize } from "./picture.ts";
-import type { SurfaceAnswer, SurfaceRequest } from "./surface-worker.ts";
+import type { GOES_ON, SurfaceAnswer, SurfaceRequest } from "./surface-worker.ts";
 
 /** Without a new request, the worker goes and frees its memory. */
 const WORKER_WAITS_MS = 60_000;
 
+/** For a video: at most 30 MB, and no side longer than all graphics can hold. A photo hides most of the surface where the picture is closer. */
+const [MOST_PIXELS_FOR_VIDEO, LONGEST_FOR_VIDEO] = [7_500_000, 4096];
+
 const waiting = new Map<number, { readonly done: (sheet: SurfaceAnswer["sheet"]) => void; readonly failed: (error: unknown) => void }>();
+const whenGoingOn = new Set<() => void>();
 let lastId = 0;
 let worker: Promise<Worker> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,19 +37,27 @@ export async function sheetForPicture(collage: Collage, size: PictureSize): Prom
   return sheet === "impossible" ? undefined : sheet; // Whoever saves can draw it as well.
 }
 
-/** For each picture of a video, however close it goes. Working it out anew each time would take minutes. Rejects when it can't be drawn. */
-export async function sheetForVideo(collage: Collage, size: PictureSize, closest: number): Promise<SurfaceSheet | undefined> {
+/** For each picture of a video, however close it goes. Working it out anew each time would take minutes. Rejects when it can't be drawn. `closest` is asked only for a surface. */
+export async function sheetForVideo(collage: Collage, size: PictureSize, closest: () => number, onGoingOn: () => void): Promise<SurfaceSheet | undefined> {
   const { background } = collage;
   if (!("kind" in background) || background.kind !== "surface") return undefined;
-  const side = Math.ceil(Math.max(size.width, size.height) * closest);
-  const sheet = await drawSheet({ background, canvas: wholeCanvas(collage), side, isQuick: false, isForScreen: false });
+  const { width, height } = size;
+  const largest = Math.min(LONGEST_FOR_VIDEO, Math.floor(Math.max(width, height) * Math.sqrt(MOST_PIXELS_FOR_VIDEO / (width * height))));
+  const side = Math.min(largest, Math.ceil(Math.max(width, height) * closest()));
+  whenGoingOn.add(onGoingOn);
+  const sheet = await drawSheet({ background, canvas: wholeCanvas(collage), side, isQuick: false, isForScreen: false }).finally(() => whenGoingOn.delete(onGoingOn));
   if (!sheet || sheet === "impossible") throw new GraphicsStopped("The surface was not drawn for the video");
   return sheet;
 }
 
 async function start(): Promise<Worker> {
   const worker = new Worker(await surfaceWorker.load(), { type: "module", name: "surface-worker" });
-  worker.onmessage = ({ data: { id, sheet, problem } }: MessageEvent<SurfaceAnswer>) => {
+  worker.onmessage = ({ data }: MessageEvent<SurfaceAnswer | typeof GOES_ON>) => {
+    if (typeof data === "string") {
+      for (const tell of whenGoingOn) tell();
+      return;
+    }
+    const { id, sheet, problem } = data;
     const asked = waiting.get(id);
     waiting.delete(id);
     if (waiting.size === 0) timer = setTimeout(stop, WORKER_WAITS_MS);

@@ -192,7 +192,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
       return;
     }
     if (shown?.key === key) inUse = shown;
-    if (inUse?.isGood && !onImproved && wantedSide <= longerSide(inUse.size) * 1.01) return;
+    if (inUse && !onImproved) return;
     const program = programs.get(surface);
     if (!program) {
       if (onImproved && !painting.isMissing(surface)) painting.prepare(surface).then(onImproved, (error) => console.warn("The surface was not drawn:", error));
@@ -249,11 +249,14 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
       await painting.prepare(background.surface).catch((error) => console.warn("A surface was not loaded:", error));
     },
 
-    /** Takes a finished drawing of all of the canvas, for `update` to use wherever it has enough pixels. */
+    /** Takes a finished drawing of all of the canvas, for `update` to use however close it comes. Throws when it has no place there. */
     give(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void {
+      gl.getError();
       const texture = painting.emptyTexture(sheet, true);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sheet.width, sheet.height, gl.RGBA, gl.UNSIGNED_BYTE, sheet.pixels);
       finishTexture(texture);
+      const error = gl.getError(); // Else it would only be black.
+      if (error !== gl.NO_ERROR && error !== gl.CONTEXT_LOST_WEBGL) throw new RangeError("No graphics memory for the surface");
       free(shown);
       shown = { key: keyOf(background, canvas), surface: background.surface, texture, size: sheet, isGood: true, area: areaOf(sheet, wholeCanvas(canvas, longerSide(sheet)).place) };
     },

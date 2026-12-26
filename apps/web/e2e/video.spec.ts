@@ -149,7 +149,7 @@ test("a video of a preset on a surface has the surface, the shadows of the print
   await page.getByRole("radio", { name: "PNG" }).click();
   const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   await openVideo(page);
-  await page.locator("#video-look").getByRole("radio", { name: "Slow zoom" }).click();
+  await chooseLook(page, "Slow zoom");
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   const [video] = await Promise.all([page.waitForEvent("download", { timeout: 150_000 }), page.getByRole("button", { name: "Save video" }).click()]);
   const seen = await differencesOf(page, picture, video, 2);
@@ -160,10 +160,39 @@ test("a video of a preset on a surface has the surface, the shadows of the print
   }
 });
 
+test("a tour of many photos goes close and still has the surface, from one drawing that isn't too large", async ({ page }) => {
+  test.setTimeout(400_000);
+  await page.evaluate(() => {
+    const asked = Object.assign(window, { sides: [] as number[] }).sides;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: any, options?: any) {
+      if (message?.background?.kind === "surface") asked.push(message.side);
+      return post.call(this, message, options);
+    };
+  });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
+  await expect(page.locator("#status")).toContainText("Added 52", { timeout: 30_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await openVideo(page);
+  await openGroup(page, "Camera");
+  await page.locator("#video-look").getByRole("radio", { name: "Tour" }).click();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const [video] = await Promise.all([page.waitForEvent("download", { timeout: 250_000 }), page.getByRole("button", { name: "Save video" }).click()]);
+  const seen = await differencesOf(page, picture, video, 2);
+  expect(seen.middle.different).toBeGreaterThan(0.1);
+  expect(seen.last.different).toBeLessThan(0.12); // The edges of so many small prints make 7 %. A black desk would be 40 %.
+  expect(seen.last.others).toBeLessThan(4);
+  expect(Math.max(...await page.evaluate(() => (window as unknown as { sides: number[] }).sides))).toBe(4096); // It comes closer than that is sharp.
+});
+
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
   test.slow();
   await page.locator("#light-section > summary").click();
-  await page.locator("#light-kind").getByRole("radio", { name: "Window" }).click();
+  await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
   await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
@@ -242,7 +271,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
   await openGroup(page, "Movement");
@@ -257,6 +286,15 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await expect(page.locator("#video-look-note")).toHaveText("Light: only light and shadow move.");
   await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  for (const name of ["Water", "Fairy lights"]) {
+    await page.locator("#light-kind").getByRole("radio", { name }).click();
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await openVideo(page);
+    await expect(light).toBeChecked();
+    await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+  }
   await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
   await openVideo(page);
   await expect(page.locator("#video-look").getByRole("radio", { name: "Fly in" })).toBeChecked();

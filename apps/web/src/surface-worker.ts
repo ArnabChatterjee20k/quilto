@@ -11,6 +11,10 @@ export interface SurfaceAnswer {
   readonly sheet: SurfaceSheet | "impossible" | undefined;
   readonly problem?: string;
 }
+/** Told while something is drawn, so that whoever waits can tell slow from stuck. */
+export const GOES_ON = "goes on";
+const NEWS_EVERY_MS = 1000;
+let toldAt = 0;
 
 interface Drawing {
   readonly sheet: Promise<SurfaceSheet | "impossible" | undefined>;
@@ -57,7 +61,13 @@ async function sheetFor(request: SurfaceRequest): Promise<SurfaceSheet | "imposs
   while (!request.isForScreen && !drawings.has(key) && firstForScreen.size > 0) await Promise.allSettled(firstForScreen);
   let drawing = drawings.get(key);
   if (!drawing) {
-    const started: Drawing = { isNeeded: false, sheet: drawn(request, () => !started.isNeeded && onScreen !== key).finally(() => drawings.delete(key)) };
+    const started: Drawing = { isNeeded: false, sheet: drawn(request, () => {
+      if (performance.now() - toldAt > NEWS_EVERY_MS) {
+        toldAt = performance.now();
+        postMessage(GOES_ON);
+      }
+      return !started.isNeeded && onScreen !== key;
+    }).finally(() => drawings.delete(key)) };
     drawings.set(key, (drawing = started));
   }
   if (!request.isForScreen) drawing.isNeeded = true;
