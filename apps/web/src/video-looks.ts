@@ -44,6 +44,8 @@ const MOST_CLOSE_UP_SECONDS = 1.7;
 const LEAVE_SECONDS = 0.55;
 /** Of the shorter side of the canvas, for a photo in the pile. */
 const PILE_SIZE = 0.45;
+/** Those below hardly show, and drawing many large ones on one another takes long. */
+const MOST_IN_PILE = 12;
 /** For the next photo, when there are few. */
 const LONGEST_WAIT_SECONDS = 1.2;
 const FALL_SECONDS = 0.45;
@@ -52,6 +54,8 @@ const SETTLE_SECONDS = 0.3;
 const TOUR_STAYS_SECONDS = 0.6;
 const TOUR_MOVES_SECONDS = 0.8;
 const TOUR_ENDS_SECONDS = 1.4;
+/** When there is time for one photo only, two need less time, and the texts begin to come while it still goes back. */
+const HURRIED_TOUR = { moves: 0.7, ends: 1.15, intoTexts: 0.3 };
 const TOUR_SHARE = 0.86;
 const MOST_TOUR_ZOOM = 7;
 /** 120 a minute. */
@@ -220,7 +224,8 @@ const videoLooks = {
         const comes = i === 0 ? 1 : settled((second - i * each + 0.1) / 0.45);
         const goes = smooth((second - (i + 1) * each + 0.1) / LEAVE_SECONDS);
         if (goes < 1) top.push(photo);
-        put(photo, { from: middle, away: 1 - goes, size: comes * (1 + (large - 1) * (1 - goes)), turn: 0, straight: 1 - goes });
+        // From below: out of the middle, it would begin on the face of the one before.
+        put(photo, { from: { x: middle.x, y: middle.y + (1 - comes) * canvas.height }, away: 1 - goes, size: comes > 0 ? 1 + (large - 1) * (1 - goes) : 0, straight: 1 - goes });
       });
       rest.forEach((photo, i) => put(photo, { size: settled((second - restFrom - (i / Math.max(1, rest.length - 1)) * Math.max(0, lastFrom - restFrom)) / FLIGHT_SECONDS) }));
       still.isCloseUp = top.length > 0;
@@ -244,7 +249,8 @@ const videoLooks = {
         const part = between((second - 0.15 - i * step) / FLIGHT_SECONDS), there = 1 - (1 - part) ** 3;
         if (part <= 0) pile.push(photo);
         else if (part < 1) flying.push(photo);
-        put(photo, { from: lies[i]!, away: 1 - there, size: 1 + (inPile - 1) * (1 - there), turn: lies[i]!.turn * (1 - there) + (i % 2 ? 1 : -1) * 24 * Math.sin(Math.PI * there) });
+        const isDeep = pile.length > MOST_IN_PILE;
+        put(photo, { from: lies[i]!, away: 1 - there, size: isDeep ? 0 : 1 + (inPile - 1) * (1 - there) ** 2, turn: lies[i]!.turn * (1 - there) + (i % 2 ? 1 : -1) * 24 * Math.sin(Math.PI * there) });
       });
       stack([...pile.reverse(), ...flying]);
       return still;
@@ -277,9 +283,12 @@ const videoLooks = {
   tour: (collage) => {
     const { canvas, hasTexts, seconds } = collage;
     const { still, textsFrom, setRest } = start(collage);
-    const last = hasTexts ? textsFrom : seconds - STILL_SECONDS;
-    const count = Math.max(1, Math.floor((last - TOUR_ENDS_SECONDS + TOUR_MOVES_SECONDS) / (TOUR_STAYS_SECONDS + TOUR_MOVES_SECONDS)));
-    const views = nextToEachOther(stopsIn(collage).slice(0, count)).map(({ area, faces }) => {
+    const unhurriedLast = hasTexts ? textsFrom : seconds - STILL_SECONDS;
+    const unhurriedCount = Math.floor((unhurriedLast - TOUR_ENDS_SECONDS + TOUR_MOVES_SECONDS) / (TOUR_STAYS_SECONDS + TOUR_MOVES_SECONDS));
+    const stops = stopsIn(collage), isHurried = unhurriedCount < 2 && stops.length > 1;
+    const last = unhurriedLast + (isHurried && hasTexts ? HURRIED_TOUR.intoTexts : 0);
+    const [count, moves, ends] = isHurried ? [2, HURRIED_TOUR.moves, HURRIED_TOUR.ends] : [Math.max(1, unhurriedCount), TOUR_MOVES_SECONDS, TOUR_ENDS_SECONDS];
+    const views = nextToEachOther(stops.slice(0, count)).map(({ area, faces }) => {
       const partOf = (area: Area) => Math.max((area.right - area.left) / canvas.width, (area.bottom - area.top) / canvas.height);
       // A photo that nearly fills the collage loses a little at its edges, but never a part of a face.
       const least = faces ? Math.max(1, Math.min(LEAST_ZOOM, TOUR_SHARE / partOf(faces))) : LEAST_ZOOM;
@@ -290,14 +299,14 @@ const videoLooks = {
       };
       return { zoom, x: middle(area.left, area.right, canvas.width, faces && [faces.left, faces.right]), y: middle(area.top, area.bottom, canvas.height, faces && [faces.top, faces.bottom]) };
     });
-    const stays = (last - TOUR_ENDS_SECONDS - (views.length - 1) * TOUR_MOVES_SECONDS) / views.length;
+    const stays = (last - ends - (views.length - 1) * moves) / views.length;
     const whole = { zoom: 1, x: canvas.width / 2, y: canvas.height / 2 };
     return (second) => {
       setRest(second);
-      const at = Math.min(views.length - 1, Math.floor(Math.max(0, second) / (stays + TOUR_MOVES_SECONDS)));
-      const since = second - at * (stays + TOUR_MOVES_SECONDS), isLast = at === views.length - 1;
+      const at = Math.min(views.length - 1, Math.floor(Math.max(0, second) / (stays + moves)));
+      const since = second - at * (stays + moves), isLast = at === views.length - 1;
       const [from, to] = [views[at]!, views[at + 1] ?? whole];
-      const part = smooth((since - stays) / (isLast ? TOUR_ENDS_SECONDS : TOUR_MOVES_SECONDS));
+      const part = smooth((since - stays) / (isLast ? ends : moves));
       // On the way it goes back a little, as an eye does. What is in the middle of the picture moves evenly.
       const far = Math.hypot((to.x - from.x) / canvas.width, (to.y - from.y) / canvas.height);
       const zoom = Math.max(1, from.zoom ** (1 - part) * to.zoom ** part * (isLast ? 1 : 1 - Math.min(0.3, 0.4 * far) * Math.sin(Math.PI * part)));
@@ -609,10 +618,16 @@ function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage)
     const isThere = size > SMALLEST, shown = Math.max(SMALLEST, size);
     const x = place(0) + width / 2, y = place(1) + height / 2;
     const wide = width * shown * across, high = height * shown;
-    // On its way to another place it stays on the canvas.
-    const inside = (at: number, side: number, all: number) => (inPlaceOf && side < all ? Math.min(all - side, Math.max(0, at)) : at);
-    still.placements[photo * 4] = isThere ? inside(x + (from ? (from.x - x) * away : 0) + (by?.x ?? 0) - wide / 2, wide, canvas.width) : canvas.width * 9; // Not there yet: far outside.
-    still.placements[photo * 4 + 1] = inside(y + (from ? (from.y - y) * away : 0) + (by?.y ?? 0) - high / 2, high, canvas.height);
+    // On its way to another place it stays on the canvas, but a place itself can reach over the edge.
+    const inside = (at: number, side: number, all: number, from: 0 | 1) => {
+      if (!inPlaceOf) return at;
+      const [one, other] = [inPlaceOf[0] * 4, inPlaceOf[1] * 4];
+      const least = Math.min(0, placements[one + from]!, placements[other + from]!);
+      const most = Math.max(all, placements[one + from]! + placements[one + from + 2]!, placements[other + from]! + placements[other + from + 2]!);
+      return side < most - least ? Math.min(most - side, Math.max(least, at)) : at;
+    };
+    still.placements[photo * 4] = isThere ? inside(x + (from ? (from.x - x) * away : 0) + (by?.x ?? 0) - wide / 2, wide, canvas.width, 0) : canvas.width * 9; // Not there yet: far outside.
+    still.placements[photo * 4 + 1] = inside(y + (from ? (from.y - y) * away : 0) + (by?.y ?? 0) - high / 2, high, canvas.height, 1);
     still.placements[photo * 4 + 2] = isThere ? wide : width * SMALLEST;
     still.placements[photo * 4 + 3] = high;
     still.angles[photo] = angle * (1 - straight) + turn;

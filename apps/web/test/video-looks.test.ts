@@ -184,6 +184,48 @@ describe("the later looks", () => {
     }
   });
 
+  it("shows two photos on a tour as short as it gets, also with a title", () => {
+    const at = movement("tour", collageOf(9, 5, true));
+    const looksAt = (second: number) => {
+      const { zoom, fixed } = at(second);
+      return fixed.x + (canvas.width / 2 - fixed.x) / zoom;
+    };
+    const [first, second] = [looksAt(CLOSEST_AT + 0.05), looksAt(CLOSEST_AT + 1)];
+    expect(Math.abs(first - second)).toBeGreaterThan(200);
+    expect(at(CLOSEST_AT + 1).zoom).toBeGreaterThan(2);
+  });
+
+  it("ends trading places where the photos are, also when they reach over the edge", () => {
+    const placements = Float32Array.from([[-200, -100, 500, 400], [400, 700, 500, 400], [700, 0, 400, 300], [0, 500, 300, 300]].flat());
+    const at = movement("trading-places", { ...collageOf(4, 8, false), placements });
+    for (const second of [WHOLE_SECONDS + 0.01, 7.1, 8]) for (const [i, value] of at(second).placements.entries()) expect(value).toBeCloseTo(placements[i]!, 2);
+  });
+
+  it("brings the next close-up from below, not out of the middle of the one before", () => {
+    const collage = collageOf(9, 8, false), at = movement("close-ups", collage);
+    const arriving = new Set<number>();
+    for (let second = begins; second < 5; second += 1 / 60) {
+      const still = at(second);
+      middles(still).forEach(([x, y], photo) => {
+        if (still.order?.slice(-3).includes(photo) && Math.abs(x - 500) < 1 && y > 600 && y < 1500) {
+          arriving.add(photo);
+          expect(still.placements[photo * 4 + 2]).toBeGreaterThan(500);
+        }
+      });
+    }
+    expect(arriving.size).toBeGreaterThan(2);
+  });
+
+  it("deals out 1,000 photos without drawing much more than the collage has pixels", () => {
+    const at = movement("dealt-out", collageOf(1000, 5, false));
+    for (let second = begins; second < 5; second += 0.1) {
+      const { placements } = at(second);
+      let area = 0;
+      for (let i = 0; i < placements.length; i += 4) if (placements[i]! < canvas.width) area += placements[i + 2]! * placements[i + 3]!;
+      expect(area / canvas.width / canvas.height).toBeLessThan(5);
+    }
+  });
+
   it("changes the photos on the beat only twice a second", () => {
     const at = movement("on-the-beat", collageOf(30, 8, false));
     let [count, lastAt, changes] = [0, 0, 0];
