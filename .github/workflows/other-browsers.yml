@@ -32,7 +32,7 @@ jobs:
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
       - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- export.spec -g "${{ matrix.browser == 'webkit' && 'photos whose files are gone are saved|cut off is told|goes away by itself, but' || 'TRYOUT' }}" --repeat-each=${{ matrix.browser == 'webkit' && 10 || 2 }}
+        run: npm run e2e -w @quilto/web -- export.spec -g "${{ matrix.browser == 'webkit' && 'TRYOUT|cut off is told' || 'TRYOUT' }}" --repeat-each=${{ matrix.browser == 'webkit' && 8 || 1 }}
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact

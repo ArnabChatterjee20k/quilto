@@ -1442,6 +1442,12 @@ test("a save that was cut off is told once at the next visit, and the next one t
     navigator.locks.query().then(({ held }) => console.log("TRIAL locks", JSON.stringify(held?.map(({ name, clientId }) => [name, clientId]))));
   });
   page.on("console", (message) => message.text().includes("TRIAL") && console.log(message.text()));
+  await page.evaluate(() => {
+    const begun = performance.now(); const say = (...what: unknown[]) => console.log("TRIAL old page", Math.round(performance.now() - begun), ...what);
+    for (const name of ["setItem", "removeItem"] as const) { const old = Storage.prototype[name] as (...all: string[]) => void; Object.assign(Storage.prototype, { [name]: function (this: Storage, ...all: string[]) { if (all[0]!.startsWith("saving-")) say(name, ...all, document.querySelector("#saving-result-text")!.textContent); return old.apply(this, all); } }); }
+    for (const kind of ["pagehide", "pageshow", "beforeunload", "unload"]) addEventListener(kind, () => say(kind), true);
+    new MutationObserver(() => say("result", document.querySelector("#saving-result-text")!.textContent)).observe(document.querySelector("#saving-result-text")!, { childList: true, subtree: true, characterData: true });
+  });
   await page.reload(); // The person did this, so it says nothing about memory.
   letGo();
   const message = page.locator("#saving-result-text");
@@ -2462,8 +2468,11 @@ for (const areKept of [true, false])
     if (!areKept) await leaveNoRoomForOriginals(page);
     const paths = await addFromDisk(page, testInfo.outputPath(), areKept);
     const others = await generatePhotos(page, photos.map((photo) => ({ ...photo, color: "#ffffff", topColor: "#ffffff" })));
-    const before = await page.locator("#choose-photos").evaluate(() => 0);
+    const before = 0;
+    await page.locator("#choose-photos").evaluate((input: HTMLInputElement) => { Object.assign(window, { trialFiles: [...input.files!] }); });
     for (const [i, { buffer }] of others.entries()) await writeFile(paths[i]!, buffer);
+    console.log("TRIAL disk", JSON.stringify(others.map(({ buffer }) => buffer.length)));
+    console.log("TRIAL reads", areKept, await page.evaluate(async () => JSON.stringify(await Promise.all((window as unknown as { trialFiles: File[] }).trialFiles.map(async (file) => [file.size, file.lastModified, await file.arrayBuffer().then((b) => b.byteLength, String), await file.slice(0, 3).arrayBuffer().then((b) => b.byteLength, String), await new Response(file).arrayBuffer().then((b) => b.byteLength, String)])))));
     for (const again of [1, 2]) {
       await startExport(page, "PNG", "Full quality");
       const download = await page.waitForEvent("download", { timeout: 60_000 }).catch(() => undefined);
