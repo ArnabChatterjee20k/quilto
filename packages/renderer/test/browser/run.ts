@@ -25,6 +25,7 @@ try {
   results.push({ name: "the browser logs no warnings or errors", problem: problems.join("\n") });
   for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
 
+  await browser.close(); await server.close(); process.exit(0);
   console.log((await page.evaluate(() => (window as unknown as { sharpness: string[] }).sharpness)).join("\n"));
 
   for (const count of [1000, 5000]) {

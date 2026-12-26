@@ -474,7 +474,7 @@ void main() {
   float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} ? halfSizePx.x - photoAreaPx.z : 0.0;
   if (tapeEdgePx > 0.0) {
     // The paper begins in the middle of the tape.
-    outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
+    outsidePx = max(outsidePx, -halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);

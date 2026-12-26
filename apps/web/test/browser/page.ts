@@ -1043,3 +1043,86 @@ async function openSaved(base64: string): Promise<ImageData> {
   context.drawImage(bitmap, 0, 0);
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
+
+/* ---- zz ---- */
+import { captionStrips as zzStrips } from "../../src/captions.ts";
+const zz: { log: string[]; imgs: Record<string, string> } = ((window as any).zz = { log: [], imgs: {} });
+const zzPng = async (name: string, px: Uint8ClampedArray, w: number) => {
+  const c = new OffscreenCanvas(w, px.length / 4 / w); c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px), w), 0, 0);
+  const b = new Uint8Array(await (await c.convertToBlob()).arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 9000) s += String.fromCharCode(...b.subarray(i, i + 9000));
+  zz.imgs[name] = btoa(s);
+};
+const zzHash = async (px: Uint8ClampedArray) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(px)))].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
+const zzFrames: any[] = [
+  { kind: "double", width: 9, color: [0.1, 0.1, 0.1, 1] }, { kind: "framed", width: 22, color: [0.84, 0.7, 0.44, 1] }, { kind: "film", width: 26 },
+  { kind: "stamp", width: 15 }, { kind: "tape", width: 13, color: [0.9, 0.83, 0.63, 1] }, { kind: "torn", width: 14 }];
+const zzLayout = (l: string): any => l === "Grid" ? { kind: "grid", columns: 3 } : { kind: l === "Circles" ? "circles" : "honeycomb" };
+for (const l of ["Grid", "Honeycomb", "Circles", "Freeform"]) (checks as any)[`zzA ${l}`] = async () => {
+  for (const frame of zzFrames) for (const [cornerRadius, gap, scale, rows, shade, adj] of [[0, 13.3, 1, 301, true, false], [40, 0, 0.5, 400, false, true], [40, 13.3, 2, 700, true, true]] as const) {
+    const changes: any = { photoStyle: { frame, ...(shade && { shadow: SHADOW }) }, cornerRadius, gap, ...(adj && { adjustments: film }) };
+    const base = l === "Freeform" ? await freeformPicture(changes) : await pictureOf({ ...changes, layout: zzLayout(l) });
+    const picture = { ...base, crops: scale === 1 ? [] : chosenCrops };
+    const { width } = pictureSize(picture.collage, scale);
+    const raw = await drawn(picture, scale, { bandPixels: width * rows }), sh = await preview(picture, scale);
+    const whole = await drawn(picture, scale), small = compare(raw, whole, 1);
+    const [saved, shown] = [premultiplied(raw), premultiplied(sh)];
+    const c = compare(saved, shown, 6), a = compareAround(saved, shown, width, 6);
+    console.log("ZZ " + `${l} ${frame.kind} r${cornerRadius} g${gap} x${scale} adj${adj}: off ${(c.count / saved.length * 400).toFixed(2)}% most ${c.most}; around ${(a.count / width).toFixed(2)}w most ${a.most} @${a.at % width},${Math.floor(a.at / width)}; bands>1: ${small.count} most ${small.most}`);
+    if (scale === 1 || a.most > 60) { await zzPng(`${l}-${frame.kind}-${scale}-saved`, raw, width); if (a.most > 60) await zzPng(`${l}-${frame.kind}-${scale}-shown`, sh, width); }
+  }
+};
+(checks as any)["zzB extremes"] = async () => {
+  const all = await photos;
+  const tiles = [[20, 20, 30, 30], [60, 20, 10, 10], [80, 20, 60, 15], [150, 20, 15, 60], [180, 20, 80, 320], [280, 20, 320, 80], [280, 120, 100, 70], [400, 120, 70, 100], [20, 360, 500, 380], [540, 120, 3, 300], [560, 360, 600, 400], [620, 20, 5, 5], [700, 20, 400, 300]];
+  for (const frame of zzFrames) for (const [scale, most] of [[1, 1], [0.35, 1], [4, 0]] as const) {
+    const f = { ...frame, width: most ? 100 : frame.width };
+    const { collage } = await pictureOf({ photoStyle: { frame: f, shadow: SHADOW }, gap: 5, cornerRadius: 12 });
+    const picture = { collage, photos: tiles.map((_, i) => all[i % 7]!), placements: Float32Array.from(tiles.flat()), angles: Float32Array.from(tiles.map((_, i) => (i % 3 === 1 ? 17 : 0))) };
+    const { width } = pictureSize(collage, scale);
+    const raw = await drawn(picture, scale, { bandPixels: width * 333 }), sh = await preview(picture, scale);
+    const saved = premultiplied(raw), shown = premultiplied(sh), c = compare(saved, shown, 6), a = compareAround(saved, shown, width, 6);
+    console.log("ZZ " + `extremes ${f.kind} x${scale}: off ${(c.count / saved.length * 400).toFixed(2)}% most ${c.most}; around ${(a.count / width).toFixed(2)}w most ${a.most} @${a.at % width},${Math.floor(a.at / width)}`);
+    if (scale !== 4) await zzPng(`ext-${f.kind}-${scale}`, raw, width);
+  }
+};
+(checks as any)["zzC captions"] = async () => {
+  const all = await photos;
+  await loadTextFonts([{ font: "montserrat", words: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ… " }]);
+  for (const frame of zzFrames) for (const w of [26, 100]) {
+    const f = { ...frame, width: w };
+    const captions = ["Sommerferien mit Großeltern am Bodensee", "Grandma and Mia at the lake", "Donaudampfschifffahrt", "Two weeks by the sea with everyone we love", "Hi"];
+    const { collage } = await pictureOf({ photoStyle: { frame: f }, background: [1, 1, 1, 1] });
+    const placements = Float32Array.from([20, 20, 240, 360, 280, 20, 240, 360, 540, 20, 360, 240, 540, 300, 360, 260, 20, 400, 240, 360]);
+    const photosC: any = { collage, placements, angles: undefined, captions, captionFont: "montserrat", hasOneSize: true, captionSides: [], faces: [] };
+    const withS = { ...collage, captionStrips: zzStrips(photosC) };
+    const picture: any = { ...(await pictureOf()), ...photosC, collage: withS, photos: captions.map((_, i) => all[i]!) };
+    const raw = await drawn(picture, 1);
+    await zzPng(`cap-${f.kind}-${w}`, raw, 1200);
+  }
+};
+(checks as any)["zzD old"] = async () => {
+  const st: Record<string, any> = { ...styles, none: {}, "strong border": { shadow: { strength: 0.6, softness: 40, distance: 14 }, frame: { kind: "border", width: 5, color: [1, 1, 1, 1] } }, printS: { shadow: SHADOW, frame: { kind: "print", width: 9 } } };
+  for (const [name, photoStyle] of Object.entries(st)) for (const l of ["Grid", "Honeycomb", "Circles", "Freeform"]) for (const [cornerRadius, gap, scale] of (l === "Grid" ? [[40, 0, 0.5]] : l === "Freeform" ? [[22, 13.3, 1]] : [[0, 13.3, 0.7]]) as any) {
+    const changes: any = { photoStyle, cornerRadius, gap };
+    const p = l === "Freeform" ? await freeformPicture(changes) : await pictureOf({ ...changes, layout: zzLayout(l) });
+    const [a, b] = [await drawn(p, scale), await preview(p, scale)];
+    console.log("ZZ " + `OLD ${name}|${l}|${scale} ${await zzHash(a)} ${await zzHash(b)}`);
+  }
+};
+
+(checks as any)["zzE words"] = async () => {
+  const all = await photos;
+  const list = ["Donaudampfschifffahrt", "Weltmeisterschaftsfinale", "Our unforgettable anniversary", "Schwarzwaldwanderung im Herbst", "Congratulations", "Internationale Raumstation", "WWWWWWWWWWWWWWWW", "Grandma and Mia"];
+  await loadTextFonts([{ font: "montserrat", words: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ… " }]);
+  for (const frame of zzFrames.filter(({ kind }) => kind === "film" || kind === "framed" || kind === "torn")) for (const w of [10, 26, 100]) {
+    const { collage } = await pictureOf({ photoStyle: { frame: { ...frame, width: w } }, background: [1, 1, 1, 1] });
+    const placements = Float32Array.from(list.flatMap((_, i) => [20 + (i % 4) * 295, 10 + Math.floor(i / 4) * 395, 270, 380]));
+    const photosC: any = { collage, placements, angles: undefined, captions: list, captionFont: "montserrat", hasOneSize: true, captionSides: [], faces: [] };
+    const withS = { ...collage, captionStrips: zzStrips(photosC) };
+    const boxes = zzPlace({ ...photosC, collage: withS });
+    for (const b of boxes) { const a = photoArea(270, 380, 0, { ...frame, width: w } as any, "rectangle", 0); console.log(`ZZ ${frame.kind} ${w} "${list[b.index]}" words ${b.width.toFixed(0)} wide of 270, size ${b.size.toFixed(1)}; edge ${a.x.toFixed(1)}; reach over edge ${(b.width / 2 - 135 + a.x).toFixed(1)}; lowest ${(b.y + b.height / 2 - (10 + Math.floor(b.index / 4) * 395 + 380)).toFixed(1)} from the end`); }
+    await zzPng(`words-${frame.kind}-${w}`, await drawn({ ...(await pictureOf()), ...photosC, collage: withS, photos: list.map((_, i) => all[i % 7]!) } as any, 1), 1200);
+  }
+};
+import { placeCaptions as zzPlace } from "../../src/captions.ts";
+import { photoArea } from "@quilto/engine";
