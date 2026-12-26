@@ -159,7 +159,7 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   await page.locator("#shuffle").click();
   await pickFirst(page);
   expect(await share()).toEqual(before);
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("Heart");
   await pickFirst(page);

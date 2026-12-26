@@ -877,7 +877,7 @@ test("small photo pictures follow the size of the collage", async ({ page }) => 
   await openTab(page, "Photo");
   const pixels = () => page.locator("#background-choices canvas").evaluate((canvas: HTMLCanvasElement) => [12, 84].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
   await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeGreaterThan(80);
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await openBackground(page);
   // The tall canvas shows only the middle of the photo's height, where it is light.

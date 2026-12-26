@@ -514,7 +514,7 @@ test("a background image whose file is gone is named", async ({ page }, testInfo
 
 test("Quick share is at least 1080 pixels, and left out when it would be as large as Full quality", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   const dialog = page.getByRole("dialog");
   const notes = dialog.locator("#export-scale .note").filter({ visible: true });
   const choice = (name: string) => dialog.getByRole("radio", { name });
@@ -569,7 +569,7 @@ test("with many photos, full quality is large enough to zoom in, and the usual s
 
 test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "70 × 100 cm" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
@@ -651,7 +651,7 @@ test("Export says that a see-through background turns white in a JPEG, while JPE
 
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A3", exact: true }).click();
   await page.getByRole("button", { name: "Turn" }).click();
   await page.getByRole("button", { name: "Export" }).click();
@@ -671,7 +671,7 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
 test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says how many it gets", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "40");
@@ -695,7 +695,7 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
 
 test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -735,7 +735,7 @@ test("Export says which photo is too small for its place in print, and shows it"
 
 test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -829,7 +829,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
 test("all photos that are too small for the print are found one after the other", async ({ page }) => {
   const isSmall = [false, true, false, true, true];
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -899,7 +899,7 @@ test("all photos that are too small for the print are found one after the other"
 
 test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -955,7 +955,7 @@ test("the collage can be edited while it is saved, and the file has what was the
 test("during a save, a photo can still be dragged after the view was moved a little", async ({ page }) => {
   await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
   await canvas.hover();
@@ -988,7 +988,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
 test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page, browserName }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const zoom = page.locator("#zoom-level");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -1043,7 +1043,7 @@ test.describe("on a touch screen", () => {
     await choose(page, await generatePhotos(page, photos));
     // A tall collage, because a wide one has room to spare above and below it.
     await page.locator("#panel-choice [value=settings]").click();
-    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
     await saveInStillClock(page, "Full quality");
@@ -2018,7 +2018,7 @@ test.describe("on a phone that can share files", () => {
 
   test("the way to a note below is in sight beside all buttons, on every width of a phone", async ({ page }) => {
     await resizeWindow(page, { width: 1000, height: 700 });
-    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).tap();
     await page.getByRole("radio", { name: "Your own", exact: true }).tap();
     await page.getByRole("radio", { name: "Centimeters" }).tap();
     await typeSide(page, "Width", "120");
@@ -2385,7 +2385,7 @@ test.describe("on a phone that can share files", () => {
 
 test("the print and the picture for messages are saved under different names", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
@@ -2398,7 +2398,7 @@ test("the print and the picture for messages are saved under different names", a
 
 test("a size in cm offers its print first, and each kind of size remembers what the person picked", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   const [exportButton, choices, note] = [page.getByRole("button", { name: "Export" }), page.locator("#export-scale ui-segmented-control-item:visible"), page.locator("#print-note")];
   const [names, checked] = [choices.locator("span:first-child"), page.locator("#export-scale [data-checked] span:first-child")];
   const openFor = async (size: string) => {

@@ -34,7 +34,7 @@ test.afterEach(() => expect(pageErrors).toEqual([]));
 async function start(page: Page, preset: string, count = photos.length): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.slice(0, count)));
   await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 15_000 });
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await choosePreset(page, preset);
 }
@@ -129,7 +129,7 @@ test.describe("on a phone, once faces are found", () => {
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo, i) => ({ ...photo, color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
     await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
     await tab(page, "Settings");
-    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).tap();
     await page.getByRole("radio", { name: "Story 9:16" }).tap();
     await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(9);
     await page.waitForTimeout(1500); // They are used after a quiet second.
