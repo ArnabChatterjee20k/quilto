@@ -98,6 +98,26 @@ describe("collagePresets", () => {
     }));
   });
 
+  it("differ in arrangement from the ones beside them also with four photos, and a large photo is clearly larger", () => {
+    // The earlier ones stay as they are, because people know them.
+    const newer = collagePresets.slice(collagePresets.findIndex(({ id }) => id === "birthday"));
+    for (const [width, height] of [[3, 4], [4, 3]] as const) {
+      const four: Photo[] = Array.from({ length: 4 }, (_, i) => ({ id: `photo-${i}`, width, height }));
+      const arranged = newer.map((preset) => {
+        const { layout, gap, margin } = lookOf(preset, photos(4));
+        const placements = placePhotos(four, { canvas: { width: 2400, height: 1600 }, layout, gap: gap * 2.4, margin: margin * 2.4, cornerRadius: 0, background: [0, 0, 0, 1] });
+        const areas = four.map((_, i) => placements[i * 4 + 2]! * placements[i * 4 + 3]!);
+        return { name: preset.name, layout, parts: areas.map((area) => area / areas.reduce((sum, each) => sum + each)) };
+      });
+      for (const { name, layout, parts } of arranged) if (layout.kind === "feature") expect(parts[0]! / Math.max(...parts.slice(1)), name).toBeGreaterThan(1.6);
+      arranged.slice(1).forEach(({ name, layout, parts }, i) => {
+        const before = arranged[i]!;
+        const differs = layout.kind !== before.layout.kind || parts.some((part, k) => Math.abs(part - before.parts[k]!) > 0.05);
+        expect(differs, `${before.name} and ${name}`).toBe(true);
+      });
+    }
+  });
+
   it("show most of the height of the few upright photos among wide ones, except where all have one shape", () => {
     const canvas = { width: 2400, height: 1600 };
     const shapes = [[4, 3], [3, 2], [4, 3], [2, 3]] as const;
