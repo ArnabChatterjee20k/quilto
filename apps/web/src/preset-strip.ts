@@ -5,7 +5,7 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, 
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
@@ -97,8 +97,18 @@ export function createPresetStrip(
     item.value = item.textContent = group;
     return item;
   }));
+  /** The same choice where a phone held sideways has no room for all groups. */
+  const groupList = element<HTMLSelectElement>("preset-group");
+  groupList.append(...[ALL, ...presetGroups].map((group) => new Option(group)));
+  groupList.addEventListener("change", () => {
+    groups.value = groupList.value;
+    showGroup(groupList.value);
+  });
   groups.addEventListener("valuechange", (event) => {
-    const group = String(event.detail.value);
+    groupList.value = String(event.detail.value);
+    showGroup(groupList.value);
+  });
+  function showGroup(group: string): void {
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
     strip.scrollLeft = 0;
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
@@ -106,12 +116,7 @@ export function createPresetStrip(
     isOutdated = true;
     showBusy();
     requestFrame();
-  });
-  // In the page as they are seen, so keys go the same way.
-  const isLow = matchMedia("(height <= 520px)"); // Like in style.css.
-  const placeGroups = () => (isLow.matches ? strip : element("shuffle")).after(groups);
-  isLow.addEventListener("change", placeGroups);
-  placeGroups();
+  }
   // The end fades only while more of them follow.
   const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
   groups.addEventListener("scroll", noteMore, { passive: true });
@@ -289,9 +294,22 @@ export function createPresetStrip(
     const current = previews.find(({ preset }) => preset.id === choices.presetId);
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
+    keepRoom(choices);
     isOutdated = true;
     showBusy();
     wait();
+  }
+
+  /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */
+  function keepRoom({ size }: CollageChoices): void {
+    const canvas = canvasOf(size);
+    const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
+    const width = Math.max(1, Math.round((height * canvas.width) / canvas.height));
+    for (const { picture, drawnFor } of previews) {
+      if (drawnFor !== "" || (picture.width === width && picture.height === height)) continue;
+      picture.width = width;
+      picture.height = height;
+    }
   }
 
   function drawAllAgain(): void {

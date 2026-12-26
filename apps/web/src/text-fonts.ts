@@ -47,25 +47,35 @@ const faces = new Map<string, FontFace>();
 /** Goes up when letters that were drawn with the device's fonts can be drawn with ours, also when another file fails. */
 export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
 
-/** Whether these texts are drawn with our fonts now, as far as those have their letters. */
+/** Whether these texts are drawn with our fonts now, as far as those have their letters. The browser isn't asked, because Safari also says so when a file could not be read. */
 export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): boolean {
-  return texts.every(({ font, words }) => faces.has(`${font} latin`) && known.check(cssFont(font), words));
+  return texts.every(({ font, words }) => faces.has(`${font} latin`) && Object.entries(LETTERS).every(([letters, unicodeRange]) => {
+    const face = faces.get(`${font} ${letters}`);
+    return !face || face.status === "loaded" || !Array.from(words).some((letter) => isInRange(letter, unicodeRange));
+  }));
 }
 
-/** The files that these texts can be drawn with now, for `readFontFiles`. */
-export function loadedFontFiles(texts: readonly Pick<CollageText, "font">[]): readonly string[] {
-  const fonts = new Set<string>(texts.map(({ font }) => font));
-  return Array.from(faces).filter(([name, { status }]) => status === "loaded" && fonts.has(name.split(" ")[0]!)).map(([name]) => name);
+/** The files that these texts can be drawn with now, or without `texts` all that are here, for `readFontFiles`. */
+export function loadedFontFiles(texts?: readonly Pick<CollageText, "font">[]): readonly string[] {
+  const fonts = texts && new Set<string>(texts.map(({ font }) => font));
+  return Array.from(faces).filter(([name, { status }]) => status === "loaded" && (!fonts || fonts.has(name.split(" ")[0]!))).map(([name]) => name);
+}
+
+/** The address of one of `loadedFontFiles`. */
+export function fontAddress(name: string): string {
+  const [font, letters] = name.split(" ") as [TextFont, string];
+  return files()[`./fonts/text/${font}-${letters}.woff2`]!;
 }
 
 /**
  * For the worker that saves: reads exactly the files that the page has, so texts come out as on screen, also those whose
- * font could not be loaded there. An old copy that the browser kept will do, so this works without a connection.
+ * font could not be loaded there.
+ * `addresses` are by the names from `loadedFontFiles`.
  */
-export async function readFontFiles(names: readonly string[]): Promise<void> {
-  await Promise.all(names.map(async (name) => {
+export async function readFontFiles(addresses: ReadonlyMap<string, string>): Promise<void> {
+  await Promise.all(Array.from(addresses, async ([name, address]) => {
     const [font, letters] = name.split(" ") as [TextFont, string];
-    const response = await fetch(files()[`./fonts/text/${font}-${letters}.woff2`]!, { cache: "force-cache" });
+    const response = await fetch(address);
     if (!response.ok) throw new Error("A font file could not be read");
     const face = new FontFace(familyOf(font), await response.arrayBuffer(), { weight: `${fontShapes[font].weight}`, unicodeRange: LETTERS[letters]! });
     known.add(await face.load());
