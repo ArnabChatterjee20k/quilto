@@ -138,9 +138,12 @@ test("while the end of the page is still on its way, the start page is there, an
   try {
     await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`, { waitUntil: "commit" });
     await page.waitForFunction(() => window.earlyFiles);
-    const button = page.getByRole("button", { name: "Choose photos" });
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
-    await chooser.setFiles(files.slice(0, 2));
+    // In Firefox, Playwright doesn't notice a chooser that opens while a page is loading, so this looks at the click that opens it.
+    const input = page.locator("#choose-photos");
+    await input.evaluate((element) => element.addEventListener("click", () => element.setAttribute("data-clicked", "")));
+    await page.getByRole("button", { name: "Choose photos" }).click();
+    await expect(input).toHaveAttribute("data-clicked");
+    await input.setInputFiles(files.slice(0, 2));
     await expect(page.locator("#before-start")).toBeVisible();
     const isTaken = await page.evaluate((bytes) => {
       const dataTransfer = new DataTransfer();
