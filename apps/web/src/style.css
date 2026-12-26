@@ -2732,8 +2732,15 @@ ui-slider,
   column-gap: 10px;
 }
 
+/* So low that all of it is in sight on a phone. */
 #adjust-section > .controls {
-  gap: 2px;
+  container-type: inline-size;
+  gap: 0;
+}
+
+#reset-adjust {
+  align-self: end;
+  justify-self: end;
 }
 
 #adjust-section :is(#frame-color, p) {
@@ -2741,12 +2748,27 @@ ui-slider,
 }
 
 .adjusted .back {
-  min-height: 44px;
+  min-height: 40px;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   text-align: left;
+}
+
+/* Beside large letters there is no room for a slider, so it gets a line of its own. */
+@container (max-width: 14rem) {
+  .adjusted {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .adjusted ui-slider {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .adjusted ui-number-input {
+    grid-column: 3;
+  }
 }
 
 /* A tap brings back what the look had. */
@@ -2766,14 +2788,14 @@ ui-slider,
 }
 
 .adjusted ui-slider-control {
-  height: 44px;
+  height: 40px;
 }
 
 #show-frame-color {
   display: grid;
   place-items: center;
   width: 32px;
-  min-height: 44px;
+  min-height: 40px;
   margin: 0 -4px;
   padding: 0;
   border: 0;

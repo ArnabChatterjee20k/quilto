@@ -19,6 +19,8 @@ export interface AdjustPanel {
 interface Adjustment {
   readonly name: string;
   readonly row: HTMLElement;
+  /** Whether it is as the look had it. */
+  readonly isUsual: boolean;
   show(value: number, max: number, usual: number, isUsual: boolean): void;
 }
 
@@ -26,6 +28,7 @@ interface Adjustment {
 export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): AdjustPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("frame-color");
+  const reset = element<HTMLButtonElement>("reset-adjust");
   const showColor = element<HTMLButtonElement>("show-frame-color");
   const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
   const choices = () => editing.choices;
@@ -54,6 +57,24 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   }, () => {
     const [{ shadow }, { frame }] = [usual().photoStyle, choices().photoStyle];
     return { photoStyle: { ...(shadow && { shadow }), ...(frame && { frame }) } };
+  });
+
+  const all = [padding, gap, border, corners, shadow];
+  reset.addEventListener("click", () => {
+    const changed = all.filter(({ row, isUsual }) => !row.hidden && !isUsual);
+    if (changed.length === 0) return;
+    const mosaic = photomosaicIn(choices());
+    const { margin, gap: usualGap, corners: usualCorners, photoStyle } = usual();
+    const isBack = (one: Adjustment) => changed.includes(one);
+    document.querySelector<HTMLElement>("#adjust-section > summary")!.focus(); // The button goes away.
+    editing.change("Reset", {
+      ...(mosaic ? { layout: { ...mosaic, gap: 0, corners: 0 } } : {
+        ...((isBack(padding) || isBack(gap)) && spacesAgain({ ...(isBack(padding) && { margin }), ...(isBack(gap) && { gap: usualGap }) })),
+        ...(isBack(corners) && { corners: usualCorners, cornersFrom: choices().usuals.style }),
+        ...((isBack(border) || isBack(shadow)) && { photoStyle: shadow.row.hidden ? { ...withoutFrame(choices().photoStyle), ...(photoStyle.frame && { frame: photoStyle.frame }) } : photoStyle }),
+      }),
+      ...(mosaic && isBack(padding) && spacesAgain({ margin })),
+    });
   });
 
   joinDrags(picker, "Border color");
@@ -87,6 +108,9 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     button.addEventListener("click", () => !isUsual && editing.change(name, back()));
     return {
       name, row,
+      get isUsual() {
+        return isUsual;
+      },
       show(value, max, usual, isUsualNow) {
         showWithin(control, value, max);
         if (field.max !== max) field.max = max;
@@ -101,7 +125,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
 
   /** With both spaces as the look had them, they follow the number of photos again. */
   function spacesAgain(changed: Partial<Record<"gap" | "margin", number>>): Partial<CollageChoices> {
-    const { margin, gap } = { margin: choices().margin, gap: gapFor(choices(), photoCount), ...changed };
+    const { margin, gap } = { margin: choices().margin, gap: choices().gap === "auto" ? gapFor(choices(), photoCount) : choices().gap, ...changed };
     const isBack = margin === usual().margin && gap === usual().gap;
     return { ...changed, ...(isBack && { spacesFrom: choices().usuals.spaces }) };
   }
@@ -157,7 +181,11 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
         : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.";
 
       const values = [[padding, drawnMargin], [gap, drawnGap], [border, frame?.width ?? 0], [corners, drawnCorners], [shadow, strength]] as const;
-      summarize("adjust", values.filter(([{ row }, value]) => !row.hidden && value !== 0).map(([{ name }, value]) => `${name} ${value}`).join(" · ") || "Nothing");
+      reset.hidden = all.every(({ row, isUsual }) => row.hidden || isUsual);
+      // The line can be cut off, so what the preset didn't set comes first.
+      const inSight = values.filter(([{ row }, value]) => !row.hidden && value !== 0);
+      const inOrder = [...inSight.filter(([{ isUsual }]) => !isUsual), ...inSight.filter(([{ isUsual }]) => isUsual)];
+      summarize("adjust", inOrder.map(([{ name }, value]) => `${name} ${value}`).join(" · ") || "Nothing");
     },
   };
 }
