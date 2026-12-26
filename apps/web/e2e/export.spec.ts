@@ -1313,7 +1313,7 @@ test("photos whose files get other photos of the same size are saved as they wer
 test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
   test.slow();
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
   await page.reload();

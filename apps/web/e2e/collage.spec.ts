@@ -6934,7 +6934,7 @@ async function watchPictures(page: Page, { processorCores = 4, copyTakesMs = 0 }
   await page.unrouteAll();
   await page.route(/photo-worker/, async (route) => {
     try {
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
     } catch {} // The test has left the page meanwhile.
   });
