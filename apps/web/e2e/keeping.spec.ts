@@ -2649,7 +2649,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
   });
   await page.reload();
   await choose(page, await photos(page, 5));
-  await page.waitForFunction(() => document.querySelector("#import-count")!.textContent === "3 of 5" && Object.assign(window, { isHidden: true }), null, { polling: 50 });
+  await page.waitForFunction(() => /^3 of\s5$/.test(document.querySelector("#import-count")!.textContent!) && Object.assign(window, { isHidden: true }), null, { polling: 50 });
   await page.waitForTimeout(10_000); // Both are silent by now, and nothing was drawn since.
   await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
   await page.waitForTimeout(1000);
