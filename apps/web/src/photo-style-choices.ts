@@ -2,14 +2,10 @@ import { frameMaterial, widestFrame } from "@quilto/engine";
 import type { Background, Color, PhotoFrame, PhotoShadow, PhotoStyle, Placements } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 
-export type ShadowChoice = "none" | "soft" | "strong";
 export type FrameChoice = "none" | PhotoFrame["kind"];
 
-/** Lengths are in thousandths of the canvas width, as in `CollageChoices`. */
-export const shadows: Readonly<Record<Exclude<ShadowChoice, "none">, PhotoShadow>> = {
-  soft: { strength: 0.35, softness: 26, distance: 7 },
-  strong: { strength: 0.6, softness: 34, distance: 12 },
-};
+/** Lengths are in thousandths of the canvas width, as in `CollageChoices`. White paper gets it on a light background. */
+const SOFT: PhotoShadow = { strength: 0.35, softness: 26, distance: 7 };
 
 const widest = 40;
 export const startingWidths: Readonly<Record<PhotoFrame["kind"], number>> = { border: 5, print: 9, paper: 8, double: 9, framed: 22, film: 26, stamp: 15, tape: 13, torn: 14 };
@@ -18,14 +14,25 @@ const WHITE = colorOf("#ffffff"), INK = colorOf("#1b1b1c"), TAPE = colorOf("#e6d
 /** The frames of white paper. It only shows on a light background when there is a shadow. */
 const isPaper = (kind: PhotoFrame["kind"]) => ["print", "paper", "stamp", "tape", "torn"].includes(kind);
 
-/** A preset can have a shadow in between. The nearest choice is marked then. */
-export function shadowChoiceOf({ shadow }: PhotoStyle): ShadowChoice {
-  if (!shadow) return "none";
-  return shadow.strength < (shadows.soft.strength + shadows.strong.strength) / 2 ? "soft" : "strong";
+/** Of the shadow, in percent. */
+export const shadowStrength = ({ shadow }: PhotoStyle): number => Math.round((shadow?.strength ?? 0) * 100);
+
+/** A stronger shadow is also softer and falls farther. One of a preset keeps its own softness and distance. `strength` is up to 1, and with 0 there is none. */
+export function withStrength({ shadow, frame }: PhotoStyle, strength: number): PhotoStyle {
+  const usual = usualShadow(strength);
+  const isOwn = shadow && (Math.abs(shadow.softness - usualShadow(shadow.strength).softness) > 0.01 || Math.abs(shadow.distance - usualShadow(shadow.strength).distance) > 0.01);
+  return { ...(strength > 0 && { shadow: isOwn ? { ...shadow, strength } : usual }), ...(frame && { frame }) };
 }
 
-export function withShadow({ frame }: PhotoStyle, choice: ShadowChoice): PhotoStyle {
-  return { ...(choice !== "none" && { shadow: shadows[choice] }), ...(frame && { frame }) };
+function usualShadow(strength: number): PhotoShadow {
+  return { strength, softness: 26 + (strength - SOFT.strength) * 32, distance: 7 + (strength - SOFT.strength) * 20 };
+}
+
+/** Shadows that came with a frame and go with it. Undo and redo bring back the same objects, so a chosen one is never among them. */
+const broughtShadows = new WeakSet<PhotoShadow>();
+
+export function withoutFrame({ shadow }: PhotoStyle): PhotoStyle {
+  return shadow && !broughtShadows.has(shadow) ? { shadow } : {};
 }
 
 /**
@@ -33,7 +40,8 @@ export function withShadow({ frame }: PhotoStyle, choice: ShadowChoice): PhotoSt
  * that, if it still shows on the background. A new one shows at once: lines are dark on a light background, and
  * white paper gets a soft shadow there if there is none.
  */
-export function withFrame({ shadow }: PhotoStyle, choice: FrameChoice, background: Background, earlier?: PhotoFrame): PhotoStyle {
+export function withFrame(style: PhotoStyle, choice: FrameChoice, background: Background, earlier?: PhotoFrame): PhotoStyle {
+  const { shadow } = withoutFrame(style);
   if (choice === "none") return { ...(shadow && { shadow }) };
   const isOnLight = lightnessOf(background) > 0.8;
   const width = earlier?.kind === choice ? earlier.width : startingWidths[choice];
@@ -47,7 +55,9 @@ export function withFrame({ shadow }: PhotoStyle, choice: FrameChoice, backgroun
       default: return { kind: choice, width };
     }
   })();
-  const falling = shadow ?? (isPaper(choice) && isOnLight ? shadows.soft : undefined);
+  const brought = !shadow && isPaper(choice) && isOnLight ? { ...SOFT } : undefined;
+  if (brought) broughtShadows.add(brought);
+  const falling = shadow ?? brought;
   return { ...(falling && { shadow: falling }), frame };
 }
 
@@ -76,7 +86,7 @@ export function isLostOn(background: Background, { shadow, frame }: PhotoStyle):
 export const seenColorOf = (frame: PhotoFrame): Color => ("color" in frame && frame.kind !== "tape" ? frame.color : isPaper(frame.kind) ? WHITE : frameMaterial(frame).color);
 
 /** From 0 (black) to 1 (white), as the eye sees it at a glance. */
-function lightness([red, green, blue]: Color): number {
+export function lightness([red, green, blue]: Color): number {
   return Math.sqrt(0.2126 * red ** 2 + 0.7152 * green ** 2 + 0.0722 * blue ** 2);
 }
 
@@ -97,15 +107,4 @@ function colorsOf(background: Background): readonly Color[] {
     case "transparent": return [WHITE]; // Most often it ends up on a white page.
     default: return [];
   }
-}
-
-/** For next to the section's title, where there is room for one short line. Photos in a shape have its name in place of corners. */
-export function styleInWords(corners: number | string, photoStyle: PhotoStyle): string {
-  const [shadow, frame] = [shadowChoiceOf(photoStyle), photoStyle.frame?.kind];
-  const others = [...(shadow === "none" ? [] : [frame ? "shadow" : `${shadow} shadow`]), ...(frame ? [frame] : [])];
-  const words = [
-    ...(corners !== 0 || others.length === 0 ? [typeof corners === "string" ? corners : `${others.length === 0 ? "round corners" : "round"} ${corners}`] : []),
-    ...others,
-  ].join(" · ");
-  return words[0]!.toUpperCase() + words.slice(1);
 }
