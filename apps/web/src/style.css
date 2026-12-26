@@ -1634,6 +1634,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+/* A hint about cropping comes to the same place. */
+#stage:has(#crop-frame:not([hidden])) #mosaic-failed {
+  display: none;
+}
+
 /* What was just asked for and failed is said in the place of saving, above any other. */
 #stage:has(:is(#saving, #saving-result):not([hidden])) #new-version[data-is-new],
 #stage:has(#new-version[data-is-new]:not([hidden])) #mosaic-failed {
@@ -3936,8 +3941,50 @@ body[data-keyboard] {
   }
 
   .hint,
-  .message:not([hidden], #kept-note) ~ #zoom {
+  .message:not([hidden], #kept-note, #import-progress) ~ #zoom {
     display: none;
+  }
+}
+
+/* Adding photos can take minutes, and people look at the first ones meanwhile. So it is as small as the zoom buttons and beside them. */
+@container (310px <= width < 600px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress {
+    right: 190px;
+    gap: 6px;
+    width: auto;
+    min-height: 48px;
+    margin: 0;
+    padding: 8px 14px;
+
+    & .row > :first-child {
+      display: none;
+    }
+
+    & #import-count::before {
+      content: attr(data-doing) " ";
+    }
+  }
+}
+
+@container (310px <= width < 380px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress #import-count::before {
+    content: none;
+  }
+}
+
+/* There, only the bar has room, right above the buttons. The header counts the photos. */
+@container (width < 310px) {
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress {
+    right: 14px;
+    bottom: 60px;
+    left: auto;
+    width: 168px;
+    margin: 0;
+    padding: 0;
+
+    & .row {
+      display: none;
+    }
   }
 }
 
