@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { canvasOf, canvasSizes, collageFrom, sheetOf, startingChoices } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
 import { MOST_PIXELS } from "../src/own-size.ts";
-import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "../src/picture.ts";
+import { isOffered, paperScaleOf, pictureDpi, pictureScales, pictureSize } from "../src/picture.ts";
 import { printNote, purposeOf } from "../src/print-note.ts";
 
 describe("pictureScales", () => {
@@ -61,6 +61,17 @@ it("half of the print is for paper of half the size, as sharp as the whole one",
   }
   // The one for messages is the same poster with fewer pixels.
   expect(paperScaleOf("quick-share", 0.31)).toBe(1);
+});
+
+it("offers each size once, and one to post when full quality is for zooming in", () => {
+  const offered = (size: ChosenSize, zoomScale?: number) => (Object.keys(pictureScales) as (keyof typeof pictureScales)[]).filter((choice) => isOffered(choice, canvasOf(size), zoomScale));
+  expect(offered("Photo 3:2")).toEqual(["quick-share", "full-quality", "large-print"]);
+  expect(offered("70 × 100 cm")).toEqual(["quick-share", "smaller-print", "full-quality"]);
+  expect(offered({ width: 300, height: 900, unit: "px" })).toEqual(["full-quality", "large-print"]);
+  expect(offered("Photo 3:2", 1.5)).toEqual(["quick-share", "smaller-print", "full-quality", "large-print"]);
+  expect(offered("Photo 3:2", 2.3)).toEqual(["quick-share", "smaller-print", "full-quality"]);
+  expect(purposeOf("Photo 3:2", "smaller-print", 1)).toBe("Smaller, to post");
+  expect(purposeOf("Photo 3:2", "full-quality", 2.3)).toBe("Full quality, to zoom in on every photo");
 });
 
 describe("pictureDpi", () => {

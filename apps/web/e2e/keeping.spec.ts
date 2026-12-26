@@ -59,10 +59,13 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   await cropFirstPhoto(page);
   await kept(page);
   const wholePhoto = async () => {
+    await page.evaluate(() => performance.clearMarks("photos-sharp"));
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Crop" }).click();
     await expect(page.locator("#crop-whole")).toBeVisible();
+    // Until then its edges are softer, and a picture of that would never be the same as a sharp one.
+    await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 15_000 });
     return page.locator("#crop-whole").boundingBox();
   };
   const [before, picture] = [await wholePhoto(), await screenshotOf(page)];
