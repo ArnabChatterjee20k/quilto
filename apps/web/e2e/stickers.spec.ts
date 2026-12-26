@@ -14,10 +14,14 @@ test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
+  await addPhotos(page);
+});
+
+async function addPhotos(page: Page): Promise<void> {
   // Gray, so that every color comes from a sticker.
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#303030", "#505050", "#707070", "#909090", "#b0b0b0", "#606060"].map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
   await expect(page.locator("#status")).toContainText("Added");
-});
+}
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
@@ -495,7 +499,11 @@ test("the later drawings are read once they are needed, stay in the saved pictur
 });
 
 test("while the later drawings can't be read, a line says so, no picture is saved without them, and they come with the connection", async ({ page }) => {
+  // The page reads the file soon after photos are added, so it is kept away from the start.
   await page.context().route(/later-stickers/, (route) => route.abort());
+  await removeAllPhotos(page);
+  await page.reload();
+  await addPhotos(page);
   await page.locator("#sticker-section > summary").click();
   await page.locator("#sticker-group").getByText("Everyday").click();
   await expect(page.locator("#stickers-missing")).toBeVisible();
@@ -515,6 +523,7 @@ test("while the later drawings can't be read, a line says so, no picture is save
 });
 
 test("opened again while the later drawings can't be read, a sticker's words wait for it, and both come without a word from the browser", async ({ page }) => {
+  test.slow(); // It asks again after 8 seconds, and the drawing may need two of these.
   await page.locator("#sticker-section > summary").click();
   await page.locator("#sticker-group").getByText("Words").click();
   await page.getByRole("button", { name: "Add wooden sign", exact: true }).click();
@@ -534,7 +543,12 @@ test("opened again while the later drawings can't be read, a sticker's words wai
   await page.waitForTimeout(1000); // Its font is there by then.
   expect([await wood(), await white()]).toEqual([0, 0]);
   await page.context().unroute(/later-stickers/);
-  await expect.poll(wood, { timeout: 25_000 }).toBeGreaterThan(200);
+  const answers: string[] = []; // Tells whether the page didn't ask, or didn't get it.
+  page.on("requestfinished", (request) => request.url().includes("later-stickers") && answers.push("came"));
+  page.on("requestfailed", (request) => request.url().includes("later-stickers") && answers.push(`failed: ${request.failure()?.errorText}`));
+  await expect.poll(wood, { timeout: 25_000 }).toBeGreaterThan(200).catch((error: Error) => {
+    throw new Error(`After ${failed} failed ones: ${answers.join(", ") || "not asked again"}. ${error.message}`);
+  });
   await expect.poll(white).toBeGreaterThan(20);
 });
 
