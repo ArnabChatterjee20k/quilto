@@ -96,6 +96,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const is
     const differenceAt = async (second: number) => {
       await new Promise((resolve) => {
         video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
+        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
         video.currentTime = second;
       });
       const now = pixels(video);
