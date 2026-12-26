@@ -1,9 +1,10 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
-  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
+  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
+import { EFFECT_KINDS, SOFT_COLUMNS } from "./photo-effects.ts";
 import { premultiplied, startProgram, type WarmUp } from "./program.ts";
 import { FRAME_SHAPES, fragmentShader, SHAPE_PART, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
@@ -37,10 +38,11 @@ export interface Renderer {
    * Copies an upright thumbnail (aspect ratio kept, longest side at most THUMBNAIL_SIZE) to the GPU.
    * The caller still owns the bitmap and closes it. Replaces an earlier thumbnail for the same photo.
    * `photoSize` is the upright original's size. A photo without it never gets a sharper copy.
+   * `sample` is a very small copy whose pixels can be read, for the glow around what is bright. Without it a photo has none.
    * Returns false when there is no GPU memory left for it. Then the photo stays a placeholder until it is given again,
    * which can work once others were removed.
    */
-  setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize): boolean;
+  setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize, sample?: Thumbnail): boolean;
   /** Frees the photo's space for reuse, and gives GPU memory back when a whole part of it is empty. */
   removeThumbnail(photoId: string): void;
   /**
@@ -104,6 +106,8 @@ export interface Renderer {
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
    */
   prepareAdjustments(): Promise<void>;
+  /** The same for effects such as light and dust. */
+  prepareEffects(): Promise<void>;
   /** The same for shadows and frames. */
   prepareStyles(): Promise<void>;
   /** The same for the tints of a photomosaic. */
@@ -150,12 +154,24 @@ interface Instance {
   readonly part: "shadow" | "tile" | "whole";
 }
 
-interface Thumbnail {
+interface PlacedThumbnail {
   readonly slot: Slot;
   readonly width: number;
   readonly height: number;
   readonly photoSize: PhotoSize | undefined;
   readonly isSeeThrough: boolean;
+  readonly sample: Thumbnail | undefined;
+}
+
+/** Where the soft copy of a photo is. Many share a slot. */
+interface PlacedSoftCopy {
+  readonly shared: SharedSlot;
+  readonly index: number;
+}
+
+interface SharedSlot {
+  readonly slot: Slot;
+  readonly free: number[];
 }
 
 /** One texture with room for many thumbnails. */
@@ -176,6 +192,8 @@ const FLOATS_PER_CROP = 16;
 const FLOATS_PER_STYLING = 7;
 /** Those of `AdjustmentAmounts`. */
 const FLOATS_PER_ADJUSTMENT = 16;
+/** Packed: see `packedEffect`. */
+const FLOATS_PER_EFFECT = 3;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -205,11 +223,13 @@ export function createRenderer(
 
   const pixelReader = new OffscreenCanvas(SLOT_SIZE, SLOT_SIZE).getContext("2d", { willReadFrequently: true })!;
   const slotPixels = new Uint8Array(SLOT_BYTES);
-  const thumbnails = new Map<string, Thumbnail>();
+  const thumbnails = new Map<string, PlacedThumbnail>();
   /** The one at index i stays bound to texture unit i. */
   let chunks: (Chunk | undefined)[] = [];
   /** No further chunk fits, so there is no need to try with every photo. */
   let isFull = false;
+  const softCopies = new Map<string, PlacedSoftCopy>();
+  let softSlots: SharedSlot[] = [];
 
   let collage: Collage | undefined;
   let background: Background = { kind: "transparent" };
@@ -232,6 +252,8 @@ export function createRenderer(
   let photoStyle: PhotoStyle = {};
   /** Undefined when no photo is adjusted. */
   let adjustments: Float32Array | undefined;
+  /** The same for effects. */
+  let effects: readonly (PhotoEffect | undefined)[] | undefined;
   let tints: Float32Array | undefined;
   /** The size of each photo without its frame, at the places of `placements`. */
   let photoPlacements: Placements = placements;
@@ -465,6 +487,43 @@ export function createRenderer(
     return chunks.flatMap((chunk) => chunk?.layers ?? []);
   }
 
+  /** Where the shader finds the soft copy of a photo, which is made when it is first needed. Undefined when there is none, or no room. */
+  function softCopyFor(photoId: string): PlacedSoftCopy | undefined {
+    const known = softCopies.get(photoId), sample = thumbnails.get(photoId)?.sample;
+    if (known || !sample) return known;
+    let shared = softSlots.find(({ free }) => free.length > 0);
+    if (!shared) {
+      const slot = takeSlot();
+      if (!slot) return undefined;
+      softSlots.push((shared = { slot, free: Array.from({ length: SOFT_COLUMNS ** 2 }, (_, i) => i) }));
+    }
+    const { slot } = shared, placed = { shared, index: shared.free.pop()! };
+    gl!.activeTexture(gl!.TEXTURE0 + slot.chunk);
+    gl!.texSubImage3D(gl!.TEXTURE_2D_ARRAY, 0, slot.x + (placed.index % SOFT_COLUMNS) * SOFT_SIDE, slot.y + Math.floor(placed.index / SOFT_COLUMNS) * SOFT_SIDE, slot.layer, SOFT_SIDE, SOFT_SIDE, 1,
+      gl!.RGBA, gl!.UNSIGNED_BYTE, softCopyOf(sample));
+    softCopies.set(photoId, placed);
+    return placed;
+  }
+
+  function dropSoftCopy(photoId: string): void {
+    const placed = softCopies.get(photoId);
+    if (!placed) return;
+    softCopies.delete(photoId);
+    const { slot, free } = placed.shared;
+    free.push(placed.index);
+    if (free.length < SOFT_COLUMNS ** 2) return;
+    softSlots.splice(softSlots.indexOf(placed.shared), 1);
+    giveBack(slot);
+  }
+
+  /** What the shader's `readEffect` takes apart again. Each fits in a 32-bit float without loss. */
+  function packedEffect({ kind, strength, seed }: PhotoEffect, photoId: string): readonly [number, number, number] {
+    const what = (EFFECT_KINDS.indexOf(kind) + 1) | (seed << 4) | (Math.round(strength * 255) << 16), placed = kind === "glow" ? softCopyFor(photoId) : undefined;
+    if (!placed) return [what, 0, -1];
+    const { width, height } = thumbnails.get(photoId)!, { slot } = placed.shared;
+    return [what, (width - 1) | ((height - 1) << 7) | (placed.index << 14), (slot.x / SLOT_SIZE) | ((slot.y / SLOT_SIZE) << 3) | (slot.layer << 6) | (slot.chunk << 18)];
+  }
+
   /** Returns whether it is see-through somewhere. */
   function uploadThumbnail(bitmap: ImageBitmap, slot: Slot, width: number, height: number): boolean {
     pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
@@ -566,13 +625,14 @@ export function createRenderer(
     ];
   }
 
-  function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer }: Resources, instances: readonly Instance[]): void {
+  function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer }: Resources, instances: readonly Instance[]): void {
     const { shadow, frame } = photoStyle;
     const tiles = new Float32Array(instances.length * 4);
     const crops = new Float32Array(instances.length * FLOATS_PER_CROP);
     const stylings = new Float32Array(instances.length * FLOATS_PER_STYLING);
     const adjusting = new Float32Array(adjustmentBuffer ? instances.length * FLOATS_PER_ADJUSTMENT : 0);
     const tinting = new Float32Array(tintBuffer ? instances.length * FLOATS_PER_TINT : 0);
+    const effecting = new Float32Array(effectBuffer ? instances.length * FLOATS_PER_EFFECT : 0);
     const photoCropValues = cropsOfPhotos();
     instances.forEach(({ photo, part }, i) => {
       const tile = part === "whole" ? whole!.placement : placements.subarray(photo * 4, photo * 4 + 4);
@@ -582,6 +642,8 @@ export function createRenderer(
       else crops.set(photoCropValues.subarray(photo * FLOATS_PER_CROP, (photo + 1) * FLOATS_PER_CROP), i * FLOATS_PER_CROP);
       if (tintBuffer) tinting.set(tints?.subarray(photo * FLOATS_PER_TINT, (photo + 1) * FLOATS_PER_TINT) ?? NO_TINT, i * FLOATS_PER_TINT);
       if (adjustmentBuffer && adjustments) adjusting.set(adjustments.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
+      const effect = effectBuffer && part !== "shadow" && effects?.[photo];
+      if (effect) effecting.set(packedEffect(effect, photoIds[photo]!), i * FLOATS_PER_EFFECT);
       if (!stylingBuffer) return;
       if (part === "shadow") {
         const { x, y, width: paperWidth, height: paperHeight, cutInto } = paperArea(width, height, frame, outline);
@@ -598,6 +660,7 @@ export function createRenderer(
     if (stylingBuffer) upload(stylingBuffer, stylings);
     if (adjustmentBuffer) upload(adjustmentBuffer, adjusting);
     if (tintBuffer) upload(tintBuffer, tinting);
+    if (effectBuffer) upload(effectBuffer, effecting);
     instanceCount = instances.length;
   }
 
@@ -775,6 +838,7 @@ export function createRenderer(
   function programNeeded(): PhotoProgram {
     const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
     if (levelToDraw === undefined) {
+      if (effects) return "effects";
       if (adjustments || (tints && hasStyle)) return "adjusted";
       if (tints) return "tinted";
     } // Without the photos themselves there is nothing to adjust.
@@ -808,7 +872,7 @@ export function createRenderer(
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
     cutInto(uniforms);
-    if (adjustments) {
+    if (adjustments || effects) {
       const speckPx = speckSize(canvas) * scale;
       gl!.uniform4f(uniforms.grainLevels, ...grainLevels(speckPx));
       gl!.uniform1f(uniforms.speckPx, speckPx);
@@ -880,6 +944,7 @@ export function createRenderer(
     whole = nextWhole;
     photoStyle = drawnPhotoStyle(nextCollage);
     adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
+    effects = effectsOfPhotos(nextPhotoIds, nextCollage.adjustments, nextAdjustments);
     tints = nextTints;
     photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, nextCollage);
     placementsChanged = cropsChanged = true;
@@ -911,12 +976,12 @@ export function createRenderer(
 
   const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-    const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
+    const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
-    ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
+    ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
     return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
@@ -952,6 +1017,8 @@ export function createRenderer(
     chunks = [];
     isFull = false;
     thumbnails.clear();
+    softCopies.clear();
+    softSlots = [];
     sharper = incoming = undefined;
     hasRoomForSharper = true;
     releaseSharperTexture();
@@ -967,7 +1034,7 @@ export function createRenderer(
   const gpuName = String(gl.getParameter(gpuNameParameter));
 
   return {
-    setThumbnail(photoId, bitmap, photoSize) {
+    setThumbnail(photoId, bitmap, photoSize, sample) {
       if (disposed) return true; // a decode can finish late
       if (gl.isContextLost()) return true; // All are given again when it is back.
       askedCount++;
@@ -977,7 +1044,8 @@ export function createRenderer(
       if (thumbnails.has(photoId)) dropBackgroundPhoto(photoId);
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
       if (!slot) return false;
-      thumbnails.set(photoId, { slot, width, height, photoSize, isSeeThrough: uploadThumbnail(bitmap, slot, width, height) });
+      thumbnails.set(photoId, { slot, width, height, photoSize, isSeeThrough: uploadThumbnail(bitmap, slot, width, height), sample });
+      dropSoftCopy(photoId);
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
       cropsChanged = true;
@@ -992,6 +1060,7 @@ export function createRenderer(
       thumbnails.delete(photoId);
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
+      dropSoftCopy(photoId);
       giveBack(thumbnail.slot);
       cropsChanged = true;
     },
@@ -1120,6 +1189,7 @@ export function createRenderer(
     },
 
     prepareAdjustments: () => prepare("adjusted"),
+    prepareEffects: () => prepare("effects"),
     prepareStyles: () => prepare("styled"),
     prepareTints: () => prepare("tinted"),
     prepareBlur,
@@ -1159,8 +1229,8 @@ export function createRenderer(
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
-      for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, vertexArray, program } of resources.values()) {
-        for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer]) if (buffer) gl.deleteBuffer(buffer);
+      for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer, vertexArray, program } of resources.values()) {
+        for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer]) if (buffer) gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vertexArray);
         gl.deleteProgram(program);
       }
@@ -1171,6 +1241,9 @@ export function createRenderer(
       placements = photoPlacements = new Float32Array();
       photoStyle = {};
       adjustments = tints = undefined;
+      effects = undefined;
+      softCopies.clear();
+      softSlots = [];
       angles = undefined;
       photoCrops = undefined;
       whole = undefined;
@@ -1221,6 +1294,13 @@ function adjustmentsOfPhotos(
   return isAny ? all : undefined;
 }
 
+/** Undefined when no photo has one. */
+function effectsOfPhotos(photoIds: readonly string[], ofCollage: PhotoAdjustments | undefined, own: readonly (PhotoAdjustments | undefined)[] | undefined): readonly (PhotoEffect | undefined)[] | undefined {
+  if (!ofCollage && !own) return undefined;
+  const all = photoIds.map((id, i) => effectOf(ofCollage, own?.[i], id));
+  return all.some(Boolean) ? all : undefined;
+}
+
 /** The texture all sharper copies share, and what is needed to make its mipmaps. */
 interface SharperTexture {
   readonly texture: WebGLTexture;
@@ -1259,13 +1339,14 @@ const WARM_UP_SIZE = 8;
  * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
  * that needs it would wait for that.
  */
-function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer }: Resources): void {
+function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer }: Resources): void {
   const crop = new Float32Array(FLOATS_PER_CROP);
   crop[4] = -1; // No chunk, so it is a placeholder.
   const values: [WebGLBuffer, Float32Array][] = [[placementBuffer, new Float32Array([0, 0, WARM_UP_SIZE, WARM_UP_SIZE])], [cropBuffer, crop]];
   if (stylingBuffer) values.push([stylingBuffer, new Float32Array(FLOATS_PER_STYLING)]);
   if (adjustmentBuffer) values.push([adjustmentBuffer, new Float32Array(FLOATS_PER_ADJUSTMENT)]);
   if (tintBuffer) values.push([tintBuffer, new Float32Array(FLOATS_PER_TINT)]);
+  if (effectBuffer) values.push([effectBuffer, new Float32Array(FLOATS_PER_EFFECT)]);
   for (const [buffer, floats] of values) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, floats, gl.DYNAMIC_DRAW);
@@ -1288,15 +1369,16 @@ type StartedProgram = ReturnType<typeof startProgram>;
 
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
- * and tints, which makes it slower than one without them would be. The one for a photomosaic's tiles has nothing but tints.
+ * and tints, which makes it slower than one without them would be. That with effects can do the same, and is only built for them. The one for a photomosaic's tiles has nothing but tints.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted";
+type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects";
 
 const partsOf: Record<PhotoProgram, ShaderParts> = {
-  plain: { isStyled: false, isAdjusted: false, isTinted: false },
-  styled: { isStyled: true, isAdjusted: false, isTinted: false },
-  adjusted: { isStyled: true, isAdjusted: true, isTinted: true },
-  tinted: { isStyled: false, isAdjusted: false, isTinted: true },
+  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false },
+  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true },
 };
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
@@ -1376,6 +1458,11 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     perPhotoAttribute(tintBuffer, 10, 3, FLOATS_PER_TINT, 0);
     perPhotoAttribute(tintBuffer, 11, 3, FLOATS_PER_TINT, 3);
   }
+  let effectBuffer: WebGLBuffer | undefined;
+  if (partsOf[kind].hasEffects) {
+    effectBuffer = gl.createBuffer();
+    perPhotoAttribute(effectBuffer, 14, 3, FLOATS_PER_EFFECT, 0);
+  }
   attributes.forEach((pointToBuffer) => pointToBuffer());
 
   /** WebGL2 always draws from the first instance on, so to skip some the attributes move. Needs the bound vertex array. */
@@ -1385,5 +1472,5 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     attributes.forEach((pointToBuffer) => pointToBuffer());
   }
 
-  return { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, startAt };
+  return { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer, startAt };
 }

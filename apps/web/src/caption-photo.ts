@@ -1,5 +1,5 @@
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame, speckSize } from "@quilto/engine";
-import type { Collage, PhotoAdjustments, PhotoCrop } from "@quilto/engine";
+import { adjustmentAmounts, changePhoto, coverCrop, effectOf, isSame, softCopyOf, speckSize } from "@quilto/engine";
+import type { Collage, PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 
@@ -15,6 +15,8 @@ export interface ShownPart {
   readonly frameHeight: number;
   /** Its own, or those of all photos. */
   readonly adjustments: PhotoAdjustments | undefined;
+  /** For a glow. */
+  readonly sample: Thumbnail | undefined;
 }
 
 /** Going past a photo faster than this doesn't decode it. */
@@ -60,8 +62,9 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
         const drawing = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
         drawing.drawImage(bitmap, 0, 0);
         const image = drawing.getImageData(0, 0, width, height);
-        const amounts = adjustmentAmounts(part.adjustments);
-        if (amounts) adjustPixels(image.data, width, 0, 0, amounts, { middleX: width / 2, middleY: height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: [1, 0], speckPx: speckSize({ width, height }) });
+        const [amounts, effect] = [adjustmentAmounts(part.adjustments), effectOf(part.adjustments, undefined, photoId)];
+        const around = part.sample && { soft: softCopyOf(part.sample), part: [x / part.width, y / part.height, partWidth / part.width, partHeight / part.height] as const };
+        if (amounts || effect) changePhoto(image.data, width, 0, 0, { amounts, effect, around }, { middleX: width / 2, middleY: height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: [1, 0], speckPx: speckSize({ width, height }) });
         put(image);
         sharpId = photoId;
       }
