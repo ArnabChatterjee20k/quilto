@@ -203,7 +203,7 @@ test("nothing is ticked until faces are found, nor where the people are others",
   const bringFaceFinder = await holdFaceFinder(page);
   const size = { width: 1200, height: 800 }, two = [[0.2, 0.4, 0.05], [0.8, 0.4, 0.05]] as const;
   await add(page, await generatePhotos(page, [
-    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two })),
+    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two.map(([across, down, large]) => [across + x, down, large] as const) })),
     { ...size, name: "taller-0.jpg", color: "#2050d0", scene: { place: 5 }, faces: two }, { ...size, name: "taller-1.jpg", color: "#2050d0", scene: { place: 5 }, faces: [two[0], [0.8, 0.27, 0.05]] },
   ]));
   await page.locator("#show-all-photos").click();
@@ -211,7 +211,7 @@ test("nothing is ticked until faces are found, nor where the people are others",
   await expect(title(page)).toHaveText("Alike");
   await expect(page.locator("#ticked-photos")).toBeHidden();
   await page.keyboard.press("Home");
-  await expect(status(page)).toContainText("the best of 2 alike. Looking at faces, nothing is ticked yet");
+  await expect(status(page)).toContainText("the best of 2 alike. Still comparing, nothing is ticked yet");
 
   bringFaceFinder();
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo", LATER);
@@ -241,6 +241,13 @@ test("what somebody unticked stays so when the groups are opened again", async (
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Space");
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  // The other one is removed and comes back, so for a while they are another group.
+  await page.locator("#remove-ticked").click();
+  await page.locator("#all-photos-done").click();
+  await page.locator("#undo").click();
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
   for (let i = 0; i < 2; i++) {
     await page.locator("#all-photos-done").click();
     await page.locator("#show-all-photos").click();
@@ -250,6 +257,32 @@ test("what somebody unticked stays so when the groups are opened again", async (
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
   await expect(status(page)).toContainText(/2 of 3 alike(?!.*ticked)/);
+});
+
+test("the photo that all others form isn't ticked", async ({ page }) => {
+  test.slow();
+  await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  const ticked = page.locator("#remove-ticked");
+  await expect(ticked).toHaveAccessibleName("Remove 2 photos");
+  await page.locator("#all-photos-done").click();
+  await page.locator("#layout").getByRole("radio", { name: "Photomosaic" }).click();
+  const pictures = page.locator("#photomosaic").locator("input[name=formed-photo]");
+  let alike = 0;
+  for (let i = 0; i < 4; i++) {
+    const picture = pictures.nth(i), name = (await picture.getAttribute("aria-label"))!;
+    if (!name.startsWith("beach")) continue;
+    alike++;
+    await picture.click();
+    await page.locator("#show-all-photos").click();
+    await page.locator("#sort-out").click();
+    await expect(ticked).toHaveAccessibleName("Remove 2 photos");
+    await page.keyboard.press("Home");
+    await expect(status(page)).toContainText(`${name}, the best of 3 alike`);
+    await page.locator("#all-photos-done").click();
+  }
+  expect(alike).toBe(3);
 });
 
 test("photos of other things bring no line", async ({ page }) => {
@@ -316,8 +349,9 @@ async function changed(page: Page, { name, mimeType, buffer }: PhotoFile, blur: 
     const canvas = document.createElement("canvas");
     [canvas.width, canvas.height] = [bitmap.width, bitmap.height];
     const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0); // Without it, the blurred one would have dark edges.
     context.filter = `blur(${blur}px)`;
-    context.drawImage(bitmap, -blur * 3, -blur * 3, bitmap.width + blur * 6, bitmap.height + blur * 6);
+    context.drawImage(bitmap, 0, 0);
     context.filter = "none";
     context.fillStyle = `rgb(0 0 0 / ${darker})`;
     context.fillRect(0, 0, canvas.width, canvas.height);

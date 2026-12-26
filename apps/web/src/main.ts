@@ -2264,10 +2264,10 @@ function takeBroughtBack(): void {
 let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
 /** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
 function isChosenPhoto(id: string): boolean {
-  const { choices: { lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background }, history } = editing;
+  const { choices, history } = editing, { photoIds, lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background } = choices, mosaic = photomosaicIn(choices);
   if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
   return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in captions || id in ownAdjustments || (background.kind === "photo" && background.photoId === id)
-    || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
+    || (mosaic !== undefined && formedPhotoId(photoIds, mosaic) === id) || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
 }
 
 /** Those of these photos that are alike, blurry or very dark, as far as they are compared. */

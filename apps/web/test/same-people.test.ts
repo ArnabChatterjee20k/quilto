@@ -69,8 +69,8 @@ test("other people, places and sizes are another picture, and what can't be seen
   expect(isSame(crowd, crowd)).toBe(false);
 });
 
-test("each pair is compared once, and only when the number of faces doesn't tell already", async () => {
-  const photos: Record<string, ReturnType<typeof photoOf>> = { a: photoOf([mia]), b: photoOf([{ ...mia, x: 93 }]), c: photoOf([{ ...mia, hair: blond }]), d: photoOf([]), e: photoOf([]) };
+test("each pair is compared once, also without faces, and only when their number doesn't tell already", async () => {
+  const photos: Record<string, ReturnType<typeof photoOf>> = { a: photoOf([mia]), b: photoOf([{ ...mia, x: 93 }]), c: photoOf([{ ...mia, hair: blond }]), d: photoOf([]), e: photoOf([]), f: { ...photoOf([{ ...mia, size: 6 }]), faces: [] } };
   const read: string[] = [];
   let noteDone = () => {};
   const done = new Promise<void>((resolve) => (noteDone = resolve));
@@ -80,9 +80,11 @@ test("each pair is compared once, and only when the number of faces doesn't tell
     return photos[id]!.picture;
   }, noteDone);
   photos.gone = photos.a!;
-  expect([people.showSame("a", "a"), people.showSame("a", "d"), people.showSame("d", "e"), people.isUnderway(["a", "d"])]).toEqual([true, false, true, false]);
+  expect([people.showSame("a", "a"), people.showSame("a", "d"), people.isUnderway(["a", "d"])]).toEqual([true, false, false]);
   expect([people.showSame("a", "b"), people.showSame("a", "c"), people.showSame("a", "gone"), people.isUnderway(["c"]), people.isUnderway(["d"])]).toEqual(["to come", "to come", "to come", true, false]);
+  expect([people.showSame("d", "e"), people.showSame("d", "f")]).toEqual(["to come", "to come"]);
   await done;
+  expect([people.showSame("d", "e"), people.showSame("d", "f")]).toEqual([true, false]);
   expect([people.showSame("a", "b"), people.showSame("a", "c"), people.showSame("a", "gone"), people.isUnderway(["a"])]).toEqual([true, false, false, false]);
-  expect(read).toEqual(["a", "b", "c", "gone"]);
+  expect(read).toEqual(["a", "b", "c", "gone", "d", "e", "f"]);
 });
