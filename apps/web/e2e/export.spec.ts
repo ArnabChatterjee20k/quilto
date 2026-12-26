@@ -872,7 +872,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Swap photos");
 });
 
-test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page }) => {
+test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page, browserName }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
@@ -894,7 +894,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await page.mouse.move(x + 20, y + 20);
   await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
-  await expect(message).toBeHidden({ timeout: 3000 });
+  if (browserName !== "webkit") await expect(message).toBeHidden({ timeout: 3000 }); // There it goes only when the button is up again.
   await page.waitForTimeout(200);
   await expect(zoom).toHaveText(smaller!);
   await page.mouse.up();
