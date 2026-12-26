@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
 import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
-import { collageFrom, gapFor, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, gapFor, insideOf, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -409,4 +409,23 @@ it("prepares the places in a shape a little at a time, and they are the same one
     clock.mockRestore();
   }
   expect(places.prepare(inPlaces(choices), choices)).toBe(true);
+});
+
+it("follows a slider in a shape without a search, with as many photos in the same order, and says nothing where the exact places are known", () => {
+  const photos = Array.from({ length: 300 }, (_, i) => ({ id: `${i}`, width: i % 3 ? 4 : 3, height: i % 3 ? 3 : 4 }));
+  const choices: CollageChoices = { ...startingChoices, photoIds: photos.map(({ id }) => id), layout: { kind: "shape", form: "letters", words: "50", isTall: true, isNeat: true }, margin: 20 };
+  const places = createLayoutPlaces();
+  expect(places.placeRoughly(photos.slice(0, 40), choices)).toBeUndefined();
+  const before = places.place(photos, choices);
+  expect(places.placeRoughly(photos, choices)).toBeUndefined();
+  const wider = { ...choices, margin: 26 };
+  const rough = places.placeRoughly(photos, wider)!;
+  expect(rough.photoIds).toEqual(before.photoIds);
+  const { width, height } = insideOf(wider);
+  const farthest = rough.placements.reduce((most, _, at) => (at % 4 ? most : Math.max(most, ...[0, 1, 2, 3].map((side) => Math.abs(rough.placements[at + side]! - before.placements[at + side]!)))), 0);
+  expect(farthest).toBeGreaterThan(0);
+  expect(farthest).toBeLessThan(Math.max(width, height) * 0.02);
+  // What comes after it is as exact as without it.
+  expect(places.place(photos, wider)).toEqual(createLayoutPlaces().place(photos, wider));
+  expect(places.placeRoughly(photos, { ...wider, layout: { ...choices.layout, words: "51" } as typeof choices.layout })).toBeUndefined();
 });

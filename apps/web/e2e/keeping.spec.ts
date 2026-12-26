@@ -2916,99 +2916,107 @@ test("a photo that is removed while it is being stored is deleted too", async ({
   await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 1, originals: 1 });
 });
 
-test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(600_000);
-  await choose(page, await photos(page, 40));
-  const sliders = page.locator("aside ui-slider");
-  const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
-    .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
+test.describe.serial("sliders", () => {
+  const allSliders = "aside ui-slider:not(#page-count)"; // That one only plans what "Spread" would do.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
-    await page.getByRole("radio", { name: layout, exact: true }).click();
-    const names = page.locator("aside > details > summary, .adjust > summary");
-    const openAll = async () => {
-      await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
-      await nextFrame(page); // Only then a section shows what is in it.
-    };
-    await openAll();
-    await page.getByRole("radio", { name: background, exact: true }).click();
-    if (pick) {
-      const choice = page.locator("#background-choices").getByRole("radio", { name: pick }).first();
-      await choice.click(); // By force it isn't scrolled into view in every browser, and the row below it gets the click.
-      await expect(choice).toBeChecked();
-    }
-    else if (background !== "Color") await page.locator("#background-choices label").first().click();
-    if (layout !== "Photomosaic") { // Its photos are too small for one.
-      await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
-      await expect(page.locator("#show-frame-color")).toBeVisible();
-    }
-    // Only a pattern on top has a strength, a size and a turn.
-    await page.locator("#patterns-on-top label", { hasText: layout === "Columns" ? "Hearts" : "None" }).click();
-    await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
-    await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
-    const shadow = layout === "Columns" ? "Blinds" : "None";
-    await page.locator("#light-kind").getByRole("radio", { name: shadow, exact: true }).click();
-    await expect(page.locator("#light-summary")).toHaveText(shadow, { timeout: 20_000 }); // It is drawn first.
-    // Only an effect has a strength. One layout is enough, because it takes long to draw here.
-    await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
-    await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });
-    if (layout === "Grid") await page.getByRole("checkbox", { name: "Match photos" }).click(); // At 0 it is off again.
-    await page.locator("#collage").focus();
-    await page.keyboard.press("Escape"); // Lets go of the text or sticker.
-    if (layout === "Freeform") await page.keyboard.press("Enter");
-    else if (layout === "Rows") {
-      await page.locator("#add-text").click();
-      await page.keyboard.type("Summer");
-      await page.keyboard.press("Escape");
-    } else if (layout === "Columns") await page.getByRole("button", { name: "Add heart", exact: true }).click();
-    // The ends of this slider are only looked for while it is in sight, and again after each change.
-    const largeSizeSettled = async () => {
-      if (layout !== "Large photos") return;
-      const slider = page.locator("#large-size");
-      await slider.scrollIntoViewIfNeeded();
-      const read = () => slider.evaluate(({ min, max, value }: HTMLElement & Record<"min" | "max" | "value", number>) => `${min} ${max} ${value}`);
-      await expect.poll(async () => {
-        const before = await read();
-        await page.waitForTimeout(700);
-        return (await read()) === before;
-      }, { timeout: 20_000 }).toBe(true);
-    };
-    await largeSizeSettled();
-    for (const end of ["End", "Home"]) {
-      const all = await sliders.all();
-      // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
-      for (const slider of end === "Home" ? all.reverse() : all) {
-        if (!(await slider.isVisible())) continue;
-        const thumb = slider.getByRole("slider");
-        if (!(await thumb.isEnabled())) continue;
-        await thumb.focus();
-        await page.keyboard.press(end);
-      }
-      await nextFrame(page); // Only then -180° is shown as 180°.
-      await largeSizeSettled();
-      const before = await values();
-      for (const value of before) seen.add(value.split(" ")[0]!);
-      await kept(page, 1000);
-      await page.reload();
-      await expectPhotos(page, 40);
-      await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+    test(`every slider keeps what it is set to, at both ends and with many photos, in ${layout}`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await choose(page, await photos(page, 40));
+      const sliders = page.locator(allSliders);
+      const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
+        .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
+      await page.getByRole("radio", { name: layout, exact: true }).click();
+      const names = page.locator("aside > details > summary, .adjust > summary");
+      const openAll = async () => {
+        await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
+        await nextFrame(page); // Only then a section shows what is in it.
+      };
       await openAll();
-      if (layout === "Freeform") {
-        await page.locator("#collage").focus();
-        await page.keyboard.press("Enter");
-        await expect(page.locator("#tile-width")).toBeVisible();
-      } else if (layout === "Rows") {
-        await page.locator("#text-list button").click();
-        await expect(page.locator("#text-size")).toBeVisible();
-      } else if (layout === "Columns") {
-        await page.locator("#sticker-list button").click();
-        await expect(page.locator("#sticker-size")).toBeVisible();
+      await page.getByRole("radio", { name: background, exact: true }).click();
+      if (pick) {
+        const choice = page.locator("#background-choices").getByRole("radio", { name: pick }).first();
+        await choice.click(); // By force it isn't scrolled into view in every browser, and the row below it gets the click.
+        await expect(choice).toBeChecked();
       }
+      else if (background !== "Color") await page.locator("#background-choices label").first().click();
+      if (layout !== "Photomosaic") { // Its photos are too small for one.
+        await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
+        await expect(page.locator("#show-frame-color")).toBeVisible();
+      }
+      // Only a pattern on top has a strength, a size and a turn.
+      await page.locator("#patterns-on-top label", { hasText: layout === "Columns" ? "Hearts" : "None" }).click();
+      await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
+      await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
+      const shadow = layout === "Columns" ? "Blinds" : "None";
+      if (shadow !== "None") await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+      await page.locator("#light-kind").getByRole("radio", { name: shadow, exact: true }).click();
+      await expect(page.locator("#light-summary")).toHaveText(shadow, { timeout: 20_000 }); // It is drawn first.
+      // Only an effect has a strength. One layout is enough, because it takes long to draw here.
+      await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
+      await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });
+      if (layout === "Grid") await page.getByRole("checkbox", { name: "Match photos" }).click(); // At 0 it is off again.
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the text or sticker.
+      if (layout === "Freeform") await page.keyboard.press("Enter");
+      else if (layout === "Rows") {
+        await page.locator("#add-text").click();
+        await page.keyboard.type("Summer");
+        await page.keyboard.press("Escape");
+      } else if (layout === "Columns") await page.getByRole("button", { name: "Add heart", exact: true }).click();
+      // The ends of this slider are only looked for while it is in sight, and again after each change.
+      const largeSizeSettled = async () => {
+        if (layout !== "Large photos") return;
+        const slider = page.locator("#large-size");
+        await slider.scrollIntoViewIfNeeded();
+        const read = () => slider.evaluate(({ min, max, value }: HTMLElement & Record<"min" | "max" | "value", number>) => `${min} ${max} ${value}`);
+        await expect.poll(async () => {
+          const before = await read();
+          await page.waitForTimeout(700);
+          return (await read()) === before;
+        }, { timeout: 20_000 }).toBe(true);
+      };
       await largeSizeSettled();
-      expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
-    }
+      for (const end of ["End", "Home"]) {
+        const all = await sliders.all();
+        // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
+        for (const slider of end === "Home" ? all.reverse() : all) {
+          if (!(await slider.isVisible())) continue;
+          const thumb = slider.getByRole("slider");
+          if (!(await thumb.isEnabled())) continue;
+          await thumb.focus();
+          await page.keyboard.press(end);
+        }
+        await nextFrame(page); // Only then -180° is shown as 180°.
+        await largeSizeSettled();
+        const before = await values();
+        for (const value of before) seen.add(value.split(" ")[0]!);
+        await kept(page, 1000);
+        await page.reload();
+        await expectPhotos(page, 40);
+        await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+        await openAll();
+        if (layout === "Freeform") {
+          await page.locator("#collage").focus();
+          await page.keyboard.press("Enter");
+          await expect(page.locator("#tile-width")).toBeVisible();
+        } else if (layout === "Rows") {
+          await page.locator("#text-list button").click();
+          await expect(page.locator("#text-size")).toBeVisible();
+        } else if (layout === "Columns") {
+          await page.locator("#sticker-list button").click();
+          await expect(page.locator("#sticker-size")).toBeVisible();
+        }
+        await largeSizeSettled();
+        expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
+      }
+    });
   }
-  expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
+
+  test("no slider was left out", async ({ page }) => {
+    await choose(page, await photos(page, 1));
+    expect([...seen].sort()).toEqual((await page.locator(allSliders).evaluateAll((all) => all.map(({ id }) => id))).sort());
+  });
 });
 
 test("every layout is back after a reload", async ({ page }) => {
@@ -3144,7 +3152,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
       });
     }, [picture.toString("base64"), [[0.5, 0.5], [0.08, 0.06]].map(([partX, partY]) => [(x + width * partX!) / 2400, (y + height * partY!) / 1600]), colors[1]!] as const);
   };
-  const preview = "#preset-strip ui-segmented-control-item:first-child canvas";
+  const preview = "#preset-strip ui-segmented-control-item:first-of-type canvas";
   expect(await seenIn(preview)).toEqual([true, false]);
   await kept(page);
   const before = await screenshotOf(page);
@@ -3289,9 +3297,15 @@ test("previews don't wait until all photos of a kept collage are open", async ({
   }`);
   await page.reload();
   await expectPhotos(page, 20);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  const empty = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).filter((canvas) => canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3] === 0).length);
-  expect(empty).toBe(0);
+  const strip = page.locator("#preset-strip");
+  for (const share of [0, 1]) { // Those out of sight come when they are scrolled to.
+    await strip.evaluate((strip, share) => (strip.scrollLeft = strip.scrollWidth * share), share);
+    await expect.poll(() => strip.evaluate((strip) => {
+      const { left, right } = strip.getBoundingClientRect();
+      const inSight = [...strip.querySelectorAll("canvas")].filter((canvas) => canvas.getBoundingClientRect().right > left && canvas.getBoundingClientRect().left < right);
+      return inSight.filter((canvas) => canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3] === 0).length;
+    }), { timeout: 20_000 }).toBe(0);
+  }
   await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
 });
 
@@ -4950,3 +4964,88 @@ async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${await answer.text()}` });
   });
 }
+
+/** Two photos on each page. */
+async function spreadOver(page: Page, pageCount: number): Promise<void> {
+  await section(page, "Size");
+  await page.locator("#page-count input").focus();
+  await page.keyboard.press("Home");
+  for (let i = 2; i < pageCount; i++) await page.keyboard.press("ArrowRight");
+  await page.locator("#spread-photos").click();
+  await expect(page.locator("#page-strip li")).toHaveCount(pageCount);
+}
+
+test("photos on all pages get their originals again, and none is added twice", async ({ page }) => {
+  const files = await photos(page, 6);
+  await writeFiles(files, test.info().outputPath("again"));
+  const paths = files.map(({ name }) => join(test.info().outputPath("again"), name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await page.locator("#page-strip li button").nth(1).click();
+  await kept(page);
+  await change(page, `for (const key of await ask(stores("originals").getAllKeys())) stores("originals").delete(key);`);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos");
+  await expect(page.locator("#kept-note")).toContainText("Of 6 photos only small copies are here.");
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#kept-note")).toContainText("6 photos are complete again.");
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos");
+  await expect.poll(async () => (await storedIds(page)).originals).toBe(6);
+});
+
+test("when no photo of the open page can be shown, another page is open and a message says why", async ({ page }) => {
+  await choose(page, await photos(page, 6));
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 4 photos");
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  await expect(page.locator("#kept-note")).toContainText("No photo on page 1 can be shown, so page 2 is open.");
+  await page.locator("#page-strip li button").first().click();
+  await expect(page.locator("#page-note")).toHaveText("The photos on this page can’t be shown now.");
+  await page.unroute(/keeping-worker/);
+  await kept(page);
+  await page.waitForTimeout(700);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos");
+});
+
+test("a copy of a collage has all its pages, and two tabs with one collage don't write over each other", async ({ page, context }) => {
+  test.slow();
+  await choose(page, await photos(page, 6));
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await kept(page);
+  await page.waitForTimeout(700);
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.locator("#kept-collages li:not(.coming)")).toContainText("Open in another tab");
+  await expect(second.locator("#page-strip")).toBeHidden();
+  await choose(second, await photos(second, 2, "second"));
+  await expectPhotos(second, 2);
+  await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 }); // Two tabs that draw are slow without a graphics card.
+  await kept(second);
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos");
+  await second.close();
+
+  await page.locator("#new-collage").click();
+  const inList = page.locator("#kept-collages li:not(.coming)");
+  await expect(inList).toHaveCount(2);
+  await page.getByRole("button", { name: /^Make a copy of .+3 pages/ }).click();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos", { timeout: 20_000 });
+  // The copy goes its own way.
+  await page.locator("#page-strip li button").nth(1).click();
+  await page.locator("#collage").focus();
+  for (const key of ["Enter", "Delete", "Enter", "Delete"]) await page.keyboard.press(key);
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 0 of 4 photos");
+  await page.waitForTimeout(700);
+  await kept(page);
+  await page.locator("#new-collage").click();
+  await expect(inList).toHaveCount(3);
+  await expect(inList.filter({ hasText: "6 photos, 3 pages" })).toHaveCount(1);
+  await expect(inList.filter({ hasText: "4 photos, 3 pages" })).toHaveCount(1);
+});

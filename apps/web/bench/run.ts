@@ -20,12 +20,13 @@ import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
 import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
-import { timeNumber } from "./shape.ts";
+import { timeWords } from "./shape.ts";
 
 const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const SOME_PHOTO_COUNT = 300;
 const CAMERA_PHOTO_COUNT = 24;
+const SOME_MORE_PHOTOS = 20;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
 /** Even, so a slider ends where it began and every press changes the picture. */
 const SLIDER_PRESSES = 16;
@@ -42,6 +43,8 @@ const FRAMES_PER_SECOND_TARGET = 60;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
+/** On 10 pages. */
+const PHOTOS_ON_PAGES = 60;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
   <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
@@ -119,7 +122,8 @@ try {
     const times = summary(wallMs);
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
-  const numberWithPeopleMs = summary(timeNumber("2026", PHOTO_COUNT));
+  const [firstWord, ...words] = timeWords(PHOTO_COUNT);
+  const longestWordPartMs = Math.max(...words.map(({ longestPartMs }) => longestPartMs));
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
@@ -132,8 +136,10 @@ try {
   const onBlankPage = await framesWhile(blankPage, "panning");
   await blankPage.close();
 
+  const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
   const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
   const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
+  const letters = await traceLetters(appUrl, photos.paths);
   const camera = await traceImport(appUrl, cameraPhotos.paths, choosePhotos);
   const some = await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos);
   const withoutDrawing = {
@@ -162,7 +168,11 @@ try {
     somePhotos: { photos: Math.min(SOME_PHOTO_COUNT, photos.paths.length), mainThread: some },
     mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
-    numberWithPeopleMs,
+    /** All work for a word of photos with people. The page does it in parts. */
+    wordProcessorMs: { first: round(firstWord!.allMs), others: summary(words.map(({ allMs }) => allMs)), longestPartOfFirst: round(firstWord!.longestPartMs), longestPartOfOthers: round(longestWordPartMs) },
+    letters,
+    /** Until the next frame was drawn. Opening a page is meant to take no longer than another layout there. */
+    withPagesMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
@@ -186,7 +196,11 @@ try {
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
     [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
-    [`${PHOTO_COUNT} photos with people in 2026 under ${LAYOUT_TARGET_MS} ms`]: numberWithPeopleMs.median < LAYOUT_TARGET_MS ? "met" : "not met",
+    [`No part over ${TASK_TARGET_MS} ms for letters made of ${PHOTO_COUNT} photos with people`]: Math.max(firstWord!.longestPartMs, longestWordPartMs) < TASK_TARGET_MS ? "met" : "not met",
+    [`No task of our own over ${TASK_TARGET_MS} ms while writing letters made of ${photos.paths.length} photos`]: taskVerdict(letters.writing, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, Gap slider with such letters`]: taskVerdict(letters.gap, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, Padding slider with such letters`]: taskVerdict(letters.padding, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, ${SOME_MORE_PHOTOS} more photos in such letters`]: taskVerdict(letters.adding, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
@@ -247,6 +261,33 @@ async function writePhotos(name: string, count: number, size: { width: number; h
 async function openVisibleBrowser() {
   const visible = { headless: false, args: ["--window-size=1440,1000"] };
   return chromium.launch({ ...visible, channel: "chrome" }).catch(() => chromium.launch(visible));
+}
+
+async function openPages(url: string, paths: readonly string[]): Promise<Record<"openingPage" | "otherLayout", ReturnType<typeof summary>>> {
+  const page = await openPage(url);
+  await importPhotos(page, paths);
+  await page.locator("#show-size").click();
+  await page.locator("#page-count input").press("End");
+  await page.locator("#spread-photos").click();
+  await page.locator("#page-strip").waitFor();
+  await page.waitForTimeout(5000); // Until the pictures of all pages are drawn.
+  const timesOf = (selector: string) => page.evaluate(async (selector) => {
+    const buttons = [...document.querySelectorAll<HTMLElement>(selector)];
+    const times: number[] = [];
+    for (let i = 1; i <= 2 * buttons.length; i++) {
+      const pressedAt = performance.now();
+      buttons[i % buttons.length]!.click();
+      await new Promise(requestAnimationFrame);
+      await new Promise((resolve) => setTimeout(resolve)); // The frame is drawn then.
+      times.push(performance.now() - pressedAt);
+      await new Promise((resolve) => setTimeout(resolve, 1000)); // For what follows in quiet.
+    }
+    return times;
+  }, selector);
+  const otherLayout = summary(await timesOf("#layout :is([value=grid], [value=justified], [value=masonry], [value=mosaic])"));
+  const openingPage = summary(await timesOf("#page-strip li button"));
+  await page.close();
+  return { openingPage, otherLayout };
 }
 
 async function openPage(url: string): Promise<Page> {
@@ -335,6 +376,56 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   const events = await stopTracing();
   await page.close();
   return mainThreadUse(events);
+}
+
+/** Writes letters one after the other, each once the photos form the ones before, and then moves the Gap slider. Without drawing, which would hide what is the app's own. */
+async function traceLetters(url: string, paths: readonly string[]) {
+  const page = await openPage(url);
+  await page.evaluate(() => (window.renderer.draw = () => {}));
+  await importPhotos(page, paths);
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-form").getByRole("radio", { name: "Number or letters", exact: true }).click();
+  await page.waitForTimeout(3000); // The previews follow.
+  const field = page.getByLabel("Your number or letters");
+  await field.focus();
+  const trace = () => browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
+  await trace();
+  const shownAfterMs: number[] = [];
+  for (const letter of "2026") {
+    await page.evaluate(() => (window.drawnFrames = []));
+    await page.keyboard.press(letter);
+    // Frames go on while the photos are still being laid. The one that shows them is the first with other places.
+    shownAfterMs.push(await page.evaluate(async () => {
+      while (performance.getEntriesByName("photos-laid-in-shape").every(({ startTime }) => startTime < window.keyPressedAt)) await new Promise((resolve) => setTimeout(resolve, 5));
+      return performance.getEntriesByName("photos-laid-in-shape").at(-1)!.startTime - window.keyPressedAt;
+    }));
+    await page.waitForTimeout(700); // As somebody who looks at it.
+  }
+  const writing = summaryOf(tasksIn(await stopTracing()));
+  const moving = [];
+  for (const name of ["Gap", "Padding"] as const) {
+    const { slider } = await adjusting(page, name);
+    await slider.focus();
+    await trace();
+    for (let i = 0; i < SLIDER_PRESSES; i++) await page.keyboard.press(i < SLIDER_PRESSES / 2 ? "ArrowLeft" : "ArrowRight");
+    await page.waitForTimeout(1500); // Until the exact places are found.
+    moving.push(summaryOf(tasksIn(await stopTracing())));
+  }
+  await trace();
+  await page.evaluate(() => (performance.clearMarks("import-finished"), performance.mark("key-pressed")));
+  await importPhotos(page, paths.slice(0, SOME_MORE_PHOTOS));
+  await page.waitForTimeout(1500);
+  const adding = summaryOf(tasksIn(await stopTracing()));
+  await page.close();
+  return { shownAfterMs: shownAfterMs.map(round), writing, gap: moving[0]!, padding: moving[1]!, adding };
+}
+
+/** All tasks on the page's main thread. */
+function tasksIn(events: readonly TraceEvent[]): TaskTime[] {
+  const mark = events.find(({ name }) => name === "key-pressed");
+  if (!mark) throw new Error("The trace has no key in it");
+  return events.filter(({ name, pid, tid, dur = 0 }) => name === "RunTask" && pid === mark.pid && tid === mark.tid && dur >= 1000)
+    .map(({ dur, tdur }) => ({ wallMs: round(dur! / 1000), processorMs: round(tdur! / 1000), waitingForGraphicsMs: 0 }));
 }
 
 async function stopTracing(): Promise<readonly TraceEvent[]> {

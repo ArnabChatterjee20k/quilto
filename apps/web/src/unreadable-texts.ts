@@ -20,7 +20,7 @@ const MOST_ON_BACKGROUND = 0.25;
 export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers, light }: Pick<Picture, "collage" | "placements" | "angles" | "stickers" | "light">): boolean {
   const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
-  const inShade = (one: Color) => (light ? shaded(one, light.strength, 1) : one); // The words can be in it.
+  const inShade = (one: Color) => (light ? shaded(one, light, 1) : one); // The words can be in it.
   if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(inShade(color), inShade(one)) >= READABLE_CONTRAST)) return false;
   const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, beside] = [0, 0];
@@ -97,8 +97,11 @@ export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "bac
     const isChosen = !isSame(color, WHITE) && !isSame(color, INK) && behind.every((one) => contrast(color, one) >= READABLE_CONTRAST);
     return isChosen ? { color, backing: { kind: "none" }, ...asItIs } : { ...clearLook(background), followsBackground: true, withShadow: true };
   }
-  return { ...asItIs, color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
+  return { ...asItIs, ...readableOnPhotos(last) };
 }
+
+/** In its color, with a box if there is nothing behind it. */
+export const readableOnPhotos = ({ color, backing }: Pick<CollageText, "color" | "backing">): Pick<CollageText, "color" | "backing"> => ({ color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing });
 
 /** The corners that an outline cuts off count as the photo's. */
 export function isOnPhoto(x: number, y: number, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): boolean {

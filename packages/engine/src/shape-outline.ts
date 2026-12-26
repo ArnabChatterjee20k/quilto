@@ -1,15 +1,17 @@
 import type { Collage, ShapeLayout } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
+import { mapOf, scriptOf, splitLetters } from "./word-drawing.ts";
+import type { DistanceMap } from "./word-drawing.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example" | "isTall">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example" | "isTall" | "isNeat">;
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
 export const exampleOf = ({ example }: Pick<ShapeLayout, "example">): string => lettersIn(example ?? "") || EXAMPLE_LETTERS;
-/** The letters that photos form, for the form "letters". */
-export const lettersOf = (form: Pick<ShapeLayout, "words" | "example">): string => lettersIn(form.words ?? "") || exampleOf(form);
+/** The letters that photos form, for the form "letters". Those that a font draws are only there with their drawing. */
+export const lettersOf = (form: Pick<ShapeLayout, "words" | "drawn" | "example">): string => (form.drawn && form.words) || lettersIn(form.words ?? "") || exampleOf(form);
 
 /**
  * A piece of an outline. A figure is all its groups together, and a group is where all its parts are: in every solid one
@@ -26,6 +28,8 @@ export interface FigurePart {
 /** One heart, or one letter, and the box around it. */
 export interface Figure {
   readonly box: Area;
+  /** Of a word in a script that isn't drawn from parts. It covers the box. */
+  readonly map?: DistanceMap;
   readonly parts: readonly FigurePart[];
   /** Between a letter and its mark, where a row of photos has to end. */
   readonly seam?: number;
@@ -55,37 +59,81 @@ export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Fig
   if (form.form === "arrow") return [arrow(area)];
   if (form.form === "heart" && form.isTall) return [plainFigure("heart", area, Math.min(SHAPES.heart, Math.max(TALL_HEART, area.width / area.height)))];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
-  const letters = [...lettersOf(form)].map(glyphOf);
-  const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
+  if (form.drawn) {
+    const [word, inRows] = [form.drawn, form.isTall && area.height > area.width ? form.drawn.inRows : undefined].map((drawing) => {
+      if (!drawing) return undefined;
+      const map = mapOf(drawing), { columns, lines } = map, height = Math.min(area.height, (area.width * lines) / columns);
+      return { box: centered(area, (height * columns) / lines, height), map, parts: [] };
+    });
+    const rows = form.drawn.inRows?.rows ?? 1;
+    if (!inRows || inRows.box.height / rows <= word!.box.height) return [word!];
+    if (!isForPlaces) return [inRows];
+    // Photos are placed in each row by itself, so that none reaches into the next one.
+    const { box, map: { columns, lines, distances } } = inRows, each = lines / rows;
+    return Array.from({ length: rows }, (_, i) => ({
+      box: { ...box, y: box.y + (box.height * i) / rows, height: box.height / rows }, parts: [],
+      map: { columns, lines: each, distances: distances.subarray(i * each * columns, (i + 1) * each * columns) },
+    }));
+  }
+  const written = [...lettersOf(form)], letters = written.map(glyphOf);
+  const inRows = form.isTall && area.height > area.width ? rowsOf(written) : undefined;
   // All letters are equally high and stand on one line, also when only one has a mark.
   const [above, below] = [letters.some(({ mark }) => mark && !mark.isBelow) ? ROOM_ABOVE : 0, letters.some(({ mark }) => mark?.isBelow) ? ROOM_BELOW : 0];
-  const highest = area.height / (1 + above + below);
-  const each = Math.min(highest * WIDEST, area.width / total);
-  const height = Math.min(highest, each / NARROWEST);
+  const { rows, each, height } = [[letters], ...(inRows ? [inRows.map((row) => row.map(glyphOf))] : [])]
+    .map((rows) => ({ rows, ...sizeOf(rows, area, 1 + above + below) }))
+    .reduce((best, way) => (way.each * way.height > best.each * best.height ? way : best));
   const stroke = Math.min(each * 0.38, height * 0.27);
-  let { x } = centered(area, each * total, height);
-  const { y } = centered(area, each * total, height * (1 + above + below));
-  return letters.map(({ letter, wide, own, mark }) => {
-    const width = each * own;
-    // With a mark, the box is higher by the room for that.
-    const over = mark && !mark.isBelow ? height * ROOM_ABOVE : 0, under = mark?.isBelow ? height * ROOM_BELOW : 0;
-    const box = { x, y: y + height * above - over, width: each * wide, height: height + over + under };
-    x += each * (wide + LETTER_GAP);
-    if (letter === "♥") return plainFigure("heart", { ...box, y: box.y + height * 0.05, height: height * 0.9 });
-    const draw = (isForPlaces && forPlaces[letter]) || drawings[letter]!;
-    const plain = moved(draw(width, height, Math.min(stroke, width), Math.min(stroke * 0.92, height * 0.2)), (box.width - width) / 2, over);
-    if (!mark) return figureOf(box, plain);
-    const gap = height * (mark.touches ? -0.115 : MARK_GAP);
-    const [from, to] = mark.isBelow ? [height + gap, box.height] : [0, over - gap];
-    const figure = figureOf(box, any(plain, mark.draw(box.width / 2, from, to, Math.min(each, height * WIDEST), width / 2)));
-    return mark.touches ? figure : { ...figure, seam: box.y + (mark.isBelow ? from - gap / 2 : to + gap / 2) };
+  const between = each * LETTER_GAP, high = height * (1 + above + below);
+  const top = centered(area, 0, high * rows.length + between * (rows.length - 1)).y;
+  return rows.flatMap((row, i) => {
+    let { x } = centered(area, each * widthOf(row), height);
+    const y = top + (high + between) * i;
+    return row.map(({ letter, wide, own, mark }) => {
+      const width = each * own;
+      // With a mark, the box is higher by the room for that.
+      const over = mark && !mark.isBelow ? height * ROOM_ABOVE : 0, under = mark?.isBelow ? height * ROOM_BELOW : 0;
+      const box = { x, y: y + height * above - over, width: each * wide, height: height + over + under };
+      x += each * (wide + LETTER_GAP);
+      if (letter === "♥") return plainFigure("heart", { ...box, y: box.y + height * 0.05, height: height * 0.9 });
+      const draw = (isForPlaces && forPlaces[letter]) || drawings[letter]!;
+      const plain = moved(draw(width, height, Math.min(stroke, width), Math.min(stroke * 0.92, height * 0.2)), (box.width - width) / 2, over);
+      if (!mark) return figureOf(box, plain);
+      const gap = height * (mark.touches ? -0.115 : MARK_GAP);
+      const [from, to] = mark.isBelow ? [height + gap, box.height] : [0, over - gap];
+      const figure = figureOf(box, any(plain, mark.draw(box.width / 2, from, to, Math.min(each, height * WIDEST), width / 2)));
+      return mark.touches ? figure : { ...figure, seam: box.y + (mark.isBelow ? from - gap / 2 : to + gap / 2) };
+    });
   });
+}
+
+type Glyph = ReturnType<typeof glyphOf>;
+/** As parts of a usual letter's width. */
+const widthOf = (row: readonly Glyph[]) => row.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (row.length - 1);
+
+/** How letters can share themselves out in rows: two and two, or one over & over the other. Each is a whole one, with its marks. */
+export function rowsOf(letters: readonly string[]): readonly (readonly string[])[] | undefined {
+  if (letters.length === 3 && "&♥".includes(letters[1]!)) return letters.map((each) => [each]);
+  return letters.length === 4 ? [letters.slice(0, 2), letters.slice(2)] : undefined;
+}
+
+/** Whether these letters stand in rows where the space is tall. */
+export const canStandInRows = (form: ShapeForm): boolean =>
+  form.form === "letters" && form.isTall === true && (form.drawn ? form.drawn.inRows !== undefined : rowsOf([...lettersOf(form)]) !== undefined);
+
+/** The width of a usual letter and the height of all, as large as fits. `high` is a letter with the room for marks. */
+function sizeOf(rows: readonly (readonly Glyph[])[], area: Area, high: number): { readonly each: number; readonly height: number } {
+  const between = LETTER_GAP * (rows.length - 1), fits = area.width / Math.max(...rows.map(widthOf));
+  const highest = (area.height - between * fits) / (high * rows.length);
+  if (fits <= highest * WIDEST) return { each: fits, height: Math.min(highest, fits / NARROWEST) };
+  const height = area.height / (high * rows.length + between * WIDEST);
+  return { each: height * WIDEST, height };
 }
 
 /** How far outside of all figures a point is. Negative inside. Never more than it really is, but near the outline exact. */
 export function outsideFigures(figures: readonly Figure[], x: number, y: number): number {
   let least = Infinity;
-  for (const { parts } of figures) {
+  for (const { box, map, parts } of figures) {
+    if (map) least = Math.min(least, outsideMap(map, box, x, y));
     let group = Infinity;
     for (const part of parts) {
       const outside = part.isHole ? -outsidePart(part, x, y) : outsidePart(part, x, y);
@@ -97,6 +145,47 @@ export function outsideFigures(figures: readonly Figure[], x: number, y: number)
     least = Math.min(least, group);
   }
   return least;
+}
+
+/** Whether a point is in one of the figures: the same as `outsideFigures` up to 0, but quicker, because it stops at the first part that leaves the point out. */
+export function isInFigures(figures: readonly Figure[], x: number, y: number): boolean {
+  for (const { box, map, parts } of figures) {
+    if (map && outsideMap(map, box, x, y) <= 0) return true;
+    let isIn = false;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      if (part.beginsGroup) {
+        if (isIn) return true;
+        isIn = true;
+      }
+      if (!isIn) continue;
+      const isOut = part.kind === "quad" ? isOutsideQuad(part.numbers, x, y, part.isHole) : part.isHole ? outsidePart(part, x, y) < 0 : outsidePart(part, x, y) > 0;
+      if (isOut) isIn = false;
+    }
+    if (isIn) return true;
+  }
+  return false;
+}
+
+/** For a hole: whether the point is really inside of it. */
+function isOutsideQuad(numbers: readonly number[], x: number, y: number, isHole: boolean): boolean {
+  for (let i = 0; i < 8; i += 2) {
+    const fromX = numbers[i]!, fromY = numbers[i + 1]!;
+    const beside = (x - fromX) * (numbers[(i + 3) % 8]! - fromY) - (y - fromY) * (numbers[(i + 2) % 8]! - fromX);
+    if (isHole ? beside >= 0 : beside > 0) return !isHole;
+  }
+  return isHole;
+}
+
+/** Between the four nearest cells. Outside of the map, the way to it comes on top. */
+function outsideMap({ columns, lines, distances }: DistanceMap, box: Area, x: number, y: number): number {
+  const size = box.height / lines;
+  const column = (x - box.x) / size - 0.5, line = (y - box.y) / size - 0.5;
+  const nearColumn = Math.min(columns - 1, Math.max(0, column)), nearLine = Math.min(lines - 1, Math.max(0, line));
+  const left = Math.min(columns - 2, Math.floor(nearColumn)), top = Math.min(lines - 2, Math.floor(nearLine));
+  const right = nearColumn - left, down = nearLine - top, at = top * columns + left;
+  const upper = distances[at]! * (1 - right) + distances[at + 1]! * right, lower = distances[at + columns]! * (1 - right) + distances[at + columns + 1]! * right;
+  return (upper * (1 - down) + lower * down + Math.hypot(column - nearColumn, line - nearLine)) * size;
 }
 
 function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): number {
@@ -406,9 +495,15 @@ function glyphOf(character: string): { readonly letter: string; readonly mark?: 
 
 /** What is drawn of what a person writes: capitals with their marks, digits, & and ♥. A letter with marks that have no drawing loses them, and all else goes. */
 export function lettersIn(written: string): string {
+  return charactersIn(written, false).join("");
+}
+
+/** The same, one by one, and with letters that a font draws. */
+export function charactersIn(written: string, isWithScripts = true): readonly string[] {
   const capitals = written.replace(/[ßẞ]/g, "ss").replace(/[\u2764\u2665\u{1f493}-\u{1f49f}\u{1f5a4}\u{1f90d}\u{1f90e}\u{1f9e1}]/gu, "♥").toUpperCase().normalize("NFC");
-  return [...capitals].flatMap((character) => {
+  return splitLetters(capitals).flatMap((character) => {
+    if (scriptOf(character)) return isWithScripts ? [character] : [];
     const plain = character.normalize("NFD")[0]!;
     return partsOf(character) ? [character] : Object.hasOwn(drawings, plain) ? [plain] : [];
-  }).slice(0, MOST_LETTERS).join("");
+  }).slice(0, MOST_LETTERS);
 }

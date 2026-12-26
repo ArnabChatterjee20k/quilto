@@ -5,7 +5,7 @@ import {
 import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, GLOW_FORMS, GLOW_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
-import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
+import { createTexture, outside, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -104,21 +104,6 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     return areaWidth / picture!.texels.width;
   }
 
-  /** Draws where nobody sees it. */
-  const outside = (draw: () => void) => () => {
-    const [framebuffer, pixel] = [gl.createFramebuffer(), gl.createRenderbuffer()];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, pixel);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixel);
-    gl.viewport(0, 0, 1, 1);
-    gl.disable(gl.SCISSOR_TEST);
-    draw();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(framebuffer);
-    gl.deleteRenderbuffer(pixel);
-  };
-
   const drawing = {
     get textureBytes() {
       return (picture?.bytes ?? 0) + blur.textureBytes;
@@ -163,13 +148,13 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       return [
         () => drawing.draw({ kind: "transparent" }, PIXEL, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0),
         () => drawing.fade(1),
-      ].map((draw) => ({ program: main.program, draw: outside(draw) }));
+      ].map((draw) => ({ program: main.program, draw: outside(gl, draw) }));
     },
 
     /** Builds what `draw` needs for a glow. */
     glowWarmUps(): WarmUp[] {
       glow ??= startBackgroundProgram(gl, GLOW_FRAGMENT_SHADER);
-      return [{ program: glow.program, draw: outside(() => drawing.draw(NO_GLOW, PIXEL, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0)) }];
+      return [{ program: glow.program, draw: outside(gl, () => drawing.draw(NO_GLOW, PIXEL, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0)) }];
     },
 
     /** The same for a blurred picture. */

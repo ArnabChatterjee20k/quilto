@@ -14,7 +14,8 @@
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
-    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
+    <input type="file" id="choose-look" accept=".txt" hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto,.txt" hidden />
     <header>
       <strong>Quilto</strong>
       <!-- Without autocomplete="off", Firefox enables them again when the page is loaded anew. -->
@@ -40,13 +41,14 @@
           </ui-segmented-control>
           <div id="video-choices">
             <div id="video-looks">
-              <div id="video-preview"><canvas aria-hidden="true"></canvas></div>
-              <ui-segmented-control id="video-look" aria-label="How it moves" orientation="vertical" default-value="fly-in">
-                <ui-segmented-control-item value="fly-in"><span>Fly in</span><span class="note">The photos come in from below</span></ui-segmented-control-item>
-                <ui-segmented-control-item value="one-by-one"><span>One by one</span><span class="note">Each grows in its place</span></ui-segmented-control-item>
-                <ui-segmented-control-item value="slow-zoom"><span>Slow zoom</span><span class="note">Starts close, ends wide</span></ui-segmented-control-item>
-                <ui-segmented-control-item value="light"><span>Light</span><span class="note" id="video-light-note">Only the shadow moves</span></ui-segmented-control-item>
+              <div id="video-preview"><canvas aria-hidden="true"></canvas><span hidden>Preparing the preview</span></div>
+              <ui-segmented-control id="video-look-group" class="tabs" aria-label="Kinds of movement" default-value="arrive">
+                <ui-segmented-control-item value="arrive">Arrive</ui-segmented-control-item>
+                <ui-segmented-control-item value="camera">Camera</ui-segmented-control-item>
+                <ui-segmented-control-item value="movement">Movement</ui-segmented-control-item>
               </ui-segmented-control>
+              <ui-segmented-control id="video-look" aria-label="How it moves" default-value="fly-in"></ui-segmented-control>
+              <p id="video-look-note" aria-live="polite"></p>
             </div>
             <ui-segmented-control id="video-length" aria-label="Length" default-value="8">
               <ui-segmented-control-item value="5">5 seconds</ui-segmented-control-item>
@@ -79,6 +81,7 @@
             <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
             <button type="button" id="save-collage-file">Save as a file…</button>
           </div>
+          <p id="export-page" class="note" hidden></p>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -196,6 +199,11 @@
       <div id="crop-note" aria-hidden="true" hidden></div>
       <div id="photo-note" aria-hidden="true" hidden></div>
       <div id="nothing-new-note" aria-hidden="true" hidden></div>
+
+      <div id="fill-page" hidden>
+        <button type="button" data-choose="photos">Add photos</button>
+        <p id="page-note" hidden></p>
+      </div>
 
       <p id="opening" hidden>Opening your collage…</p>
 
@@ -410,6 +418,11 @@
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
       </div>
 
+      <div id="own-look-message" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-look" class="quiet accent">Undo</button>
+      </div>
+
       <div id="kept-note" class="message" hidden>
         <span id="kept-note-text"></span>
         <details id="kept-note-names" class="names">
@@ -519,6 +532,18 @@
       </div>
     </main>
 
+    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order." hidden>
+      <ol></ol>
+      <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
+      <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
+    </nav>
+
+    <div id="pages-note" hidden>
+      <span id="pages-note-text"><span></span><span> on one page</span>.</span>
+      <button type="button" id="spread-many" class="quiet accent"></button>
+      <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
+    </div>
+
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
       <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
@@ -545,6 +570,17 @@
         <select id="preset-group" aria-label="Kind of presets"></select>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <button type="button" id="edit-look" hidden>Edit</button>
+      <form id="own-look-form" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <div>
+          <input id="own-look-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="Name of your look" />
+          <button type="submit"></button>
+          <button type="button" id="cancel-look" aria-label="Cancel"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+        </div>
+        <p id="own-look-note"></p>
+        <div id="own-look-actions"><button type="button" id="share-look">Share</button><button type="button" id="delete-look">Delete</button></div>
+      </form>
       <button type="button" id="offered-title" hidden><span>Add title: </span><b></b></button>
       <div id="own-letters" hidden><button type="button" id="change-letters"><span></span><b></b></button></div>
     </section>
@@ -791,6 +827,9 @@
             </div>
             <div class="tiles" role="group" aria-labelledby="sizes-to-print">
               <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="10 × 15 cm"><i style="width: 26.7px; height: 40px"></i><span>10 × 15 cm</span><small>4 ×&nbsp;6&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="13 × 18 cm"><i style="width: 28.9px; height: 40px"></i><span>13 × 18 cm</span><small>5 ×&nbsp;7&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="A5 portrait"><i style="width: 28.2px; height: 40px"></i><span>A5</span><small>14.8 ×&nbsp;21&nbsp;cm&#10;5.8 ×&nbsp;8.3&nbsp;in</small></ui-segmented-control-item>
               <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
               <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
               <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>
@@ -813,6 +852,24 @@
             <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
+          <div id="pages" role="group" aria-labelledby="pages-title">
+            <h2 id="pages-title">Pages</h2>
+            <ui-slider id="page-count" min="2" max="10" default-value="2">
+              <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Number of pages"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p id="page-plan" aria-live="polite"></p>
+            <div class="page-buttons">
+              <button type="button" id="spread-photos"></button>
+              <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
+              <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -974,15 +1031,28 @@
       <details name="settings" id="light-section">
         <summary><span>Light and shadow</span><span class="summary"><span id="light-summary"></span></span></summary>
         <div class="controls">
+          <div id="light-times" role="group" aria-label="Time of day"></div>
+          <ui-segmented-control id="light-group" class="tabs" aria-label="Kind of light and shadow" default-value="leaves"></ui-segmented-control>
           <ui-segmented-control id="light-kind" class="tiles" aria-label="Shadow over the collage" default-value="none"></ui-segmented-control>
           <p id="light-problem" role="status" hidden>This shadow couldn’t be loaded. Check your connection and choose it again.</p>
           <div id="light-controls" hidden>
+            <div class="light-color"><h2 id="light-color-label">Light</h2><div class="swatches" id="light-color" role="radiogroup" aria-labelledby="light-color-label"></div></div>
+            <div class="light-color"><h2 id="shadow-color-label">Shadow</h2><div class="swatches" id="shadow-color" role="radiogroup" aria-labelledby="shadow-color-label"></div></div>
             <ui-slider id="light-strength" min="0" max="100" default-value="0">
               <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
                   <ui-slider-thumb aria-label="Strength of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-brightness" min="0" max="100" default-value="0">
+              <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Brightness of the light"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>

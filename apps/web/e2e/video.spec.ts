@@ -24,7 +24,14 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const isRich of look === "Slow zoom" || look === "Light" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
+const groups = { "Slow zoom": "Camera", Light: "Movement", "Trading places": "Movement" };
+const openGroup = (page: Page, group: string) => page.locator("#video-look-group").getByRole("radio", { name: group }).click();
+const chooseLook = async (page: Page, look: string) => {
+  await openGroup(page, groups[look as keyof typeof groups] ?? "Arrive");
+  await page.locator("#video-look").getByRole("radio", { name: look }).click();
+};
+
+for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom", "Light"]) for (const isRich of look === "Slow zoom" || look === "Light" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
   if (isRich) test.setTimeout(300_000); // Software takes long for the pattern in each picture.
   if (isRich) {
@@ -66,7 +73,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const is
   await openVideo(page);
   await expect(page.locator("#video-note")).toHaveText("1080 × 270 pixels, about 6 MB, without sound.");
   await expect(page.locator("#export-scale")).toBeHidden();
-  await page.locator("#video-look").getByRole("radio", { name: look }).click();
+  await chooseLook(page, look);
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   await expect(page.locator("#video-note")).toContainText("about 4 MB");
   expect(asked.filter((url) => url.includes("video"))).toEqual([]);
@@ -96,6 +103,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const is
     const differenceAt = async (second: number) => {
       await new Promise((resolve) => {
         video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
+        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
         video.currentTime = second;
       });
       const now = pixels(video);
@@ -128,6 +136,62 @@ for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const is
   }
 });
 
+test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
+  test.slow();
+  await page.locator("#light-section > summary").click();
+  await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("SUMMER");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Zoom in" }).click(); // The preview still shows all of it.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    // The graphics finish nothing for the preview until the test lets them.
+    const held = Object.assign(window, { isHeld: true, empty: 0, seen: 0 });
+    const wait = WebGL2RenderingContext.prototype.clientWaitSync;
+    WebGL2RenderingContext.prototype.clientWaitSync = function (...given) {
+      return held.isHeld ? this.TIMEOUT_EXPIRED : wait.apply(this, given);
+    };
+    const canvas = document.querySelector<HTMLCanvasElement>("#video-preview canvas")!;
+    const small = new OffscreenCanvas(9, 9).getContext("2d", { willReadFrequently: true })!;
+    const look = () => {
+      if (canvas.checkVisibility()) {
+        held.seen++;
+        small.drawImage(canvas, 0, 0, 9, 9);
+        if (small.getImageData(0, 0, 9, 9).data.every((value, i) => i % 4 === 3 || value === 0) || Math.abs(canvas.width / canvas.height - 4) > 0.2) held.empty++;
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const counted = () => page.evaluate(() => { const { empty, seen } = window as unknown as Record<"empty" | "seen", number>; return { empty, seen: seen > 0 }; });
+  const colors = () => page.locator("#video-preview canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const context = new OffscreenCanvas(48, 12).getContext("2d")!;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(canvas, 0, 0, 48, 12);
+    return [...context.getImageData(0, 0, 48, 12).data];
+  });
+  await openVideo(page);
+  const note = page.getByText("Preparing the preview");
+  await expect(note).toBeVisible();
+  const still = await colors();
+  await chooseLook(page, "Slow zoom");
+  await expect(note).toBeHidden(); // It waits anew.
+  await expect(note).toBeVisible();
+  expect(await colors()).toEqual(still);
+  expect(await counted()).toEqual({ empty: 0, seen: true });
+  await page.emulateMedia({ reducedMotion: "reduce" }); // So that it stops at the video's first picture.
+  await page.evaluate(() => Object.assign(window, { isHeld: false }));
+  await expect(note).toBeHidden({ timeout: 60_000 });
+  const first = await colors();
+  expect(first.reduce((sum, value, i) => sum + Math.abs(value - still[i]!), 0) / first.length).toBeLessThan(3);
+  expect(await counted()).toEqual({ empty: 0, seen: true });
+});
+
 /** What the preview shows, and whether that changes within a second. */
 async function previewMoves(page: Page): Promise<boolean> {
   return page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
@@ -144,8 +208,8 @@ test("the preview moves with each look, and rests once the dialog is closed", as
   await openVideo(page);
   const canvas = page.locator("#video-preview canvas");
   await expect.poll(() => canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(4, 0);
-  for (const look of ["Slow zoom", "One by one", "Fly in"]) {
-    await page.locator("#video-look").getByRole("radio", { name: look }).click();
+  for (const look of ["Slow zoom", "One by one", "Turn over", "Trading places", "Fly in"]) {
+    await chooseLook(page, look);
     await expect.poll(() => previewMoves(page), { message: look, timeout: 15_000 }).toBe(true); // The pictures of the presets can come first.
   }
   await page.keyboard.press("Escape");
@@ -155,9 +219,10 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
+  await openGroup(page, "Movement");
   await expect(light).toBeDisabled();
   await expect(light).toContainText("First add Light and shadow");
   await page.keyboard.press("Escape");
@@ -165,14 +230,96 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await page.locator("#light-kind").getByRole("radio", { name: "Palm leaf" }).click();
   await expect(page.locator("#light-summary")).toHaveText("Palm leaf", { timeout: 20_000 });
   await openVideo(page);
-  await light.click();
-  await expect(light).toContainText("Only the shadow moves");
+  await chooseLook(page, "Light");
+  await expect(page.locator("#video-look-note")).toHaveText("Light: only light and shadow move.");
   await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  for (const name of ["Water", "Fairy lights"]) {
+    await page.locator("#light-kind").getByRole("radio", { name }).click();
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await openVideo(page);
+    await expect(light).toBeChecked();
+    await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+  }
   await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
   await openVideo(page);
-  await expect(light).toBeDisabled();
   await expect(page.locator("#video-look").getByRole("radio", { name: "Fly in" })).toBeChecked();
+  await openGroup(page, "Movement");
+  await expect(light).toBeDisabled();
+});
+
+/** Whether the small picture of a look changes within two seconds. */
+const tileMoves = (page: Page, look: string) => page.locator("#video-look").getByRole("radio", { name: look }).locator("canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+  const first = canvas.toDataURL();
+  for (let i = 0; i < 20; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (canvas.toDataURL() !== first) return true;
+  }
+  return false;
+});
+
+test("the looks are tiles in three groups that move only while they are in sight, and the arrow keys go through them", async ({ page }) => {
+  test.slow();
+  await openVideo(page);
+  const tile = (name: string) => page.locator("#video-look").getByRole("radio", { name });
+  await expect(tile("Fly in")).toBeInViewport();
+  await expect(tile("Turn over")).not.toBeInViewport();
+  await expect(tile("Tour")).toBeHidden();
+  await expect.poll(() => tileMoves(page, "Fly in"), { timeout: 20_000 }).toBe(true);
+  expect(await tileMoves(page, "Turn over")).toBe(false);
+  const strip = page.locator("#video-look");
+  await expect(strip).toHaveAttribute("data-more");
+  await strip.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(tile("Turn over")).toBeInViewport({ ratio: 1 });
+  await expect(strip).not.toHaveAttribute("data-more");
+  const height = () => page.locator("#video-look").evaluate((strip) => strip.clientHeight);
+  const before = await height();
+  await tile("Fly in").click();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+  await expect(tile("Turn over")).toBeChecked();
+  await expect(tile("Turn over")).toBeInViewport();
+  await expect(page.locator("#video-look-note")).toHaveText("Turn over: photos turn over like cards.");
+  await expect.poll(() => tileMoves(page, "Turn over"), { timeout: 20_000 }).toBe(true);
+  await page.keyboard.press("ArrowRight");
+  await expect(tile("Fly in")).toBeChecked(); // Not one of another group.
+  for (const group of ["Camera", "Movement"]) {
+    await openGroup(page, group);
+    expect(await height()).toBe(before); // Nothing below them moves.
+  }
+  await tile("Trading places").click();
+  await page.keyboard.press("Escape");
+  await openVideo(page);
+  await expect(page.locator("#video-look-group").getByRole("radio", { name: "Movement" })).toBeChecked();
+  await expect(tile("Trading places")).toBeChecked();
+});
+
+test("with less movement, the tiles stand still and show all photos", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openVideo(page);
+  const canvas = page.locator("#video-look").getByRole("radio", { name: "Dropped" }).locator("canvas");
+  /** Of its 8 photos, without the last, which is nearly black. */
+  const colored = () => canvas.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d")!, scale = canvas.width / 96;
+    return [[21, 14], [49, 14], [76, 14], [24, 36], [69, 36], [14, 58], [43, 58]].filter(([x, y]) => Math.max(...context.getImageData(x! * scale, y! * scale, 1, 1).data.slice(0, 3)) > 60).length;
+  });
+  await expect.poll(colored, { timeout: 20_000 }).toBe(7);
+  expect(await tileMoves(page, "Dropped")).toBe(false);
+});
+
+test("a look that would show photos outside of a heart says why it can't be chosen, and gives way to Fly in", async ({ page }) => {
+  await openVideo(page);
+  await chooseLook(page, "Dealt out");
+  await page.keyboard.press("Escape");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart", exact: true }).click();
+  await openVideo(page);
+  const tile = (name: string) => page.locator("#video-look").getByRole("radio", { name });
+  await expect(tile("Fly in")).toBeChecked();
+  await expect(tile("Dealt out")).toBeDisabled();
+  await expect(tile("Dealt out")).toContainText("Not for photos in a shape");
+  await expect(tile("Dropped")).toBeEnabled();
 });
 
 test("an effect with its own color has that color in the video", async ({ page }) => {
@@ -283,4 +430,24 @@ test("where the browser can't make videos, there is no choice", async ({ page })
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
   await expect(page.locator("#export-kind")).toBeHidden();
+});
+
+test("a video that nothing goes on with ends with words after a while, and Cancel works until then", async ({ page }) => {
+  test.slow();
+  await page.route(/video-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "addEventListener('message', () => { postMessage({ progress: 0.1 }); setTimeout(() => { while (true); }, 200); });" }));
+  await page.clock.install();
+  const save = async () => {
+    await openVideo(page);
+    await page.getByRole("button", { name: "Save video" }).click();
+    await expect(page.locator("#saving-percent")).toHaveText("10%");
+  };
+  await save();
+  await page.locator("#cancel-saving").click();
+  await expect(page.locator("#saving")).toBeHidden();
+  await save();
+  await page.clock.runFor(60_000);
+  await expect(page.locator("#saving")).toBeVisible();
+  await page.clock.runFor(35_000);
+  await expect(page.locator("#saving-result")).toContainText("Nothing was saved. This device couldn’t make the video.");
+  await expect(page.locator("#saving")).toBeHidden();
 });
