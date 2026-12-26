@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
+  type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
@@ -52,11 +52,12 @@ export interface Renderer {
    * `crops[i]` is that photo's `crop`, and `adjustments[i]` its own `adjustments`. Changing these or the collage's needs no
    * new thumbnail, so this can follow a drag or a slider.
    * `tints` are those of `TilePlacements`. They come before the adjustments.
+   * `matches[i]` brings that photo closer to others, on top of its colors.
    * `whole` shows one photo beyond its tile and the canvas, for choosing its crop.
    */
   setCollage(
     collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[], whole?: WholePhoto, adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array,
+    crops?: readonly (PhotoCrop | undefined)[], whole?: WholePhoto, adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array, matches?: readonly (PhotoMatch | undefined)[],
   ): void;
   /**
    * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
@@ -135,7 +136,7 @@ export interface Renderer {
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array,
+    crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array, matches?: readonly (PhotoMatch | undefined)[],
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -974,7 +975,7 @@ export function createRenderer(
     drawCalls++;
   }
 
-  function setCollage(...[nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments, nextTints]: Parameters<Renderer["setCollage"]>): void {
+  function setCollage(...[nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments, nextTints, nextMatches]: Parameters<Renderer["setCollage"]>): void {
     if (disposed) return;
     collage = nextCollage;
     background = asBackground(nextCollage.background);
@@ -989,7 +990,7 @@ export function createRenderer(
     photoCrops = nextCrops;
     whole = nextWhole;
     photoStyle = drawnPhotoStyle(nextCollage);
-    adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
+    adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments, nextMatches);
     effects = effectsOfPhotos(nextPhotoIds, nextCollage.adjustments, nextAdjustments);
     tints = nextTints;
     photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, nextCollage);
@@ -1020,10 +1021,10 @@ export function createRenderer(
     return uprightImage(bottomUp, width, height);
   }
 
-  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
+  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
-    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
+    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
     const isGlow = background.kind === "glow";
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
@@ -1031,7 +1032,7 @@ export function createRenderer(
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches));
   };
 
   function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
@@ -1335,12 +1336,13 @@ function placementsOfPhotos(placements: Placements, angles: Float32Array | undef
 /** Undefined when none changes, so that it costs nothing. */
 function adjustmentsOfPhotos(
   count: number, ofCollage: PhotoAdjustments | undefined, own: readonly (PhotoAdjustments | undefined)[] | undefined,
+  matches: readonly (PhotoMatch | undefined)[] | undefined,
 ): Float32Array | undefined {
-  if (!ofCollage && !own) return undefined;
+  if (!ofCollage && !own && !matches) return undefined;
   const all = new Float32Array(count * FLOATS_PER_ADJUSTMENT);
   let isAny = false;
   for (let i = 0; i < count; i++) {
-    const amounts = adjustmentAmounts(ofCollage, own?.[i]);
+    const amounts = adjustmentAmounts(ofCollage, own?.[i], matches?.[i]);
     if (!amounts) continue;
     all.set(amounts, i * FLOATS_PER_ADJUSTMENT);
     isAny = true;

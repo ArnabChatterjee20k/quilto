@@ -30,6 +30,7 @@ const choices: CollageChoices = {
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
+  matching: { strength: 0, photoId: null },
   captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
   collageFrame: null, frameWords: { title: "Lisbon שלום", address: "our-days" },
   lightAndShadow: null,
@@ -147,6 +148,24 @@ describe("readCollage", () => {
     expect(now(["photo-0", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(2)]); // Removed.
     expect(now(["photo-0", "photo-1"], [tile(0)], 200)).toEqual([tile(0)]); // Other lengths, after starting again.
     expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
+  });
+
+  it("keeps how much the photos match and to which one, and tells an older Quilto only while they do", async () => {
+    const [first] = choices.photoIds;
+    for (const matching of [{ strength: 60, photoId: null }, { strength: 100, photoId: first! }]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, matching } }, false);
+      expect(packed.format).toBe(17);
+      // Whoever knows what came before, but not this, has to say so.
+      const all = { patternOnTop: { shape: "stars" }, lightAndShadow: { kind: "leaves" }, collageFrame: { kind: "wood" }, photoStyle: { frame: { kind: "border", width: 90, color: [1, 1, 1, 1], most: 120 } } };
+      expect(formatFor({ ...choices, ...all, matching } as unknown as CollageChoices)).toBe(17);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { matching } });
+    }
+    expect(formatFor({ ...choices, matching: { strength: 0, photoId: null } })).toBe(KEPT_FORMAT);
+    expect(read({ ...stored, choices: { ...choices, matching: { strength: 60, photoId: "photo-99999" } } }).choices.matching).toEqual({ strength: 60, photoId: null });
+    for (const matching of [null, 5, {}, { strength: 101, photoId: null }, { strength: 60, photoId: 7 }])
+      expect(read({ ...stored, choices: { ...choices, matching } })).toMatchObject({ isRepaired: true, choices: { matching: { strength: 0, photoId: null } } });
+    const { matching: _, ...before } = choices;
+    expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { matching: { strength: 0, photoId: null } } });
   });
 
   it("tells an older Quilto that it is too old only where that would show other colors", async () => {
@@ -366,7 +385,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [16, 17, 18, 19, 20, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [16, 18, 19, 20, 21, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -563,6 +582,7 @@ describe("readCollage", () => {
       frameWords: [null, 4, ["a"], { title: 4 }, { title: "Lisbon", other: "x" }, { title: "  " }],
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],
+      matching: [null, 4, "60", { strength: -1, photoId: null }, { strength: 101, photoId: null }, { strength: 60, photoId: 3 }],
       captions: [null, 4, [], "Grandma"],
       captionLook: [4, [], "under"],
       texts: [null, "Hi", {}, { length: 1 }],

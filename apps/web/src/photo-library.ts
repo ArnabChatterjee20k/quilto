@@ -2,7 +2,7 @@ import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { markOf } from "./file-mark.ts";
-import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
+import type { FaceRequest, FacesOfPhoto, MatchRequest, PhotoMatches } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
@@ -95,6 +95,9 @@ export interface PhotoLibrary {
    * screen yet, "later" when `takeFaces` has them. Undefined when it has some already: those stay.
    */
   knowFaces(photoId: string, faces: readonly FaceBox[]): "now" | "later" | undefined;
+  /** Measures light and colors of photos and tells what brings them closer together. One at a time. */
+  /** Undefined when the worker failed. */
+  matchPhotos(request: MatchRequest): Promise<PhotoMatches["matches"] | undefined>;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
   /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
@@ -309,18 +312,32 @@ export function createPhotoLibrary(
     if (!next) return;
     const [photoId, picture] = next;
     unsearched.delete(photoId);
-    if (!faceWorker) {
-      faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
-      faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
-        isFindingFaces = false;
-        noteFaces(data);
-        findFaces();
-        if (!isFindingFaces && unsearched.size === 0) onSearched();
-      };
-    }
     isFindingFaces = true;
-    faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
+    startedFaceWorker().postMessage({ photoId, picture } satisfies FaceRequest);
   }
+
+  function startedFaceWorker(): Worker {
+    if (faceWorker) return faceWorker;
+    faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
+    let hasAnswered = false;
+    faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto | PhotoMatches>) => {
+      hasAnswered = true;
+      if ("matches" in data) return noteMatches?.(data.matches);
+      isFindingFaces = false;
+      noteFaces(data);
+      findFaces();
+      if (!isFindingFaces && unsearched.size === 0) onSearched();
+    };
+    faceWorker.addEventListener("error", () => {
+      if (!noteMatches && hasAnswered) return; // It goes on, and still has what it measured.
+      faceWorker = undefined; // The next request gets another one. This one would never answer, also when it failed before anything was to match.
+      noteMatches?.(undefined);
+    });
+    return faceWorker;
+  }
+
+  /** While it is asked. */
+  let noteMatches: ((matches: PhotoMatches["matches"] | undefined) => void) | undefined;
 
   /** Also when `takeFaces` hasn't taken them yet. */
   function hasFaces(photoId: string): boolean {
@@ -597,6 +614,13 @@ export function createPhotoLibrary(
       if (!isFindingFaces && unsearched.size === 0) onSearched();
       return "later";
     },
+    matchPhotos: (request) => new Promise((resolve) => {
+      noteMatches = (matches) => {
+        noteMatches = undefined;
+        resolve(matches);
+      };
+      startedFaceWorker().postMessage(request);
+    }),
     goOnFindingFaces: findFaces,
     findFacesFirst(photoId) {
       const entry = library.get(photoId);

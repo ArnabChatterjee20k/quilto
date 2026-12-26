@@ -43,6 +43,8 @@ export const COLLAGE_FRAME_FORMAT = 13;
 export const MORE_PRESETS_FORMAT = 14;
 /** Has a pattern or a frame that came with the presets from Eid to Linen: "lattice", "blossoms", "postmarks", "mirrors", or magnets. */
 export const MAGNET_FORMAT = 15;
+/** Brings photos closer together, which older versions would leave out without a word. */
+export const MATCHING_FORMAT = 17;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
 /** Has a border that older versions would draw and keep thinner. */
@@ -51,7 +53,7 @@ export const WIDE_BORDER_FORMAT = 22;
 export const GLOW_FORMAT = 24;
 export const NEWEST_FORMAT = GLOW_FORMAT;
 /** Lower ones for things that this version doesn't know: more presets, unusual frames, and more. */
-const OTHERS_FORMATS: readonly number[] = [16, 17, 18, 19, 20, 21, 23];
+const OTHERS_FORMATS: readonly number[] = [16, 18, 19, 20, 21, 23];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -72,9 +74,10 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 }
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
   if (background?.kind === "glow") return GLOW_FORMAT;
   if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
@@ -194,6 +197,10 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
+  matching: (value) => {
+    const { strength, photoId: aim } = fieldsOf(value) ?? {};
+    return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
+  },
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
@@ -313,6 +320,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     ownAdjustments,
+    matching: choices.matching.photoId !== null && !inCollage.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
     captions,
     captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
     placesTaken,

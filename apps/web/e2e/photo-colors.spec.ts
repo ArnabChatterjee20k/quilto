@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { photoEffects, photoFilters } from "@quilto/engine";
@@ -615,6 +616,133 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
 });
 
 /** With the sliders. */
+test("Match photos brings dark and light photos together, switched on and off or by its slider, each in one undo step, and is there in the next visit", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  const match = slider(page, "Match strength"), isOn = page.getByRole("checkbox", { name: "Match photos" }), undo = page.getByRole("button", { name: "Undo" });
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await expect(page.locator("#match-note")).toBeHidden();
+  const before = await greysApart(page);
+  expect(before).toBeGreaterThan(90);
+  await isOn.click();
+  await expect(match).toHaveValue("60");
+  await expect(isOn).toBeChecked();
+  await expect(page.locator("#match-note")).toHaveText("Brings light and colors of all photos closer together.");
+  await undo.click();
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await page.locator("label", { hasText: "Match photos" }).click();
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  const usual = await greysApart(page);
+  await match.press("End");
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  const button = page.getByRole("button", { name: "Hold to see the original" });
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await page.mouse.up();
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  await undo.click();
+  await expect(match).toHaveValue("60");
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await open(page);
+  await expect(match).toHaveValue("60");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  // All the way down is off, but the slider stays while somebody has it.
+  await match.press("Home");
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeVisible();
+  await match.press("ArrowRight");
+  await expect(isOn).toBeChecked();
+  await match.press("Home");
+  await isOn.focus();
+  await expect(match).toBeHidden();
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await isOn.click();
+  await expect(match).toHaveValue("60");
+  await isOn.click();
+  await expect(match).toBeHidden();
+});
+
+test("the others come closer to the photo that is picked for it, until they match all again", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  const [first] = await greys(page);
+  await page.getByRole("button", { name: "Match to this photo" }).click();
+  await expect(slider(page, "Match strength")).toHaveValue("60");
+  await expect(page.locator("#match-note")).toHaveText("The other photos come closer to this one.");
+  await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(224); // From 228. It is nearly white, so it stays light.
+  expect(Math.abs((await greys(page))[0]! - first!)).toBeLessThan(3);
+  await scope(page, "All photos").click();
+  await expect(page.locator("#match-note")).toHaveText("All photos come closer to one of them.");
+  await page.getByRole("button", { name: "Match to all photos" }).click();
+  await expect(page.getByRole("button", { name: /Match to/ })).toBeHidden();
+  await expect.poll(async () => (await greys(page))[0]! - first!, { timeout: 15_000 }).toBeGreaterThan(3);
+});
+
+test("the saved picture has the photos matched as on screen", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await slider(page, "Match strength").press("End");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(85);
+  const shown = await greys(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const saved = await greysIn(page, (await readFile(await download.path())).toString("base64"));
+  saved.forEach((grey, i) => expect(Math.abs(grey - shown[i]!)).toBeLessThan(3));
+});
+
+test("a picture saved right after switching on, or after a reload, waits until the photos match", async ({ page }) => {
+  test.slow();
+  // Measuring takes long here.
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (message: unknown, ...others: []) {
+      const isMatching = typeof message === "object" && message !== null && "toMatch" in message;
+      setTimeout(() => postMessage.call(this, message, ...others), isMatching ? 3000 : 0);
+    };
+  });
+  await page.reload();
+  await useGreys(page);
+  const isOn = page.getByRole("checkbox", { name: "Match photos" });
+  const savedApart = async (isNew: boolean) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("radio", { name: "PNG" }).click();
+    const download = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Save image" }).click();
+    if (isNew) await expect(page.locator("#saving")).toBeVisible(); // Also while it only waits.
+    const found = await greysIn(page, (await readFile(await (await download).path())).toString("base64"));
+    await page.locator("#dismiss-saving-result").click();
+    return found.at(-1)! - found[0]!;
+  };
+  const before = await greysApart(page);
+  await isOn.click();
+  const first = await savedApart(true);
+  expect(first).toBeLessThan(before * 0.85);
+  expect(Math.abs((await savedApart(false)) - first)).toBeLessThan(2);
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 20_000 });
+  expect(Math.abs((await savedApart(true)) - first)).toBeLessThan(2);
+});
+
+test("a picture is saved all the same when the photos can't be measured", async ({ page }) => {
+  test.slow();
+  await page.route(/face-worker/, (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", { predicate: (request) => /face-worker/.test(request.url()), timeout: 30_000 });
+  await useGreys(page);
+  await failed; // While looking for faces, before anything is to match.
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+});
+
 async function open(page: Page): Promise<void> {
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
@@ -674,4 +802,30 @@ async function mostColor(page: Page): Promise<number> {
     for (let i = 0; i < data.length; i += 4) most = Math.max(most, Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!));
     return most;
   }, screen);
+}
+
+/** Another collage of a dark, a middle and a light photo, side by side. */
+async function useGreys(page: Page): Promise<void> {
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "New collage" }).click()]);
+  await expect(page.locator("#collage")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#7a7a7a", "#a0a0a0", "#e4e4e4"].map((color, i) => ({ name: `grey ${i}.jpg`, width: 1200, height: 800, color }))));
+  await expect(page.locator("#status")).toContainText("Added 3", { timeout: 15_000 });
+  await expect(page.locator("#collage")).toBeVisible();
+  await open(page);
+}
+const greys = async (page: Page) => greysIn(page, (await page.locator("#collage").screenshot()).toString("base64"));
+const greysApart = async (page: Page) => (([dark, , light]) => light! - dark!)(await greys(page));
+
+/** The color of each photo in a picture, from dark to light. Only in its middle, because controls lie over the edges. */
+function greysIn(page: Page, picture: string): Promise<number[]> {
+  return page.evaluate(async (picture) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const [width, height] = [bitmap.width >> 1, bitmap.height >> 1];
+    const context = new OffscreenCanvas(width, height).getContext("2d")!;
+    context.drawImage(bitmap, -bitmap.width / 4, -bitmap.height / 4);
+    const { data } = context.getImageData(0, 0, width, height), counts = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) counts[data[i]!]!++;
+    // Two steps next to each other are one color, whose pixels are rounded by turns.
+    return [...counts.keys()].filter((grey) => grey < 253 && counts[grey]! > (width * height) / 50 && counts[grey]! >= counts[grey - 1]! && counts[grey]! > counts[grey + 1]!);
+  }, picture);
 }
