@@ -1,7 +1,7 @@
 import { chosenIn } from "./picture.ts";
 import type { Picture, PhotoToDraw } from "./picture.ts";
-import { UnreadablePhotos } from "./picture-problem.ts";
-import { canReadSoon, readableOnes } from "./silent-files.ts";
+import { HeldUpPhotos, UnreadablePhotos } from "./picture-problem.ts";
+import { canReadSoon, isAnyUnanswered, readableOnes } from "./silent-files.ts";
 
 /** The files that are kept for these chosen ones, as far as they are kept in full. `areNeeded` when the chosen ones can't be read, so those have to stay. */
 export type FindKept = (chosen: readonly File[], areNeeded: boolean) => Promise<ReadonlyMap<File, File>>;
@@ -67,10 +67,12 @@ export async function withReadableFiles(picture: Picture): Promise<Picture> {
   const { readable: readableKept } = await readableOnes(chosen.flatMap((file) => inPlaceOf.get(file) ?? []), { areStored: true });
   // The storage can lose a copy, and the chosen file can be back by then.
   const withoutCopy = chosen.filter((file) => inPlaceOf.has(file) && !readableKept.has(inPlaceOf.get(file)!));
-  const { readable: back } = await readableOnes(withoutCopy, { hurries: true });
+  const { readable: back, unreadable: stillGone } = await readableOnes(withoutCopy, { hurries: true });
   for (const file of back) inPlaceOf.delete(file);
   const unreadable = chosen.filter((file) => (inPlaceOf.has(file) ? !readableKept.has(inPlaceOf.get(file)!) : gone.has(file) && !back.has(file)));
-  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
+  const names = unreadable.map(({ name }) => name);
+  const isAnyGone = unreadable.some((file) => [answered, awaited].some((asked) => asked.unreadable.has(file)) || stillGone.has(file));
+  if (unreadable.length > 0) throw isAnyGone || !isAnyUnanswered(chosen) ? new UnreadablePhotos(names) : new HeldUpPhotos(names);
   const readable = (photo: PhotoToDraw): PhotoToDraw => {
     const instead = inPlaceOf.get(photo.file);
     return instead ? { ...photo, file: instead } : { ...photo, kept: kept.get(photo.file) };

@@ -7,7 +7,7 @@ import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./mi
 import type { FileTraits } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
-import { createFileChecks } from "./silent-files.ts";
+import { createFileChecks, isAnyUnanswered, LONGEST_MS } from "./silent-files.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
@@ -160,6 +160,41 @@ export function createPhotoLibrary(
   /** A silent file would hold up its worker, and one of the browser's few places for reading, for good. So only those that answered are read. */
   const checks = createFileChecks(noteAnswers);
   let isNotingAnswers = false;
+  /** Of the silent ones, those whose files answered. Reading them waits for another file, and they come as soon as that goes on. */
+  const heldUp = new Set<string>();
+  let heldUpTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Called with every sign that reading goes on. */
+  function waitForHeldUp(): void {
+    clearTimeout(heldUpTimer);
+    heldUpTimer = loading.size === 0 ? undefined : setTimeout(noteHeldUp, LONGEST_MS);
+  }
+
+  function noteHeldUp(): void {
+    if (!isAnyUnanswered()) return waitForHeldUp(); // Only slow.
+    for (const id of loading) {
+      if (silent.has(id) || broughtBack.has(id) || checks.check(library.get(id)!.file) !== true) continue;
+      heldUp.add(id);
+      noteSilent(id);
+    }
+    waitForHeldUp();
+  }
+
+  function takeDecoded(decoded: DecodedPhoto): void {
+    if (heldUp.has(decoded.photoId)) bringBackSilent([...heldUp]);
+    receive(decoded);
+    waitForHeldUp();
+  }
+
+  function bringBackSilent(photoIds: readonly string[]): void {
+    for (const id of photoIds) {
+      heldUp.delete(id);
+      noLongerSilent(id);
+      library.get(id)!.unreadable = false;
+    }
+    listed = undefined;
+    onAnswered();
+  }
 
   function receive(decoded: DecodedPhoto): void {
     toDecodeAgain.delete(decoded.photoId);
@@ -176,7 +211,8 @@ export function createPhotoLibrary(
     const answers = new Map(inAskingOrder(waiting).map((id) => [id, checks.check(fileOf(id))]));
     // Known only once all were asked that can be.
     for (const id of waiting) if (answers.get(id) === "silent" || (answers.get(id) === undefined && checks.isHeldUp(fileOf(id)))) noteSilent(id);
-    decoder.makeThumbnails(waiting.filter((id) => typeof answers.get(id) === "boolean").map((photoId) => ({ photoId, file: fileOf(photoId) })), receive);
+    decoder.makeThumbnails(waiting.filter((id) => typeof answers.get(id) === "boolean").map((photoId) => ({ photoId, file: fileOf(photoId) })), takeDecoded);
+    if (heldUpTimer === undefined) waitForHeldUp();
   }
 
   /** Behind many silent files, the newest are most likely to be from another place. */
@@ -204,7 +240,7 @@ export function createPhotoLibrary(
       isNotingAnswers = false;
       // The only question that is left goes to the newest of all, not to an older silent one.
       if (checks.areManySilent) for (const id of inAskingOrder(library.keys())) if (silent.has(id) || (loading.has(id) && !broughtBack.has(id))) checks.check(library.get(id)!.file);
-      const back = inAskingOrder(silent).filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
+      const back = inAskingOrder(silent).filter((id) => !heldUp.has(id) && typeof checks.check(library.get(id)!.file) === "boolean");
       for (const id of back) {
         noLongerSilent(id);
         library.get(id)!.unreadable = false;
@@ -404,6 +440,7 @@ export function createPhotoLibrary(
           entry.file = file;
           entry.traits = undefined;
           entry.unreadable = entry.isAbsent = entry.isNamed = false;
+          heldUp.delete(id);
           if (silent.has(id)) noLongerSilent(id);
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
@@ -454,6 +491,7 @@ export function createPhotoLibrary(
         for (const waiting of [bringingBack, toDecodeAgain, withoutRoom]) waiting.delete(id);
         library.delete(id);
         silent.delete(id);
+        heldUp.delete(id);
         unanswered.delete(id);
         unsearched.delete(id);
       }
