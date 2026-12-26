@@ -47,6 +47,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field for the number or letters that photos form. */
+  writeLetters(): void;
 }
 
 /** What the layout made of the choices. */
@@ -66,10 +68,10 @@ export interface DrawnLayout {
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
 
-/** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
+/** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -106,9 +108,13 @@ export function createSettings(
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
+    onLayout();
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) }));
-  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
+  largeAt.addEventListener("valuechange", (event) => {
+    editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
+    onLayout();
+  });
+  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas, onLayout);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
@@ -174,6 +180,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
+    writeLetters: () => shapePanel.write(),
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
