@@ -708,6 +708,30 @@ for (const isChanged of [false, true])
     expect(await keptFit(page)).toEqual(found);
   });
 
+test("the first three photos, one with a face near its edge, move once and then show everybody as after a tap on the marked preset", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [
+    { name: "edge.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.14, 0.13] },
+    { name: "wide.jpg", width: 1200, height: 800, color: "hsl(30 45% 60%)", face: [0.5, 0.4, 0.1] },
+    { name: "tall.jpg", width: 800, height: 1200, color: "hsl(110 45% 60%)", face: [0.5, 0.4, 0.15] },
+  ]));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await page.waitForTimeout(1000);
+  expect(await keptFit(page)).toBeUndefined();
+  bringFaceFinder();
+  await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(3);
+  await expect.poll(() => keptFit(page), FACE_WAIT).toBeDefined();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Add 3 photos");
+  await expect(note(page)).toBeHidden(); // It would say that somebody is cut.
+  const found = await keptFit(page);
+  await page.waitForTimeout(3000);
+  expect(await keptFit(page)).toEqual(found);
+  await choosePreset(page, "Gallery");
+  await page.waitForTimeout(1500);
+  expect(await keptFit(page)).toEqual(found);
+  await expect(note(page)).toBeHidden();
+});
+
 test("in a number, faces that are found while it is written bring their photos to better places, and what is still cut is said", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   await start(page, "Big number");
