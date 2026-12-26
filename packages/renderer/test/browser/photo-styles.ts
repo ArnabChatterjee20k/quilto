@@ -7,6 +7,15 @@ const SHADOW: PhotoShadow = { strength: 0.5, softness: 16, distance: 6 };
 const BORDER: PhotoFrame = { kind: "border", width: 10, color: [0, 1, 0, 1] };
 const PRINT: PhotoFrame = { kind: "print", width: 10 };
 const PAPER: PhotoFrame = { kind: "paper", width: 8 };
+const DOUBLE: PhotoFrame = { kind: "double", width: 10, color: [0, 1, 0, 1] };
+const FRAMED: PhotoFrame = { kind: "framed", width: 14, color: [0, 1, 0, 1] };
+const FILM: PhotoFrame = { kind: "film", width: 14 };
+const STAMP: PhotoFrame = { kind: "stamp", width: 10 };
+const TAPE: PhotoFrame = { kind: "tape", width: 10, color: [0, 1, 0, 1] };
+const TORN: PhotoFrame = { kind: "torn", width: 10 };
+/** The background shows through these. */
+const GAPS: ReadonlySet<string> = new Set(["double", "film", "stamp", "tape", "torn"]);
+const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, TORN];
 const LIGHT: Collage["background"] = [1, 1, 1, 1];
 
 function show(
@@ -287,6 +296,78 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "film has holes on its long sides, a stamp has bites in its edge, tape lies on the paper, and none of them touches the photo"() {
+    const stage = openStage(260, 260);
+    await stage.set("photo-0", plain(RED));
+    /** Colors along a line through the tile. Its ends are measured from the tile's top left corner before it is turned. */
+    const along = (frame: PhotoFrame, width: number, height: number, angle: number, from: readonly [number, number], to: readonly [number, number], changes: Partial<Collage> = {}) => {
+      const pixels = show(stage, { frame }, [130 - width / 2, 130 - height / 2, width, height], { background: [0, 0, 1, 1], ...changes }, [angle]);
+      const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+      return Array.from({ length: 400 }, (_, i) => {
+        const x = from[0] + (to[0] - from[0]) * i / 399 - width / 2, y = from[1] + (to[1] - from[1]) * i / 399 - height / 2;
+        const at = (Math.floor(130 + x * sin + y * cos) * 260 + Math.floor(130 + x * cos - y * sin)) * 4;
+        return [...pixels.subarray(at, at + 3)] as [number, number, number];
+      });
+    };
+    /** More blue than anything that a frame or the photo has. */
+    const isBackground = ([red, green, blue]: readonly number[]) => red! < 128 && green! < 128 && blue! > 128;
+    const changesIn = (colors: readonly (readonly number[])[]) => colors.filter((color, i) => i > 0 && isBackground(color) !== isBackground(colors[i - 1]!)).length;
+    for (const angle of [0, 25, 90]) {
+      for (const [width, height] of [[200, 140], [140, 200]] as const) {
+        const { x, y } = photoArea(width, height, 0, FILM, "rectangle");
+        const [edge, side, isWide] = [Math.max(x, y), Math.min(x, y), width > height];
+        for (const across of [edge / 2, 140 - edge / 2]) {
+          const holes = along(FILM, width, height, angle, isWide ? [1, across] : [across, 1], isWide ? [width - 1, across] : [across, height - 1]);
+          expectNear(changesIn(holes), Math.round(200 / (edge * 0.86)) * 2, 1, `${width} x ${height} film turned ${angle}: edges of holes`);
+        }
+        const between = along(FILM, width, height, angle, isWide ? [side / 2, edge] : [edge, side / 2], isWide ? [side / 2, height - edge] : [width - edge, side / 2]);
+        expectEqual(changesIn(between), 0, "edges of holes in the short sides of film");
+      }
+      const bites = along(STAMP, 200, 140, angle, [2, 1], [198, 1]);
+      const width = photoArea(200, 140, 0, STAMP, "rectangle").x;
+      expectNear(changesIn(bites), Math.round(200 / (width * 0.85)) * 2, 4, `edges of bites in a stamp turned ${angle}`);
+      const tape = along(TAPE, 200, 140, angle, [100, 0], [100, 40]);
+      const edge = photoArea(200, 140, 0, TAPE, "rectangle").x;
+      const isTape = ([red, green, blue]: readonly number[]) => green! > 180 && red! < 80 && blue! < 80;
+      expectNear(tape.findIndex(isTape) / 10, edge * 0.26, 1.6, "where the tape begins");
+      if (!tape.slice(Math.ceil((edge * 2 + 1.5) * 10)).every(([red, green]) => red > 250 && green < 5)) throw new Error("something covers the photo below the tape");
+      expectEqual(isBackground(along(TAPE, 200, 140, angle, [12, edge / 2], [14, edge / 2])[200]!), true, "the background beside the tape");
+      if (changesIn(along(TORN, 200, 140, angle, [4, 3], [196, 3])) < 6) throw new Error(`the torn edge turned ${angle} is straight`);
+    }
+    for (const outline of ["circle", "hexagon"] as const) {
+      const pixels = show(stage, { frame: STAMP }, [50, 50, 160, 160], { background: [0, 0, 1, 1], outline });
+      const edge = Array.from({ length: 2000 }, (_, i) => {
+        const [x, y] = [Math.cos(i * Math.PI / 1000), Math.sin(i * Math.PI / 1000)];
+        const reach = 78.5 / (outline === "circle" ? 1 : Math.max(Math.abs(x), Math.abs(x) * 0.5 + Math.abs(y)));
+        const at = (Math.floor(130 + y * reach) * 260 + Math.floor(130 + x * reach)) * 4;
+        return [...pixels.subarray(at, at + 3)];
+      });
+      if (changesIn(edge) < 60) throw new Error(`a ${outline} has only ${changesIn(edge)} edges of bites`);
+    }
+    expectEqual(along(FILM, 200, 140, 0, [1, 1], [3, 1], { cornerRadius: 30 }).some(isBackground), false, "a round corner of film");
+    expectEqual(changesIn(along(FILM, 200, 140, 0, [1, 133], [199, 133], { captionStrips: { heights: Float32Array.of(24), sizes: Float32Array.of(12), color: [1, 1, 1, 1] } })), 0, "edges of holes behind a caption");
+  },
+
+  async "the shadow of cut or taped paper is also in the bites and beside the tape"() {
+    const stage = openStage(200, 200);
+    await stage.set("photo-0", plain([0, 0, 0, 255]));
+    const darkestAlong = (frame: PhotoFrame, angle: number, y: number, from: number, to: number) => {
+      const pixels = show(stage, { shadow: { strength: 1, softness: 12, distance: 0 }, frame }, [30, 30, 140, 140], {}, [angle]);
+      const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+      const values = Array.from({ length: to - from }, (_, i) => {
+        const [dx, dy] = [from + i - 70, y - 70];
+        return pixels[(Math.floor(100 + dx * sin + dy * cos) * 200 + Math.floor(100 + dx * cos - dy * sin)) * 4 + 1]!;
+      });
+      return { darkest: Math.min(...values), lightest: Math.max(...values) };
+    };
+    for (const angle of [0, 20]) {
+      expectNear(darkestAlong(STAMP, angle, 1, 20, 120).darkest, 128, 60, `the shadow in the bites of a stamp turned ${angle}`);
+      const edge = photoArea(140, 140, 0, TAPE, "rectangle").x;
+      const beside = darkestAlong(TAPE, angle, edge - 2, 15, 25);
+      if (beside.lightest > 215) throw new Error(`turned ${angle}: beside the tape, just above the paper, it is ${beside.lightest}`);
+    }
+  },
+
   async "a turned photo in paper gets a sharper copy only where it is seen, not where its paper is"() {
     const stage = openStage(200, 200);
     await stage.set("photo-0", photo(64, 64, () => RED), { width: 4096, height: 4096 });
@@ -344,7 +425,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     const angles = [0, 14, 0, -8];
     const levels = stackLevels(placements, Float32Array.from(angles));
     expectEqual(new Set(levels).size > 1, true, "photos overlap");
-    for (const frame of [undefined, BORDER, PRINT, PAPER]) {
+    for (const frame of [undefined, BORDER, PRINT, PAPER, ...LATER_FRAMES]) {
       for (const cornerRadius of [0, 14]) {
         const style = { shadow: SHADOW, ...(frame ? { frame } : {}) };
         const expected = show(stage, style, placements, { cornerRadius, background: [0.8, 0.9, 1, 1] }, angles);
@@ -376,11 +457,16 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
         expectSame(stage.pixels(), expected);
         const actual = picture.getImageData(0, 0, 220, 180).data;
         // The browser smooths slanted edges a little differently, so each value is between those around it.
+        // A line can be thinner than a pixel. Then no pixel around it has its whole color, and the difference shows in a few.
+        const mostOff = frame && ["double", "framed", "tape"].includes(frame.kind) ? 40 : 3;
+        let off = 0;
         for (let y = 1; y < 179; y++) {
           for (let x = 4; x < 219 * 4; x++) {
             const at = y * 880 + x;
             const around = [-880, 0, 880].flatMap((row) => [-4, 0, 4].map((column) => expected[at + row + column]!));
-            if (actual[at]! < Math.min(...around) - 3 || actual[at]! > Math.max(...around) + 3) {
+            const past = Math.max(Math.min(...around) - actual[at]!, actual[at]! - Math.max(...around));
+            if (past > 3) off++;
+            if (past > mostOff || off > 60) {
               throw new Error(`${frame?.kind}, radius ${cornerRadius}: pixel ${x >> 2},${y} is ${actual[at]}, expected ${expected[at]}`);
             }
           }
@@ -398,7 +484,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
       // Turned, it covers its neighbor a little. Usually the later one is on top.
       const index = angle === 0 ? 0 : 1;
       const inOrder = <T>(shown: T, neighbor: T) => (index === 0 ? [shown, neighbor] : [neighbor, shown]);
-      for (const frame of [undefined, BORDER, PRINT, PAPER]) {
+      for (const frame of [undefined, BORDER, PRINT, PAPER, ...LATER_FRAMES]) {
         for (const shadow of [undefined, SHADOW]) {
           const collage = collageOf(120, 120, { gap: 1, background: LIGHT, photoStyle: { ...(frame && { frame }), ...(shadow && { shadow }) } });
           const crop = { zoom: 1.5, x: 0.6, y: 0.5 };
@@ -414,6 +500,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               inOrder(crop, undefined), isWhole ? { index, placement: whole } : undefined);
             return stage.pixels();
           };
+          const [aloneOnWhite, aloneOnBlack] = [LIGHT, [0, 0, 0, 1] as const].map((background) => {
+            stage.renderer.setCollage({ ...collage, background }, ["photo-0"], Float32Array.of(0, 20, 80, 60), Float32Array.of(angle), [crop]);
+            return stage.pixels();
+          }) as [Uint8Array, Uint8Array];
           const usual = draw(false), pixels = draw(true);
           expectSame(draw(false), usual);
           const at = (picture: Uint8Array, x: number, y: number) => [...picture.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
@@ -426,7 +516,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               const [tileX, tileY] = along(80, 90), [wholeX, wholeY] = along(40 + whole[0] + whole[2] / 2, 40 + whole[1] + whole[3] / 2);
               const past = Math.max(Math.abs(tileX) - 40, Math.abs(tileY) - 30), pastWhole = Math.max(Math.abs(wholeX) - whole[2] / 2, Math.abs(wholeY) - whole[3] / 2);
               const [red, green, blue] = at(pixels, x, y) as [number, number, number];
-              if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
+              // Through a gap in the frame one sees the photo, as beside the frame.
+              const isGap = isOnCanvas && at(aloneOnWhite, x, y).some((value, i) => Math.abs(value - at(aloneOnBlack, x, y)[i]!) > 2);
+              if (isOnCanvas && past < -1 && isGap) expectEqual(!!frame && GAPS.has(frame.kind) && green <= at(usual, x, y)[1]! + 6, true, `${place} is ${red},${green},${blue}: the gap`);
+              else if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
               else if (pastWhole > 1 && !isOnCanvas) expectPixel(stage, pixels, x, y, [0, 0, 0, 0]);
               else if (pastWhole < -1 && (!isOnCanvas || past > 1)) {
                 outside++;

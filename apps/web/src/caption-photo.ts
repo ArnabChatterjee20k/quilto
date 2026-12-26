@@ -1,4 +1,4 @@
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, coverCrop, isSame, speckSize } from "@quilto/engine";
 import type { Collage, PhotoAdjustments, PhotoCrop } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { PhotoDecoder } from "./photo-decoder.ts";
@@ -61,7 +61,7 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
         drawing.drawImage(bitmap, 0, 0);
         const image = drawing.getImageData(0, 0, width, height);
         const amounts = adjustmentAmounts(part.adjustments);
-        if (amounts) adjustPixels(image.data, width, 0, 0, amounts);
+        if (amounts) adjustPixels(image.data, width, 0, 0, amounts, { middleX: width / 2, middleY: height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: [1, 0], speckPx: speckSize({ width, height }) });
         put(image);
         sharpId = photoId;
       }

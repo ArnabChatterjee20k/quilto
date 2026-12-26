@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverCrop, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, wholePhotoPlacement } from "../src/index.ts";
+import { coverCrop, frameKinds, frameMaterial, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
 import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -7,7 +7,8 @@ const border: PhotoFrame = { kind: "border", width: 10, color: [1, 0, 0, 0.5] };
 const shadow = { strength: 0.3, softness: 24, distance: 8 };
 
 describe("parsePhotoStyle", () => {
-  const styles: PhotoStyle[] = [{}, { shadow }, { frame: border }, { shadow, frame: { kind: "print", width: 0 } }, { frame: { kind: "paper", width: 1000 } }];
+  const styles: PhotoStyle[] = [{}, { shadow }, { frame: border }, { shadow, frame: { kind: "print", width: 0 } }, { frame: { kind: "paper", width: 1000 } },
+    ...(["double", "framed", "tape"] as const).map((kind): PhotoStyle => ({ frame: { kind, width: 8, color: [1, 0.5, 0, 1] } })), ...(["film", "stamp", "torn"] as const).map((kind): PhotoStyle => ({ frame: { kind, width: 8 } }))];
 
   it("keeps every valid style and drops unknown fields", () => {
     for (const style of styles) {
@@ -22,7 +23,7 @@ describe("parsePhotoStyle", () => {
     const { maxShadowSoftness, maxShadowDistance, maxFrameWidth } = photoStyleLimits;
     const wrong: unknown[] = [
       null, undefined, 1, "x", [], { shadow: [] }, { shadow: "soft" }, { shadow: {} }, { frame: 5 }, { frame: { kind: "gold", width: 1 } },
-      { frame: { kind: "border", width: 1 } }, { frame: { ...border, color: [1, 1, 1] } }, { frame: { ...border, color: [1, 1, 1, 2] } },
+      { frame: { kind: "border", width: 1 } }, { frame: { kind: "tape", width: 1 } }, { frame: { ...border, color: [1, 1, 1] } }, { frame: { ...border, color: [1, 1, 1, 2] } },
       ...[-0.1, 1.1, NaN, "0.5", null].map((strength) => ({ shadow: { ...shadow, strength } })),
       ...[-1, maxShadowSoftness + 1, Infinity].map((softness) => ({ shadow: { ...shadow, softness } })),
       ...[-1, maxShadowDistance + 1, NaN].map((distance) => ({ shadow: { ...shadow, distance } })),
@@ -59,8 +60,34 @@ describe("photoArea", () => {
     for (const outline of ["hexagon", "circle"] as const) expect(photoArea(300, 200, 0, border, outline, 40)).toEqual(photoArea(300, 200, 0, border, outline));
   });
 
+  it("has film's holes at the long sides, and tape above the paper", () => {
+    const film = { kind: "film", width: 20 } as const, tape = { kind: "tape", width: 10, color: [1, 1, 0, 1] } as const;
+    expect(photoArea(300, 200, 5, film, "rectangle")).toEqual({ x: 4, y: 20, width: 292, height: 160, cornerRadius: 5 });
+    expect(photoArea(200, 300, 5, film, "rectangle")).toEqual({ x: 20, y: 4, width: 160, height: 292, cornerRadius: 5 });
+    expect(photoArea(300, 200, 5, film, "circle")).toEqual({ x: 8, y: 8, width: 284, height: 184, cornerRadius: 0 });
+    expect(photoArea(300, 200, 5, tape, "rectangle")).toEqual({ x: 10, y: 20, width: 280, height: 170, cornerRadius: 5 });
+    expect(paperArea(300, 200, tape, "rectangle")).toEqual({ x: 0, y: 10, width: 300, height: 190, cutInto: 0 });
+    for (const outline of ["circle", "hexagon"] as const) expect(paperArea(300, 200, tape, outline)).toEqual({ x: 0, y: 0, width: 300, height: 200, cutInto: 0 });
+    expect(paperArea(300, 200, { kind: "stamp", width: 10 }, "circle").cutInto).toBe(10);
+    expect(paperArea(300, 200, undefined, "rectangle")).toEqual({ x: 0, y: 0, width: 300, height: 200, cutInto: 0 });
+  });
+
+  it("rounds the paper of a print, but only the photo in film, a stamp, tape and torn paper", () => {
+    const radiusWith = (kind: (typeof frameKinds)[number], layout: "grid" | "circles") => tileCornerRadiusOf({
+      canvas: { width: 900, height: 600 }, layout: layout === "grid" ? { kind: layout, columns: "auto" } : { kind: layout }, margin: 0, gap: 0, cornerRadius: 12, background: [1, 1, 1, 1],
+      photoStyle: { frame: { kind, width: 5, color: [0, 0, 0, 1] } },
+    });
+    expect(frameKinds.filter((kind) => radiusWith(kind, "grid") === 0)).toEqual(["film", "stamp", "tape", "torn"]);
+    for (const kind of frameKinds) expect(radiusWith(kind, "circles")).toBeGreaterThan(1000);
+  });
+
+  it("shows the background between two lines, or the color of the captions", () => {
+    expect(frameMaterial({ kind: "double", width: 5, color: [1, 0, 0, 1] })).toEqual({ color: [0, 0, 0, 0], isPaper: false, secondColor: [1, 0, 0, 1] });
+    expect(frameMaterial({ kind: "double", width: 5, color: [1, 0, 0, 1] }, [1, 1, 1, 1]).color).toEqual([1, 1, 1, 1]);
+  });
+
   it("always leaves most of the tile, however small, thin or wide it is", () => {
-    for (const kind of ["border", "print", "paper"] as const) {
+    for (const kind of frameKinds) {
       for (const [width, height] of [[1, 1], [40, 30], [30, 40], [3000, 10], [10, 3000], [0.01, 500]] as const) {
         const area = photoArea(width, height, 1000, { kind, width: 1000, color: [0, 0, 0, 1] }, "rectangle");
         expect(Math.min(area.width / width, area.height / height)).toBeGreaterThan(0.6);

@@ -19,7 +19,8 @@ const STARTING_LIKENESS = 0.25;
 /** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
 const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
-export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more.";
+/** For screen readers. Its photo is near what they just used. */
+export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more";
 
 export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
@@ -47,6 +48,8 @@ export interface PhotomosaicPanel {
 export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, photos: PanelMosaicPhotos, changesInDrags: SliderChanges): PhotomosaicPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [panel, choicesArea, note, preview] = [element("photomosaic"), element("formed-photos"), element("photomosaic-note"), element<HTMLCanvasElement>("photomosaic-preview")];
+  /** Over the collage, because the settings can be closed. */
+  const failure = element("mosaic-failed");
   const likeness = slider("likeness");
   const offerToTurn = element("cut-by-shape");
   const cutOff = offerToTurn.firstElementChild!;
@@ -68,6 +71,8 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     element("turn-size").click(); // The same step as in the Size section.
     offered.find(({ input }) => input.checked)?.input.focus(); // This button goes away.
   });
+
+  failure.querySelector("button")!.addEventListener("click", () => offered.find(({ input }) => input.checked)?.input.click());
 
   const chosenNow = (layout: PhotomosaicLayout): PhotomosaicLayout => ({ ...layout, known: photos.known(layout) });
 
@@ -110,6 +115,12 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     label.title = photos.nameOf(id);
     mark.textContent = "Picked";
     label.append(input, picture, mark);
+    // Browsers send no click for one that is chosen already.
+    input.addEventListener("keydown", (event) => {
+      if (!input.checked || event.repeat || (event.key !== " " && event.key !== "Enter")) return;
+      event.preventDefault();
+      input.click();
+    });
     // Also when it is chosen already: by now more can be known about the photos.
     input.addEventListener("click", () => {
       const mosaic = photomosaicIn(editing.choices);
@@ -152,6 +163,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       const [choices, photoIds, state] = (shown = now);
       const mosaic = photomosaicIn(choices);
       panel.hidden = mosaic === undefined;
+      failure.hidden = !mosaic || photoIds.length === 0 || state !== "failed";
       if (photoIds.length === 0) preview.hidden = true;
       preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
       if (!mosaic || photoIds.length === 0) return (saidFor = undefined);
@@ -173,8 +185,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       void drawOffered();
       showWithin(likeness, Math.round(mosaic.likeness * 100), 100);
       const text = state === "being made" ? "Finding the best place for each photo…"
-        : state === "failed" ? PHOTOMOSAIC_FAILED
-        : photoIds.length < FEW_PHOTOS ? "This gets better with more photos. It looks best from about 200 on." : "";
+        : state === "made" && photoIds.length < FEW_PHOTOS ? "This gets better with more photos. It looks best from about 200 on." : "";
       note.textContent = text;
       note.hidden = text === "";
       const cutId = cut === undefined ? undefined : formedId;
