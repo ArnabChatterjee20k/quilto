@@ -373,7 +373,7 @@ ui-dialog-content:not([data-video]) > #video-choices {
   display: grid;
   place-items: center;
   overflow: hidden;
-  height: 172px;
+  height: 232px;
 }
 
 #video-preview canvas {

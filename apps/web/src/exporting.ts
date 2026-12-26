@@ -421,6 +421,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     useFormatForScale();
+    look.querySelector("[value=light]")!.toggleAttribute("disabled", !picture.light);
+    element("video-light-note").textContent = picture.light ? "Only the shadow moves" : "First add Light and shadow";
+    if (look.value === "light" && !picture.light) look.value = "fly-in";
     void showWhetherVideo(wholeCanvas(picture.collage));
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";
