@@ -454,6 +454,11 @@ float light(float past, float near, float far, float fall) {
   return past < 0.0 ? exp(-(past / near) * (past / near)) : pow(1.0 + (past / far) * (past / far), -fall);
 }
 
+/** From 0 to 1, fast at first. A power below 1 would leave a crease along the brightest line. */
+float soon(float x, float slowness) {
+  return x * (1.0 + slowness) / (x + slowness);
+}
+
 /** How much of the light arrives, and how far it is from the first to the second color. In short sides of the canvas, which is box large. */
 vec2 glowShare(vec2 at, vec2 box) {
   vec2 part = at / box;
@@ -472,7 +477,7 @@ vec2 glowShare(vec2 at, vec2 box) {
     case ${GLOW_FORMS.flare}: {
       vec2 toCorner = box * vec2(1.05, 1.02) - at;
       float share = light(0.67 * length(box) - length(toCorner), 0.07, 0.26, 1.6);
-      return vec2(share, smoothstep(0.12, 0.72, atan(toCorner.y, toCorner.x) / 1.570796) * (1.0 - pow(1.0 - share, 0.4)));
+      return vec2(share, smoothstep(0.12, 0.72, atan(toCorner.y, toCorner.x) / 1.570796) * (1.0 - soon(1.0 - share, 0.2)));
     }
     case ${GLOW_FORMS.ribbon}: {
       float turned = (part.y - 0.5) * 3.92699;
@@ -486,7 +491,7 @@ vec2 glowShare(vec2 at, vec2 box) {
       float side = 0.5 + 0.5 * dot(fromDisk / max(length(fromDisk), 1e-5), vec2(-0.588501, 0.808496));
       float share = light(past, 0.03, 0.24, 1.5) * (0.22 + 0.78 * pow(side, 1.3));
       float redness = smoothstep(0.02, 0.3, past) * 0.8;
-      return vec2(share, mix(redness, 1.0, pow(1.0 - share, 0.55)));
+      return vec2(share, mix(redness, 1.0, soon(1.0 - share, 0.4)));
     }
     case ${GLOW_FORMS.lava}: {
       float angle = atan(at.y, at.x + 1e-5);

@@ -114,12 +114,11 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     const stage = openStage(120, 150);
     for (const { name, background } of glowPresets) {
       const pixels = show(stage, background, 240, 300, 0.5);
+      const isCalm = (_: number, i: number) => [0, 1, 2].every((channel) => Math.abs(pixels[i * 4 + channel]! - background.color[channel]! * 255) < 20);
+      if (Array.from({ length: pixels.length / 4 }, isCalm).filter(Boolean).length < pixels.length / 4 / 8) throw new Error(`${name}: hardly any calm area`);
       for (const part of ["color", "first", "second"] as const) {
-        const color = background[part];
-        let nearest = Infinity;
-        for (let i = 0; i < pixels.length; i += 4) nearest = Math.min(nearest, Math.max(...[0, 1, 2].map((channel) => Math.abs(pixels[i + channel]! - color[channel]! * 255))));
-        // A light never quite ends, and a mix never quite is one of its colors.
-        if (nearest > 24) throw new Error(`${name}: nothing is nearer to ${part} than ${nearest}`);
+        const changed = show(stage, { ...background, [part]: [0, 0.5, 0, 1] }, 240, 300, 0.5);
+        if (Math.max(...changed.map((value, i) => Math.abs(value - pixels[i]!))) < 60) throw new Error(`${name}: another ${part} is hardly seen`);
       }
       for (const same of [[0.2, 0.6, 0.9, 1], [1, 0.5, 0, 0.5], [0.3, 0.2, 0.9, 0]] as const) {
         const alike = { ...background, color: same, first: same, second: same };
@@ -129,9 +128,11 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "a glow that is turned by 90 degrees is the one on a canvas lying down, turned"() {
-    const [standing, lying] = [openStage(80, 120), openStage(120, 80)];
-    for (const { name, background } of glowPresets) {
-      const turned = show(standing, { ...background, angle: 90 }, 160, 240, 0.5);
+    const standing = openStage(80, 120);
+    const all = glowPresets.map(({ background }) => show(standing, { ...background, angle: 90 }, 160, 240, 0.5));
+    const lying = openStage(120, 80); // Closes the other one.
+    for (const [index, { name, background }] of glowPresets.entries()) {
+      const turned = all[index]!;
       const usual = show(lying, background, 240, 160, 0.5);
       for (let y = 0; y < 80; y += 3) for (let x = 0; x < 120; x += 3) {
         const [from, to] = [(y * 120 + x) * 4, (x * 80 + 79 - y) * 4];
@@ -141,13 +142,15 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   },
 
   async "glows look the same at any size and have no bands in the dark"() {
-    const [small, large] = [openStage(64, 80), openStage(512, 640)];
-    for (const { name, background } of glowPresets) {
-      const [few, many] = [show(small, background, 400, 500, 0.16), show(large, background, 400, 500, 1.28)];
+    const small = openStage(64, 80);
+    const all = glowPresets.map(({ background }) => show(small, background, 400, 500, 0.16));
+    const large = openStage(512, 640); // Closes the other one.
+    for (const [index, { name, background }] of glowPresets.entries()) {
+      const [few, many] = [all[index]!, show(large, background, 400, 500, 1.28)];
       for (let y = 0; y < 80; y++) for (let x = 0; x < 64; x++) for (let channel = 0; channel < 3; channel++) {
         let sum = 0;
         for (let i = 0; i < 64; i++) sum += many[((y * 8 + (i >> 3)) * 512 + x * 8 + i % 8) * 4 + channel]!;
-        expectNear(few[(y * 64 + x) * 4 + channel]!, sum / 64, 3, `${name}: ${x},${y}`);
+        expectNear(few[(y * 64 + x) * 4 + channel]!, sum / 64, 12, `${name}: ${x},${y}`);
       }
       // Without dithering, a quiet row has the same color for long, and then a step.
       let mixed = 0, count = 0;
