@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "../src/index.ts";
-import type { CanvasSize, Collage, Photo } from "../src/index.ts";
+import type { CanvasSize, Collage, Layout, Photo } from "../src/index.ts";
 import { middle, processorMs } from "./timing.ts";
 
 interface Rect { x: number; y: number; width: number; height: number }
@@ -391,5 +391,27 @@ describe("placePhotos", () => {
       const times = Array.from({ length: 5 }, () => processorMs(() => placePhotos(input, collage(canvas, "auto"))));
       expect(middle(times)).toBeLessThan(50);
     }
+  });
+});
+
+describe("a layout with a fit", () => {
+  const four: Photo[] = Array.from({ length: 4 }, (_, i) => ({ id: `${i}`, width: 900, height: 1200 }));
+  const placed = (changed: object, count = 4, margin = 60) =>
+    [...placePhotos(four.slice(0, count), { canvas: { width: 1200, height: 800 }, layout: { kind: "grid", columns: "auto", ...changed } as Layout, gap: 10, margin, cornerRadius: 0, background: [1, 1, 1, 1] })];
+  const fit = { photos: 4, shape: 1080 / 680, width: 0.8, height: 1 };
+
+  it("leaves the room that it says at both sides, for as many photos and a space of about that shape", () => {
+    const plain = placed({});
+    expect(plain[0]).toBe(60);
+    expect(placed({ fit })[0]).toBeCloseTo(60 + 1080 * 0.1, 3);
+    expect(placed({ fit })[1]).toBe(60);
+    expect(placed({ fit: { ...fit, width: 1, height: 0.8 } })[1]).toBeCloseTo(60 + 680 * 0.1, 3);
+    expect(placed({ fit }, 4, 70)[0]).toBeGreaterThan(150); // While the margin is moved a little.
+    expect(placed({ fit }, 3)).toEqual(placed({}, 3));
+    expect(placed({ fit: { ...fit, shape: 1 } })).toEqual(plain);
+  });
+
+  it("means nothing when it is broken", () => {
+    for (const broken of [null, {}, { ...fit, width: 0 }, { ...fit, width: NaN }, { ...fit, height: 1.5 }, { ...fit, height: -1 }, { ...fit, shape: NaN }, { ...fit, shape: -1 }, { ...fit, photos: "4" }]) expect(placed({ fit: broken })).toEqual(placed({}));
   });
 });

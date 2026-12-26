@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { arrangementFrom, placeTiles } from "@quilto/engine";
+import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, placeTiles } from "@quilto/engine";
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { photosCuttingFaces, photosCuttingHair } from "../src/cut-faces.ts";
 import { createEditing } from "../src/editing.ts";
 import { createShowEverybody } from "../src/everybody.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -136,4 +138,55 @@ it("finds a layout, and stops once nobody wants one", async () => {
   const { look, clock } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
   expect(await look(() => false)).toBeUndefined();
   expect(clock.now).toBeLessThan(20);
+});
+
+/** Few photos with a preset chosen for them, and how many of them don't show all faces or the hair above, before and after they are fitted. */
+function chosen(presetId: string, size: string, faces: readonly FaceBox[], [width, height]: readonly [number, number], count: number, changed: Partial<CollageChoices> = {}) {
+  const few: Photo[] = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width, height }));
+  const ids = few.map(({ id }) => id);
+  const choices: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids, colors: [] }), size, photoIds: ids, ...changed };
+  const crop = { zoom: 1, faces };
+  const { fitted } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, () => crop);
+  const lostIn = (layout: CollageChoices["layout"]) => {
+    const collage = collageFrom({ ...choices, layout }, count);
+    const placed = { collage, photos: few, crops: few.map(() => crop), ...placeLayout(few.map((photo) => ({ ...photo, crop })), collage) };
+    return photosCuttingFaces(placed).length + photosCuttingHair(placed).length;
+  };
+  const layout = fitted(choices);
+  return { before: lostIn(choices.layout), after: lostIn(layout), layout, choices, few };
+}
+const closeUp: FaceBox = { x: 0.29, y: 0.2, width: 0.42, height: 0.4 };
+const sideBySide = [face(0.5), face(1 / 6), face(5 / 6)];
+
+it("leaves some room around four upright portraits when a preset would cut them, and no more than it takes", () => {
+  for (const id of ["our-day", "taped-up", "sunday-lunch"]) {
+    const { before, after, layout, choices, few } = chosen(id, "Photo 3:2", [closeUp], [900, 1200], 4);
+    expect([before > 0, after], id).toEqual([true, 0]);
+    const { fit } = layout as { fit: { width: number; height: number } };
+    expect(fit.height, id).toBe(1);
+    expect(fit.width, id).toBeGreaterThanOrEqual(0.7);
+    const collage = collageFrom({ ...choices, layout }, 4), area = areaForPhotos(collage);
+    const { placements } = placeLayout(few, collage);
+    const [left, right] = [Math.min(...few.map((_, i) => placements[i * 4]!)), Math.max(...few.map((_, i) => placements[i * 4]! + placements[i * 4 + 2]!))];
+    expect(left - area.x, id).toBeCloseTo(area.x + area.width - right, 1); // In the middle.
+    expect(right - left, id).toBeCloseTo(area.width * fit.width, 1);
+  }
+});
+
+it("makes places for three people side by side wider in a grid, by leaving room above and below", () => {
+  const { before, after, layout } = chosen("sunday-lunch", "Square", sideBySide, [1200, 800], 4);
+  expect([before > 0, after]).toEqual([true, 0]);
+  expect(layout).toMatchObject({ fit: { width: 1 } });
+});
+
+it("leaves the layout alone when nobody is cut, with many photos, without a margin, in Freeform, and with places of a fixed form", () => {
+  const same = (...input: Parameters<typeof chosen>) => {
+    const { layout, choices } = chosen(...input);
+    expect(layout, input[0]).toBe(choices.layout);
+  };
+  same("our-day", "Photo 3:2", [], [900, 1200], 4);
+  same("our-day", "Photo 3:2", [{ x: 0.4, y: 0.3, width: 0.2, height: 0.15 }], [900, 1200], 4);
+  same("sunday-lunch", "Square", sideBySide, [1200, 800], 10);
+  for (const id of ["classic", "party", "baby", "sweetheart"]) same(id, "Square", sideBySide, [1200, 800], 4);
+  same("our-day", "Photo 3:2", [closeUp], [900, 1200], 4, { isFreeform: true });
 });
