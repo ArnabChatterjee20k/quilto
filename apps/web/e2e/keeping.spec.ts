@@ -1622,7 +1622,7 @@ test("New waits for a photo that came after everything before it was kept", asyn
   await page.waitForTimeout(1500);
   await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
   await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
-  await page.locator(".kept-collage").click();
+  await page.locator(".kept-collage").click({ timeout: 15_000 }); // The page loads first, which takes a while on a busy computer.
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).not.toContainText("small copy");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
