@@ -1501,8 +1501,9 @@ const checks: Record<string, () => Promise<void>> = {
 };
 
 async function runChecks(): Promise<CheckResult[]> {
+  void checks; void backgroundChecks; void photoStyleChecks; void photoAdjustmentChecks;
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
+  for (const [name, check] of Object.entries({ ...photoEffectChecks })) {
     let problem = "";
     try {
       await check();

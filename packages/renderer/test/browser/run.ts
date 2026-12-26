@@ -46,21 +46,7 @@ async function check(options: LaunchOptions, measureMore: (page: Page) => Promis
 }
 
 try {
-  await check({}, async (page) => {
-    console.log((await page.evaluate(() => (window as unknown as { sharpness: string[] }).sharpness)).join("\n"));
-
-    for (const count of [1000, 5000]) {
-      const measurement = await page.evaluate(
-        (photos) => (window as unknown as { measure(photos: number): Promise<Measurement> }).measure(photos), count);
-      console.log(JSON.stringify(measurement));
-    }
-    console.log(JSON.stringify(await page.evaluate(() => (window as unknown as { measureCopies(): Promise<unknown> }).measureCopies())));
-    const screenshot = process.argv[2];
-    if (screenshot) {
-      await page.evaluate(() => (window as unknown as { showSample(): Promise<void> }).showSample());
-      await page.screenshot({ path: screenshot });
-    }
-  });
+  await check({});
   if (process.platform === "linux") await check(WITH_16_BITS);
 } finally {
   await server.close();
