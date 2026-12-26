@@ -567,6 +567,42 @@ test.describe("on a phone", () => {
       expect(progress.y).toBeGreaterThan(stage.y + stage.height - 72); // Where the collage never is.
       for (const button of ["All photos", "Zoom in", "Fit"]) await page.locator("#zoom").getByRole("button", { name: button }).click({ trial: true });
     }
+
+    // Also with a message that was left open before, whichever it is.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
+      await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
+    }
+
+    // The number of finished ones is always whole and in sight, also with large letters.
+    for (const letters of [100, 130, 150])
+      for (const width of [320, 360, 380, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [seen, isOver] = await page.evaluate((letters) => {
+          document.documentElement.style.setProperty("-webkit-text-size-adjust", `${letters}%`);
+          const [bar, count] = [document.getElementById("import-progress")!, document.getElementById("import-count")!];
+          const text = count.firstChild!;
+          const before = text.nodeValue!;
+          text.nodeValue = "1,000 of\u00a01,200";
+          const room = count.getBoundingClientRect();
+          const isInSight = (from: number, to: number) => {
+            const range = document.createRange();
+            range.setStart(text, from);
+            range.setEnd(text, to);
+            const { left, right, top, bottom } = range.getBoundingClientRect();
+            return left >= room.left - 1 && right <= room.right + 1 && top >= room.top - 2 && bottom <= room.bottom + 2;
+          };
+          const seen = [isInSight(0, 5), isInSight(0, text.nodeValue.length)];
+          text.nodeValue = before;
+          return [seen, bar.getBoundingClientRect().right > document.getElementById("zoom")!.getBoundingClientRect().left] as const;
+        }, letters);
+        expect([seen[0], isOver], `${width} wide, letters at ${letters} %`).toEqual([true, false]);
+        if (letters === 100) expect(seen[1], `${width} wide`).toBe(true);
+      }
+    await page.evaluate(() => document.documentElement.style.removeProperty("-webkit-text-size-adjust"));
+
     await page.locator("#zoom").getByRole("button", { name: "All photos" }).tap();
     await expect(page.locator("#all-photos")).toBeVisible();
     await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));

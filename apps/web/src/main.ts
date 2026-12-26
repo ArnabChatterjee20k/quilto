@@ -1974,7 +1974,7 @@ function showProgress(): void {
   progress.max = total;
   progress.value = done;
   const count = element("import-count");
-  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.textContent = `${numbers.format(done)} of\u00a0${numbers.format(total)}`; // What doesn't fit goes as a whole.
   count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 

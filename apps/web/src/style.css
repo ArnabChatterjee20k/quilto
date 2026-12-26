@@ -3862,7 +3862,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  body:not([data-view-moved]) .message:not([hidden], #kept-note, #import-progress) ~ #zoom,
+  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note) ~ #zoom,
   .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
@@ -3882,15 +3882,32 @@ body[data-keyboard] {
       display: none;
     }
 
+    /* One line in sight: the count with the word before it, or the count, or with large letters only how many are done. */
+    & #import-count {
+      display: flex;
+      flex: 1;
+      flex-wrap: wrap-reverse;
+      align-content: flex-end;
+      gap: 0 0.3em;
+      min-width: 0;
+      height: 1lh;
+      overflow: hidden;
+      white-space: normal;
+    }
+
     & #import-count::before {
-      content: attr(data-doing) " ";
+      content: attr(data-doing);
     }
   }
 }
 
 @container (310px <= width < 380px) {
-  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress #import-count::before {
-    content: none;
+  body:not([data-all-photos]) #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))) #import-progress {
+    padding-inline: 8px;
+
+    & #import-count::before {
+      content: none;
+    }
   }
 }
 
