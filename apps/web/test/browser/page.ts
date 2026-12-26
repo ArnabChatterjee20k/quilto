@@ -885,7 +885,7 @@ checks["looks like the preview: effects on turned, cropped and framed photos"] =
   for (const { id: effect } of photoEffects) for (const [scale, photoStyle] of [[1, undefined], [2, styles["a print"]]] as const) {
     const adjustments = { ...noAdjustments, warmth: 20, effect };
     const picture = { ...(await freeformPicture({ cornerRadius: 0, adjustments, ...(photoStyle ? { photoStyle } : {}) })), crops: chosenCrops };
-    const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+    const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, idOf(i))!, sample: sampleOf(await create(file)) })));
     const { width } = pictureSize(picture.collage, scale);
     const [saved, shown] = [premultiplied(await drawn({ ...picture, effects }, scale, { bandPixels: width * 301 })), premultiplied(await preview({ ...picture, effects }, scale))];
     const colors = compare(saved, shown, 8);
@@ -906,7 +906,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
 checks["adjusted colors and effects are the same from several workers, also when those fail"] = async () => {
   const plain = await freeformPicture({ cornerRadius: 20, adjustments: film });
   // Another effect for each photo.
-  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, idOf(i))!, sample: sampleOf(await create(file)) })));
   const picture = { ...plain, adjustments: ownAdjustments, effects };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
