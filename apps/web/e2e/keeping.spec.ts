@@ -63,10 +63,13 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   await cropFirstPhoto(page);
   await kept(page);
   const wholePhoto = async () => {
+    await page.evaluate(() => performance.clearMarks("photos-sharp"));
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Crop" }).click();
     await expect(page.locator("#crop-whole")).toBeVisible();
+    // Until then its edges are softer, and a picture of that would never be the same as a sharp one.
+    await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 15_000 });
     return page.locator("#crop-whole").boundingBox();
   };
   const [before, picture] = [await wholePhoto(), await screenshotOf(page)];
@@ -2148,7 +2151,7 @@ test("a photo whose file never answers holds up nothing else, and is kept once i
   });
   await page.reload();
   await choose(page, await photos(page, 3));
-  await expect(page.locator("#kept-note")).toContainText("1 photo couldn’t be kept in full, because the files can’t be read now.");
+  await expect(page.locator("#kept-note")).toContainText("1 photo hasn’t arrived yet, for example from a cloud. Quilto goes on waiting. If you leave now, only small copies will be here.");
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 2 });
   await page.evaluate(() => new BroadcastChannel("the drive is back").postMessage(""));
   await expect(page.locator("#kept-note")).toBeHidden();
@@ -2182,15 +2185,208 @@ test("while the files of several photos don't answer, the others and new changes
   await expect.poll(() => read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.gap`)).toBe(gap);
   await expect(page.locator("#keeping")).toHaveText("Keeping a copy…"); // They still have time.
   const note = page.locator("#kept-note");
-  await expect(note).toContainText("3 photos couldn’t be kept in full, because the files can’t be read now.", { timeout: 20_000 });
+  await expect(note).toContainText("3 photos haven’t arrived yet, for example from a cloud.", { timeout: 20_000 });
 
   await page.getByRole("button", { name: "Export" }).click();
   const download = page.waitForEvent("download", { timeout: 15_000 }); // The person waited for them already.
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because the files can’t be read now.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because not all files have arrived yet.");
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li")).toHaveCount(3);
+});
+
+test("photos that can be read are kept in full behind more silent files than can be asked, and none are called unreadable", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (end === 1 && this.name?.startsWith("cloud")) part.arrayBuffer = () => new Promise(() => {});
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "5000")}` });
+  });
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+  await page.reload();
+  await choose(page, await photos(page, 110, "cloud"));
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("110 photos haven’t arrived yet, for example from a cloud.", { timeout: 90_000 });
+  await choose(page, await photos(page, 5, "disk"));
+  await expect.poll(() => storedIds(page), { timeout: 30_000 }).toEqual({ collages: 1, pictures: 115, originals: 5 });
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 40_000 });
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because not all files have arrived yet.");
+  await page.locator("#saving-result summary").click();
+  await expect(page.locator("#saving-result li", { hasText: "disk" })).toHaveCount(0);
+});
+
+test("photos added behind more silent files than can be asked all come, also when they are added later", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (this instanceof File && this.name.startsWith("cloud")) part.arrayBuffer = () => new Promise(() => {});
+      return part;
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, [...await photos(page, 105, "cloud"), ...await photos(page, 10, "disk")]);
+  await expect(page.locator("#skipped-summary")).toContainText("105 photos haven’t arrived yet", { timeout: 60_000 });
+  await expectPhotos(page, 10);
+  await choose(page, await photos(page, 8, "later"));
+  await expect(page.locator("#status")).toContainText("Added 8 photos. 105 photos haven’t arrived yet", { timeout: 60_000 });
+  await expectPhotos(page, 18);
+});
+
+test("photos that were silent only for a while are not lost while the tab is in the background", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const { requestAnimationFrame } = window;
+    const page = Object.assign(window, { isDriveBack: false, isHidden: false });
+    window.requestAnimationFrame = (draw) => requestAnimationFrame(function later(at) {
+      if (page.isHidden) requestAnimationFrame(later);
+      else draw(at);
+    });
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (!(this instanceof File) || !/^photo-[01]/.test(this.name) || page.isDriveBack) return part;
+      return Object.assign(part, { arrayBuffer: async () => {
+        while (!page.isDriveBack) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 5));
+  await page.waitForFunction(() => document.querySelector("#import-count")!.textContent === "3 of 5" && Object.assign(window, { isHidden: true }), null, { polling: 50 });
+  await page.waitForTimeout(10_000); // Both are silent by now, and nothing was drawn since.
+  await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => Object.assign(window, { isHidden: false }));
+  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+test("photos whose files are silent from the start hold up nothing, are named, and come once the files answer", async ({ page }) => {
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const isSilent = (file: Blob) => file instanceof File && /^photo-[0-3]/.test(file.name) && !("isDriveBack" in window);
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (!isSilent(this)) return part;
+      return Object.assign(part, { arrayBuffer: async () => {
+        while (isSilent(this)) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 6));
+  await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
+  await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
+  await expectPhotos(page, 2);
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+
+  await choose(page, await photos(page, 2, "later"));
+  await expect(page.locator("#status")).toContainText("Added 2 photos. 4 photos haven’t arrived yet");
+  await expectPhotos(page, 4);
+  await expect(page.locator("#skipped li")).toHaveCount(4);
+  await page.locator("#dismiss-skipped").click();
+  await choose(page, await photos(page, 1, "last"));
+  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 1 photo");
+  await expect(page.locator("#skipped")).toBeHidden();
+
+  await page.getByRole("button", { name: "New collage" }).click();
+  await expect(page.locator("#leave-text")).toHaveText("4 photos haven’t arrived yet, so they would be missing.");
+  await page.getByRole("button", { name: "Stay" }).click();
+  await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
+  await expectPhotos(page, 9);
+  await expect(page.locator("#skipped")).toBeHidden();
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 9, originals: 9 });
+});
+
+test("while no photo has arrived nothing can be saved, and in Freeform late ones leave the others where they are", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const arrived = Object.assign(window, { arrived: [] as string[] }).arrived;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      const isSilent = () => this instanceof File && this.name.startsWith("cloud") && !arrived.includes(this.name);
+      return !isSilent() ? part : Object.assign(part, { arrayBuffer: async () => {
+        while (isSilent()) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
+  await page.reload();
+  await choose(page, await photos(page, 3, "cloud"));
+  await expect(page.locator("#skipped-summary")).toContainText("3 photos haven’t arrived yet");
+  const save = page.locator("#export");
+  await expect(save).toBeHidden();
+  await expect(page.locator("#empty")).toBeVisible();
+  expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)).toBe(true); // Read as a whole.
+  await page.screenshot({ path: test.info().outputPath("none.png") });
+  await arrive("cloud-0.jpg");
+  await expectPhotos(page, 1);
+  await expect(save).toBeEnabled();
+
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  for (const key of ["Enter", "Shift+ArrowLeft", "ArrowLeft", "ArrowUp", "Escape"]) await page.keyboard.press(key);
+  const tiles = async () => {
+    await page.waitForTimeout(1500); // `kept` waits until nothing would be lost, which isn't so yet.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    return page.evaluate(async () => {
+      const ask = <Answer>(request: IDBRequest<Answer>) => new Promise<Answer>((resolve) => (request.onsuccess = () => resolve(request.result)));
+      const database = await ask(indexedDB.open("quilto"));
+      const [collage] = await ask(database.transaction("collages").objectStore("collages").getAll()) as { data: Blob }[];
+      database.close();
+      return (JSON.parse(await collage!.data.text()) as { choices: { arrangement: { tiles: unknown[] } } }).choices.arrangement.tiles;
+    });
+  };
+  const byHand = await tiles();
+  expect(byHand).toHaveLength(1);
+  await arrive("cloud-1.jpg");
+  await expectPhotos(page, 2);
+  const withOne = await tiles();
+  expect(withOne.slice(0, 1)).toEqual(byHand);
+  await arrive("cloud-2.jpg");
+  await expectPhotos(page, 3);
+  const all = await tiles();
+  expect(all).toHaveLength(3);
+  expect(all.slice(0, 2)).toEqual(withOne);
 });
 
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
