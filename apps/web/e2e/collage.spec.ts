@@ -17,7 +17,7 @@ import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
-import { edge, swipe } from "./picked-frame.ts";
+import { carried, edge, swipe } from "./picked-frame.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -5710,10 +5710,11 @@ test.describe("on a phone", () => {
     const [first, second] = await startFreeform(page, 4);
     const undo = page.locator("#undo");
     await expect(page.locator("#freeform-settings p").first()).toHaveText(/^Drag a photo to move it/);
-    await swipe(page, first, { x: first.x + 30, y: first.y + 40 });
+    const to = { x: first.x + 30, y: first.y + 40 };
+    await swipe(page, first, to);
     await expect(undo).toHaveAttribute("title", "Undo: Move photo");
     const ring = (await page.locator("#picked-ring").boundingBox())!;
-    expect(Math.abs(ring.x + ring.width / 2 - first.x - 30)).toBeLessThan(8);
+    expect(Math.abs(ring.x + ring.width / 2 - carried(first, to).x)).toBeLessThan(8);
     await undo.tap();
     await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
 
@@ -5753,9 +5754,10 @@ test.describe("on a phone", () => {
       await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
     }
     await done.tap(); // In between, or the browser takes the last tap and this pull for a double tap.
-    await swipe(page, first, { x: first.x, y: first.y + 14 });
+    const below = { x: first.x, y: first.y + 14 };
+    await swipe(page, first, below);
     await expect(undo).toHaveAttribute("title", "Undo: Move photo");
-    expect((await boxOf(page, "#picked-ring")).y - start.y).toBeCloseTo(3, 0);
+    expect((await boxOf(page, "#picked-ring")).y - start.y).toBeCloseTo(carried(first, below).y - first.y, 0);
 
     // A mouse is steadier.
     await done.tap();
@@ -5813,9 +5815,10 @@ test.describe("on a phone", () => {
     const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
     expect(toolbar.x).toBeGreaterThanOrEqual(0);
     expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(390);
-    await swipe(photo, { x: photo.x + 50, y: photo.y });
+    const beside = { x: photo.x + 50, y: photo.y };
+    await swipe(photo, beside);
     const moved = (await ring.boundingBox())!;
-    expect(Math.abs(moved.x - start.x - 39)).toBeLessThan(8); // It begins once the finger is 11 pixels from where it was put down.
+    expect(Math.abs(moved.x - start.x - (carried(photo, beside).x - photo.x))).toBeLessThan(8);
     await swipe({ x: moved.x + moved.width, y: moved.y + moved.height }, { x: moved.x + moved.width + 30, y: moved.y + moved.height + 30 });
     expect((await ring.boundingBox())!.width).toBeGreaterThan(moved.width + 10);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
