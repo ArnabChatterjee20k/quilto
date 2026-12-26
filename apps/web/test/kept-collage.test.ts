@@ -471,7 +471,7 @@ describe("readCollage", () => {
   });
 
   it("keeps letters and strips in several rows, and says so to an older Quilto", () => {
-    for (const layout of [{ kind: "shape", form: "letters", words: "2027", isTall: true }, { kind: "grid", columns: "auto", strips: "rows" }] as const) {
+    for (const layout of [{ kind: "shape", form: "letters", words: "2027", isTall: true }, { kind: "grid", columns: "auto", strips: "rows" }, { kind: "grid", columns: "auto", strips: "reels" }] as const) {
       expect(formatFor({ ...choices, layout, patternOnTop })).toBe(IN_ROWS_FORMAT);
       expect(readCollage({ ...stored, format: IN_ROWS_FORMAT as never, choices: { ...choices, layout } }, pictures)).toMatchObject({ choices: { layout } });
     }

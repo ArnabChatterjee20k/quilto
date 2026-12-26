@@ -18,8 +18,8 @@ const FEW = 40;
 /** Pictures that would be this many times too long or too short leave most of the area empty, so they need no closer look. */
 const FAR_OFF = 3;
 
-/** Strips with pictures of one size. They all begin at the same side, and the last ones can be one picture shorter. */
-export function placeStrips(photos: readonly Photo[], strips: "columns" | "film", columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
+/** Strips with pictures of one size. They all begin at the same side, and the last ones can be one picture shorter. When `isBalanced`, one that is shorter among few stands in the middle, both ways. */
+export function placeStrips(photos: readonly Photo[], strips: "columns" | "film", columns: number | "auto", { x, y, width, height }: Area, requestedGap: number, isBalanced = false): Float32Array {
   const count = photos.length;
   const ratios = photos.map((photo) => Math.log(cellRatio(photo, 1 / 3, 3)));
   const [shortest, longest] = ALONG[strips];
@@ -53,11 +53,12 @@ export function placeStrips(photos: readonly Photo[], strips: "columns" | "film"
   const [firstAcross, firstAlong] = [(free - between * (number - 1)) / 2, (along - long * most) / 2];
   const longer = number - (most * number - count);
   const placements = new Float32Array(count * 4);
+  const shorter = isBalanced && longer === number - 1 && count < FEW ? Math.floor(number / 2) : undefined;
   for (let photo = 0; photo < count; photo++) {
-    const inLonger = photo < longer * most;
-    const [place, inStrip] = inLonger ? [photo, most] : [photo - longer * most, most - 1];
-    const strip = Math.floor(place / inStrip) + (inLonger ? 0 : longer);
-    const [from, at] = [firstAcross + strip * (thick + between), firstAlong + (place % inStrip) * long];
+    const isAfter = shorter !== undefined && photo >= shorter * most, inLonger = shorter === undefined ? photo < longer * most : !isAfter || photo >= (shorter + 1) * most - 1;
+    const [place, inStrip] = isAfter ? [photo + (inLonger ? 1 : 0), most] : inLonger ? [photo, most] : [photo - longer * most, most - 1];
+    const strip = Math.floor(place / inStrip) + (inLonger || isAfter ? 0 : longer);
+    const [from, at] = [firstAcross + strip * (thick + between), firstAlong + (place % inStrip + (isAfter && !inLonger ? 0.5 : 0)) * long];
     placements.set(isUpright ? [x + from, y + at, thick, long] : [x + at, y + from, long, thick], photo * 4);
   }
   return placements;
@@ -68,7 +69,7 @@ const FEWEST_IN_STRIP = 3;
 /** What each photo counts that the one shorter strip lacks, beyond the first: a hole there is seen before an even margin is. As a part of the area. */
 const HOLE_WEIGHT = 0.02;
 
-/** Upright strips with pictures of one size, side by side in one or more rows, so that they fill the space. At most one is shorter, in the middle of the last row. */
+/** Upright strips with pictures of one size, side by side in one or more rows, so that they fill the space. At most one is shorter, in the middle of the last row and of its height. */
 export function placeStripsInRows(photos: readonly Photo[], columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
   const count = photos.length;
   const ratios = photos.map((photo) => Math.log(cellRatio(photo, 1 / 3, 3)));
@@ -100,14 +101,14 @@ export function placeStripsInRows(photos: readonly Photo[], columns: number | "a
   // With a chosen number, more than one strip can be shorter. They stand around the middle.
   const lengths = Array.from({ length: rows * number }, () => most), last = (rows - 1) * number;
   for (let missing = rows * number * most - count; missing > 0;) {
-    const isOne = missing < most, others = Math.min(missing, number), from = last + Math.floor((number - (isOne ? 1 : others)) / 2);
+    const isOne = missing < most, others = Math.min(missing, number), from = last + Math.ceil((number - (isOne ? 1 : others)) / 2);
     for (let i = 0; i < (isOne ? 1 : others); i++) lengths[from + i]! -= isOne ? missing : 1;
     missing -= isOne ? missing : others;
   }
   const placements = new Float32Array(count * 4);
   let photo = 0;
   for (const [strip, length] of lengths.entries()) for (let place = 0; place < length; place++, photo++) {
-    placements.set([x + across.first + across.step * (strip % number), y + down.first + down.step * Math.floor(strip / number) + place * long, thick, long], photo * 4);
+    placements.set([x + across.first + across.step * (strip % number), y + down.first + down.step * Math.floor(strip / number) + (place + (most - length) / 2) * long, thick, long], photo * 4);
   }
   return placements;
 }

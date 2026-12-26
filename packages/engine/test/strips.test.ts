@@ -5,7 +5,7 @@ import type { Collage, GridLayout, Photo } from "../src/index.ts";
 const shapes = [[3, 2], [2, 3], [3, 2], [1, 1], [3, 4]] as const;
 const photos = (count: number): Photo[] => Array.from({ length: count }, (_, i) => ({ id: `photo-${i}`, width: shapes[i % 5]![0], height: shapes[i % 5]![1] }));
 const canvases = [{ width: 3000, height: 2000 }, { width: 2000, height: 2500 }, { width: 1080, height: 1920 }, { width: 2000, height: 2000 }];
-const collage = (canvas: Collage["canvas"], strips: "rows" | "columns" | "film", columns: number | "auto" = "auto"): Collage =>
+const collage = (canvas: Collage["canvas"], strips: NonNullable<GridLayout["strips"]>, columns: number | "auto" = "auto"): Collage =>
   ({ canvas, layout: { kind: "grid", columns, strips }, margin: canvas.width * 0.05, gap: canvas.width * 0.03, cornerRadius: 0, background: [1, 1, 1, 1] });
 
 /** The strips from left to right or from top to bottom, with their photos in order. */
@@ -108,10 +108,22 @@ describe("strips in rows", () => {
       expect(new Set(rows.map(({ length }) => length)).size, name).toBe(1);
       const most = Math.max(...rows.flat()), shorter = rows.flat().filter((length) => length < most);
       expect(shorter.length, name).toBeLessThanOrEqual(1);
-      if (shorter.length > 0) expect(rows.at(-1)![Math.floor((rows[0]!.length - 1) / 2)], name).toBe(shorter[0]);
+      if (shorter.length > 0) expect(rows.at(-1)![Math.floor(rows[0]!.length / 2)], name).toBe(shorter[0]);
       const [width, height] = [canvas.width * 0.9, canvas.height - canvas.width * 0.1];
       expect(placements.every((value, i) => value >= canvas.width * 0.05 - 0.1 || i % 4 > 1), name).toBe(true);
       if (count >= 12) expect((count * placements[2]! * placements[3]!) / (width * height), name).toBeGreaterThan(0.62);
+    }
+  });
+
+  it("have a shorter one among few in the middle of the others, in Film strip too", () => {
+    for (const strips of ["rows", "reels"] as const) for (const canvas of canvases) for (const count of [3, 5, 7, 11]) {
+      const placements = placePhotos(photos(count), collage(canvas, strips)), upright = isUpright(placements), all = stripsOf(placements, upright);
+      const name = `${strips}, ${count} photos, ${canvas.width}x${canvas.height}: ${all.map(({ length }) => length)}`;
+      expect(all.flat().map(({ photo }) => photo), name).toEqual(photos(count).map((_, i) => i));
+      const middle = all[Math.floor(all.length / 2)]!, [one] = all, most = Math.max(...all.map(({ length }) => length));
+      if (count % all.length === 0) continue;
+      expect(all.filter(({ length }) => length < most), name).toEqual([middle]);
+      expect(middle[0]!.start + middle.at(-1)!.end, name).toBeCloseTo(one![0]!.start + one!.at(-1)!.end, 0);
     }
   });
 

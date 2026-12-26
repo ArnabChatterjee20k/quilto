@@ -429,7 +429,7 @@ export function layoutAnew({ layout, isFreeform }: Pick<CollageChoices, "layout"
   switch (layout.kind) {
     case "circles": case "honeycomb": return { ...layout, isCentered: true };
     case "shape": return { ...layout, ...newestShape(layout.form) };
-    case "grid": return layout.strips === "columns" ? { ...layout, strips: "rows" } : layout;
+    case "grid": return layout.strips === "columns" ? { ...layout, strips: "rows" } : layout.strips === "film" ? { ...layout, strips: "reels" } : layout;
     default: return layout;
   }
 }
