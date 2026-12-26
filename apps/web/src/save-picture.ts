@@ -1,3 +1,4 @@
+import { stage } from "./stage-log.ts";
 import { withKeptOriginals } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
@@ -73,6 +74,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       resolve(outcome);
     };
     worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
+      if (!("progress" in data)) stage(`page got ${Object.keys(data)}`);
       if (stopping.signal.aborted) return;
       if ("progress" in data) onProgress((progress = data.progress));
       else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
@@ -89,10 +91,13 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   });
   const take = async (inMemory: Blob | undefined): Promise<FinishedPicture> => {
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
+    stage("picture taken");
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
   const request: Omit<PictureRequest, "picture"> = { ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
-  void Promise.all([withKeptOriginals(picture), areFilesHeld]).then(([both]) => !stopping.signal.aborted && worker.postMessage({ picture: both, ...request } satisfies PictureRequest));
+  stage("save asked");
+  void areFilesHeld.then(() => stage("files held"));
+  void Promise.all([withKeptOriginals(picture).then((both) => (stage("kept originals found"), both)), areFilesHeld]).then(([both]) => !stopping.signal.aborted && worker.postMessage({ picture: both, ...request } satisfies PictureRequest));
   return {
     result,
     cancel() {

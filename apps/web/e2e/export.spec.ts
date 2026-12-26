@@ -1075,6 +1075,12 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
 });
 
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+  test.setTimeout(100_000);
+  const lines: string[] = [];
+  const note = (what: string) => lines.push(`${Date.now()} ${what}`);
+  page.on("console", (message) => note(message.text()));
+  page.on("pageerror", (error) => note(`error ${error.message}`));
+  page.on("request", (request) => request.url().includes("worker") && note(`request ${request.url().split("/").at(-1)}`));
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
   await beforePictureWorker(page, `{
@@ -1096,10 +1102,21 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
+  note("cancel");
   await page.getByRole("button", { name: "Cancel" }).click();
+  note("canceled");
   await expect.poll(workersAlive).toBe(0);
+  note("none alive");
   await page.unrouteAll();
-  await exportPicture(page, "JPEG", "Large print");
+  note("unrouted");
+  const began = Date.now();
+  const timer = setTimeout(() => void page.evaluate(() => [document.querySelector("#saving")!.checkVisibility(), document.querySelector("#saving-percent")!.textContent, document.querySelector("#export-dialog")!.outerHTML.slice(0, 200), document.querySelector("#saving-result")!.textContent]).then((state) => note(`after 15 s ${JSON.stringify(state)}`), (error) => note(String(error))), 15_000);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 70_000 }).catch(() => undefined), startExport(page, "JPEG", "Large print").then(() => note("pressed"))]);
+  clearTimeout(timer);
+  const took = Date.now() - began;
+  console.log(`TOOK ${took} ${download ? "saved" : "STUCK"}`);
+  if (took > 10_000 || !download) console.log(lines.join("\n"));
+  expect(download).toBeDefined();
 });
 
 for (const [when, script] of [["at its start", `throw new Error("planned");`], ["with its first rows", `onmessage = () => { throw new Error("planned"); };`]] as const)
