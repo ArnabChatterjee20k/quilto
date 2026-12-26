@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #share, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -502,6 +502,83 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 #open-file-title {
   overflow-wrap: anywhere; /* A file name can be one long word. */
+}
+
+#share-text,
+#share-note,
+#share-photos p,
+#design-text {
+  margin: 0;
+  color: #b9b7b3;
+}
+
+#share-note:empty,
+#design-waits-note:empty {
+  display: none;
+}
+
+#share-texts-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-block: -8px;
+  cursor: pointer;
+}
+
+#share-texts-row[hidden] {
+  display: none;
+}
+
+#copy-link {
+  min-height: 48px;
+  border-radius: 12px;
+}
+
+#share-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#share-title svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#share-title:not([data-is-copied]) svg {
+  display: none;
+}
+
+#share-photos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+
+#share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#share svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Always in sight. What scrolls below them fades out. */

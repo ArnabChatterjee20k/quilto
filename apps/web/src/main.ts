@@ -27,6 +27,8 @@ import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
+import { createDesignOpening } from "./design-opening.ts";
+import { createSharing } from "./sharing.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -34,7 +36,7 @@ import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
-import { createExporting } from "./exporting.ts";
+import { canShareCollageFile, createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFilterParts } from "./filter-parts.ts";
 import { createFramePace } from "./frame-pace.ts";
@@ -1020,6 +1022,8 @@ const noteOpened = listenForBack([
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
+  dialogClosedBy("share-dialog", "ui-dialog-close button"),
+  dialogClosedBy("design-dialog", "#leave-design"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
@@ -1170,6 +1174,9 @@ const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => 
   await presetStrip.openLook(file);
   return true;
 });
+
+const designOpening = createDesignOpening(editing, comeBack, presetStrip.placedWell, announce);
+createSharing(editing, { canShare: canShareCollageFile(), send: () => void exporting.saveAsFile() }, announce);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1390,6 +1397,7 @@ function addPhotos(files: readonly File[]): void {
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   if (isFirst) {
     presetStrip.useWaitingLook();
+    designOpening.useWaiting();
     notePlaced();
   }
   textPicking.letStickersFollow();
