@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -60,7 +60,9 @@ export interface PresetStrip {
   placedWell(choices: CollageChoices): CollageChoices;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
   drawNext(): void;
-  /** Whether some of the previews that can be seen are still to come. */
+  /** Draws those out of sight. Call it when nobody does anything. */
+  goOnDrawing(): void;
+  /** Whether some of the previews that can be seen or scrolled to are still to come. */
   readonly isDrawing: boolean;
   /** Goes on finding out which presets fit the photos. Call it when nobody does anything, and when something was found in a photo. */
   goOnSuggesting(): void;
@@ -70,12 +72,16 @@ export interface PresetStrip {
   readonly photoColors: readonly PhotoColor[];
 }
 
+/** Previews this far beside those in sight are drawn as soon as they, so that a little scrolling finds them there. In CSS pixels. */
+const NEAR = 240;
 /** Width over height from which a canvas is clearly wide. */
 const WIDE = 1.2;
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
+/** So long after somebody last scrolled the row, they may still be at it. */
+const STILL_SCROLLING_MS = 400;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
 const JUST_CHOSEN_MS = 1000;
 
@@ -180,7 +186,8 @@ export function createPresetStrip(
     announce("Six presets for your photos");
   });
   /** For each set of photos once, so they never change under a finger. Until then it says that it looks at the photos. */
-  function showSuggested(isChosen: boolean): readonly string[] {
+  function showSuggested(group: string): readonly string[] {
+    const isChosen = group === FOR_YOU;
     const suggested = isChosen ? suggestions.suggested : undefined;
     suggestions.noteWaiting(isChosen && !suggested);
     strip.toggleAttribute("data-for-you", isChosen);
@@ -195,13 +202,14 @@ export function createPresetStrip(
     const ids = suggested?.map(({ presetId }) => presetId) ?? [];
     // Keys go through them as they are seen.
     const itemOf = new Map(presetPreviews.map(({ id, item }) => [id, item]));
-    const inFront = [...ids, ...presetsInOrder.map(({ id }) => id).filter((id) => !ids.includes(id))].map((id) => itemOf.get(id)!);
+    const first = isChosen ? ids : group === ALL || group === MINE ? [] : presetsIn(group as PresetGroup).map(({ id }) => id);
+    const inFront = [...first, ...presetsInOrder.map(({ id }) => id).filter((id) => !first.includes(id))].map((id) => itemOf.get(id)!);
     const items = new Set<Element>(inFront);
     if ([...strip.children].filter((item) => items.has(item)).some((item, i) => item !== inFront[i])) myLooks.open.before(...inFront);
     return ids;
   }
   function showOnlyGroup(group: string): void {
-    const suggested = showSuggested(group === FOR_YOU);
+    const suggested = showSuggested(group);
     for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group; // Keys go past a disabled one.
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
@@ -214,24 +222,31 @@ export function createPresetStrip(
     [...strip.children].find((item) => !(item as HTMLElement).hidden)?.scrollIntoView({ inline: "nearest", block: "nearest" });
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
     bringIntoSight(strip.value);
-    isOutdated = true;
-    showBusy();
+    noteOutdated();
     requestFrame();
   }
   // The end fades only while more of them follow.
   const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
   groups.addEventListener("scroll", noteMore, { passive: true });
   new ResizeObserver(noteMore).observe(groups);
-  /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
-  function previewsInTurn(): readonly Preview[] {
+  let [hasNewWidths, scrolledAt, broughtTo] = [false, -Infinity, -1];
+  let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  strip.addEventListener("scroll", () => {
+    if (strip.scrollLeft !== broughtTo) scrolledAt = performance.now(); // Else it was `keepInSight`.
+  }, { passive: true });
+  new ResizeObserver(keepInSight).observe(strip);
+  /** Those in sight first, then the ones beside them. The others of a group follow while nobody does anything, so they are there when somebody scrolls. */
+  function previewsInTurn(): { readonly preview: Preview; readonly isNear: boolean }[] {
     const shown = previews.filter((preview) => (preview === unsaved ? myLooks.isSaving : !preview.item.hidden));
-    if (strip.hasAttribute("data-for-you")) return shown.toSorted((one, other) => [...strip.children].indexOf(one.item) - [...strip.children].indexOf(other.item));
-    const { left, right } = strip.getBoundingClientRect();
-    const isBetween = ({ item }: Preview) => {
-      const box = item.getBoundingClientRect();
-      return box.right > left && box.left < right;
-    };
-    return [...shown.filter(isBetween), ...shown.filter((preview) => !isBetween(preview))];
+    if (strip.hasAttribute("data-for-you")) shown.sort((one, other) => [...strip.children].indexOf(one.item) - [...strip.children].indexOf(other.item));
+    const box = strip.getBoundingClientRect(), left = Math.max(0, box.left), right = Math.min(innerWidth, box.right); // On a phone held sideways the strip goes past the screen.
+    const turns = shown.map((preview) => {
+      if (preview === unsaved) return { preview, isNear: true, turn: 0 }; // Beside the name, and not in the row.
+      const { left: start, right: end } = preview.item.getBoundingClientRect();
+      const away = end > start ? Math.max(left - end, start - right) : Infinity; // Nothing of the row shows while a look gets its name on a phone held sideways.
+      return { preview, isNear: away < NEAR, turn: away < 0 ? 0 : away < NEAR ? 1 : 2 };
+    });
+    return turns.sort((one, other) => one.turn - other.turn);
   }
 
   const myLooks = createMyLooks(editing, announce, showOwn, showInMine, (id) => previews.find((preview) => preview.id === id)?.picture);
@@ -263,6 +278,9 @@ export function createPresetStrip(
     showOnlyGroup(String(groups.value ?? ALL));
     if (editing.choices.photoIds.length > 0) show(editing.choices);
   }
+  element("presets").addEventListener("scroll", () => {
+    if (isOutdated) requestFrame();
+  }, { capture: true, passive: true });
 
   const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
@@ -275,10 +293,16 @@ export function createPresetStrip(
   let isFindingColors = false;
   let colorsFoundFor: readonly string[] | undefined;
   let isOutdated = false;
+  /** Whether that is so for one in sight or beside those. */
+  let isNearOutdated = false;
+  /** Those found up to date since the last change, so that each of the others doesn't look at them again. */
+  const upToDate = new Set<Preview>();
+  let upToDateFor = "";
   /** Runs while changes follow each other. */
   let pause: number | undefined;
-  /** Previews on their way from the graphics card, and colors from the worker. */
+  /** Previews in sight on their way from the graphics card, and colors from the worker. */
   let underway = 0;
+  let underwayFar = 0;
   let isReading = false;
   /** The mark went elsewhere without a press on the row, such as when a collage opens again or by Undo. Its place may not be known yet, so the next frame brings it into sight. */
   let isMarkNew = false;
@@ -474,7 +498,7 @@ export function createPresetStrip(
     if (choices !== shown) hideNote();
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
-    if (keepsOthers && groups.value === FOR_YOU) showSuggested(true); // The six stay, but not all reasons.
+    if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
     goOnSuggesting();
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
@@ -483,8 +507,7 @@ export function createPresetStrip(
     myLooks.showChosen(choices.presetId);
     if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
-    isOutdated = true;
-    showBusy();
+    noteOutdated();
     wait();
   }
 
@@ -496,11 +519,30 @@ export function createPresetStrip(
     isMarkNew = true;
   }
 
+  /** The chosen one, once the others beside it are wider or narrower. On a phone, the row is hidden behind the sizes until then. It never moves under a finger, but once that is done. */
+  function keepInSight(): void {
+    clearTimeout(stillTimer);
+    if (!hasNewWidths || strip.clientWidth === 0) return;
+    const wait = scrolledAt + STILL_SCROLLING_MS - performance.now();
+    if (wait > 0) {
+      stillTimer = setTimeout(keepInSight, wait);
+      return;
+    }
+    hasNewWidths = false;
+    bringIntoSight(strip.value);
+    broughtTo = strip.scrollLeft;
+  }
+
   /** All previews have the shape of the collage at once, and their pictures follow one by one. So the row never moves under somebody who is about to press one. */
   function keepRoom({ size }: CollageChoices): void {
     const canvas = canvasOf(size);
     const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-    strip.parentElement!.style.setProperty("--preview-ratio", `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`);
+    const row = strip.parentElement!; // The picture beside the name of a look has that shape, too.
+    const [before, ratio] = [row.style.getPropertyValue("--preview-ratio"), `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`];
+    if (ratio === before) return;
+    row.style.setProperty("--preview-ratio", ratio);
+    hasNewWidths = before !== "";
+    keepInSight();
   }
 
   function goOnSuggesting(): void {
@@ -560,7 +602,16 @@ export function createPresetStrip(
     if (pause !== undefined) return;
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id], matchOf(id)])]);
-    for (const preview of previewsInTurn()) {
+    const allNow = JSON.stringify([sampleNow, devicePixelRatio, loadedFileCount(), hasLaterStickers()]);
+    if (upToDateFor !== allNow) upToDate.clear();
+    upToDateFor = allNow;
+    for (const { preview, isNear } of previewsInTurn()) {
+      if (upToDate.has(preview)) continue;
+      if (isNearOutdated !== isNear) {
+        isNearOutdated = isNear;
+        showBusy();
+      }
+      if (!isNear && (isImporting || isInUse() || underway > 0)) return; // Scrolling to it, the next pause, or the last one in sight comes back here.
       const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, preview.changes(sample), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
@@ -569,16 +620,19 @@ export function createPresetStrip(
       const { stickers } = choices;
       const frame = frameIn(choices), whole = wholeCanvas(collage);
       const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
-      if (preview.drawnFor === drawnFor) continue;
+      if (preview.drawnFor === drawnFor) {
+        upToDate.add(preview);
+        continue;
+      }
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
-      drawAndRead(collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
+      drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
           preview.drawnFor = "";
-          isOutdated = true;
+          noteOutdated();
           return;
         }
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
@@ -601,20 +655,23 @@ export function createPresetStrip(
       });
       return;
     }
-    isOutdated = false;
+    isOutdated = isNearOutdated = false;
     showBusy();
   }
 
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
-  function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
-    underway++;
+  function drawAndRead(isNear: boolean, collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+    if (isNear) underway++;
+    else underwayFar++;
     isReading = true;
     void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints, photoIds.map(matchOf)).finally(() => {
       isReading = false;
       requestFrame(); // For the next one.
     }).then(onRead).finally(() => {
-      underway--;
+      if (isNear) underway--;
+      else underwayFar--;
       showBusy();
+      if (isOutdated) requestFrame();
     });
   }
 
@@ -647,15 +704,23 @@ export function createPresetStrip(
     onColors();
     goOnSuggesting();
     // A frame may have drawn the previews with the old colors meanwhile.
-    isOutdated = true;
-    showBusy();
+    noteOutdated();
     requestFrame();
   }
 
-  function showBusy(): void {
-    const isBusy = `${isOutdated || underway > 0}`;
-    if (strip.ariaBusy !== isBusy) strip.ariaBusy = isBusy;
+  function noteOutdated(): void {
+    isOutdated = isNearOutdated = true;
+    upToDate.clear();
+    showBusy();
   }
+
+  /** Busy until those in sight and beside them are drawn. */
+  function showBusy(): void {
+    const isBusy = `${isNearOutdated || underway > 0}`;
+    if (strip.ariaBusy !== isBusy) strip.ariaBusy = isBusy;
+    strip.toggleAttribute("data-drawing", isDrawing());
+  }
+  const isDrawing = () => isOutdated || underway > 0 || underwayFar > 0;
 
   showOwn();
   return {
@@ -674,8 +739,11 @@ export function createPresetStrip(
       if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
+    goOnDrawing() {
+      if (isOutdated) requestFrame();
+    },
     get isDrawing() {
-      return (isOutdated || underway > 0) && isInSight();
+      return isDrawing() && isInSight();
     },
     goOnSuggesting,
     wait,
