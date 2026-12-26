@@ -5,6 +5,8 @@ import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
   readonly file: File;
+  /** The copy that Quilto keeps of it, for when the file can't be read any more. */
+  readonly kept?: File | undefined;
   /** The upright original's size, as it was when the photo was added. */
   readonly width: number;
   readonly height: number;

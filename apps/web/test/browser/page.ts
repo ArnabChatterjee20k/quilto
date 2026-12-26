@@ -910,6 +910,13 @@ checks["shadows and frames that don't show change nothing"] = async () => {
     expect(compare(plain, hidden, 0).count === 0, "the pixels differ");
   }
 };
+checks["photos that can't be read are drawn from the kept files, and only those without one are named"] = async () => {
+  const picture = await pictureOf({});
+  const broken = (count: number) => ({ ...picture, photos: picture.photos.map((photo, i) => (i < 2 ? { ...photo, file: new File(["not a photo"], `${i}.jpg`), kept: i < count ? photo.file : undefined } : photo)) });
+  expect(compare(await drawn(picture, 1), await drawn(broken(2), 1), 0).count === 0, "the pixels differ");
+  const error = await drawn(broken(1), 1).catch((reason: unknown) => reason);
+  expect(error instanceof UnreadablePhotos && `${error.names}` === "1.jpg", `it ended with ${error}`);
+};
 checks["photos in a frame that can't be read are named"] = async () => {
   const picture = await freeformPicture({ photoStyle: styles["a shadow and paper"]! });
   const broken = { ...picture, photos: picture.photos.map((photo, i) => (i === 3 ? { ...photo, file: new File(["not a photo"], "broken.png") } : photo)) };

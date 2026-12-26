@@ -452,6 +452,30 @@ test("while the later drawings can't be read, a line says so, no picture is save
   await expect.poll(() => count(page, [246, 176, 50])).toBeGreaterThan(200);
 });
 
+test("opened again while the later drawings can't be read, a sticker's words wait for it, and both come without a word from the browser", async ({ page }) => {
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-group").getByText("Words").click();
+  await page.getByRole("button", { name: "Add wooden sign", exact: true }).click();
+  await page.locator("#sticker-words").fill("Lake");
+  await page.locator("#sticker-words").press("Enter");
+  const wood = () => count(page, [201, 130, 70]);
+  const white = () => count(page, [255, 255, 255]);
+  await expect.poll(wood).toBeGreaterThan(200);
+  await expect.poll(white).toBeGreaterThan(20);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.waitForTimeout(600); // A change is written half a second later.
+  let failed = 0;
+  await page.context().route(/later-stickers/, (route) => (failed++, route.abort()));
+  await page.reload();
+  await expect(page.locator("#sticker-summary")).toHaveText("Wooden sign", { timeout: 20_000 });
+  await expect.poll(() => failed).toBeGreaterThan(0);
+  await page.waitForTimeout(1000); // Its font is there by then.
+  expect([await wood(), await white()]).toEqual([0, 0]);
+  await page.context().unroute(/later-stickers/);
+  await expect.poll(wood, { timeout: 25_000 }).toBeGreaterThan(200);
+  await expect.poll(white).toBeGreaterThan(20);
+});
+
 test("a sticker covers a caption under its photo or stands beside it, and both come back and are saved", async ({ page }) => {
   await captionUnderPhoto(page);
   await expect.poll(async () => (await captionInk(page))?.height).toBeGreaterThan(3);
