@@ -1,5 +1,9 @@
 import "./own-start.ts";
 import "./focus-of-clicks.ts";
+// All controls at once would hold up the page for a while. Each of these modules gives it a turn.
+import "./controls/segmented-controls.ts";
+import "./controls/sliders.ts";
+import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -226,7 +230,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -878,6 +883,13 @@ const makeRoomForMessages = () => {
   otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
+};
+/** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
+const mosaicFailed = element("mosaic-failed");
+const letMosaicMessageWait = () => {
+  if (!isShown(mosaicFailed)) return;
+  const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
@@ -1703,6 +1715,7 @@ function drawCollageFrame(): void {
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
+  letMosaicMessageWait();
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();

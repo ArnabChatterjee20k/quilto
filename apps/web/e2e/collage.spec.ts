@@ -12,6 +12,8 @@ import { unitsFor } from "../src/own-size.ts";
 import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
@@ -52,6 +54,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
@@ -242,6 +245,7 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
   expect(await asksBeforeReload(page)).toBe(false);
 
   await heading.click();
+  await changeRequests(page, ({ task }, send) => task !== "keep choices" && send()); // Once all is kept, there is nothing to lose.
   await choose(page, [photo!]);
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   expect(await asksBeforeReload(page), "while adding").toBe(true);
@@ -2248,7 +2252,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await preset(page, "Year in review").click();
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
-  await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await expect(page.locator("#background-summary")).toHaveText("Midnight dots");
   await page.setViewportSize({ width: 320, height: 568 }); // Not all groups have room there, so the chosen one comes into sight.
   await groups.getByRole("radio", { name: "Colorful" }).click();
   await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
@@ -2327,6 +2331,10 @@ test("three groups of presets or more are in sight in a window of any width, als
       await expect.poll(inSight, label).toBeGreaterThanOrEqual(3);
       await expect.poll(() => groups.evaluate((line) => line.hasAttribute("data-more") === line.scrollWidth > line.clientWidth + 1), label).toBe(true);
       expect(await page.locator("#shuffle").evaluate((button) => button.getBoundingClientRect().right <= document.querySelector("#presets")!.getBoundingClientRect().right), `${width}`).toBe(true);
+    }
+    for (const width of [320, 390, 500]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.locator("#shuffle"), `${width} px, ${isLarge ? "large" : "usual"} text`).toBeInViewport({ ratio: 1 });
     }
   }
 });
@@ -2851,6 +2859,33 @@ test("Shuffle puts others between photos of the same thing, but doesn't move a l
     expect(at[0]).toBe(0);
     for (const one of at) expect(at.filter((other) => other - one === 3 || (other - one === 1 && other % 3 > 0)), `${at}`).toEqual([]);
   }
+});
+
+test("Shuffle counts its time from the press, so many photos don't hold up the page for longer", async ({ page }) => {
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  // Nothing can be put between them, so it would look for a way as long as it may.
+  await choose(page, await generatePhotos(page, [1, 1.25, 1.1, 0.9].map((zoom, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: colors[0]!, scene: { place: 1, zoom } }))));
+  await importFinished(page, "4 photos");
+  await compared;
+  const took = await page.evaluate(() => {
+    const { random } = Math;
+    let time = performance.now();
+    const start = time;
+    performance.now = () => (time += 0.02);
+    // The first look, which takes long with many photos.
+    let isFirst = true;
+    Math.random = () => {
+      if (isFirst) time += 35;
+      isFirst = false;
+      return random();
+    };
+    document.querySelector<HTMLElement>("#shuffle")!.click();
+    Math.random = random;
+    delete (performance as Partial<Performance>).now; // The browser's own is there again.
+    return time - start;
+  });
+  expect(took).toBeGreaterThan(35);
+  expect(took).toBeLessThan(45);
 });
 
 test("Shuffle keeps photos of the same thing apart when one photo is much larger than the others", async ({ page }) => {
@@ -3480,10 +3515,13 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#layout-summary")).toContainText("Rows");
     for (let i = 0; i < 3; i++) await page.locator("#redo").click();
     await expect.poll(large).toBe(3);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Shuffle" }).click();
+    // Most looks that Shuffle has for others have no large photos.
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      await nextFrame(page);
+      await expect(page.locator("#layout-summary")).toContainText("Large photos");
+    }
     await page.locator("summary:has(#layout-summary)").click();
-    await page.getByRole("radio", { name: "Rows" }).click();
-    await page.getByRole("radio", { name: "Large photos" }).click();
     // Shuffle can choose wide spaces, which leave less than those 6% for a large one.
     for (const name of ["Space between photos", "Space around the edge"]) await page.getByRole("slider", { name }).press("Home");
     await expect.poll(large).toBe(3);
@@ -6473,8 +6511,10 @@ async function drop(page: Page, paths: string[]): Promise<void> {
 async function watchPictures(page: Page, { processorCores = 4, copyTakesMs = 0 } = {}): Promise<void> {
   await page.unrouteAll();
   await page.route(/photo-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
+    } catch {} // The test has left the page meanwhile.
   });
   await page.addInitScript(countInPage, { processorCores, copyTakesMs });
   await page.goto("/?stats");
@@ -6601,7 +6641,8 @@ async function asksBeforeReload(page: Page): Promise<boolean> {
     };
     const leave = () => finish(false);
     page.on("dialog", stay).on("load", leave);
-    void page.evaluate(() => void setTimeout(() => location.reload()));
+    // Not `location.reload()`: after one question, Firefox ignores the next ones.
+    void page.evaluate(() => void setTimeout(() => location.replace(location.href)));
   });
 }
 
