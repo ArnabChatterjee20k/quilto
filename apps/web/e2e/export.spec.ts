@@ -261,7 +261,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
-test("texts are saved as they are on screen", async ({ page }) => {
+test("texts are saved as they are on screen", async ({ page, browserName }) => {
   test.slow();
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
   await page.locator("#text-section > summary").click();
@@ -281,7 +281,8 @@ test("texts are saved as they are on screen", async ({ page }) => {
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
+  // The edges of many small letters, which each browser draws a little differently. In Chromium, a text that is missing is more than that.
+  await expectSavedAsShown(page, browserName === "chromium" ? 0.004 : 0.01);
 });
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
@@ -543,14 +544,21 @@ test("the picture for messages of a large poster is a JPEG of a few MB, and half
   const saved = await openSaved(page, bytes);
   expect([saved.width, saved.height]).toEqual([1792, 2560]);
 
-  // Somebody who wants it as a PNG gets that the next time too, and it doesn't change the type for a print.
+  // The type that somebody chose last counts for all sizes, the next time too.
   await page.getByRole("button", { name: "Export" }).click();
   await expect(choice("JPEG")).toBeChecked();
   await choice("PNG").click();
   await choice("For printing").click();
+  await expect(choice("PNG")).toBeChecked();
   await choice("JPEG").click();
   await choice("Quick share").click();
-  await expect(choice("PNG")).toBeChecked();
+  await expect(choice("JPEG")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Export" }).click();
+  for (const size of ["For printing", "For a smaller print", "Quick share"]) {
+    await choice(size).click();
+    await expect(choice("JPEG")).toBeChecked();
+  }
 });
 
 test("a see-through picture for messages stays a PNG", async ({ page }) => {
@@ -1272,7 +1280,7 @@ test("when no file can be read before a photo that hasn't arrived, a save says s
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
   await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet", { timeout: 20_000 });
   await startExport(page, "PNG", "Quick share");
-  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export.`, { timeout: 60_000 });
+  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export. Your collage is kept on this device, unless this is a private window.`, { timeout: 60_000 });
   await expect(page.locator("#unreadable-names li")).toHaveCount(photos.length);
 });
 
@@ -1464,6 +1472,31 @@ test("where there is no memory for the usual way, the same picture is made in sm
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
   expect(inSteps.subarray(16, 24)).toEqual(usual.subarray(16, 24)); // Width and height.
 });
+
+for (const failing of ["chosen file", "chosen and kept file"] as const)
+  test(`a photo that is there but can't be decoded from its ${failing} is ${failing === "chosen file" ? "saved from the kept one, in one try" : "named after every try"}`, async ({ page }, testInfo) => {
+    await beforePictureWorker(page, `{
+      console.log("Try to save");
+      let broken = [];
+      addEventListener("message", ({ data }) => {
+        const { file, kept } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && kept);
+        broken = ${failing === "chosen file" ? "[file]" : "[file, kept]"};
+      });
+      const create = createImageBitmap;
+      globalThis.createImageBitmap = (file, ...rest) => (broken.includes(file) ? Promise.reject(new DOMException("The source image could not be decoded.", "InvalidStateError")) : create(file, ...rest));
+    }`);
+    let tries = 0;
+    page.on("console", (message) => (tries += Number(message.text() === "Try to save")));
+    await addFromDisk(page, testInfo.outputPath(), true);
+    if (failing === "chosen file") {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      expect(tries).toBe(1);
+      return;
+    }
+    await startExport(page, "PNG", "Full quality");
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The photo b.jpg couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.");
+    expect(tries).toBeGreaterThan(1); // It can have been for want of memory.
+  });
 
 test("where a size can't be made, a smaller one is saved and the message says so", async ({ page }) => {
   await beforePictureWorker(page, `Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {

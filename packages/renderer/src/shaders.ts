@@ -1,4 +1,4 @@
-import { frameRims, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -223,6 +223,7 @@ flat in vec2 canvasStartPx;
 uniform vec2 canvasSize;
 uniform vec3 viewPx;
 uniform bool showsOutside;
+uniform vec2 canvasCorners; // how round the canvas is, above and below. Below 0 it ends as its pixels do
 uniform float cornerRadius;
 flat in vec2 tileTurn;
 flat in int hasSoftEdges;
@@ -239,6 +240,7 @@ uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+uniform float edgeAlongShape; // the wider edge of a frame there, on the canvas
 uniform int shapeFigureCount; // above 0 these figures cut all photos together
 uniform vec4 shapeFigures[${MOST_LETTERS}]; // from where to where on the canvas, and its first part and the one after its last
 uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
@@ -507,7 +509,17 @@ vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
 }
 #endif
 
-void main() {
+/** How much of this pixel is on a canvas that ends inside of a frame. */
+float onCanvas() {
+  // It ends with whole pixels, as in a file, so that nothing shows between it and the frame.
+  vec2 startPx = ceil(viewPx.yz - 0.01), halfPx = (floor(viewPx.yz + canvasSize * viewPx.x + 0.01) - startPx) * 0.5;
+  vec2 point = fromCenterPx - canvasStartPx + viewPx.yz - startPx - halfPx;
+  float radius = min((point.y < 0.0 ? canvasCorners.x : canvasCorners.y) * viewPx.x, min(halfPx.x, halfPx.y));
+  vec2 past = abs(point) - halfPx + radius;
+  return clamp(0.5 + radius - length(max(past, 0.0)) - min(max(past.x, past.y), 0.0), 0.0, 1.0);
+}
+
+void drawPhoto() {
   // The canvas's last pixel shows what is just inside it.
   float radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
   vec2 canvasEndPx = showsOutside ? vec2(1e6) : canvasStartPx + canvasSize * viewPx.x;
@@ -546,7 +558,10 @@ void main() {
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
   if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
   // Where the shape cuts a photo, its frame goes along the cut.
-  if (hasFrame) outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + halfSizePx.x - photoAreaPx.z);
+  if (hasFrame) {
+    float edgePx = min(edgeAlongShape * viewPx.x, 2.0 * min(halfSizePx.x, halfSizePx.y) * ${MOST_ALONG_SHAPE});
+    outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + max(halfSizePx.x - photoAreaPx.z, edgePx));
+  }
   bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
@@ -589,5 +604,10 @@ void main() {
     color = tape + color * (1.0 - tape.a);
   }
 #endif
+}
+
+void main() {
+  drawPhoto();
+  if (canvasCorners.x >= 0.0 && !showsOutside) color *= onCanvas();
 }`;
 }

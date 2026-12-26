@@ -48,6 +48,8 @@ export interface CanvasSize {
 
 export interface GridLayout {
   readonly kind: "grid";
+  /** Photos join into strips, `columns` of them, and the gap is only between those. "columns" hang from above, and "film" runs whichever way suits the photos. */
+  readonly strips?: "columns" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
 }
@@ -139,13 +141,15 @@ export interface PhotomosaicLayout {
  */
 export interface ShapeLayout {
   readonly kind: "shape";
-  readonly form: "heart" | "star" | "circle" | "letters";
+  readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
   /** The preset's own example. Without one it is "50". */
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
   readonly order?: readonly number[];
+  /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
+  readonly byDate?: "due" | "done";
 }
 
 export type Layout =
@@ -180,9 +184,24 @@ export interface CaptionStrips {
   readonly color: Color;
 }
 
+/** The whole picture around a collage that has a frame. The background goes on to its edges, and nothing else of the collage is outside of its own canvas. */
+export interface PlaceWithin {
+  readonly canvas: CanvasSize;
+  /** Where the collage's own canvas starts in it. */
+  readonly x: number;
+  readonly y: number;
+  /** How round the corners of the collage's own canvas are, the upper two and the lower two. */
+  readonly corners: readonly [upper: number, lower: number];
+}
+
+/** The canvas with the frame around it, if there is one. */
+export const wholeCanvas = ({ canvas, within }: Pick<Collage, "canvas" | "within">): CanvasSize => within?.canvas ?? canvas;
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
+  /** A frame goes around this canvas. */
+  readonly within?: PlaceWithin;
   readonly layout: Layout;
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
@@ -226,6 +245,15 @@ export interface Tile {
   readonly locked: boolean;
 }
 
+/** What a layout had the photos by. Gap and margin are in thousandths of the canvas width. */
+export interface StartingLayout {
+  readonly layout: Layout;
+  readonly gap: number | "auto";
+  readonly margin: number;
+  /** All photos in the order that they were arranged in. */
+  readonly photoIds: readonly string[];
+}
+
 /**
  * The freeform layout: every photo where the user put it. Plain data, and changing the canvas size does not change it.
  * Keep it while another layout is shown, and it is there to come back to.
@@ -241,6 +269,8 @@ export interface Arrangement {
   readonly outline?: Outline;
   /** In stacking order, the bottom tile first. */
   readonly tiles: readonly Tile[];
+  /** The layout that had the photos before anything was changed by hand, for another canvas. Another one can be looked at in between. Unset in one from before this was noted. */
+  readonly startedIn?: StartingLayout;
   /** For one that was arranged anew for this canvas: what it was made from, and its own tiles as they were then. The way back starts from there. */
   readonly madeFrom?: { readonly first: Arrangement; readonly tiles: readonly Tile[] };
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 
 let pageErrors: Error[];
@@ -76,6 +76,86 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await page.keyboard.press("Enter");
   await section(page, "Text");
   await expect(page.locator("#caption-hidden")).toContainText("no captions");
+});
+
+/** Of red and blue pixels, how much is red in the left and in the right third. */
+const red = (page: Page) => page.locator("#collage").screenshot().then((shot) => page.evaluate(async (base64) => {
+  const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+  const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+  context.drawImage(image, 0, 0);
+  return [0, 2].map((third) => {
+    const { data } = context.getImageData(Math.floor((third * image.width) / 3), 0, Math.floor(image.width / 3), image.height);
+    let [reds, blues] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 180 && data[i + 2]! < 80) reds++;
+      if (data[i]! < 80 && data[i + 2]! > 180) blues++;
+    }
+    return reds / (reds + blues);
+  });
+}, shot.toString("base64")));
+const isInOrder = async (page: Page) => { const [left, right] = await red(page); return left! > 0.95 && right! < 0.05; };
+
+test("This way goes from the oldest photo to the newest, as a part of choosing it", async ({ page }) => {
+  // Red ones are the oldest and blue ones the newest, but they come in another order.
+  const photos = await generatePhotos(page, Array.from({ length: 20 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: 300, color: i % 2 ? "#e02020" : "#2040e0" })));
+  await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
+  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 20_000 }); // Before all are open.
+  await page.locator("#preset-strip").getByRole("radio", { name: "This way" }).click();
+  await expect.poll(() => isInOrder(page), { timeout: 20_000 }).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#preset-strip").getByRole("radio", { name: "Gallery" })).toBeChecked();
+  await section(page, "Layout");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(form(page, "Arrow")).toBeChecked();
+  await expect.poll(async () => (await red(page))[0]! > 0.95).toBe(true);
+});
+
+test("By date sorts photos that come later, and goes off when somebody swaps two", async ({ page }) => {
+  const make = async (from: number, count: number) => (await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${from + i}.jpg`, width: 300, height: 300, color: i % 2 ? "#e02020" : "#2040e0" }))))
+    .map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(from + i + 1).padStart(2, "0")} 12:00:00`));
+  await page.locator("#choose-photos").setInputFiles(await make(0, 12));
+  await expect(page.locator("#status")).toContainText("Added 12 photos", { timeout: 20_000 });
+  await section(page, "Layout");
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await form(page, "Arrow").click();
+  const byDate = page.getByRole("checkbox", { name: "By date" });
+  await expect(byDate).not.toBeChecked();
+  expect(await isInOrder(page)).toBe(false);
+  await byDate.click();
+  await expect.poll(() => isInOrder(page)).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(byDate).not.toBeChecked();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(() => isInOrder(page)).toBe(true);
+
+  await page.locator("#choose-photos").setInputFiles(await make(12, 8));
+  await expect(page.locator("#photo-count")).toHaveText("20 photos", { timeout: 20_000 });
+  await expect.poll(() => isInOrder(page), { timeout: 20_000 }).toBe(true);
+
+  await form(page, "Star").click();
+  await expect(byDate).toBeHidden();
+  await form(page, "Arrow").click();
+  await expect(byDate).toBeChecked();
+  await expect.poll(() => isInOrder(page)).toBe(true);
+
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.click(x + width * 0.2, y + height / 2 + 20);
+  await page.locator("#photo-toolbar").getByRole("button", { name: /Swap/ }).click();
+  await page.mouse.click(x + width * 0.75, y + height / 2 + 20);
+  await expect(page.getByText("Order by date is off", { exact: true })).toBeVisible();
+  await expect(byDate).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await byDate.click();
+  await expect.poll(() => isInOrder(page)).toBe(true);
+});
+
+test("By date says so when no photo has a date", async ({ page }) => {
+  await start(page, 12);
+  await page.locator("#preset-strip").getByRole("radio", { name: "This way" }).click();
+  await section(page, "Layout");
+  await expect(page.getByText("These photos don’t say when they were taken")).toBeVisible();
+  await page.getByRole("checkbox", { name: "By date" }).click();
+  await expect(page.getByText("These photos don’t say when they were taken")).toBeHidden();
 });
 
 test("outside of the shape nothing is there to pick", async ({ page }) => {
@@ -213,6 +293,33 @@ test.describe("on a phone", () => {
     await page.waitForTimeout(1100);
     await preset.tap();
     await expect(field).toBeVisible();
+  });
+
+  test("a preset or Undo that comes while the letters are being written puts the field away, or leaves it open", async ({ page }) => {
+    await start(page, 12);
+    const field = page.getByLabel("Your number or letters");
+    /** A click that leaves the field in use, as a screen reader or a script makes it. */
+    const press = (name: string) => page.locator("#preset-strip").getByRole("radio", { name }).evaluate((radio: HTMLElement) => radio.click());
+    const isBeside = () => page.locator("#own-letters #shape-words").count();
+    await press("Big letter");
+    await page.waitForTimeout(1100);
+    await press("Big letter");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("M");
+    await page.waitForTimeout(1100);
+    await press("Big letter"); // Once more, and it is open already.
+    await expect(field).toBeFocused();
+    expect(await isBeside()).toBe(1);
+    await press("Sweetheart");
+    await expect(field).toBeHidden();
+    expect(await isBeside()).toBe(0);
+    await press("Big letter");
+    await page.waitForTimeout(1100);
+    await press("Big letter");
+    await expect(field).toHaveValue("M");
+    await page.getByRole("button", { name: "Undo" }).evaluate((button: HTMLElement) => button.click());
+    await expect(field).toBeHidden();
+    expect(await isBeside()).toBe(0);
   });
 
   test("the field says at once what becomes of an accent", async ({ page }) => {

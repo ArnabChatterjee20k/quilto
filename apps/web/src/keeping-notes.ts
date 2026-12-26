@@ -160,7 +160,9 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       problem = text;
       if (text) {
         isAboutOpening = false;
-        say(text);
+        // It is about photos that are gone by now, or that come with the next frame.
+        if (state.kind === "kept" && !hadPhotos) putAside = text;
+        else say(text);
       } else if (!isAboutOpening) note.hidden = true;
     },
     showOpened: (opened) => showOpened(opened, "Your collage couldn’t be opened."),
@@ -285,6 +287,9 @@ export function lossIn(state: KeepingState): string {
   if (state.kind !== "kept" || state.partlyKept === 0) return "";
   return `Of ${photos(state.partlyKept)}, only a small copy could be kept. When you open this collage again, you would have to add the same files again.`;
 }
+
+/** Whether the next visit has everything. */
+export const isAllKept = (state: KeepingState) => state.kind === "kept" && state.partlyKept === 0 && state.smallPhotoCount === 0 && !state.hasSmallImage;
 
 /** The message about opening says this too, but it can be dismissed. */
 function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<KeepingState, { kind: "kept" }>): string {
