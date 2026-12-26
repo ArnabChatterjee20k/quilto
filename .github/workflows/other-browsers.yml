@@ -1,45 +1,72 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
+# A newer push to a pull request stops the run of the older one. Every push to main is checked to the end.
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npm run typecheck
+      - run: npm test
+  # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pixels, run: "npm run check:pixels -w @quilto/renderer" }
+          - { name: pictures, run: "npm run check:pictures -w @quilto/web" }
+          - { name: bench, run: "npm run bench -w @quilto/web" }
+    name: browser (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: ${{ matrix.run }}
+      # The browser tests that measure how long something takes have the machine for themselves here.
+      - if: matrix.name == 'bench'
+        run: npm run e2e -w @quilto/web -- --grep=@alone
+  # The browser tests, split over machines so that they stay well within the time limit.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Two at a time: a test keeps less than two of the machine's four processor cores busy, and often only waits.
+      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=2 --grep-invert=@alone
+        env:
+          # How many of every 862 tests each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
+          # The log of each machine says how long its tests take. Playwright doesn't document this setting. A version that
+          # ignores it gives all machines as many tests, and still runs every test once.
+          PWTEST_SHARD_WEIGHTS: "226:214:131:82:209"
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env: { QUILTO_BROWSER: webkit }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: npm run check:pictures -w @quilto/web
+      - if: always()
+        run: npm run e2e -w @quilto/web -- text.spec
