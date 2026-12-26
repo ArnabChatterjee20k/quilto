@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isSame, textLimits } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
 import { colorOf, colorsOf, contrast, INK, patternChoices, READABLE_CONTRAST, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
@@ -367,4 +367,28 @@ describe("a text with nothing behind it by choice", () => {
       for (const ground of grounds.map(solid)) expect(coloredText({ ...tapped, ...asTitle(tapped, "top", ground) }, ground).color).toEqual(bare.color);
     });
   }
+});
+
+it("has on every preset the color that Quilto would choose, with nothing or a shadow behind it by choice", () => {
+  const white = solid("#ffffff");
+  let changed = 0;
+  for (const preset of collagePresets) for (const kind of ["none", "shadow"] as const) for (const color of [INK, WHITE]) {
+    const { id } = preset, { background } = lookOf(preset, { ids: ["a"], colors: [] });
+    if (isSame(background, white)) continue;
+    const faint = isSame(color, INK) ? WHITE : INK;
+    const text: CollageText = { ...title, color, backing: kind === "none" ? { kind } : { kind, color: [faint[0], faint[1], faint[2], SHADOW_OPACITY] }, followsBackground: true, hasUsualColor: true };
+    const [next] = withTitlesFollowing({ texts: [text], background }, { texts: [text], background: white }).texts;
+    const [shown, untouched] = [coloredText(next!, background), coloredText({ ...title, color, followsBackground: true, withShadow: true }, background)];
+    expect([id, kind, shown.color]).toEqual([id, kind, untouched.color]);
+    const behind = isSame(untouched.color, WHITE) ? INK : WHITE;
+    expect(shown.backing, id).toEqual(kind === "none" ? { kind } : { kind, color: [behind[0], behind[1], behind[2], SHADOW_OPACITY] });
+    if (!isSame(coloredText(text, background).color, shown.color)) changed++; // As it was in a kept collage, and stays there.
+  }
+  expect(changed).toBeGreaterThan(0);
+});
+
+it("keeps a color of the person's own, and one of a look that can be read", () => {
+  const white = solid("#ffffff"), red = solid("#b3202a");
+  for (const text of [{ ...title, color: INK, followsBackground: false }, { ...title, color: colorOf("#fff3e6"), followsBackground: true, hasUsualColor: true }] as CollageText[])
+    expect(withTitlesFollowing({ texts: [text], background: red }, { texts: [text], background: white }).texts[0]).toBe(text);
 });
