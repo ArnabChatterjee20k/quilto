@@ -309,6 +309,18 @@ describe("shuffledLook", () => {
     }
   });
 
+  it("never brings the look that is there already, also after the collage was read again", () => {
+    for (const preset of collagePresets) {
+      const look = lookOf(preset, photos(24));
+      const [style, background] = [parsePhotoStyle(JSON.parse(JSON.stringify(look.photoStyle))), parseBackground(JSON.parse(JSON.stringify(look.background)))];
+      if (!style.ok || !background.ok) throw new Error(preset.id);
+      const again: CollageLook = { ...look, photoStyle: style.photoStyle, background: background.background };
+      for (const keep of everyKeep) {
+        for (let seed = 1; seed <= 60; seed++) expect(shuffledLook(again, photos(24), keep, randomFrom(seed)), `${preset.id} ${JSON.stringify(keep)}`).not.toEqual(again);
+      }
+    }
+  });
+
   it("keeps the size of the large photo that a preset has", () => {
     const sizes = new Set<number | undefined>();
     shuffles(24, { layout: false, background: false }, (_, { layout }) => layout.kind === "feature" && sizes.add(layout.size));

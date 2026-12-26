@@ -5,7 +5,7 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, 
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
@@ -57,7 +57,7 @@ const NOTE_MS = 6000;
 const JUST_CHOSEN_MS = 1000;
 
 /** How long Shuffle makes its order better, all in all. */
-const MOST_BETTERING_MS = 50;
+const MOST_BETTERING_MS = 40;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
@@ -97,8 +97,18 @@ export function createPresetStrip(
     item.value = item.textContent = group;
     return item;
   }));
+  /** The same choice where a phone held sideways has no room for all groups. */
+  const groupList = element<HTMLSelectElement>("preset-group");
+  groupList.append(...[ALL, ...presetGroups].map((group) => new Option(group)));
+  groupList.addEventListener("change", () => {
+    groups.value = groupList.value;
+    showGroup(groupList.value);
+  });
   groups.addEventListener("valuechange", (event) => {
-    const group = String(event.detail.value);
+    groupList.value = String(event.detail.value);
+    showGroup(groupList.value);
+  });
+  function showGroup(group: string): void {
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
     strip.scrollLeft = 0;
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
@@ -106,12 +116,7 @@ export function createPresetStrip(
     isOutdated = true;
     showBusy();
     requestFrame();
-  });
-  // In the page as they are seen, so keys go the same way.
-  const isLow = matchMedia("(height <= 520px)"); // Like in style.css.
-  const placeGroups = () => (isLow.matches ? strip : element("shuffle")).after(groups);
-  isLow.addEventListener("change", placeGroups);
-  placeGroups();
+  }
   // The end fades only while more of them follow.
   const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
   groups.addEventListener("scroll", noteMore, { passive: true });
@@ -185,6 +190,7 @@ export function createPresetStrip(
     if (event.key === " " || event.key === "Enter") chooseAgain(event);
   });
   element("shuffle").addEventListener("click", () => {
+    const end = performance.now() + MOST_BETTERING_MS;
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
     const large = largeInFront(choices.photoIds, choices.largePhotoIds);
@@ -208,8 +214,7 @@ export function createPresetStrip(
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
     if (!keepsPlaces && !mosaic) {
-      const end = performance.now() + MOST_BETTERING_MS;
-      next = withAlikeApart(next, staying, isSeen);
+      next = withAlikeApart(next, staying, isSeen, end);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
       const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, end - performance.now());
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
@@ -221,10 +226,10 @@ export function createPresetStrip(
   });
 
   /** Photos that look alike get others between them. Without any, or before they are known, it stays as it is. */
-  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean): Partial<CollageChoices> {
+  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean, latestEnd: number): Partial<CollageChoices> {
     const { photoIds } = editing.choices;
     if (!photoIds.some((id) => alikeTo(id))) return shuffled;
-    const end = performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany);
+    const end = Math.min(latestEnd, performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany));
     const hasTime = () => performance.now() < end;
     const placedAs = (photoIds: readonly string[]) => placed({ ...editing.choices, ...shuffled, photoIds }).tiles;
     let [best, fewest] = [shuffled, Infinity];
@@ -289,9 +294,22 @@ export function createPresetStrip(
     const current = previews.find(({ preset }) => preset.id === choices.presetId);
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
+    keepRoom(choices);
     isOutdated = true;
     showBusy();
     wait();
+  }
+
+  /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */
+  function keepRoom({ size }: CollageChoices): void {
+    const canvas = canvasOf(size);
+    const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
+    const width = Math.max(1, Math.round((height * canvas.width) / canvas.height));
+    for (const { picture, drawnFor } of previews) {
+      if (drawnFor !== "" || (picture.width === width && picture.height === height)) continue;
+      picture.width = width;
+      picture.height = height;
+    }
   }
 
   function drawAllAgain(): void {

@@ -473,7 +473,7 @@ try {
   expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
   // Here the page has to fail like this, once. It is only heard when the listening began before that.
   await inPage(() => {
-    const expected = window.messages!.findIndex((message) => message.endsWith(" s error: Error: WebGL2 is unavailable"));
+    const expected = window.messages!.findIndex((message) => message.endsWith(" s unhandled: Error: WebGL2 is unavailable"));
     if (expected >= 0) window.messages!.splice(expected, 1);
   });
 } catch (error) {

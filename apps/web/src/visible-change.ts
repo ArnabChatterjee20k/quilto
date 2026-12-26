@@ -1,4 +1,4 @@
-import { cornerRadiusOf, isInOutline, outlineOf, photoArea, photoShadow, stackLevels, tileCornerRadiusOf } from "@quilto/engine";
+import { cornerRadiusOf, isInOutline, isSame, outlineOf, photoArea, photoShadow, stackLevels, tileCornerRadiusOf } from "@quilto/engine";
 import type { Background, Collage, Color, TilePlacements } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
 import { seenColorOf } from "./photo-style-choices.ts";
@@ -31,7 +31,7 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeTh
   const outline = outlineOf(one.collage);
   if (canvas.width !== other.collage.canvas.width || canvas.height !== other.collage.canvas.height || outline !== outlineOf(other.collage)) return true;
   if (photoIds.length !== other.tiles.photoIds.length || photoIds.some((id, i) => id !== other.tiles.photoIds[i])) return true;
-  const isOtherBackground = JSON.stringify(background) !== JSON.stringify(other.collage.background);
+  const isOtherBackground = !isSame(background, other.collage.background);
   if (photoIds.length === 0) return isOtherBackground;
 
   const side = medianSide(placements);
