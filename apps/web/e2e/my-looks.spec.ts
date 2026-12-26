@@ -277,6 +277,26 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   expect(edit.x - button.x - button.width).toBeLessThanOrEqual(16); // As far as the edges of both reach.
 });
 
+test("the chosen look isn't under a button after a phone is turned", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await look(page, "Paper number").click();
+  await page.locator("#change-letters").click();
+  await page.getByLabel("Your number or letters").fill("A");
+  await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await group(page, "Mine").click();
+  for (let i = 0; i < 3; i++) {
+    await page.locator("#save-look").click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#edit-look")).toBeVisible();
+  }
+  await look(page, "My look 2").click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => {
+    const [chosen, letters] = [(await look(page, "My look 2").boundingBox())!, (await page.locator("#change-letters").boundingBox())!];
+    return chosen.x + chosen.width - letters.x;
+  }).toBeLessThanOrEqual(0);
+});
+
 for (const words of ["MIA", "মা", "प्रे"])
   test(`a look made with ${words} keeps no words, opens from its file and gives a new collage the example, with its button beside the row`, async ({ page, browser }) => {
     test.slow();
