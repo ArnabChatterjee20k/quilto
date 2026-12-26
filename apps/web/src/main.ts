@@ -89,6 +89,7 @@ import { listenForStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
+import { drawSheet } from "./surface-sheets.ts";
 import { createTextPanel, isTyping, loadShownFonts } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
@@ -736,6 +737,9 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get takenAreas() {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
+  },
+  get tiles() {
+    return drawn;
   },
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
@@ -1478,6 +1482,8 @@ function startRenderer(): Renderer {
       get showsCheckerboard() {
         return !isClearInLight;
       },
+      onImproved: () => requestFrame(),
+      drawSheet,
       onPatternReady: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();

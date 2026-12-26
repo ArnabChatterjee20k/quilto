@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Download, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 /** A very light and a very dark one, which Match photos changes most. */
@@ -23,6 +23,44 @@ const openVideo = async (page: Page) => {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
+
+/** How a video differs from the saved picture at some of its moments. Both are made smaller by `smaller` before. */
+async function differencesOf(page: Page, picture: Download, video: Download, smaller: number) {
+  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
+  return page.evaluate(async ([still, moving, smaller]) => {
+    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
+    await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
+    // Smaller, the drops of the spray even out. A pixel of the video has their mean less exactly than the picture.
+    const [width, height] = [Math.round(video.videoWidth / smaller), Math.round(video.videoHeight / smaller)];
+    const pixels = (source: CanvasImageSource) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, width, height);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const finished = pixels(image);
+    /** The part of the pixels that differ clearly, and how much the others differ on average. */
+    const differenceAt = async (second: number) => {
+      await new Promise((resolve) => {
+        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
+        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
+        video.currentTime = second;
+      });
+      const now = pixels(video);
+      let [different, sum, same] = [0, 0, 0];
+      for (let i = 0; i < now.length; i += 4) {
+        const by = [0, 1, 2].map((channel) => Math.abs(now[i + channel]! - finished[i + channel]!));
+        if (Math.max(...by) > 24) different++;
+        else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
+      }
+      const middle = (Math.round(0.615 * height) * width + Math.round(0.117 * width)) * 4;
+      const firstPhoto = Math.max(...[0, 1, 2].map((channel) => Math.abs(now[middle + channel]! - finished[middle + channel]!)));
+      return { different: different / (width * height), others: sum / same, firstPhoto };
+    };
+    return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+  }, [still, moving, smaller] as [string, string, number]);
+}
 
 const groups = { "Slow zoom": "Camera", Light: "Movement", "Trading places": "Movement" };
 const openGroup = (page: Page, group: string) => page.locator("#video-look-group").getByRole("radio", { name: group }).click();
@@ -85,40 +123,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
   expect(video.suggestedFilename()).toMatch(isRich ? /^SUMMER\.mp4$/ : /^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
   await expect(page.locator("#saving-result")).toContainText("Your video is now in");
 
-  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
-  const seen = await page.evaluate(async ([still, moving, smaller]) => {
-    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
-    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
-    await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
-    // Smaller, the drops of the spray even out. A pixel of the video has their mean less exactly than the picture.
-    const [width, height] = [Math.round(video.videoWidth / smaller), Math.round(video.videoHeight / smaller)];
-    const pixels = (source: CanvasImageSource) => {
-      const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(source, 0, 0, width, height);
-      return context.getImageData(0, 0, width, height).data;
-    };
-    const finished = pixels(image);
-    /** The part of the pixels that differ clearly, and how much the others differ on average. */
-    const differenceAt = async (second: number) => {
-      await new Promise((resolve) => {
-        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
-        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
-        video.currentTime = second;
-      });
-      const now = pixels(video);
-      let [different, sum, same] = [0, 0, 0];
-      for (let i = 0; i < now.length; i += 4) {
-        const by = [0, 1, 2].map((channel) => Math.abs(now[i + channel]! - finished[i + channel]!));
-        if (Math.max(...by) > 24) different++;
-        else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
-      }
-      const middle = (Math.round(0.615 * height) * width + Math.round(0.117 * width)) * 4;
-      const firstPhoto = Math.max(...[0, 1, 2].map((channel) => Math.abs(now[middle + channel]! - finished[middle + channel]!)));
-      return { different: different / (width * height), others: sum / same, firstPhoto };
-    };
-    return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
-  }, [still, moving, isRich ? 4 : 1] as [string, string, number]);
+  const seen = await differencesOf(page, picture, video, isRich ? 4 : 1);
   // With the pattern, a slow device makes the smaller one.
   expect([[1080, 270], ...(isRich ? [[720, 180]] : [])]).toContainEqual([seen.width, seen.height]);
   expect(seen.seconds).toBeCloseTo(5, 1);
@@ -133,6 +138,25 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     expect(different).toBeLessThan(isRich ? 0.045 : 0.02);
     expect(others).toBeLessThan(isRich ? 5 : 3);
     if (isRich) expect(firstPhoto).toBeLessThan(10); // Unmatched, its color is another one.
+  }
+});
+
+test("a video of a preset on a surface has the surface, the shadows of the prints and the small things", async ({ page }) => {
+  test.setTimeout(300_000); // Without a graphics card, a surface takes seconds.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await expect(page.locator("#sticker-summary")).toHaveText("2 stickers");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await openVideo(page);
+  await page.locator("#video-look").getByRole("radio", { name: "Slow zoom" }).click();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const [video] = await Promise.all([page.waitForEvent("download", { timeout: 150_000 }), page.getByRole("button", { name: "Save video" }).click()]);
+  const seen = await differencesOf(page, picture, video, 2);
+  expect(seen.start.different).toBeGreaterThan(0.1);
+  for (const { different, others } of [seen.first, seen.last, seen.end]) {
+    expect(different).toBeLessThan(0.012); // Without the small things it is 1.6 %, and with them 0.8 %.
+    expect(others).toBeLessThan(4);
   }
 });
 

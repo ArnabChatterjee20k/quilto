@@ -9,9 +9,11 @@ import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureSaving } from "./save-picture.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
+import { sheetForVideo } from "./surface-sheets.ts";
 import { videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { videoSize } from "./video-looks.ts";
+import { FIRST_ZOOM, movingCollage } from "./video-frame.ts";
+import { CLOSEST_AT, movement, videoSize } from "./video-looks.ts";
 import type { VideoLook } from "./video-looks.ts";
 import type { VideoNews, VideoRequest } from "./video-worker.ts";
 
@@ -103,7 +105,8 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
     const watch = setInterval(() => ++secondsStill > LONGEST_STANDSTILL_SECONDS && finish(unknown(`Nothing went on for ${LONGEST_STANDSTILL_SECONDS} seconds`)), 1000);
     stopping.signal.addEventListener("abort", () => clearInterval(watch));
     const start = async () => {
-      const [url, parts, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), withReadableFiles(picture)]);
+      const closest = Math.max(FIRST_ZOOM, movement(look, movingCollage(picture, seconds))(CLOSEST_AT).zoom);
+      const [url, parts, surfaceSheet, readable] = await Promise.all([videoWorker.load(), readPictureParts(picture), sheetForVideo(picture.collage, kinds[0], closest), withReadableFiles(picture)]);
       if (stopping.signal.aborted) return;
       secondsStill = 0;
       worker = new Worker(url, { type: "module", name: "video-worker" });
@@ -117,7 +120,7 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
         else finish(problemHere(data.problem));
       };
       worker.onerror = ({ message }) => finish(unknown(message || "The worker stopped"));
-      worker.postMessage({ picture: readable, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest);
+      worker.postMessage({ picture: { ...readable, surfaceSheet }, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest, surfaceSheet ? [surfaceSheet.pixels.buffer] : []);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

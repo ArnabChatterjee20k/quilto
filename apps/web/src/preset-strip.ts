@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
+import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, CollagePreset, CollageSticker, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -26,7 +26,8 @@ import { ignoreSecondTap } from "./second-tap.ts";
 import { createSuggestions } from "./suggestions.ts";
 import { reasonWhile, wordsFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
-import { hasLaterStickers } from "./later-stickers.ts";
+import { colorOf } from "./background-choices.ts";
+import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -75,6 +76,8 @@ export interface PresetStrip {
 
 /** Previews this far beside those in sight are drawn as soon as they, so that a little scrolling finds them there. In CSS pixels. */
 const NEAR = 240;
+/** How long one frame looks for the places of small things. It has more to do than this. */
+const PLACE_FOR_MS = 5;
 /** Width over height from which a canvas is clearly wide. */
 const WIDE = 1.2;
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
@@ -108,6 +111,11 @@ interface Preview {
   readonly item: HTMLElement & { value?: string | null; disabled?: boolean };
   readonly picture: HTMLCanvasElement;
   drawnFor: string;
+  /** Whether it was ever drawn, and whether that was on a surface. */
+  hasPicture?: boolean;
+  isOnSurface?: boolean;
+  /** The small things that come with it. Undefined where all stickers stay. */
+  readonly things?: NonNullable<CollagePreset["things"]>;
   /** What its wide places were found for, and the layout with them. */
   wideFor: string;
   wideLayout: Layout | undefined;
@@ -150,7 +158,7 @@ export function createPresetStrip(
     /** Why it fits these photos, below its name in For you. */
     const reason = document.createElement("small");
     preview.item.append(reason);
-    return { ...preview, isForLetters: isForLetters(preset.layout), reason };
+    return { ...preview, things: preset.things ?? [], isForLetters: isForLetters(preset.layout), reason };
   });
   strip.append(...presetPreviews.map(({ item }) => item));
   let ownPreviews: readonly (Preview & { readonly look: SavedLook })[] = [];
@@ -249,7 +257,9 @@ export function createPresetStrip(
       const away = end > start ? Math.max(left - end, start - right) : Infinity; // Nothing of the row shows while a look gets its name on a phone held sideways.
       return { preview, isNear: away < NEAR, turn: away < 0 ? 0 : away < NEAR ? 1 : 2 };
     });
-    return turns.sort((one, other) => one.turn - other.turn);
+    // Without a graphics card, a surface takes seconds. At first its preview has only the color, and the others beside it don't wait for more.
+    const waits = ({ hasPicture = false, isOnSurface = false }: Preview) => hasPicture && isOnSurface;
+    return turns.sort((one, other) => one.turn - other.turn || Number(waits(one.preview)) - Number(waits(other.preview)));
   }
 
   const myLooks = createMyLooks(editing, announce, showOwn, showInMine, (id) => previews.find((preview) => preview.id === id)?.picture);
@@ -271,7 +281,7 @@ export function createPresetStrip(
     const before = new Map(ownPreviews.map((preview) => [preview.id, preview]));
     ownPreviews = myLooks.looks.map((look) => {
       const last = before.get(look.id);
-      return last?.look.stored === look.stored ? last : { ...createPreview(look.id, look.name, MINE, () => changesFrom(look, editing.choices, editing.choices.photoIds.length)), look };
+      return last?.look.stored === look.stored ? last : { ...createPreview(look.id, look.name, MINE, () => changesFrom(look, editing.choices, editing.choices.photoIds.length)), look, things: [] };
     });
     for (const { id, item } of before.values()) if (!ownPreviews.some((preview) => preview.item === item && preview.id === id)) item.remove();
     for (const { item } of ownPreviews.toReversed()) if (myLooks.hint.nextElementSibling !== item) myLooks.hint.after(item);
@@ -281,9 +291,12 @@ export function createPresetStrip(
     showOnlyGroup(String(groups.value ?? ALL));
     if (editing.choices.photoIds.length > 0) show(editing.choices);
   }
-  element("presets").addEventListener("scroll", () => {
+  const noteMoved = () => {
+    if (!isOutdated && [...upToDate.values()].includes("color")) isOutdated = true;
     if (isOutdated) requestFrame();
-  }, { capture: true, passive: true });
+  };
+  element("presets").addEventListener("scroll", noteMoved, { capture: true, passive: true });
+  new ResizeObserver(noteMoved).observe(strip);
 
   const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
@@ -298,8 +311,8 @@ export function createPresetStrip(
   let isOutdated = false;
   /** Whether that is so for one in sight or beside those. */
   let isNearOutdated = false;
-  /** Those found up to date since the last change, so that each of the others doesn't look at them again. */
-  const upToDate = new Set<Preview>();
+  /** Those found up to date since the last change, so that each of the others doesn't look at them again. A surface out of sight has only its color. */
+  const upToDate = new Map<Preview, "whole" | "color">();
   let upToDateFor = "";
   /** Runs while changes follow each other. */
   let pause: number | undefined;
@@ -319,6 +332,25 @@ export function createPresetStrip(
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
     return { ...withoutFormerLook(editing.choices), corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null, patternOnTop: patternOnTop ?? null }) };
   }
+
+  /** The stickers with this preset: its own small things instead of those of the one before. They lie on what it lies on, so they only come with its layout and background. */
+  function stickersWith(things: Preview["things"], idOf: (i: number) => string): readonly CollageSticker[] {
+    const { stickers, keepLayout, keepBackground } = editing.choices;
+    if (!things || (keepLayout && keepBackground)) return stickers;
+    const others = withoutThings(stickers);
+    if (keepLayout || keepBackground) return others;
+    return things.reduce((all, { drawing, color }, i) => addSticker(all, { id: idOf(i), drawing, x: 0, y: 0, size: 0.1, angle: 0, color: color ?? colorOf(stickerDrawings[drawing].color), findsPlace: true, fromPreset: true }), others);
+  }
+  /** The same list when there are none. */
+  const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+  /** Beside the photos. Off faces and texts they go once the collage is shown. */
+  const withPlaces = (stickers: readonly CollageSticker[], { collage, tiles }: PlacedCollage) => {
+    const things = stickers.filter(({ fromPreset }) => fromPreset);
+    return things.length === 0 ? stickers : [...withoutThings(stickers), ...placeThings(things, around({ collage, tiles }))];
+  };
+  const around = ({ collage, tiles }: PlacedCollage) => ({ canvas: collage.canvas, ...tiles, taken: [] });
+  /** The small things of the preview that is drawn next. Finding their places takes several frames, so that the page doesn't stop. */
+  let lying: { readonly drawnFor: string; readonly steps: ReturnType<typeof placeThingsInSteps> } | undefined;
 
   /** The same, with room left around few photos where that keeps faces and hair whole. */
   const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
@@ -364,7 +396,9 @@ export function createPresetStrip(
       if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId });
+    const next: Partial<CollageChoices> = { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId };
+    const stickers = stickersWith(preview.things, () => crypto.randomUUID());
+    editing.change("Preset", { ...next, stickers: stickers.some(({ fromPreset }) => fromPreset) ? withPlaces(stickers, placed({ ...choices, ...next })) : stickers });
     lastChosen = { presetId, at: performance.now() };
     onLook("preset");
     if (!editing.choices.keepBackground) onBackground();
@@ -430,7 +464,7 @@ export function createPresetStrip(
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
-    editing.change("Shuffle", next);
+    editing.change("Shuffle", keep.layout && keep.background ? next : { ...next, stickers: withoutThings(choices.stickers) });
     const isDateOrderOff = isByDate(choices) && choices.keepLayout && !isByDate(editing.choices);
     onLook("shuffle");
     if (!keep.background) onBackground();
@@ -609,7 +643,8 @@ export function createPresetStrip(
     if (upToDateFor !== allNow) upToDate.clear();
     upToDateFor = allNow;
     for (const { preview, isNear } of previewsInTurn()) {
-      if (upToDate.has(preview)) continue;
+      const has = upToDate.get(preview);
+      if (has === "whole" || (has && !isNear)) continue;
       if (isNearOutdated !== isNear) {
         isNearOutdated = isNear;
         showBusy();
@@ -618,17 +653,32 @@ export function createPresetStrip(
       const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, preview.changes(sample), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
-      const collage = drawnCollage(choices, sample.length, isArranged);
+      const { background } = choices, hasColorOnly = background.kind === "surface" && !(isNear && preview.hasPicture);
+      const inColor = hasColorOnly ? drawnCollage({ ...choices, background: { kind: "solid", color: background.color, grain: 0 } }, sample.length, isArranged) : undefined;
+      const finished = drawnCollage(choices, sample.length, isArranged), collage = inColor ?? finished;
       const texts = textsOf(choices);
-      const { stickers } = choices;
+      let stickers = stickersWith(preview.things, (i) => `${i}`);
+      void loadStickers(stickers).catch(() => {}); // They are asked for again with the next change.
       const frame = frameIn(choices), whole = wholeCanvas(collage);
-      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
-      if (preview.drawnFor === drawnFor) {
-        upToDate.add(preview);
+      const finishedFor = JSON.stringify([finished, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
+      const drawnFor = hasColorOnly ? `color ${finishedFor}` : finishedFor;
+      if (preview.drawnFor === drawnFor || preview.drawnFor === finishedFor) {
+        upToDate.set(preview, preview.drawnFor === finishedFor ? "whole" : "color");
         continue;
       }
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
+      if (stickers.some(({ fromPreset }) => fromPreset)) {
+        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices) })) };
+        const until = performance.now() + PLACE_FOR_MS;
+        let step = lying.steps.next();
+        while (!step.done && performance.now() < until) step = lying.steps.next();
+        if (!step.done) return requestFrame();
+        lying = undefined;
+        stickers = [...withoutThings(stickers), ...step.value];
+      }
       preview.drawnFor = drawnFor;
+      preview.hasPicture = true;
+      preview.isOnSurface = background.kind === "surface";
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
       drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {

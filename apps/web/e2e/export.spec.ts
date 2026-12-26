@@ -388,6 +388,17 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
   });
 }
 
+test("a surface is saved as it is on screen", async ({ page }) => {
+  test.setTimeout(180_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Surface", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Dark walnut", exact: true }).check();
+  await expect(page.locator("#background-summary")).toHaveText("Dark walnut");
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
+  await expectSavedAsShown(page, undefined, 60_000);
+});
+
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(20_000);
@@ -1782,6 +1793,7 @@ test("a browser without private storage still saves", async ({ page }) => {
 });
 
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  test.slow(); // Five pictures.
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   for (const name of ["Gallery", "Classic", "Gallery", "Classic", "Gallery"]) { // Without a change, the same file is used again.
@@ -1789,7 +1801,9 @@ test("several exports keep no worker, and their files go after a minute", async 
     await exportPicture(page, "PNG", "Quick share");
   }
   expect(await storedPictures(page)).toBe(5);
-  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
+  // All surfaces share one, which stays. It is there as soon as one of their presets is in sight.
+  const namesOfWorkers = () => Promise.all(page.workers().filter((worker) => worker.url().startsWith("blob:")).map((worker) => worker.evaluate(() => self.name).catch(() => "ending")));
+  await expect.poll(async () => (await namesOfWorkers()).filter((name, i, all) => name !== "surface-worker" || all.indexOf(name) !== i)).toEqual([]); // Firefox takes a moment to end one.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);
@@ -2508,7 +2522,7 @@ async function colorsAtTop(page: Page): Promise<number> {
 }
 
 /** Saves a picture and compares it with the fitted collage in the window. */
-async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
+async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   const onScreen = async () => {
@@ -2518,7 +2532,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   };
   const screen = await onScreen();
 
-  const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
+  const saved = (await exportPicture(page, "PNG", "Full quality", wait)).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
@@ -2595,8 +2609,8 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
   await page.getByRole("button", { name: "Save image" }).click();
 }
 
-async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: mostWait }), startExport(page, type, scale)]);
+async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string, wait = mostWait): Promise<Buffer> {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: wait }), startExport(page, type, scale)]);
   expect(download.suggestedFilename()).toMatch(type === "PNG" ? /.\.png$/ : /.\.jpg$/);
   return readFile(await download.path());
 }

@@ -1,11 +1,12 @@
 import {
-  glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
-  topPatterns, type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop,
+  glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, surfaceColors, surfaceNames, topPatterns, type Background, type Color as Straight,
+  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop, type SurfaceBackground,
 } from "@quilto/engine";
 import { patternDrawings } from "../../../engine/drawings/patterns.ts";
 import { createBackgroundDrawing } from "../../src/background-drawing.ts";
 import { createFinishedBackground } from "../../src/finished-background.ts";
-import { createRenderer, givePatternDrawings } from "../../src/index.ts";
+import { createRenderer, createSheetDrawing, givePatternDrawings, sheetSide } from "../../src/index.ts";
+import type { DrawSheet, SheetRequest } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
   type Color, type Stage,
@@ -25,6 +26,61 @@ const DOTS: PatternBackground = {
   kind: "pattern", shape: "dots", spacing: 40, size: 0.6, angle: 0, shapeColor: [1, 1, 1, 1], color: [0, 0, 0, 1], grain: 0,
 };
 const IMAGE: ImageBackground = { kind: "image", imageId: "sky", fit: "cover", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+
+const OAK: SurfaceBackground = { kind: "surface", surface: "oak", centimeter: 12, angle: 0, color: surfaceColors.oak, grain: 0 };
+
+async function improvesOnScreen(drawSheet?: DrawSheet): Promise<void> {
+  const file = openStage(200, 150);
+  await file.renderer.prepareSurface("oak");
+  const good = show(file, OAK, 200, 150).slice();
+  const { stage, improved } = await openLastingStage(drawSheet);
+  // The screen's pixels are read from below.
+  const off = (pixels: Uint8Array) => pixels.reduce((sum, value, i) => sum + Math.abs(value - good[((149 - Math.floor(i / 800)) * 800) + (i % 800)]!), 0) / pixels.length;
+  const asked = improved();
+  expectNear(spread(show(stage, OAK, 200, 150)).deviation, 0, 0.6, "before it is built");
+  await asked;
+  const better = improved();
+  const rough = off(stage.pixels());
+  if (rough > 12) throw new Error(`roughly it is ${rough} off`);
+  await better;
+  const last = off(stage.pixels());
+  if (last > 6) throw new Error(`it stays ${last} off`);
+
+  const calls = countCalls(stage.gl, ["texStorage2D"]);
+  const blue = show(stage, { ...OAK, color: [0.2, 0.35, 0.6, 1], grain: 0.1 }, 200, 150, 0.9, 3, 4);
+  if (spread(blue, 2).mean < spread(blue, 0).mean) throw new Error("the other color doesn't show");
+  expectEqual(calls.texStorage2D, 0, "drawings for another color and view");
+  // A preview of the same surface in another collage leaves it as it is.
+  await stage.renderer.drawApart(60, 40, collageOf(300, 200, { background: { ...OAK, surface: "linen" } }), [], new Float32Array());
+  const before = calls.texStorage2D;
+  show(stage, OAK, 200, 150);
+  expectEqual(calls.texStorage2D, before, "drawings after a preview");
+  stage.renderer.dispose();
+}
+
+/** As on the screen, where a surface gets better after a while. */
+async function openLastingStage(drawSheet?: DrawSheet) {
+  const stage = openStage(4, 4);
+  stage.renderer.dispose();
+  const element = document.createElement("canvas");
+  let improvedCount = 0;
+  const renderer = createRenderer(element, { onRestored() {}, onImproved: () => void improvedCount++, ...(drawSheet && { drawSheet }) });
+  renderer.resize(200, 150, 1);
+  const gl = element.getContext("webgl2")!;
+  const lasting: Stage = { ...stage, element, renderer, gl, pixels() {
+    renderer.draw();
+    const pixels = new Uint8Array(200 * 150 * 4);
+    gl.readPixels(0, 0, 200, 150, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return pixels;
+  } };
+  return {
+    stage: lasting,
+    async improved() {
+      const before = improvedCount;
+      while (improvedCount === before) await new Promise((resolve) => setTimeout(resolve, 10));
+    },
+  };
+}
 
 /** The canvas drawn at a scale, from the element's corner. */
 function show(stage: Stage, background: Background, width: number, height: number, scale = 1, offsetX = 0, offsetY = 0): Uint8Array {
@@ -187,7 +243,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   async "drawApart gives a glow as on the screen, also with a pattern on top and when neither is built yet"() {
     givePatternDrawings(patternDrawings);
     // Told apart from the others. If not, drawApart would go round without end, and without a pause in which this check could fail.
-    const drawing = createBackgroundDrawing(openStage(60, 60).gl, 0);
+    const drawing = createBackgroundDrawing(openStage(60, 60).gl, 0, { linked: async () => {}, finished: async () => true });
     for (const { draw } of drawing.glowWarmUps()) draw();
     expectEqual(drawing.isGlowBuilt && !drawing.isBuilt, true, "only the glow is built");
     drawing.dispose();
@@ -839,6 +895,99 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "every surface is there in its own color or another one, and the same in tiles"() {
+    const [width, height] = [240, 160];
+    const drawAll = async (tileWidth: number, tileHeight: number, background: SurfaceBackground, stage: Stage) => {
+      await stage.renderer.prepareSurface(background.surface);
+      const picture = new Uint8Array(width * height * 4);
+      for (let top = 0; top < height; top += tileHeight) for (let left = 0; left < width; left += tileWidth) {
+        const pixels = show(stage, background, width, height, 1, -left, -top);
+        for (let y = 0; y < tileHeight; y++) picture.set(pixels.subarray(y * tileWidth * 4, (y + 1) * tileWidth * 4), ((top + y) * width + left) * 4);
+      }
+      return picture;
+    };
+    const pictures = new Map<SurfaceBackground, Uint8Array>();
+    let stage = openStage(width, height);
+    for (const surface of surfaceNames) for (const color of [surfaceColors[surface], [0.2, 0.35, 0.6, 1] as const]) {
+      const background: SurfaceBackground = { ...OAK, surface, color, angle: 25 };
+      const picture = await drawAll(width, height, background, stage);
+      pictures.set(background, picture);
+      // Stones and stripes of their own colors stay, so those are only about right.
+      const tolerance = surface === "terrazzo" ? 75 : surface === "tartan" ? 100 : 32;
+      for (const channel of [0, 1, 2] as const) expectNear(spread(picture, channel).mean, color[channel] * 255, tolerance, `${surface}, channel ${channel}`);
+      if (Math.max(...[0, 1, 2].map((channel) => spread(picture, channel).deviation)) < 1) throw new Error(`${surface} is only a color`);
+    }
+    stage = openStage(width / 2, height / 2);
+    for (const [background, whole] of pictures) {
+      const tiled = await drawAll(width / 2, height / 2, background, stage);
+      const most = tiled.reduce((most, value, i) => Math.max(most, Math.abs(value - whole[i]!)), 0);
+      if (most > 3) throw new Error(`${background.surface} is up to ${most} off in tiles`);
+    }
+  },
+
+  async "a surface on screen is its color, then roughly there, then as good as in a file, and another color draws nothing of it again"() {
+    await improvesOnScreen();
+  },
+
+  async "the same for a surface that is drawn elsewhere, where these graphics build nothing for it"() {
+    const drawElsewhere = createSheetDrawing(), asked: SheetRequest[] = [];
+    await improvesOnScreen((request) => {
+      asked.push(request);
+      return drawElsewhere(request, () => false);
+    });
+    expectEqual(asked.map(({ isQuick, isForScreen }) => `${isQuick} ${isForScreen}`).join(), "true true,false true,false false", "drawings: a quick one, a good one, and one for a preview");
+  },
+
+  async "where a surface can't be drawn elsewhere, these graphics do it"() {
+    await improvesOnScreen(async () => "impossible");
+  },
+
+  async "a rough surface that stood on the screen goes once the fine one is there, and the fine one is then kept"() {
+    let giveFine = () => {};
+    const { stage, improved } = await openLastingStage(({ isQuick, side }) => new Promise((resolve) => {
+      const sheet = { width: side, height: Math.round(side * 0.75), pixels: new Uint8Array(side * Math.round(side * 0.75) * 4).fill(isQuick ? 60 : 200) };
+      if (isQuick) resolve(sheet);
+      else giveFine = () => resolve(sheet);
+    }));
+    const draw = () => show(stage, OAK, 200, 150);
+    const rough = improved();
+    draw();
+    await rough;
+    const calls = countCalls(stage.gl, ["blitFramebuffer"]);
+    const before = [draw(), draw(), draw(), draw()].at(-1)!;
+    if (calls.blitFramebuffer! < 2) throw new Error("the rough one was not kept, so this says nothing");
+    const fine = improved();
+    await new Promise((resolve) => setTimeout(resolve, 400)); // It is asked for after a while.
+    giveFine();
+    await fine;
+    const first = draw();
+    if (spread(first).mean - spread(before).mean < 20) throw new Error("the rough one stays");
+    const copies = calls.blitFramebuffer;
+    for (let i = 0; i < 4; i++) expectSame(draw(), first);
+    if (calls.blitFramebuffer === copies) throw new Error("the fine one is not kept");
+    stage.renderer.dispose();
+  },
+
+  async "a surface from the screen is the same in a file of its size, and nobody waits for one that is over"() {
+    const canvas = { width: 1200, height: 800 }, background = { ...OAK, centimeter: 60, angle: 25 };
+    const stage = openStage(canvas.width, canvas.height);
+    await stage.renderer.prepareSurface("oak");
+    const own = show(stage, background, canvas.width, canvas.height).slice();
+    const drawElsewhere = createSheetDrawing(), request = { background, canvas, side: sheetSide(canvas), isQuick: false, isForScreen: true };
+    expectEqual(await drawElsewhere(request, () => true), undefined, "one that is over");
+    const sheet = (await drawElsewhere(request, () => false))!;
+    const file = openStage(canvas.width, canvas.height);
+    file.renderer.giveSurface(sheet, background, canvas);
+    const calls = countCalls(file.gl, ["linkProgram", "texStorage2D"]);
+    const most = show(file, background, canvas.width, canvas.height).reduce((most, value, i) => Math.max(most, Math.abs(value - own[i]!)), 0);
+    if (most > 2) throw new Error(`it is up to ${most} off`);
+    expectEqual(calls.texStorage2D, 0, "more drawings of it");
+    // A larger file needs more pixels than it has.
+    await file.renderer.prepareSurface("oak");
+    show(file, background, canvas.width, canvas.height, 1.5);
+    expectEqual(calls.texStorage2D, 2, "its own drawing, after one that builds it");
+  },
+
   async "every pattern over a background is there, is the same in tiles, and is under the photos"() {
     givePatternDrawings(patternDrawings);
     for (const pattern of topPatterns) {
@@ -908,6 +1057,31 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     await renderer.prepareGlow();
     await renderer.prepareBlur();
     expectEqual(onElement, 0, "drawings on the element");
+  },
+
+  async "neither is a preview of a surface, wherever the surface is drawn"() {
+    const elsewhere = createSheetDrawing();
+    const ways: Record<string, DrawSheet> = { elsewhere: (request) => elsewhere(request, () => false), here: async () => "impossible" };
+    for (const [way, drawSheet] of Object.entries(ways)) {
+      const { stage } = await openLastingStage(drawSheet);
+      show(stage, { kind: "solid", color: [0, 0, 1, 1], grain: 0 }, 200, 150);
+      const { gl, renderer } = stage;
+      let count = 0;
+      const onElement: string[] = [];
+      for (const name of ["drawArrays", "drawArraysInstanced", "clear", "blitFramebuffer"] as const) {
+        const call = gl[name].bind(gl) as (...rest: unknown[]) => void;
+        Object.assign(gl, { [name]: (...rest: unknown[]) => {
+          count++;
+          if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) onElement.push(name);
+          call(...rest);
+        } });
+      }
+      const collage = collageOf(300, 200, { background: { ...OAK, surface: "linen" }, photoStyle: { shadow: { strength: 0.3, softness: 20, distance: 5 }, frame: { kind: "print", width: 9 } } });
+      if (!await renderer.drawApart(60, 40, collage, ["a"], Float32Array.of(50, 40, 120, 90))) throw new Error(`${way}: no preview`);
+      if (count === 0) throw new Error(`${way}: nothing was drawn, so this says nothing`);
+      expectEqual(onElement.join(), "", `drawings on the element, ${way}`);
+      renderer.dispose();
+    }
   },
 
   async "a finished background is drawn twice, then copied exactly while photos change"() {
