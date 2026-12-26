@@ -30,7 +30,7 @@ const fittingKinds: ReadonlySet<Layout["kind"]> = new Set(["grid", "justified", 
 /** With more photos, their places are small and nearly suit them anyway. */
 const MOST_FITTED = 9;
 /** What photos can leave of the width or the height of their space, a little less each time. */
-const FITS = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7];
+const FITS = [0.95, 0.9, 0.85];
 
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
