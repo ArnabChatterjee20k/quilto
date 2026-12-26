@@ -1,35 +1,33 @@
 import { surfaceColors } from "@quilto/engine";
-import type { CanvasSize, SurfaceBackground, SurfaceName } from "@quilto/engine";
+import type { CanvasSize, SurfaceBackground } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
-import { createTexture, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
-import { turnOf } from "./turn.ts";
+import { createSurfacePainting, samplesFor, wholeCanvas } from "./surface-painting.ts";
+import type { SheetRequest, SurfaceSheet, Waiting } from "./surface-painting.ts";
 
-/** Longest sides of the good drawing that stands for a surface on screen. The larger one takes up to 22 MB of GPU memory. */
-const [SMALL_SIDE, LARGE_SIDE] = [1024, 2048];
-/** For canvases that take at most this many pixels, the small one is enough. */
-const SMALL_CANVAS_PX = 700;
+/** Longest side of the good drawing that stands for a surface on screen. It takes up to 31 MB of GPU memory. */
+const LARGEST_SHEET = 2400;
+/** On a smaller canvas, so that it is still sharp when somebody looks closer. */
+const SMALLEST_SHEET = 1024;
+/** As many pixels as the canvas has, if it can: a picture that is saved in its own size then uses the same one. */
+export const sheetSide = (canvas: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(SMALLEST_SHEET, Math.round(longerSide(canvas))));
 /** Of the drawing that is there at once, also in every step of a slider. The second one is for slow graphics. */
 const QUICK_SIDES = [512, 224] as const;
 /** Graphics that take longer for the first one are slow. */
 const QUICK_MS = 40;
 /** The good drawing starts once nothing changed for this long. */
 const STILL_FOR_MS = 200;
-/** It is drawn some rows at a time, as many as take about this long, so that everything else moves on meanwhile. */
-const STRIP_MS = 10;
-const [FEWEST_ROWS, MOST_ROWS] = [8, 256];
-/** With fewer pixels in a centimeter, each is worked out four times. With more, all edges are smooth without that. */
-const FINE_PIXELS_PER_CENTIMETER = 90;
+/** Previews that are asked for together. */
+const MOST_FOR_PREVIEWS = 4;
+/** Rows of a sheet that are handed to the graphics in one go. */
+const ROWS_AT_ONCE = 256;
 
-export interface Waiting {
-  /** Until the program can be used without waiting, or nobody needs it any more. */
-  linked(program: WebGLProgram, isStillNeeded: () => boolean): Promise<void>;
-  /** Until the graphics have done everything so far. False when the context was lost. */
-  finished(): Promise<boolean>;
-}
+/** Draws a surface somewhere else. Gives nothing where that isn't possible, and rejects when a part of the program can't be loaded. */
+export type DrawSheet = (request: SheetRequest) => Promise<SurfaceSheet | "impossible" | undefined>;
 
 /** A part of the canvas, drawn as linear light. */
 interface Drawn {
   readonly key: string;
+  readonly surface: string;
   readonly texture: WebGLTexture;
   readonly size: CanvasSize;
   readonly isGood: boolean;
@@ -37,114 +35,40 @@ interface Drawn {
   readonly area: readonly [number, number, number, number];
 }
 
+const keyOf = ({ surface, centimeter, angle }: SurfaceBackground, { width, height }: CanvasSize) => [surface, centimeter, angle, width, height].join();
+const areaOf = ({ width, height }: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace) => [scale / width, scale / height, offsetX / width, offsetY / height] as const;
+const longerSide = ({ width, height }: CanvasSize) => Math.max(width, height);
+
 /**
  * Surfaces take many times as long to work out as patterns. With `onImproved`, one is drawn once and shown from then on: roughly at
- * once, then well, a little at a time. `onImproved` is called when something better can be shown. Without it, as for a file, `update`
- * draws every pixel that is needed as well as it can be. Until its program is built, a surface is only its color.
+ * once, then well, a little at a time. `onImproved` is called when something better can be shown. `drawSheet` does that somewhere else,
+ * because the page stands still when it asks these graphics for anything while they work on a surface. Without `onImproved`, as for a
+ * file, `update` draws every pixel that is needed as well as it can be. Until there is something to show, a surface is only its color.
  */
-export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, { linked, finished }: Waiting, onImproved: (() => void) | undefined) {
-  const programs = new Map<SurfaceName, ProgramWithUniforms>();
-  const preparations = new Map<SurfaceName, Promise<void>>();
-  /** Those that could not be loaded the last time. */
-  const missing = new Set<SurfaceName>();
-  let hasStopped = false;
-  const isGone = () => hasStopped || gl.isContextLost();
+export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, waiting: Waiting, onImproved: (() => void) | undefined, drawSheet: DrawSheet | undefined) {
+  const { finished } = waiting;
+  const painting = createSurfacePainting(gl, unit, waiting);
+  const { programs, isGone } = painting;
   let shown: Drawn | undefined;
   /** For a preview, which leaves what the element shows as it is. */
   let apart: Drawn | undefined;
   let inUse: Drawn | undefined;
+  let quickSide: number = QUICK_SIDES[0];
   /** What the good drawing that waits or is being made is for. */
   let improving: string | undefined;
-  let quickSide: number = QUICK_SIDES[0];
 
   function free(drawn: Drawn | undefined): undefined {
     if (drawn) gl.deleteTexture(drawn.texture);
     return undefined;
   }
 
-  function prepare(surface: SurfaceName): Promise<void> {
-    if (programs.has(surface) || isGone()) return Promise.resolve();
-    let preparation = preparations.get(surface);
-    if (!preparation) {
-      missing.delete(surface);
-      preparation = build(surface).catch((error) => {
-        missing.add(surface);
-        throw error;
-      }).finally(() => preparations.delete(surface));
-      preparations.set(surface, preparation);
-    }
-    return preparation;
+  function finishTexture(texture: WebGLTexture): void {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
 
-  async function build(surface: SurfaceName): Promise<void> {
-    const { surfaceFragmentShader } = await import("./surface-shaders.ts"); // Only for those who use one.
-    if (isGone()) return;
-    const program = startBackgroundProgram(gl, surfaceFragmentShader(surface));
-    // Asking the graphics anything about the program holds up the page for as long as they still have other work.
-    if (!(await finished())) return;
-    await linked(program.program, () => !isGone());
-    if (isGone()) return;
-    // Graphics drivers finish building when something is first drawn with it.
-    const pixel = { width: 1, height: 1 };
-    const background: SurfaceBackground = { kind: "surface", surface, centimeter: 1, angle: 0, color: surfaceColors[surface], grain: 0 };
-    gl.deleteTexture(drawAll(program, background, pixel, pixel, { scale: 1, offsetX: 0, offsetY: 0 }, 1));
-    if (await finished() && !isGone()) programs.set(surface, program);
-  }
-
-  function emptyTexture({ width, height }: CanvasSize, hasSmaller: boolean): WebGLTexture {
-    const texture = createTexture(gl, unit, hasSmaller ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-    // Holds linear light: the GPU converts it when it reads, averages and writes.
-    gl.texStorage2D(gl.TEXTURE_2D, hasSmaller ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1, gl.SRGB8_ALPHA8, width, height);
-    return texture;
-  }
-
-  function drawRows(
-    program: ProgramWithUniforms, texture: WebGLTexture, { centimeter, angle }: SurfaceBackground, canvas: CanvasSize, { width, height }: CanvasSize,
-    { scale, offsetX, offsetY }: CanvasPlace, sampleCount: number, top: number, rows: number,
-  ): void {
-    const { uniform } = program;
-    const framebuffer = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.viewport(0, 0, width, height);
-    gl.enable(gl.SCISSOR_TEST);
-    const left = Math.max(0, Math.floor(offsetX));
-    gl.scissor(left, top, Math.max(0, Math.min(width, Math.ceil(offsetX + canvas.width * scale)) - left), rows);
-    gl.disable(gl.BLEND);
-    program.use();
-    gl.uniform2f(uniform("startPx"), -offsetX, -offsetY);
-    gl.uniform1f(uniform("scale"), scale);
-    gl.uniform2f(uniform("canvasSize"), canvas.width, canvas.height);
-    gl.uniform2fv(uniform("turn"), turnOf(angle));
-    gl.uniform1f(uniform("centimeter"), centimeter);
-    gl.uniform1i(uniform("sampleCount"), sampleCount);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.SCISSOR_TEST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(framebuffer);
-  }
-
-  function drawAll(program: ProgramWithUniforms, background: SurfaceBackground, canvas: CanvasSize, size: CanvasSize, place: CanvasPlace, sampleCount: number): WebGLTexture {
-    const texture = emptyTexture(size, false);
-    // Only the pixels that the canvas touches. The last tile of a file has many others.
-    const end = Math.min(size.height, Math.ceil(place.offsetY + canvas.height * place.scale));
-    for (let top = Math.max(0, Math.floor(place.offsetY)); top < end; top += MOST_ROWS) {
-      drawRows(program, texture, background, canvas, size, place, sampleCount, top, Math.min(MOST_ROWS, end - top));
-      gl.flush(); // The system stops graphics that work on one thing for seconds.
-    }
-    return texture;
-  }
-
-  /** All of the canvas, this long at its longer side. */
-  function wholeCanvas(canvas: CanvasSize, side: number): { readonly size: CanvasSize; readonly place: CanvasPlace } {
-    const scale = side / Math.max(canvas.width, canvas.height);
-    const sideOf = (length: number) => Math.max(1, Math.round(length * scale));
-    return { size: { width: sideOf(canvas.width), height: sideOf(canvas.height) }, place: { scale, offsetX: 0, offsetY: 0 } };
-  }
-
-  const areaOf = ({ width, height }: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace) => [scale / width, scale / height, offsetX / width, offsetY / height] as const;
-
-  async function improve(program: ProgramWithUniforms, background: SurfaceBackground, canvas: CanvasSize, key: string, side: number): Promise<void> {
+  async function improve(background: SurfaceBackground, canvas: CanvasSize, key: string, side: number): Promise<void> {
     const wanted = improving = `${key} ${side}`;
     const isOver = () => improving !== wanted || isGone();
     const askedAt = performance.now();
@@ -153,66 +77,184 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, {
     await new Promise((resolve) => setTimeout(resolve, STILL_FOR_MS));
     if (isOver()) return;
     const { size, place } = wholeCanvas(canvas, side);
-    const texture = emptyTexture(size, true);
-    let top = 0;
-    let rows = FEWEST_ROWS;
-    while (top < size.height) {
-      const startedAt = performance.now();
-      drawRows(program, texture, background, canvas, size, place, 1, top, rows);
-      if (!(await finished())) return;
-      if (isOver()) return gl.deleteTexture(texture);
-      top += rows;
-      const took = performance.now() - startedAt;
-      if (took < STRIP_MS) rows = Math.min(MOST_ROWS, rows * 2);
-      else if (took > STRIP_MS * 2) rows = Math.max(FEWEST_ROWS, rows / 2);
-    }
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    const texture = await painting.drawInStrips(background, canvas, { size, place }, 1, true, isOver);
+    if (!texture) return;
+    finishTexture(texture);
     free(shown);
-    shown = { key, texture, size, isGood: true, area: areaOf(size, place) };
+    shown = { key, surface: background.surface, texture, size, isGood: true, area: areaOf(size, place) };
     improving = undefined;
     onImproved?.();
   }
 
+  /* With `drawSheet`. */
+  let isImpossible = drawSheet === undefined;
+  /** What the element should show. */
+  let wanted: { readonly background: SurfaceBackground; readonly canvas: CanvasSize; readonly key: string; readonly side: number } | undefined;
+  /** The last one that was started. Those before it are over. */
+  let following: object | undefined;
+  let isDrawingQuickly = false;
+  /** For previews, the last one at the end. Undefined for what could not be loaded. */
+  const previews = new Map<string, Drawn | undefined>();
+
+  /** Hands it to the graphics some rows at a time. */
+  async function uploaded(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize, isGood: boolean, isOver: () => boolean): Promise<Drawn | undefined> {
+    const { width, height, pixels } = sheet, size = { width, height };
+    const texture = painting.emptyTexture(size, true);
+    for (let top = 0; top < height; top += ROWS_AT_ONCE) {
+      if (top > 0 && !(await finished())) return undefined;
+      if (isOver()) return void gl.deleteTexture(texture);
+      const rows = Math.min(ROWS_AT_ONCE, height - top);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, top, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels, top * width * 4);
+    }
+    finishTexture(texture);
+    const { place } = wholeCanvas(canvas, longerSide(size));
+    return { key: keyOf(background, canvas), surface: background.surface, texture, size, isGood, area: areaOf(size, place) };
+  }
+
+  /** Brings what the element shows closer to `wanted`, until nothing is missing. */
+  async function follow(): Promise<void> {
+    const self = following = {};
+    const isOver = () => following !== self || isGone();
+    try {
+      while (wanted) {
+        const { background, canvas, key, side } = wanted;
+        const isQuick = shown?.key !== key;
+        if (!isQuick) {
+          if (shown!.isGood && longerSide(shown!.size) >= side) break;
+          await new Promise((resolve) => setTimeout(resolve, STILL_FOR_MS));
+          if (isOver()) return;
+          if (wanted?.key !== key) continue;
+        }
+        isDrawingQuickly = isQuick;
+        const askedAt = performance.now();
+        const sheet = await drawSheet!({ background, canvas, side: isQuick ? Math.min(quickSide, side) : side, isQuick, isForScreen: true });
+        isDrawingQuickly = false;
+        if (isOver()) return;
+        if (sheet === "impossible") {
+          isImpossible = true;
+          await painting.prepare(background.surface);
+          break;
+        }
+        if (!sheet) break;
+        if (isQuick && shown?.surface === background.surface && performance.now() - askedAt > QUICK_MS * 3) quickSide = QUICK_SIDES[1];
+        const drawn = await uploaded(sheet, background, canvas, !isQuick, isOver);
+        if (!drawn) return;
+        free(shown);
+        shown = drawn;
+        onImproved!();
+      }
+    } catch (error) {
+      console.warn("The surface was not drawn:", error); // Its color shows instead.
+    }
+    isDrawingQuickly = false;
+    if (isOver()) return;
+    wanted = following = undefined;
+    if (isImpossible) onImproved!();
+  }
+
+  /** What there is for a preview of this size. */
+  function forPreview(key: string, side: number): Drawn | undefined {
+    if (shown?.key === key && (shown.isGood || longerSide(shown.size) >= side)) return shown;
+    return previews.get(key);
+  }
+  const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[0], longerSide(target)));
+  const hasPreview = (key: string, target: CanvasSize) => previews.has(key) || forPreview(key, longerSide(target)) !== undefined;
+
   return {
-    prepare,
-    /** Whether drawing again after `prepare` would show nothing else. */
-    isSettled: (surface: SurfaceName) => programs.has(surface) || missing.has(surface),
+    /** Builds what drawing directly needs. */
+    prepare: painting.prepare,
+
+    /** Whether `update` for a preview has all it needs. */
+    isReadyApart: (background: SurfaceBackground, canvas: CanvasSize, target: CanvasSize) =>
+      (isImpossible ? painting.isSettled(background.surface) : hasPreview(keyOf(background, canvas), target)),
+
+    async prepareApart(background: SurfaceBackground, canvas: CanvasSize, target: CanvasSize): Promise<void> {
+      if (!isImpossible) {
+        const key = keyOf(background, canvas);
+        let drawn: Drawn | undefined;
+        try {
+          const sheet = await drawSheet!({ background, canvas, side: previewSide(target), isQuick: false, isForScreen: false });
+          if (sheet === "impossible") isImpossible = true;
+          else if (sheet) drawn = await uploaded(sheet, background, canvas, true, isGone);
+        } catch (error) {
+          console.warn("A surface was not loaded:", error); // Its color shows instead.
+        }
+        if (isGone()) return;
+        if (!isImpossible) {
+          free(previews.get(key));
+          previews.delete(key);
+          previews.set(key, drawn);
+          for (const [oldest, each] of [...previews].slice(0, -MOST_FOR_PREVIEWS)) {
+            free(each);
+            previews.delete(oldest);
+          }
+          return;
+        }
+      }
+      await painting.prepare(background.surface).catch((error) => console.warn("A surface was not loaded:", error));
+    },
+
+    /** Takes a finished drawing of all of the canvas, for `update` to use wherever it has enough pixels. */
+    give(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void {
+      const texture = painting.emptyTexture(sheet, true);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sheet.width, sheet.height, gl.RGBA, gl.UNSIGNED_BYTE, sheet.pixels);
+      finishTexture(texture);
+      free(shown);
+      shown = { key: keyOf(background, canvas), surface: background.surface, texture, size: sheet, isGood: true, area: areaOf(sheet, wholeCanvas(canvas, longerSide(sheet)).place) };
+    },
 
     get textureBytes() {
-      const bytesOf = (drawn: Drawn | undefined) => (drawn ? Math.round(drawn.size.width * drawn.size.height * 4 * (drawn.isGood ? 4 / 3 : 1)) : 0);
-      return bytesOf(shown) + bytesOf(apart);
+      const bytesOf = (drawn: Drawn | undefined) => (drawn ? Math.round(drawn.size.width * drawn.size.height * 4 * (drawn.isGood || !isImpossible ? 4 / 3 : 1)) : 0);
+      return [shown, apart, ...previews.values()].reduce((sum, drawn) => sum + bytesOf(drawn), 0);
     },
 
     /** Draws what `show` needs, in its own render target. `target` is the size of what is drawn to afterwards. */
     update(background: SurfaceBackground, canvas: CanvasSize, place: CanvasPlace, target: CanvasSize, isApart: boolean): void {
       inUse = undefined;
       if (canvas.width <= 0 || canvas.height <= 0) return;
-      const { surface, centimeter, angle } = background;
-      const program = programs.get(surface);
-      if (!program) {
-        if (onImproved && !missing.has(surface)) prepare(surface).then(onImproved, (error) => console.warn("The surface was not drawn:", error));
+      const { surface, centimeter } = background;
+      const key = keyOf(background, canvas);
+      const side = sheetSide(canvas), wantedSide = longerSide(canvas) * place.scale;
+      if (!isImpossible && onImproved) {
+        if (isApart) {
+          inUse = forPreview(key, wantedSide);
+          return;
+        }
+        // While a slider moves, the last one stays until the next is there.
+        if (shown?.surface === surface) inUse = shown;
+        if (wanted?.key === key && wanted.side >= side) return;
+        if (shown?.key === key && shown.isGood && longerSide(shown.size) >= side) {
+          wanted = following = undefined;
+          return;
+        }
+        wanted = { background, canvas, key, side };
+        if (!following || !isDrawingQuickly) void follow();
         return;
       }
-      const key = [surface, centimeter, angle, canvas.width, canvas.height].join();
       if (shown?.key === key) inUse = shown;
+      if (inUse?.isGood && !onImproved && wantedSide <= longerSide(inUse.size) * 1.01) return;
+      const program = programs.get(surface);
+      if (!program) {
+        if (onImproved && !painting.isMissing(surface)) painting.prepare(surface).then(onImproved, (error) => console.warn("The surface was not drawn:", error));
+        return;
+      }
       if (!onImproved || isApart) {
-        if (inUse?.isGood) return;
+        if (inUse?.isGood && onImproved) return;
         free(apart);
-        const texture = drawAll(program, background, canvas, target, place, place.scale * centimeter < FINE_PIXELS_PER_CENTIMETER ? 4 : 1);
-        inUse = apart = { key, texture, size: target, isGood: false, area: areaOf(target, place) };
+        const texture = painting.drawAll(program, background, canvas, target, place, samplesFor(place.scale * centimeter));
+        inUse = apart = { key, surface, texture, size: target, isGood: false, area: areaOf(target, place) };
         return;
       }
       apart = free(apart);
       if (!inUse) {
         free(shown);
         const { size, place: whole } = wholeCanvas(canvas, quickSide);
-        inUse = shown = { key, texture: drawAll(program, background, canvas, size, whole, 1), size, isGood: false, area: areaOf(size, whole) };
+        inUse = shown = { key, surface, texture: painting.drawAll(program, background, canvas, size, whole, 1), size, isGood: false, area: areaOf(size, whole) };
       }
-      const side = Math.max(canvas.width, canvas.height) * place.scale > SMALL_CANVAS_PX ? LARGE_SIDE : SMALL_SIDE;
-      if (inUse.isGood && Math.max(inUse.size.width, inUse.size.height) >= side) improving = undefined;
-      else if (improving !== `${key} ${side}`) void improve(program, background, canvas, key, side);
+      if (inUse.isGood && longerSide(inUse.size) >= side) improving = undefined;
+      else if (improving !== `${key} ${side}`) void improve(background, canvas, key, side);
     },
 
     /** Binds what `update` drew and returns where it is. Undefined while there is only the color. */
@@ -227,18 +269,18 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, {
     release(): void {
       shown = free(shown);
       apart = free(apart);
-      inUse = improving = undefined;
+      inUse = improving = wanted = following = undefined;
+      isDrawingQuickly = false;
     },
 
     /** For when the context was lost. A new one takes its place. */
-    stop(): void {
-      hasStopped = true;
-    },
+    stop: painting.stop,
 
     dispose(): void {
       this.release();
-      hasStopped = true;
-      for (const { program } of programs.values()) gl.deleteProgram(program);
+      for (const drawn of previews.values()) free(drawn);
+      previews.clear();
+      painting.dispose();
     },
   };
 }

@@ -78,6 +78,7 @@ import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy 
 import { listenForStickers } from "./later-stickers.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
+import { drawSheet } from "./surface-sheets.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
@@ -1257,6 +1258,7 @@ function startRenderer(): Renderer {
         return !isClearInLight;
       },
       onImproved: () => requestFrame(),
+      drawSheet,
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;

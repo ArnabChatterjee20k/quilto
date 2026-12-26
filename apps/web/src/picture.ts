@@ -1,5 +1,6 @@
 import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, Placements, TextFont, Thumbnail } from "@quilto/engine";
 import { wholeCanvas } from "@quilto/engine";
+import type { SurfaceSheet } from "@quilto/renderer";
 import type { DrawnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -29,6 +30,8 @@ export interface Picture {
   readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
   readonly backgroundPhoto: PhotoToDraw | undefined;
+  /** The background's surface from the screen, when it has enough pixels for the file. */
+  readonly surfaceSheet?: SurfaceSheet | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */

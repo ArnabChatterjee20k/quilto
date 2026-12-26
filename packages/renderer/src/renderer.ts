@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceName, type Thumbnail, type View,
+  type Background, type CanvasSize, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
@@ -12,6 +12,8 @@ import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
 } from "./sharper-copies.ts";
+import type { DrawSheet } from "./surface-drawing.ts";
+import type { SurfaceSheet } from "./surface-painting.ts";
 import { turnOf } from "./turn.ts";
 import {
   coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk, SMALLEST_CHUNK_LAYERS,
@@ -119,6 +121,8 @@ export interface Renderer {
   prepareBackgrounds(): Promise<void>;
   /** The same for one surface. Rejects when that part of the program can't be loaded. */
   prepareSurface(surface: SurfaceName): Promise<void>;
+  /** A finished drawing of this surface, for wherever it has enough pixels. For a file, whose surface is on the screen already. */
+  giveSurface(sheet: SurfaceSheet, background: SurfaceBackground, canvas: CanvasSize): void;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
   readonly isUpToDate: boolean;
   /** Draws now. The caller decides when, once per animation frame at most. */
@@ -220,6 +224,8 @@ export function createRenderer(
      * good over the next ones. Without it, as for a file, each drawing waits until it is as good as it can be, after `prepareSurface`.
      */
     onImproved?(): void;
+    /** Goes with `onImproved`. Draws surfaces elsewhere, with `createSheetDrawing`, so that the page never waits for one. */
+    readonly drawSheet?: DrawSheet;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
@@ -350,7 +356,7 @@ export function createRenderer(
     return createBackgroundDrawing(gl!, BACKGROUND_UNIT, { linked, finished }, onImproved && (() => {
       isUpToDate = false;
       onImproved();
-    }));
+    }), options.drawSheet);
   }
 
   function fence(): WebGLSync {
@@ -999,15 +1005,13 @@ export function createRenderer(
     const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
-    const surface = background.kind === "surface" ? background.surface : undefined;
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!surface || backgroundDrawing.isSurfaceSettled(surface));
+    const surface = background.kind === "surface" ? background : undefined, [outer, target] = [wholeCanvas(nextCollage), { width, height }];
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target));
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
     ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurface(surface).catch((error) => {
-      console.warn("A surface was not loaded:", error); // Its color shows instead.
-    })).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
   };
 
   function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
@@ -1220,6 +1224,7 @@ export function createRenderer(
     prepareBlur,
     prepareBackgrounds,
     prepareSurface: (surface) => backgroundDrawing.prepareSurface(surface),
+    giveSurface: (sheet, surface, canvas) => backgroundDrawing.giveSurface(sheet, surface, canvas),
 
     get isUpToDate() {
       return isUpToDate;

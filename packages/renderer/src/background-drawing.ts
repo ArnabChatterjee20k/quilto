@@ -6,7 +6,8 @@ import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
-import { createSurfaceDrawing, surfaceTint, type Waiting } from "./surface-drawing.ts";
+import { createSurfaceDrawing, surfaceTint, type DrawSheet } from "./surface-drawing.ts";
+import type { Waiting } from "./surface-painting.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -43,7 +44,7 @@ const MESH_TEXELS = 65;
 export type BackgroundDrawing = ReturnType<typeof createBackgroundDrawing>;
 
 /** Uses five texture units from `firstUnit` on, and leaves the bindings of the others alone. `onImproved` is for surfaces: see there. */
-export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: number, waiting: Waiting, onImproved?: () => void) {
+export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: number, waiting: Waiting, onImproved?: () => void, drawSheet?: DrawSheet) {
   const [colorsUnit, pictureUnit, blurredUnit, sourceUnit, linearUnit] = [0, 1, 2, 3, 4].map((i) => firstUnit + i) as [number, number, number, number, number];
   const vertexArray = gl.createVertexArray();
   const main = startBackgroundProgram(gl, BACKGROUND_FRAGMENT_SHADER);
@@ -59,7 +60,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   const upload = createBitmapUpload(gl);
   const blur = createBackgroundBlur(gl, { pictureUnit, blurredUnit, sourceUnit, linearUnit }, setPictureUniforms);
 
-  const surfaces = createSurfaceDrawing(gl, colorsUnit, waiting, onImproved);
+  const surfaces = createSurfaceDrawing(gl, colorsUnit, waiting, onImproved, drawSheet);
 
   function uploadColors(background: GradientBackground | MeshBackground): void {
     const source = background.kind === "mesh" ? background.points : background.stops;
@@ -135,7 +136,10 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Builds what a surface needs, without holding anything up. */
     prepareSurface: surfaces.prepare,
-    isSurfaceSettled: surfaces.isSettled,
+    giveSurface: surfaces.give,
+    /** The same for a preview of this size. */
+    prepareSurfaceApart: surfaces.prepareApart,
+    isSurfaceReadyApart: surfaces.isReadyApart,
 
     /** Whether something was drawn with it, so that the graphics have built it. */
     get isBuilt() {

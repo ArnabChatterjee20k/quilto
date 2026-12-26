@@ -41,7 +41,7 @@ const openOwnTiles: OpenTiles = async (request) => createPictureTiles(new Offscr
  * graphics card itself.
  */
 export async function createPictureBackground(
-  { collage, photos, placements, angles, backgroundPhoto }: Picture, size: PictureSize,
+  { collage, photos, placements, angles, backgroundPhoto, surfaceSheet }: Picture, size: PictureSize,
   decode: (photo: PhotoToDraw, timesSmaller: number) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles, mostPicturePixels: number = savingMemory.usual.mostBackgroundPixels,
 ): Promise<PictureBackground> {
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
@@ -65,7 +65,7 @@ export async function createPictureBackground(
 
   const scale = drawnScale(collage, size);
   const tiles = await openTiles({
-    collage: { ...collage, background }, placements, angles, scale, width: Math.min(TILE_SIZE, size.width), height: Math.min(TILE_SIZE, size.height),
+    collage: { ...collage, background }, placements, angles, scale, surfaceSheet, width: Math.min(TILE_SIZE, size.width), height: Math.min(TILE_SIZE, size.height),
   });
   try {
     if (backgroundPhoto && (background.kind === "photo" || background.kind === "image")) {
