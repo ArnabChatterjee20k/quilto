@@ -46,7 +46,13 @@ try {
   const chosen = names.filter((name) => name.includes(only)).filter((_, i) => i % partCount === part - 1);
   console.log(`${chosen.length} of ${names.length} checks${partCount > 1 ? ` in part ${part} of ${partCount}` : ""}`);
   lastAt = performance.now();
-  for (const name of chosen) note(await page.evaluate((name) => window.runCheck(name), name));
+  for (const name of chosen) {
+    if (process.env.FRESH) {
+      await page.reload();
+      await page.waitForFunction(() => "compareSaved" in window);
+    }
+    note(await page.evaluate((name) => window.runCheck(name), name));
+  }
   if (part === 1) await checkSavedFiles(page);
   note({ name: "the page has no errors", problem: errors.join("\n") });
   if (hasFailed) process.exitCode = 1;
