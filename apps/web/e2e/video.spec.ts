@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-const COLORS = ["#c83232", "#32a046", "#3250c8", "#c8b432", "#8c32b4", "#32a0a0", "#e07830", "#606060"];
+/** A very light and a very dark one, which Match photos changes most. */
+const COLORS = ["#c83232", "#32a046", "#3250c8", "#f8f4d8", "#8c32b4", "#32a0a0", "#e07830", "#101014"];
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -49,9 +50,13 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies
       await page.keyboard.press("Enter");
     }
     await page.locator("#background-section > summary, summary:has(#background-summary)").first().click();
+    await page.getByRole("radio", { name: "Glow", exact: true }).click();
+    await page.locator("aside label", { has: page.getByRole("radio", { name: "Two corners", exact: true }) }).first().click();
     await page.locator("#pattern-on-top > summary").click();
     await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
     await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+    await page.locator("#photo-colors-section > summary").click();
+    await page.getByRole("checkbox", { name: "Match photos" }).click();
   }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
@@ -99,20 +104,24 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies
         if (Math.max(...by) > 24) different++;
         else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
       }
-      return { different: different / (width * height), others: sum / same };
+      const middle = (Math.round(0.615 * height) * width + Math.round(0.117 * width)) * 4;
+      const firstPhoto = Math.max(...[0, 1, 2].map((channel) => Math.abs(now[middle + channel]! - finished[middle + channel]!)));
+      return { different: different / (width * height), others: sum / same, firstPhoto };
     };
     return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
   }, [still, moving, isRich ? 4 : 1] as [string, string, number]);
-  expect(seen).toMatchObject({ width: 1080, height: 270 });
+  // With the pattern, a slow device makes the smaller one.
+  expect([[1080, 270], ...(isRich ? [[720, 180]] : [])]).toContainEqual([seen.width, seen.height]);
   expect(seen.seconds).toBeCloseTo(5, 1);
   // Three of eight photos are there.
   expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2);
   expect(seen.start.different).toBeLessThan(0.9);
   if (!isRich) expect(seen.middle.different).toBeLessThan(seen.start.different); // The pattern is a little larger then, so each of its lines differs.
-  for (const { different, others } of [seen.first, seen.last, seen.end]) {
+  for (const { different, others, firstPhoto } of [seen.first, seen.last, seen.end]) {
     // Of the spray some is left: 3 %. Without the sticker it is 7 %, without the shadow 15 %, and without the pattern half.
     expect(different).toBeLessThan(isRich ? 0.045 : 0.02);
     expect(others).toBeLessThan(isRich ? 5 : 3);
+    if (isRich) expect(firstPhoto).toBeLessThan(10); // Unmatched, its color is another one.
   }
 });
 

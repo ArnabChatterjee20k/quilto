@@ -133,7 +133,7 @@ interface Drawing {
 
 /** Draws with the screen's renderer, which has all photos on the graphics card. `size` is the largest that will be asked for. */
 async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, { shade, fontFiles: _fonts, stickersUrl: _stickers, patternsUrl: _patterns, ...otherParts }: PictureParts): Promise<Drawing> {
-  const { collage, photos, placements, angles, crops, adjustments, effects, tints, backgroundPhoto } = picture;
+  const { collage, photos, placements, angles, crops, adjustments, matches, effects, tints, backgroundPhoto } = picture;
   mustBeEmpty(otherParts);
   mustBeEmpty(notDrawnYet(picture));
   const { background, canvas } = collage;
@@ -143,7 +143,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     hasStopped = true;
   });
   const renderer = createRenderer(element, { onRestored() {} });
-  const ids = picture.photoIds ?? photos.map((_, i) => `${i}`);
+  const ids = picture.photoIds;
   const check = () => {
     if (hasStopped) throw new GraphicsStopped("The graphics card stopped while the video was made");
   };
@@ -154,7 +154,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     return bitmap;
   };
   await giveThumbnails();
-  renderer.setCollage(collage, ids, placements, angles, crops, undefined, adjustments, tints);
+  renderer.setCollage(collage, ids, placements, angles, crops, undefined, adjustments, tints, matches);
   if (backgroundPhoto && typeof background === "object" && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const { width, height } = backgroundPhoto;
     const timesSmaller = Math.max(1, Math.min(width / size.width, height / size.height) / 1.5);
@@ -166,6 +166,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   renderer.resize(size.width, size.height, 1);
   renderer.setView(viewFor(picture, size, 1.05));
   await giveSharperCopies();
+  if ("kind" in background && background.kind === "glow") await renderer.prepareGlow();
   await renderer.preparePattern();
   check();
 
@@ -184,7 +185,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   let now = size;
   const drawAt = (still: VideoStill) => {
     renderer.setView(viewFor(picture, now, still.zoom));
-    renderer.setCollage(collage, ids, still.placements, still.angles, crops, undefined, adjustments, tints);
+    renderer.setCollage(collage, ids, still.placements, still.angles, crops, undefined, adjustments, tints, matches);
     renderer.draw();
     context.globalAlpha = 1;
     context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
@@ -288,7 +289,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
-  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, effects: _11, tints: _12, texts: _13, stickers: _14,
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
   captions: _15, captionFont: _16, hasOneSize: _17, captionSides: _18, faces: _19, ...others
 }: Picture) => others;
 
