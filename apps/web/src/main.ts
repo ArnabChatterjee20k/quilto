@@ -842,6 +842,9 @@ const allPhotos = createAllPhotos(renderer, {
   },
   isChosen: isChosenPhoto,
   areFacesToCome,
+  get isComparing() {
+    return alikePhotos.isComparing;
+  },
   get lockedIds() {
     return editing.choices.lockedPhotoIds;
   },

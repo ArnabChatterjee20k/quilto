@@ -31,6 +31,8 @@ export interface ListedPhotos {
   sortOut(photoIds?: readonly string[]): readonly SortGroup[];
   /** Whether faces are still to be looked for in one of them. */
   areFacesToCome(photoIds: readonly string[]): boolean;
+  /** Alike photos are still being looked for. */
+  readonly isComparing: boolean;
   /** The person looks through them now, so nothing has to lead there any more. */
   noteSorting(): void;
 }
@@ -45,7 +47,7 @@ export interface AllPhotos {
   readonly isLooking: boolean;
   /** Where it was scrolled to the last time. `photoId` is marked and in sight. */
   open(photoId: string | undefined): void;
-  /** Only these, in their groups. In a group of alike ones all but the best are ticked, unless there is a doubt. */
+  /** Only these, in their groups. In a group of alike ones all but the best are ticked, except where there is a doubt. */
   openGroups(groups: readonly SortGroup[]): void;
   close(): void;
   /** Leaves the large photo, shows all, ticks none, or closes: the first of these that there is to do. */
@@ -85,8 +87,12 @@ const PINCHED = 1.3;
 const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
-/** Beside it. */
-const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "different picture": "Not quite the same, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
+/** Beside it, when nothing is ticked because of it. */
+const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "different picture": "Not sure these are the same, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
+/** When there is no doubt about others of the group. */
+const doubtsInSome: Readonly<Record<Doubt, string>> = { ...doubts, "different people": "Maybe different people where nothing is ticked", "different picture": "Not sure the unticked ones are the same", "faces unknown": "Faces unknown where nothing is ticked" };
+const doubtIn = ({ doubt, doubtfulIds, photoIds }: SortGroup) => doubt && (doubtfulIds!.length < photoIds.length - 1 ? doubtsInSome : doubts)[doubt];
+const [SORTING_HINT, COMPARING_HINT] = ["Nothing goes until you remove it. What is ticked is only a suggestion.", "Still comparing. Photos that look alike come here once that is done."];
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
@@ -291,7 +297,7 @@ export function createAllPhotos(
     ticked = new Set(here);
   }
 
-  const notTheBestIn = (group: SortGroup) => (group.kind === "alike" && !group.doubt ? group.photoIds.slice(1).filter((id) => !listed.isChosen(id)) : []);
+  const notTheBestIn = (group: SortGroup) => (group.kind === "alike" ? group.photoIds.slice(1).filter((id) => !group.doubtfulIds?.includes(id) && !listed.isChosen(id)) : []);
   const suggestedIn = (group: SortGroup) => notTheBestIn(group).filter((id) => !unticked.has(id));
 
   function noteUnticked(): void {
@@ -308,15 +314,37 @@ export function createAllPhotos(
       const photoIds = listedGroups.find(({ photoIds }) => group.photoIds.includes(photoIds[0]!))?.photoIds;
       if (group.doubt !== "faces to come" || !photoIds || listed.areFacesToCome(photoIds)) return group;
       hasChanged = true;
-      const now = listed.sortOut(photoIds).find(({ kind }) => kind === "alike"), { doubt: _, ...settled } = group;
-      if (now?.doubt) return { ...settled, doubt: now.doubt };
+      const now = listed.sortOut(photoIds).find(({ kind }) => kind === "alike"), { doubt: _, doubtfulIds: __, ...settled } = group;
       if (now?.photoIds.length === photoIds.length && !photoIds.some((id) => ticked.has(id))) {
         bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), now.photoIds[0]!]);
         for (const id of suggestedIn(now)) ticked.add(id);
       }
-      return settled;
+      return now?.doubt ? { ...settled, doubt: now.doubt, doubtfulIds: now.doubtfulIds! } : settled;
     });
     if (hasChanged) placeAnew();
+  }
+
+  /** Photos can still be compared when the groups are opened. What is found then comes last, so that hardly anything moves under the finger. */
+  function addGroups(): void {
+    if (!sorting) return;
+    showWay();
+    placeAnew(); // What is said above them can have another height.
+    const before = new Set(sorting.groups.flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : [])));
+    const added = listed.sortOut().filter(({ kind, photoIds }) => kind === "alike" && !photoIds.some((id) => before.has(id)));
+    if (added.length === 0) return;
+    const ids = new Set(added.flatMap(({ photoIds }) => photoIds));
+    sorting.groups = [...sorting.groups.map((group) => ({ ...group, photoIds: group.photoIds.filter((id) => !ids.has(id)) })), ...added];
+    for (const group of added) {
+      bestIds = new Set([...bestIds, group.photoIds[0]!]);
+      if (!group.photoIds.some((id) => ticked.has(id))) for (const id of suggestedIn(group)) ticked.add(id);
+    }
+    showKinds(sorting.groups);
+    announce(`${photoCountText(ids.size)} more look alike, below the others`);
+  }
+
+  function showKinds(all: readonly SortGroup[]): void {
+    const kinds = kindsText(all);
+    element("all-photos-title").textContent = kinds[0]!.toUpperCase() + kinds.slice(1);
   }
 
   function startSorting(all: readonly SortGroup[], isFromList: boolean): void {
@@ -327,8 +355,7 @@ export function createAllPhotos(
     onlyIds = currentId = marked = range = lastTicked = undefined;
     usesKeys = false;
     scrollTo = 0;
-    const kinds = kindsText(all);
-    element("all-photos-title").textContent = kinds[0]!.toUpperCase() + kinds.slice(1);
+    showKinds(all);
     section.toggleAttribute("data-sorting", true);
     showWay();
     listed.noteSorting();
@@ -349,6 +376,7 @@ export function createAllPhotos(
   /** The button that leads to the groups, or what is said above them. */
   function showWay(): void {
     element("sorting-hint").hidden = !sorting;
+    element("sorting-hint").textContent = listed.isComparing ? COMPARING_HINT : SORTING_HINT;
     const kinds = sorting ? "" : kindsText(listed.sortOut());
     element("sort-out").hidden = kinds === "";
     if (kinds) writeOnButton(element("sort-out"), `Look through ${kinds} ones`);
@@ -386,7 +414,7 @@ export function createAllPhotos(
     const group = groups?.find(({ photoIds }) => photoIds.includes(id));
     if (group?.kind !== "alike") return group && headings[group.kind].toLowerCase();
     const place = bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
-    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubts[group.doubt]}` : place;
+    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtIn(group)}` : place;
   }
 
   function bringIntoSight(index: number): void {
@@ -550,7 +578,7 @@ export function createAllPhotos(
     context.textAlign = "left";
     list.groups.forEach(({ top }, i) => {
       if (top < from || top - HEADING_HEIGHT > to) return;
-      const { kind, photoIds, doubt } = groups![i]!, count = photoCountText(photoIds.length), why = doubt && doubts[doubt];
+      const { kind, photoIds } = groups![i]!, count = photoCountText(photoIds.length), why = doubtIn(groups![i]!);
       const strong = `600 ${font.replace(/^\S+/, fontSize)}`, usual = font.replace(/^\S+/, fontSize);
       const widthOf = (text: string, inFont: string) => {
         context.font = inFont;
@@ -990,7 +1018,8 @@ export function createAllPhotos(
   return {
     noteFaces: settleDoubts,
     noteCompared() {
-      if (isOpen && !sorting) showWay();
+      if (isOpen && sorting) addGroups();
+      else if (isOpen) showWay();
     },
     get isOpen() {
       return isOpen;

@@ -127,6 +127,17 @@ test("a group is in doubt when its photos may have other people, or as long as n
   expect(doubtOf({ a: { faces: 0, like: ["b"] }, b: {} })).toBe("faces unknown");
 });
 
-test("a doubt stays when a photo of the group goes", () => {
-  expect(groupsWith(new Set(["a", "b"]), [{ kind: "alike", photoIds: ["a", "b", "c"], doubt: "different people" }])).toEqual([{ kind: "alike", photoIds: ["a", "b"], doubt: "different people" }]);
+test("a doubt is about single photos, each compared with the best one", () => {
+  const cup = Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`cup-${i}`, { faces: 0, like: Array.from({ length: 18 }, (_, j) => `cup-${j}`).filter((id) => id !== `cup-${i}`) }]));
+  expect(sorted({ ...cup, "cup-7": { ...cup["cup-7"], others: { "cup-0": false } } })[0]).toMatchObject({ photoIds: { 0: "cup-0" }, doubt: "different picture", doubtfulIds: ["cup-7"] });
+  const [people] = sorted({ a: { faces: 1, like: ["b", "c", "d"] }, b: { faces: 1, like: ["c", "d"], others: { a: false } }, c: { faces: 1, like: ["d"] }, d: {} });
+  expect(people).toEqual({ kind: "alike", photoIds: ["a", "b", "c", "d"], doubt: "different people", doubtfulIds: ["b", "d"] });
+  // Nothing could be compared with one whose faces nobody knows, however good it is.
+  expect(sorted({ a: { sharpness: 1, light: 160, like: ["b", "c"] }, b: { faces: 0, sharpness: 0.7, like: ["c"] }, c: { faces: 0, sharpness: 0.7 } })).toEqual([{ kind: "alike", photoIds: ["b", "a", "c"], doubt: "faces unknown", doubtfulIds: ["a"] }]);
+});
+
+test("a doubt goes with the photos that it is about", () => {
+  const group = { kind: "alike", photoIds: ["a", "b", "c"], doubt: "different people", doubtfulIds: ["b"] } as const;
+  expect(groupsWith(new Set(["a", "b"]), [group])).toEqual([{ kind: "alike", photoIds: ["a", "b"], doubt: "different people", doubtfulIds: ["b"] }]);
+  expect(groupsWith(new Set(["a", "c"]), [group])).toEqual([{ kind: "alike", photoIds: ["a", "c"] }]);
 });

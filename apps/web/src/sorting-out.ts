@@ -4,7 +4,7 @@ import type { SwatchPicture } from "./swatch-drawing.ts";
 
 export type SortKind = "alike" | "blurry" | "dark";
 
-/** Why nothing is suggested in a group of alike photos: somebody could be missing without one of them, or nobody knows yet, or ever. */
+/** Why some alike photos aren't suggested: they could show somebody whom the best one doesn't, or nobody knows yet, or ever. */
 export type Doubt = "different people" | "different picture" | "faces to come" | "faces unknown";
 
 /** Photos that somebody may not want in the collage. */
@@ -13,6 +13,8 @@ export interface SortGroup {
   /** In a group of alike ones the best comes first. The others are in the order of the collage. */
   readonly photoIds: readonly string[];
   readonly doubt?: Doubt;
+  /** Those that the doubt is about. Each photo is compared with the best one only, so what is known of the others holds. */
+  readonly doubtfulIds?: readonly string[];
 }
 
 /** What is known about the photos anyway. */
@@ -58,6 +60,8 @@ interface MeasuredPhoto {
   readonly light: number;
   /** Undefined when nobody knows. */
   readonly faceCount: number | undefined;
+  /** False when looking for faces failed. */
+  readonly canBeCompared: boolean;
   readonly file: Pick<File, "name" | "lastModified">;
   readonly isChosen: boolean;
 }
@@ -75,9 +79,10 @@ function bestOf(photos: readonly MeasuredPhoto[]): MeasuredPhoto {
     const others = some.filter((photo) => !isWorse(photo));
     return others.length > 0 ? others : some;
   };
-  const chosen = photos.filter(({ isChosen }) => isChosen);
+  const judged = without(photos, ({ canBeCompared }) => !canBeCompared); // Nothing could be compared with one of the others.
+  const chosen = judged.filter(({ isChosen }) => isChosen);
   if (chosen.length === 1) return chosen[0]!;
-  let left = without(chosen.length > 0 ? chosen : photos, ({ isVeryDark }) => isVeryDark);
+  let left = without(chosen.length > 0 ? chosen : judged, ({ isVeryDark }) => isVeryDark);
   // Faces are found when they look this way, so with more of them fewer people have turned away. That says nothing while one photo is still to be looked at.
   if (photos.every(({ faceCount }) => faceCount !== undefined)) {
     const most = Math.max(...left.map(({ faceCount }) => faceCount!));
@@ -101,7 +106,7 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, showS
     const picture = pictureOf(id);
     if (!picture) return [];
     const { isVeryDark, white, light } = knownExposureOf(picture.sample), { sharpness } = picture, faces = facesOf(id);
-    return [{ id, place, file: fileOf(id), isChosen: isChosen(id), sharpness, isVeryDark, isTooBright: white > MOST_WHITE, light, faceCount: faces === "to come" ? undefined : faces?.length, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
+    return [{ id, place, file: fileOf(id), isChosen: isChosen(id), sharpness, isVeryDark, isTooBright: white > MOST_WHITE, light, faceCount: faces === "to come" ? undefined : faces?.length, canBeCompared: faces !== undefined, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
   });
   const photoOf = new Map(measured.map((photo) => [photo.id, photo]));
   /** Photos that the person chose gather theirs first, and what nobody would keep comes last. */
@@ -110,12 +115,16 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, showS
   const placeOf = new Map(measured.map(({ id, place }) => [id, place])), shapeOf = new Map(measured.map(({ id, shape }) => [id, shape]));
   // Someone who cut a photo or turned the phone wanted another picture.
   const hasShapeOf = (one: string, other: string) => Math.abs(Math.log(shapeOf.get(one)! / shapeOf.get(other)!)) < SAME_SHAPE;
-  const doubtAbout = (best: string, group: readonly string[]): Doubt | undefined => {
-    const faces = group.map(facesOf);
-    if (faces.includes("to come")) return "faces to come";
-    if (faces.includes(undefined)) return "faces unknown";
-    const answers = group.map((id) => showSamePeople(best, id));
-    return answers.includes(false) ? (faces.some((found) => typeof found === "object" && found.length > 0) ? "different people" : "different picture") : answers.includes("to come") ? "faces to come" : undefined;
+  const hasFaces = (id: string) => Boolean(facesOf(id)?.length);
+  /** `others` are those beside the best one. As long as one of them is still to be looked at, another can turn out to be the best. */
+  const doubtsAbout = (best: string, others: readonly string[]): Pick<SortGroup, "doubt" | "doubtfulIds"> => {
+    if ([best, ...others].some((id) => facesOf(id) === "to come")) return { doubt: "faces to come", doubtfulIds: others };
+    const isKnown = (id: string) => facesOf(best) !== undefined && facesOf(id) !== undefined;
+    const answers = new Map(others.filter(isKnown).map((id) => [id, showSamePeople(best, id)]));
+    if ([...answers.values()].includes("to come")) return { doubt: "faces to come", doubtfulIds: others };
+    const doubtfulIds = others.filter((id) => answers.get(id) !== true), different = doubtfulIds.filter((id) => answers.has(id));
+    if (doubtfulIds.length === 0) return {};
+    return { doubt: different.length === 0 ? "faces unknown" : different.some((id) => hasFaces(id) || hasFaces(best)) ? "different people" : "different picture", doubtfulIds };
   };
   const grouped = new Set<string>();
   const alike: SortGroup[] = [];
@@ -138,8 +147,8 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, showS
       }
       candidates = candidates.filter((one) => one !== candidate);
     }
-    const doubt = doubtAbout(best, group);
-    alike.push({ kind: "alike", photoIds: [best, ...group.filter((one) => one !== best)], ...(doubt && { doubt }) });
+    const rest = group.filter((one) => one !== best);
+    alike.push({ kind: "alike", photoIds: [best, ...rest], ...doubtsAbout(best, rest) });
   }
   const firstPlace = (group: SortGroup) => Math.min(...group.photoIds.map((id) => placeOf.get(id)!));
   alike.sort((one, other) => firstPlace(one) - firstPlace(other));
@@ -166,5 +175,8 @@ export function sortText(groups: readonly SortGroup[]): string {
 
 /** What is left of the groups when only these photos are there. One photo alone is like no other. */
 export function groupsWith(photoIds: ReadonlySet<string>, groups: readonly SortGroup[]): SortGroup[] {
-  return groups.map((group) => ({ ...group, photoIds: group.photoIds.filter((id) => photoIds.has(id)) })).filter(({ kind, photoIds: ids }) => ids.length > (kind === "alike" ? 1 : 0));
+  return groups.map(({ kind, photoIds: ids, doubt, doubtfulIds }) => {
+    const doubtful = doubtfulIds?.filter((id) => photoIds.has(id)) ?? [];
+    return { kind, photoIds: ids.filter((id) => photoIds.has(id)), ...(doubt && doubtful.length > 0 && { doubt, doubtfulIds: doubtful }) };
+  }).filter(({ kind, photoIds: ids }) => ids.length > (kind === "alike" ? 1 : 0));
 }

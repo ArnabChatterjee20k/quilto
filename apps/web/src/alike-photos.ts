@@ -7,6 +7,8 @@ import type { PhotoLibrary } from "./photo-library.ts";
 export interface AlikePhotos {
   /** Compares photos that weren't yet, a little at a time. Call it after an import and when the page is no longer in use. */
   goOn(): void;
+  /** Some are still to be compared. */
+  readonly isComparing: boolean;
   /** Also those that only look like one of them: the first and the last shot of a series can differ. Undefined when there are none, or while they aren't known yet. */
   to(photoId: string): ReadonlySet<string> | undefined;
   /** Only those that are nearly the same picture as this one. */
@@ -105,5 +107,12 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     return all;
   }
 
-  return { goOn, to, nearlySameAs: (photoId) => [...(alike.get(photoId) ?? [])].flatMap(([id, likeness]) => (likeness >= NEARLY_SAME ? [id] : [])) };
+  return {
+    goOn,
+    get isComparing() {
+      return isUnderway || uncompared().length > 0;
+    },
+    to,
+    nearlySameAs: (photoId) => [...(alike.get(photoId) ?? [])].flatMap(([id, likeness]) => (likeness >= NEARLY_SAME ? [id] : [])),
+  };
 }

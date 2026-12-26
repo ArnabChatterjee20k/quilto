@@ -259,6 +259,26 @@ test("what somebody unticked stays so when the groups are opened again", async (
   await expect(status(page)).toContainText(/2 of 3 alike(?!.*ticked)/);
 });
 
+test("alike photos that are found only once the list is open come into it", async ({ page }) => {
+  test.slow();
+  let compare = () => {};
+  const untilAsked = new Promise<void>((resolve) => (compare = resolve));
+  await page.context().route(/alike-worker/, async (route) => {
+    await untilAsked;
+    await route.continue().catch(() => {});
+  });
+  await add(page, await photosToSort(page));
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(title(page)).toHaveText("Blurry or dark");
+  await expect(page.locator("#sorting-hint")).toContainText("Still comparing");
+  compare();
+  await expect(title(page)).toContainText("alike", LATER);
+  await expect(page.locator("#sorting-hint")).toContainText("only a suggestion");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos", LATER);
+  await expect(list(page)).toBeFocused();
+});
+
 test("the photo that all others form isn't ticked", async ({ page }) => {
   test.slow();
   await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
