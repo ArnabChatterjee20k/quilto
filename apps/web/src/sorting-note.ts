@@ -51,24 +51,25 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
 
   const groupsToShow = () => (added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id))));
 
-  function tell(): void {
-    const wasAwaited = faceWait !== undefined || turnWait !== undefined;
+  /** With 1,000 photos, finding the groups takes 20 ms, so those that were just found are used. */
+  function tell(found?: readonly SortGroup[]): void {
+    const hadToWait = turnWait !== undefined, wasAwaited = faceWait !== undefined || hadToWait;
     clearTimeout(faceWait);
     clearTimeout(turnWait);
     faceWait = turnWait = undefined;
-    if (note.hidden && photos.isSaying && groupsToShow().length > 0) {
-      turnWait = setTimeout(tell, ASK_AGAIN_MS);
+    if (note.hidden && photos.isSaying && (hadToWait || (found ?? groupsToShow()).length > 0)) {
+      turnWait = setTimeout(() => tell(), ASK_AGAIN_MS);
       return;
     }
     const before = note.hidden ? "" : text.textContent;
-    show();
+    show(found);
     if (!note.hidden && text.textContent !== before) announce(text.textContent!);
     if (wasAwaited && note.hidden) onShown(); // Nothing goes first any more.
   }
 
-  function show(): void {
+  function show(found = groupsToShow()): void {
     shownFor = photos.photoIds;
-    shown = groupsToShow();
+    shown = found;
     if (shown.length > 0) text.textContent = sortText(shown);
     if (note.hidden === (shown.length === 0)) return;
     keepFocus(() => (note.hidden = shown.length === 0));
@@ -93,10 +94,11 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
       for (const id of photoIds) added.add(id);
     },
     ask() {
-      awaitedIds = groupsToShow().flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : []));
-      if (!photos.areFacesToCome(awaitedIds)) return tell();
+      const found = groupsToShow();
+      awaitedIds = found.flatMap(({ kind, photoIds }) => (kind === "alike" ? photoIds : []));
+      if (!photos.areFacesToCome(awaitedIds)) return tell(found);
       photos.findFacesSooner(awaitedIds);
-      faceWait ??= setTimeout(tell, LONGEST_WAIT_MS);
+      faceWait ??= setTimeout(() => tell(), LONGEST_WAIT_MS);
     },
     noteFaces() {
       if (faceWait !== undefined && !photos.areFacesToCome(awaitedIds)) tell();
