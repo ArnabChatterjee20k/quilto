@@ -34,6 +34,8 @@ interface Raster {
   /** For each line, and in it for each column, how many cells above are in the figure. */
   readonly above: Uint16Array;
   readonly area: number;
+  /** The line where a row has to end, between a letter and its mark. */
+  readonly seam?: number;
 }
 
 /** Photos side by side in one row, without a hole between them. Lines and columns of the raster. */
@@ -135,7 +137,7 @@ function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> 
     }
     yield;
   }
-  return { columns, lines, figure, above, area };
+  return { columns, lines, figure, above, area, ...(figure.seam !== undefined && { seam: Math.round(((figure.seam - box.y) * lines) / box.height) }) };
 }
 
 interface Search {
@@ -147,7 +149,7 @@ interface Search {
 }
 
 function createSearch(raster: Raster, usual: number): Search {
-  const { columns, lines, above } = raster;
+  const { columns, lines, above, seam } = raster;
   /** Cells of a run up to each column. */
   const sums = new Float64Array(columns + 1);
 
@@ -233,9 +235,12 @@ function createSearch(raster: Raster, usual: number): Search {
       const costs = new Float64Array(lines + 1).fill(Infinity);
       const starts = new Int32Array(lines + 1);
       costs[0] = 0;
-      for (let bottom = Math.min(lowest, lines); bottom <= lines; bottom++) {
+      for (let bottom = seam === undefined ? Math.min(lowest, lines) : 1; bottom <= lines; bottom++) {
         yield;
-        for (let top = Math.max(0, bottom - highest); top <= Math.max(0, bottom - lowest); top++) {
+        // A mark can be lower than a row is elsewhere.
+        const last = seam !== undefined && (bottom === seam || bottom === lines) ? bottom - 1 : Math.max(0, bottom - lowest);
+        for (let top = Math.max(0, bottom - highest); top <= last; top++) {
+          if (seam !== undefined && ((top < seam && bottom > seam) || (bottom - top < lowest && !(top === 0 && bottom === seam) && !(top === seam && bottom === lines)))) continue;
           if (costs[top]! >= costs[bottom]!) continue;
           const cost = costs[top]! + bandCost(top, bottom, size, perRun);
           if (cost < costs[bottom]!) {
@@ -297,7 +302,7 @@ function* runsFor({ raster, rowsFor, costOf }: Search, count: number): Generator
 function piecesOf({ raster, costOf }: Search, runs: readonly Run[]): Piece[] {
   const rows = runs.map((run) => ({ run, pieces: [] as Piece[] }));
   const nextTo = ({ run }: (typeof rows)[number], side: "top" | "bottom") =>
-    rows.filter(({ run: other }) => (side === "top" ? other.bottom === run.top : other.top === run.bottom) && other.from < run.to && other.to > run.from);
+    rows.filter(({ run: other }) => run[side] !== raster.seam && (side === "top" ? other.bottom === run.top : other.top === run.bottom) && other.from < run.to && other.to > run.from);
   for (const row of rows) {
     const { run } = row;
     const above = nextTo(row, "top").flatMap(({ pieces }) => pieces.slice(0, -1).map(({ to }) => to));

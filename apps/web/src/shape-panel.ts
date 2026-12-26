@@ -79,10 +79,10 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   function write(written: string): void {
     const words = lettersIn(written);
     const characters = [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")];
-    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")));
+    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")) && lettersIn(character) !== character.toUpperCase());
     let said = leftOut;
-    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`;
-    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: no accents yet.`;
+    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters (A to Z, É, Ü …), digits, & and ♥ can be drawn.`;
+    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: it can’t have this accent yet.`;
     if (words !== (shapeIn(editing.choices)?.words ?? "")) {
       const { gesture } = editing.history;
       const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";

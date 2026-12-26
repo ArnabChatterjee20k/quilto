@@ -35,7 +35,7 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await expect(field).toHaveValue("MI♥");
   await expect(page.locator("#shape-note")).toContainText("Up to 4 letters");
   await page.keyboard.type("á9");
-  await expect(field).toHaveValue("MI♥A");
+  await expect(field).toHaveValue("MI♥Á");
   await expect(page.locator("#shape-few")).toContainText("so 20 or more");
   await page.keyboard.press("Enter");
   await expect(page.locator("#shape-note")).toBeHidden();
@@ -43,18 +43,18 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await undo.click();
   await expect(field).toHaveValue("");
   await page.getByRole("button", { name: "Redo" }).click();
-  await expect(field).toHaveValue("MI♥A");
+  await expect(field).toHaveValue("MI♥Á");
   // Another layout and back.
   await page.getByRole("radio", { name: "Grid", exact: true }).click();
   await expect(field).toBeHidden();
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
-  await expect(field).toHaveValue("MI♥A");
+  await expect(field).toHaveValue("MI♥Á");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   await page.reload();
   await expect(summary).toContainText("Shape", { timeout: 20_000 });
   await section(page, "Layout");
-  await expect(field).toHaveValue("MI♥A");
+  await expect(field).toHaveValue("MI♥Á");
 });
 
 test("a shape offers a square when much stays empty, and says what it can't have", async ({ page }) => {
@@ -271,17 +271,20 @@ test.describe("on a phone", () => {
     expect(await isBeside()).toBe(0);
   });
 
-  test("the field says at once what becomes of an accent", async ({ page }) => {
+  test("an accent stays, and the field says at once when it can't be drawn", async ({ page }) => {
     await start(page, 12);
     await page.locator("#preset-strip").getByRole("radio", { name: "Big letter" }).tap();
     await page.locator("#change-letters").tap();
     const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#own-letters #shape-note")];
     await page.keyboard.type("é");
-    await expect(field).toHaveValue("E");
-    await expect(note).toHaveText("É becomes E: no accents yet.");
+    await expect(field).toHaveValue("É");
+    await expect(note).toHaveText("Numbers, letters, & and ♥");
+    await page.keyboard.type("ế");
+    await expect(field).toHaveValue("ÉE");
+    await expect(note).toHaveText("Ế becomes E: it can’t have this accent yet.");
     await page.keyboard.type("v");
-    await expect(field).toHaveValue("EV");
-    await expect(note).toContainText("no accents"); // Somebody who types fast can still read it.
+    await expect(field).toHaveValue("ÉEV");
+    await expect(note).toContainText("this accent"); // Somebody who types fast can still read it.
     await page.keyboard.press("Enter");
     await page.locator("#change-letters").tap();
     await expect(note).toHaveText("Numbers, letters, & and ♥");

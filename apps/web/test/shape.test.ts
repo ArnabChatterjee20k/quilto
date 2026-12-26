@@ -4,7 +4,7 @@ import type { Photo } from "@quilto/engine";
 import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
-import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, readCollage, SHAPE_FORMAT } from "../src/kept-collage.ts";
 import { looksDifferent } from "../src/visible-change.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
@@ -150,7 +150,7 @@ it("reads a kept shape, and takes only what it can use", () => {
     return result;
   };
   for (const layout of [{ kind: "shape", form: "heart" }, { kind: "shape", form: "letters", words: "7♥", order: [1, 0] }, { kind: "shape", form: "letters", example: "A" }]) expect(read(layout)).toMatchObject({ isRepaired: false, choices: { layout } });
-  expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BE55" });
+  expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BÉ55" });
   for (const words of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", words }).choices.layout).toEqual({ kind: "shape", form: "letters" });
   for (const example of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", example }).choices.layout).toEqual({ kind: "shape", form: "letters" });
   for (const wrong of [{ form: "cat" }, {}, { form: "heart", order: "10" }, { form: "heart", order: [0.5] }, { form: "heart", order: [NaN] }, { form: "heart", order: { length: 1e9 } }]) {
@@ -194,6 +194,12 @@ it("can be seen when only the outline changes, and shows the background around i
   expect(looksDifferent(one, other)).toBe(true);
   // The photos fill the canvas, so only the shape lets the background be seen.
   expect(looksDifferent(one, { ...one, collage: { ...one.collage, background: [0, 0, 0, 1] } })).toBe(true);
+});
+
+it("keeps the accents of a collage, and none comes to one that was kept without", () => {
+  const opened = (words: string) => readCollage({ format: SHAPE_FORMAT, changedAt: 1, choices: { ...startingChoices, layout: { kind: "shape", form: "letters", words } } }, new Set()) as { choices: CollageChoices };
+  expect(opened("JOSÉ").choices.layout).toEqual({ kind: "shape", form: "letters", words: "JOSÉ" });
+  expect(opened("JOSE").choices.layout).toEqual({ kind: "shape", form: "letters", words: "JOSE" });
 });
 
 it("shows the example of its preset until something is written, and only what stands there decides the places", () => {
