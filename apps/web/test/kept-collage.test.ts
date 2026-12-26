@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -198,6 +198,15 @@ describe("readCollage", () => {
       expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
     }
     expect(formatFor({ ...choices, layout: null as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("tells a Quilto that knows shapes, but no circle, the same", async () => {
+    const shaped: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle", order: [2, 0, 1] } };
+    const packed = packCollage({ ...stored, choices: shaped }, false);
+    expect(packed.format).toBe(CIRCLE_FORMAT);
+    expect(CIRCLE_FORMAT).toBeGreaterThan(SHAPE_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "heart" } })).toBe(SHAPE_FORMAT);
   });
 
   it("leaves a newer format alone", () => {

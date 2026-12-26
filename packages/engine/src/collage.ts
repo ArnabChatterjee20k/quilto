@@ -134,12 +134,12 @@ export interface PhotomosaicLayout {
 }
 
 /**
- * Rows of photos that form a heart, a star or letters together. The outline cuts the ones at the edge, see `figuresOf`, but
+ * Rows of photos that form a heart, a star, a circle or letters together. The outline cuts the ones at the edge, see `figuresOf`, but
  * their placements are whole rectangles around what is left of them.
  */
 export interface ShapeLayout {
   readonly kind: "shape";
-  readonly form: "heart" | "star" | "letters";
+  readonly form: "heart" | "star" | "circle" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, "50" stands there as an example. */
   readonly words?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
