@@ -6,16 +6,20 @@ import type { Background } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { frameIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { drawCollageFrame, drawnFrame, frameLimits, kindOf, loadFrame, placeOf, startingFrame } from "./collage-frame.ts";
-import type { CollageFrame } from "./collage-frame.ts";
+import { askAgainForLaterFrames, drawCollageFrame, drawnFrame, frameAsText, frameLimits, monthNames, kindOf, listenForFrames, loadLaterFrames, placeOf, startingFrame, startingWords } from "./collage-frame.ts";
+import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
+import { loadTextFonts } from "./text-fonts.ts";
 
 export interface CollageFramePanel {
   show(choices: CollageChoices): void;
+  /** Opens the section at the field of these words. */
+  startTyping(id: FrameWords["id"]): void;
 }
 
 type Kind = CollageFrame["kind"];
@@ -36,6 +40,8 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   const sliders = { width: slider("collage-frame-width"), corners: slider("collage-frame-corners"), shadow: slider("collage-frame-shadow"), space: slider("collage-frame-space") };
   /** The last one of each kind, so that going back to it brings back how it was. */
   const earlier = new Map<Kind, CollageFrame>();
+  /** Of which the person has taken all of the title away. It stays away when they come back to the frame. */
+  const emptied = new Set<Kind>();
   const current = () => editing.choices.collageFrame;
   const withChanged = (changed: Partial<CollageFrame>) => {
     const frame = current();
@@ -46,7 +52,10 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   kinds.addEventListener("valuechange", ({ detail }) => {
     const kind = detail.value as Kind | "none";
     const collageFrame = kind === "none" ? null : earlier.get(kind) ?? startingFrame(kind, editing.choices.background);
-    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame });
+    const { frameWords: before } = editing.choices;
+    const needsMonth = collageFrame && !before.month && kindOf(collageFrame).words?.some(({ id }) => id === "month");
+    const frameWords = collageFrame ? { ...startingWords(collageFrame.kind, before, emptied.has(collageFrame.kind)), ...(needsMonth && { month: monthNow() }) } : before;
+    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(!isSame(frameWords, before) && { frameWords }) });
   });
   for (const [name, label] of [["width", "Width of the collage frame"], ["corners", "Corners of the collage frame"], ["shadow", "Shadow of the collage frame"], ["space", "Space outside the collage frame"]] as const) {
     const scale = name === "shadow" ? 100 : 1;
@@ -71,13 +80,14 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   });
 
   /** One field for each line of the kind that is shown. */
-  let fields: { readonly id: FrameWords["id"]; readonly field: HTMLInputElement }[] = [];
+  let fields: { readonly id: FrameWords["id"]; readonly field: HTMLElement; readonly part: HTMLElement; show(written: string): void }[] = [];
   let fieldsFor: FrameKind["words"];
   const TYPING = "Words on the frame";
   function showFields(lines: FrameKind["words"]): void {
     if (lines === fieldsFor) return;
     fieldsFor = lines;
-    fields = (lines ?? []).map(({ id, example }) => {
+    fields = (lines ?? []).map(({ id, label, example }) => {
+      if (id === "month") return monthField(label);
       const field = document.createElement("input");
       Object.assign(field, { type: "text", id: `collage-frame-${id}`, dir: "auto", autocomplete: "off", enterKeyHint: "done", placeholder: example, maxLength: captionLimits.length });
       const write = () => {
@@ -97,15 +107,41 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       field.addEventListener("keydown", (event) => {
         if ((event.key === "Enter" || event.key === "Escape") && !event.isComposing) field.blur();
       });
-      return { id, field };
+      const part = document.createElement("div"), name = document.createElement("label");
+      Object.assign(name, { htmlFor: field.id, textContent: label });
+      part.append(name, field);
+      return {
+        id, field, part,
+        show(written) {
+          // While someone types, a space at the end stays.
+          if (document.activeElement === field ? usableCaption(field.value) !== written : field.value !== written) field.value = written;
+        },
+      };
     });
-    wordsPart.replaceChildren(...(lines ?? []).map(({ id, label }, i) => {
-      const part = document.createElement("div");
-      const name = document.createElement("label");
-      Object.assign(name, { htmlFor: `collage-frame-${id}`, textContent: label });
-      part.append(name, fields[i]!.field);
-      return part;
-    }));
+    wordsPart.replaceChildren(...fields.map(({ part }) => part));
+  }
+
+  /** Not a field of the type "month", which some browsers show as plain text. */
+  function monthField(label: string): (typeof fields)[number] {
+    const part = document.createElement("div"), name = document.createElement("span"), both = document.createElement("div");
+    const month = document.createElement("select"), year = document.createElement("input");
+    name.textContent = label;
+    month.id = "collage-frame-month";
+    month.ariaLabel = label;
+    month.append(...monthNames.map((name, i) => new Option(name, `${i + 1}`.padStart(2, "0"))));
+    Object.assign(year, { type: "text", id: "collage-frame-year", ariaLabel: "Year", inputMode: "numeric", autocomplete: "off", enterKeyHint: "done", maxLength: 4 });
+    const show = (written: string) => ([year.value, month.value] = (written || monthNow()).split("-") as [string, string]);
+    const write = () => {
+      const { frameWords } = editing.choices, chosen = `${year.value}-${month.value}`;
+      if (!/^[1-9]\d{3}$/.test(year.value)) show(frameWords.month ?? "");
+      else if (chosen !== frameWords.month) editing.change("Month on the frame", { frameWords: { ...frameWords, month: chosen } });
+    };
+    for (const field of [month, year]) field.addEventListener("change", write);
+    year.addEventListener("keydown", ({ key }) => (key === "Enter" || key === "Escape") && year.blur());
+    both.className = "month";
+    both.append(month, year);
+    part.append(name, both);
+    return { id: "month", field: month, part, show: (written) => document.activeElement !== year && show(written) };
   }
 
   const previews = kindNames.map((kind) => {
@@ -132,25 +168,39 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   none.append(nonePicture, "None");
   kinds.querySelector(".tiles > span")!.after(none);
 
+  const areMissing = element("missing");
   /** The first time that somebody looks. */
   let arePreviewsDrawn = false;
   function drawPreviews(): void {
     if (arePreviewsDrawn) return;
     arePreviewsDrawn = true;
     drawPreview(nonePicture, undefined);
-    for (const { kind, picture } of previews) {
-      const frame = startingFrame(kind, PAPER);
-      drawPreview(picture, frame);
-      if (kindOf(frame).isLater) void loadFrame(frame).then(() => drawPreview(picture, frame), () => (arePreviewsDrawn = false));
-    }
+    const draw = (isLater: boolean) => {
+      for (const { kind, picture } of previews) if ((kindOf({ kind }).isLater ?? false) === isLater) drawPreview(picture, startingFrame(kind, PAPER));
+    };
+    draw(false);
+    loadLaterFrames().then(() => {
+      areMissing.hidden = true;
+      draw(true);
+      // Drawn again with the right letters.
+      const written = previews.flatMap(({ kind }) => (kindOf({ kind }).startsWith ? frameAsText(previewFrame(startingFrame(kind, PAPER))) : []));
+      loadTextFonts(written).then(() => draw(true), () => undefined);
+    }, () => {
+      areMissing.hidden = arePreviewsDrawn = false;
+    });
   }
   const section = element<HTMLDetailsElement>("section");
-  section.addEventListener("toggle", () => section.open && drawPreviews());
+  onOpenOrClose(section, () => section.open && drawPreviews());
+  addEventListener("online", () => section.open && void askAgainForLaterFrames().catch(() => undefined));
+  listenForFrames(() => areMissing.hidden || drawPreviews());
 
   return {
     show(choices) {
       const frame = frameIn(choices);
-      if (choices.collageFrame) earlier.set(choices.collageFrame.kind, choices.collageFrame);
+      if (choices.collageFrame) {
+        earlier.set(choices.collageFrame.kind, choices.collageFrame);
+        emptied[choices.frameWords.title ? "delete" : "add"](choices.collageFrame.kind);
+      }
       const kind = frame?.kind ?? "none";
       if (kinds.value !== kind) kinds.value = kind;
       summarize("collage-frame", frame ? kindOf(frame).name : "None");
@@ -170,13 +220,21 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       if (tone.value !== shade) tone.value = shade;
       showFields(words);
       wordsPart.hidden = !words;
-      for (const { id, field } of fields) {
-        const written = choices.frameWords[id] ?? "";
-        // While someone types, a space at the end stays.
-        if (document.activeElement === field ? usableCaption(field.value) !== written : field.value !== written) field.value = written;
-      }
+      for (const { id, show } of fields) show(choices.frameWords[id] ?? "");
+    },
+    startTyping(id) {
+      section.open = true;
+      const { field } = fields.find((one) => one.id === id)!;
+      field.focus({ preventScroll: true });
+      if (field instanceof HTMLInputElement) field.select();
+      field.scrollIntoView({ block: "nearest" });
     },
   };
+}
+
+function monthNow(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${`${now.getMonth() + 1}`.padStart(2, "0")}`;
 }
 
 const PAPER: Background = { kind: "solid", color: [0.81, 0.79, 0.76, 1], grain: 0 };
@@ -195,5 +253,8 @@ function drawPreview(picture: HTMLCanvasElement, frame: CollageFrame | undefined
   context.fillRect(inside.x, inside.y, inside.width, inside.height);
   context.fillStyle = "#35566b";
   context.fillRect(inside.x, inside.y + inside.height * 0.58, inside.width, inside.height * 0.42);
-  if (larger) drawCollageFrame(context, drawnFrame(larger, {}, PAPER), canvas, pixels, PREVIEW_ZOOM);
+  if (!larger) return;
+  drawCollageFrame(context, previewFrame(larger), canvas, pixels, PREVIEW_ZOOM);
 }
+
+const previewFrame = (frame: CollageFrame): DrawnFrame => drawnFrame(frame, startingWords(frame.kind, {}), PAPER);

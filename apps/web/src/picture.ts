@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, Placements, TextFont, Thumbnail } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
 import { wholeCanvas } from "@quilto/engine";
 import type { DrawnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
@@ -24,11 +24,11 @@ export interface Picture {
   readonly light?: LightAndShadow | null | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
+  /** In the same order. A photo keeps the color of its magnet by its id, and in a video its dust. */
+  readonly photoIds: readonly string[];
   readonly placements: Placements;
   /** What matters most in it, such as a face. Only for a video. */
   readonly focus?: Area;
-  /** How the screen's renderer knows each photo. Where dust lies on one depends on it. Only a video needs them. */
-  readonly photoIds?: readonly string[];
   /** Which part of each photo shows. Undefined for the usual part. */
   readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
@@ -37,6 +37,8 @@ export interface Picture {
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
+  /** What brings each photo closer to the others. */
+  readonly matches?: readonly (PhotoMatch | undefined)[] | undefined;
   /** What lies over each photo, and for a glow a very small copy of the photo. */
   readonly effects?: readonly (DrawnEffect | undefined)[];
   /** Those of a photomosaic, as in `TilePlacements`. */
