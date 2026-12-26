@@ -26,6 +26,11 @@ describe("the choices", () => {
       if (typeof background !== "string" && background.kind !== "solid") expect([...gradients, ...patternChoices].some((choice) => isSameChoice(choice.background, background)), name).toBe(true);
   });
 
+  it("keep their names in a kept collage", () => {
+    for (const { name, background } of [...gradients, ...patternChoices]) expect(nameOf(JSON.parse(JSON.stringify(background)) as Background, nameOfColor)).toBe(name);
+    expect(nameOf(collagePresets.find(({ id }) => id === "birthday")!.background as Background, nameOfColor)).toBe("Party dots");
+  });
+
   it("from photos are none without colors", () => {
     expect(photoColorChoices([])).toEqual([]);
     expect(photoColorChoices(photoColors([{ ...red, pixels: new Uint8ClampedArray(8) }]))).toEqual([]);

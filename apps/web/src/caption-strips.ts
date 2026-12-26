@@ -1,4 +1,4 @@
-import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea } from "@quilto/engine";
+import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea, rimsOfStrip } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Collage, Color, PlacedTile, TextFont } from "@quilto/engine";
 import { WHITE } from "./background-choices.ts";
 import { EM, halvesOf, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
@@ -51,13 +51,18 @@ function largestSize(photos: CaptionsOfPhotos, index: number, words: string, isU
   const [, , width, height] = tile as unknown as [number, number, number, number];
   const usual = Math.min(Math.min(width, height) * PART_OF_PLACE, sideOf(collage.canvas) * PART_OF_CANVAS);
   const sizeWith = (lines: readonly CaptionLine[]) =>
-    Math.min(usual, areaIn(photos, index).width / widthOf(lines, 1), (height * MOST_STRIP) / linesHeight(lines, 1, captionFont));
+    Math.min(usual, areaIn(photos, index).width / widthOf(lines, 1), (height * MOST_STRIP - bothRims(photos, index)) / linesHeight(lines, 1, captionFont));
   return Math.max(sizeWith(inOne), sizeWith(halvesOf(words, captionFont)));
 }
 
 /** Of the photo as it is without a strip. */
 const areaIn = ({ collage, placements }: CaptionsOfPhotos, index: number) =>
   photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, 0, collage.photoStyle?.frame, "rectangle");
+
+/** Above and below the lines, for the lines or the bar of a frame, or a torn edge. */
+export const rimsIn = ({ collage, placements }: CaptionsOfPhotos, index: number) =>
+  rimsOfStrip(placements[index * 4 + 2]!, placements[index * 4 + 3]!, collage.photoStyle?.frame);
+const bothRims = (photos: CaptionsOfPhotos, index: number) => rimsIn(photos, index)[0] + rimsIn(photos, index)[1];
 
 /** How high the lines are, with what is free above and below them. Marks above or below letters can need more of that. */
 export function linesHeight(lines: readonly CaptionLine[], size: number, font: TextFont): number {
@@ -75,7 +80,7 @@ export function linesInStrip(photos: CaptionsOfPhotos, index: number, words: str
   if (fits(inOne)) return inOne;
   const roomForLetters = (room * EM) / size - PADDING * 2;
   const halves = halvesOf(words, font);
-  if (linesHeight(halves, size, font) > placements[index * 4 + 3]! * MOST_WITH_LEAST_SIZE) return [shortened(words, font, roomForLetters)];
+  if (linesHeight(halves, size, font) + bothRims(photos, index) > placements[index * 4 + 3]! * MOST_WITH_LEAST_SIZE) return [shortened(words, font, roomForLetters)];
   if (fits(halves)) return halves;
   const [first, second] = halves;
   if (!second || !fits([first!])) return [shortened(words, font, roomForLetters)];
@@ -89,7 +94,7 @@ export interface CaptionStrip {
 }
 
 /**
- * The strip is as high as its lines, and in a frame with a wider lower edge so high that they are in its middle. Where other photos lie on its lower
+ * The strip is as high as its lines and the rims of the frame around them, and in a frame with a wider lower edge so high that they are in its middle. Where other photos lie on its lower
  * part, it is higher and the lines are above that. The photo loses little by it, because that part of it could not be seen either. When there is no
  * room between them, the letters get smaller. Undefined when that isn't enough either, or the photo is too small for a strip.
  */
@@ -99,7 +104,7 @@ export function stripFor(photos: CaptionsOfPhotos, index: number, words: string,
   const largest = sizeOf(photos, index, words, forAll, true);
   for (const part of SIZES_TRIED) {
     const size = Math.max(largest * part, leastSize(photos.collage.canvas));
-    const lines = linesHeight(linesInStrip(photos, index, words, size), size, photos.captionFont);
+    const lines = linesHeight(linesInStrip(photos, index, words, size), size, photos.captionFont) + bothRims(photos, index);
     if (lines > tileHeight * MOST_WITH_LEAST_SIZE) return undefined;
     const step = lines / 4;
     const lowest = Math.max(lines, (lines + tileHeight - y - photoHeight) / 2);
