@@ -726,7 +726,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 1 });
   await expect(look(page, "Bright")).toBeHidden();
   await effect(page, "Two colors").click();
-  await part(page, "Frames").click();
+  await part(page, "Photo frame").click();
   await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 1 });
   await part(page, "Fine-tune").click();
   await expect(slider(page, "Brightness")).toBeVisible();
@@ -734,7 +734,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   await expect(effect(page, "Two colors")).toBeInViewport({ ratio: 0.99 });
 
   // The other tabs open what they showed before, and so does this one.
-  await part(page, "Frames").click();
+  await part(page, "Photo frame").click();
   await tab("Text").click();
   await tab("Filters").click();
   await expect(page.locator("#frame")).toBeVisible();
