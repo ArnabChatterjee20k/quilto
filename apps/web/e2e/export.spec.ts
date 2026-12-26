@@ -31,6 +31,7 @@ let pageErrors: Error[];
 /** Firefox draws without a graphics card on GitHub's Macs, so a collage takes it many seconds. */
 let mostWait: number;
 test.beforeEach(async ({ page, browserName }) => {
+  page.on("console", (message) => message.text().includes("TRIAL") && console.log(message.text()));
   mostWait = browserName === "firefox" ? 60_000 : 20_000;
   if (browserName === "firefox") test.slow();
   pageErrors = [];
@@ -710,7 +711,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
     content.scrollTo(0, 0);
     document.querySelector<HTMLElement>("#go-to-note")!.hidden = true;
   });
-  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).click();
+  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).evaluate((item: HTMLElement) => item.click()); // Without scrolling to it first.
   await expect(goToNote).toBeVisible();
 
   // Once around with Tab, also over the button that leads to the note.
@@ -1291,9 +1292,16 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
+  const start = Date.now();
+  const look = setInterval(() => void page.evaluate(() => document.querySelector("#saving-result-text")!.textContent).then((text) => console.log("TRIAL look", Date.now() - start, text), () => clearInterval(look)), 5000);
   const asBefore = await beforePictureWorker(page, `{
+    const begun = performance.now();
+    addEventListener("message", () => console.log("TRIAL asked", performance.now() - begun));
+    const { postMessage } = globalThis;
+    globalThis.postMessage = (what, ...rest) => { console.log("TRIAL says", performance.now() - begun, JSON.stringify(what)?.slice(0, 200)); postMessage(what, ...rest); };
     const { getContext } = OffscreenCanvas.prototype;
     OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
+      if (kind === "webgl2") { console.log("TRIAL context", performance.now() - begun, this.width, this.height); this.addEventListener("webglcontextlost", () => console.log("TRIAL lost", performance.now() - begun, this.width)); }
       const context = getContext.call(this, kind, ...rest);
       if (kind === "webgl2" && this.width > 1) setTimeout(() => context.getExtension("WEBGL_lose_context")?.loseContext());
       return context;
@@ -2256,32 +2264,60 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
 async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
-  await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
-  await drawn(page);
-  const screen = (await page.locator("#collage").screenshot()).toString("base64");
+  const onScreen = async () => {
+    await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
+    await drawn(page);
+    return (await page.locator("#collage").screenshot()).toString("base64");
+  };
+  const screen = await onScreen();
 
   const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
-  const share = await page.evaluate(async ({ screen, saved, place }) => {
+  const compare = (screen: string) => page.evaluate(async ({ screen, saved, place }) => {
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
-    const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
-      const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "medium"; // WebKit's "high" leaves out pixels.
-      draw(context);
+    const pixelsOf = (picture: ImageBitmap, x: number, y: number, width: number, height: number) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(picture, -x, -y);
       return context.getImageData(0, 0, width, height).data;
     };
+    /** The average of all pixels that each one stands for, as the screen shows it. Browsers shrink with different care, and Firefox leaves out pixels. */
+    const shrink = (picture: ImageBitmap) => {
+      const from = pixelsOf(picture, 0, 0, picture.width, picture.height);
+      /** For each new pixel, the first old one and how much of it and of the next ones counts. */
+      const parts = (count: number, by: number) => Array.from({ length: count }, (_, i) => {
+        const [start, end] = [i * by, (i + 1) * by];
+        const first = Math.floor(start);
+        return { first, weights: Array.from({ length: Math.ceil(end) - first }, (_, k) => (Math.min(end, first + k + 1) - Math.max(start, first + k)) / by) };
+      });
+      const [columns, rows] = [parts(width, picture.width / place.width), parts(height, picture.height / place.height)];
+      const to = new Uint8ClampedArray(width * height * 4);
+      rows.forEach((row, y) => columns.forEach((column, x) => {
+        const sum = [0, 0, 0];
+        row.weights.forEach((ofRow, j) => column.weights.forEach((ofColumn, i) => {
+          const at = ((row.first + j) * picture.width + column.first + i) * 4;
+          for (let channel = 0; channel < 3; channel++) sum[channel]! += (from[at + channel] ?? 0) * ofRow * ofColumn;
+        }));
+        to.set([...sum, 255], (y * width + x) * 4);
+      }));
+      return to;
+    };
     const [onScreen, inFile] = [await open(screen), await open(saved)];
-    const shown = pixelsOf((context) => context.drawImage(onScreen, -place.x, -place.y));
-    const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
+    const shown = pixelsOf(onScreen, place.x, place.y, width, height);
+    const written = shrink(inFile);
     let different = 0;
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
+    if (different / (width * height) > 0.004) { let out = ""; for (let i = 0; i < shown.length && out.length < 1500; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) { out += `${(i / 4) % width},${Math.floor(i / 4 / width)}:${shown.slice(i, i + 3)}/${written.slice(i, i + 3)} `; i += 400; } console.log("TRIAL where", out); }
     return different / (width * height);
   }, { screen, saved, place });
-  const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
-  expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
+  let share = await compare(screen);
+  // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
+  const isFirefox = page.context().browser()!.browserType().name() === "firefox";
+  for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end;) { console.log("TRIAL late", test.info().title.slice(0, 40), share, end - Date.now()); share = await compare(await onScreen()); }
+  console.log("TRIAL share", test.info().title.slice(0, 40), share, edges);
+  expect(share).toBeLessThan(edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {
