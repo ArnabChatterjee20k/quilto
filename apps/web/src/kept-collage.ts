@@ -155,6 +155,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   spacesFrom: knownLook,
   cornersFrom: knownLook,
   usuals: (value) => {
+    if (value === undefined) return startingChoices.usuals; // From before Adjust.
     const { spaces, style } = fieldsOf(value) ?? {};
     return { spaces: knownLook(spaces) ?? startingChoices.usuals.spaces, style: knownLook(style) ?? startingChoices.usuals.style };
   },
