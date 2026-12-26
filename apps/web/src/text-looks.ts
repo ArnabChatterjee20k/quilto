@@ -41,9 +41,9 @@ export const textLooks = {
   poster: look("Poster", () => ["anton", "#ffd23f", hardShadow("#b3261e")]),
   sticker: look("Sticker", () => ["pacifico", "#e0447c", outline(WHITE)]),
   marker: look("Marker", () => ["shantell-sans", INK, squareBox("#ffe14d")]),
-  film: look("Film", () => ["bebas-neue", WHITE, squareBox("#111111")]),
+  dateStamp: look("Date stamp", (ground) => (ground === "light" ? ["bebas-neue", "#c2410c", shadow("#ffb36b", 0.6)] : ground === "dark" ? ["bebas-neue", "#ff9a3d", shadow("#ff5a00", 0.9)] : ["bebas-neue", "#ffa64d", outline("#3b1200")])),
   retro: look("Retro", () => ["righteous", "#fff1d0", hardShadow("#1f6f78")]),
-  magazine: look("Magazine", () => ["abril-fatface", INK, squareBox(WHITE)]),
-  glass: look("Glass", () => ["oswald", WHITE, box("#1b1b1c", 0.55)]),
+  magazine: look("Magazine", (ground) => ["abril-fatface", ground === "dark" ? WHITE : INK, ground === "photo" ? squareBox(WHITE) : none]),
+  glass: look("Glass", (ground) => (ground === "dark" ? ["oswald", WHITE, box("#ffffff", 0.22)] : ["oswald", WHITE, box(INK, 0.55)])),
   pastel: look("Pastel", () => ["fraunces", "#6b2440", box("#ffd6e0")]),
 } satisfies Record<string, TextLook>;
