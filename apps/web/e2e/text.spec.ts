@@ -137,6 +137,29 @@ test("Nothing takes away what a look has behind it on photos, until somebody cho
   await expect(behind("Box")).toBeChecked();
 });
 
+test("Nothing takes away what a look has behind a title, also after a reload and on other backgrounds", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await page.locator("details:has(#background-tab) > summary").click();
+  await page.locator("#background-tab [value=photo]").click();
+  await page.locator("#background-choices input").first().check();
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await look(page, "Magazine").click();
+  await expect(behind("Box")).toBeChecked();
+  await behind("Nothing").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await page.getByLabel("Text size").press("ArrowRight");
+  await expect(behind("Nothing")).toBeChecked();
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await look(page, "Magazine").click();
+  await expect(behind("Box")).toBeChecked();
+});
+
 test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
   const letIn = await holdFont(page, /anton.*woff2/);
   await addText(page, "Our summer");
