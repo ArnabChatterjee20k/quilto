@@ -5713,6 +5713,7 @@ test.describe("on a phone", () => {
     const to = { x: first.x + 30, y: first.y + 40 };
     await swipe(page, first, to);
     await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+    await nextFrame(page);
     const ring = (await page.locator("#picked-ring").boundingBox())!;
     expect(Math.abs(ring.x + ring.width / 2 - carried(first, to).x)).toBeLessThan(8);
     await undo.tap();
