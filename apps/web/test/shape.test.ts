@@ -248,3 +248,17 @@ it("shows the example of its preset until something is written, and only what st
   expect(figures(big("7", "A"))).toEqual(figures(big("7")));
   for (const example of [undefined, "", "?"]) expect(figures({ layout: { kind: "shape", form: "letters", example } })).toEqual(figures(big("50")));
 });
+import { appendFileSync } from "node:fs";
+import { withoutDates } from "../src/collage-choices.ts";
+it("rv date off", () => {
+  for (const [name, at] of [["date order is the collage's order", (id: string) => Number(id.slice(6))], ["other date order", (id: string) => 1000 - Number(id.slice(6))]] as const) for (const count of [9, 12, 30, 60]) {
+    const start = { ...grid, photoIds: idsOf(count) };
+    for (const find of [photosOf, (c: CollageChoices) => photosOf(c).map(({ crop: _, ...p }) => p)]) {
+      const due = withShapeOrder({ ...start, layout: { kind: "shape", form: "arrow", byDate: "due" } }, start, find);
+      const done = withArrowByDate(due, at, find);
+      const off = withShapeOrder({ ...done, layout: withoutDates(done.layout as never) }, done, photosOf);
+      const moved = placesOf(off).filter((id, i) => id !== placesOf(done)[i]).length;
+      appendFileSync(process.env.RV_OUT!, `${name}, ${count}, ${find === photosOf ? "faces" : "no faces then"}: order ${!!orderOf(done)}, moved on untick ${moved}\n`);
+    }
+  }
+});

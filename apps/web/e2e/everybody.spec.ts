@@ -1148,3 +1148,47 @@ test("on a low window, the note leaves the presets to the keyboard, and the focu
   await expect(note(page)).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
 });
+
+test.describe("rv1414", () => {
+  const say = async (text: string) => { (await import("node:fs")).appendFileSync(process.env.RV_OUT!, text + "\n"); };
+  const state = async (page: Page) => `${await photoOrder(page, "layout")}${await photoOrder(page, "photoIds")}`;
+  /** Every state from now on for so long. */
+  const watch = async (page: Page, ms: number) => { const seen = [await state(page)]; const end = Date.now() + ms; while (Date.now() < end) { await page.waitForTimeout(250); const now = await state(page); if (now !== seen.at(-1)) seen.push(now); } return seen; };
+  const setUp = async (page: Page) => { const bring = await holdFaceFinder(page); await start(page, "Gallery"); return bring; };
+  const allFound = async (page: Page) => expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
+
+  for (const name of ["Classic", "Bright star", "Scrapbook", "Magazine"]) test(`rv calm ${name}`, async ({ page }) => {
+    const bring = await setUp(page);
+    await page.waitForTimeout(1500);
+    const before = await state(page);
+    await choosePreset(page, name);
+    await page.waitForTimeout(1500);
+    const early = await state(page);
+    bring();
+    const seen = await watch(page, 25000);
+    await allFound(page);
+    await say(`${name}: ${seen.length - 1} moves after faces came, title ${await undo(page).getAttribute("title")}`);
+    await choosePreset(page, name);
+    await page.waitForTimeout(1500);
+    await say(`${name}: same as tap ${await state(page) === seen.at(-1)}, tap differs from early ${await state(page) !== early}`);
+    while ((await undo(page).getAttribute("title")) === "Undo: Preset" && (await state(page)) !== before) { await undo(page).click(); await page.waitForTimeout(1200); await say(`${name}: undo -> before ${await state(page) === before}, early ${await state(page) === early}`); }
+    const after = await watch(page, 5000);
+    await say(`${name}: rests after undo ${after.length === 1}`);
+  });
+
+  for (const name of ["Classic", "Bright star"]) for (const how of ["change", "reload", "undo and redo", "undo"] as const) test(`rv after ${how} ${name}`, async ({ page }) => {
+    const bring = await setUp(page);
+    await choosePreset(page, name);
+    await page.waitForTimeout(1500);
+    if (how === "change") await page.keyboard.press("Control+a").catch(() => undefined), await page.keyboard.press("Escape"), await page.getByRole("radio", { name: "Square" }).click(), await undo(page).click(), await page.locator("#keep-background").click();
+    if (how === "reload") await page.reload(), await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 30_000 });
+    if (how.startsWith("undo")) await undo(page).click();
+    if (how === "undo and redo") await page.locator("#redo").click();
+    await page.waitForTimeout(1500);
+    const early = await state(page);
+    bring();
+    const seen = await watch(page, 25000);
+    await allFound(page);
+    await say(`${name} after ${how}: ${seen.length - 1} moves; start ${seen[0] === early}`);
+  });
+});
