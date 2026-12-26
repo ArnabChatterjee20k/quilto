@@ -83,7 +83,7 @@ test("a dragged file that can be a collage marks no photo, and the hint is right
   await expect(hint).toHaveText("Drop to add photos or to open a collage. A photo replaces the one you drop it on", { useInnerText: true });
   await expect(page.locator("#swap-target-ring")).toBeHidden();
   await dragFiles(page, [lake], first!, ["drop"]);
-  await expect(page.locator("#open-file-title")).toHaveText("This file can’t be opened");
+  await expect(page.locator("#open-file-title")).toHaveText("Lake can’t be opened");
 
   // Some systems know the type.
   await page.evaluate(({ x, y }) => {

@@ -357,6 +357,27 @@ describe("layout places", () => {
     }
   });
 
+  it("works out the same places once, and again when something of them changes", () => {
+    const places = createLayoutPlaces();
+    let asked = 0;
+    // Each layout reads the photos' sizes, and finding the same photos again needn't.
+    const photos = library.map(({ id, width, height }): Photo => ({ id, get width() { asked++; return width; }, height }));
+    const first = places.place(photos, choices);
+    expect(asked).toBeGreaterThan(0);
+    asked = 0;
+    expect(places.place([...photos], { ...choices })).toEqual(first);
+    expect(asked).toBe(0);
+    // Whoever changes what it got changes nothing for others.
+    first.placements.fill(0);
+    expect(places.place(photos, choices).placements).toEqual(today(choices).placements);
+    expect(places.place([...photos].reverse(), choices).placements).toEqual(placeLayout([...library].reverse(), collageFrom(choices, 5)).placements);
+    expect(places.place(photos, { ...choices, margin: 40 }).placements).toEqual(today({ ...choices, margin: 40 }).placements);
+    const wider = library.map((photo, i) => (i === 0 ? { ...photo, width: 3000 } : photo));
+    expect(places.place(wider, choices).placements).toEqual(today(choices, wider).placements);
+    expect(places.place(photosInPlaces(library, { ...choices, placesTaken: { "photo-0": "photo-2", "photo-2": "photo-0" } }), choices).placements)
+      .toEqual(today({ ...choices, placesTaken: { "photo-0": "photo-2", "photo-2": "photo-0" } }).placements);
+  });
+
   it("takes little room with 1,000 photos", () => {
     const photos = Array.from({ length: 1000 }, (_, i): Photo => ({ id: `photo-${i}`, width: 3000 + ((i * 7919) % 2000), height: 2000 + ((i * 104729) % 2500) }));
     for (const layout of [{ kind: "mosaic", seed: 1 }, { kind: "scatter" }] as const) {

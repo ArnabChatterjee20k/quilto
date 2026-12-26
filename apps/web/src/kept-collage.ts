@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -239,9 +239,14 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
   const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
-  // Spaces that were stored without their look, or weren't readable, count as the person's own. So nothing changes by itself.
+  const storedCount = Array.isArray(fields?.photoIds) ? fields.photoIds.length : 0;
+  const asLookHas = (id: string | null, space: "gap" | "margin" | "corners") => {
+    const look = arrangementOf(id);
+    return look && (space === "gap" && opened.gap === "auto" ? "auto" : spacesOf(look, storedCount)[space]);
+  };
+  // Spaces that were stored without their look, weren't readable, or were changed in their look since, count as the person's own. So nothing changes by itself.
   const cameWith = (name: "spacesFrom" | "cornersFrom", ...spaces: ("gap" | "margin" | "corners")[]) =>
-    (!fields || (typeof fields[name] === "string" && spaces.every((space) => fields[space] === opened[space])) ? opened[name] : null);
+    (!fields || (typeof fields[name] === "string" && spaces.every((space) => fields[space] === opened[space] && opened[space] === asLookHas(opened[name], space))) ? opened[name] : null);
   const isOlder = fields && !Object.hasOwn(fields, "spacesFrom");
   const photoCount = opened.photoIds.length;
   const asItWas = (gap: CollageChoices["gap"]) => (isOlder && gap === "auto" && formerAutoGap(photoCount) !== gapFor(opened, photoCount) ? formerAutoGap(photoCount) : gap);

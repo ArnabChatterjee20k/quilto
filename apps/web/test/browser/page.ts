@@ -1,3 +1,4 @@
+import adjustingWorkerUrl from "../../src/adjusting-worker.ts?worker&url";
 import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
@@ -193,7 +194,7 @@ async function drawn(picture: SimplePicture, scale: number, memory?: Partial<Sav
   }, (part) => {
     if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
     progress = part;
-  }, { ...savingMemory.usual, ...memory }, openTiles, adjustingWorkers);
+  }, { ...savingMemory.usual, ...memory }, openTiles, adjustingWorkerUrl, adjustingWorkers);
   if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
   return pixels;
 }

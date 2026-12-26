@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 async function addPhotos(page: Page): Promise<void> {
@@ -9,7 +10,7 @@ async function addPhotos(page: Page): Promise<void> {
   await expect(page.locator("#keeping")).toContainText("Kept on this device");
 }
 
-/** The file that saves isn't there any more. */
+/** The file that saves isn't there any more. Before photos are added, because the page holds it from then on. */
 const takeAway = (page: Page) => page.context().route(/picture-worker/, (route) => route.fulfill({ status: 404, body: "" }));
 
 /** The page that is open stays the one of before. */
@@ -28,8 +29,8 @@ async function save(page: Page): Promise<void> {
 
 test("when a new version took away a file, the page says so, and is right again after loading it once more", async ({ page }) => {
   test.slow();
-  await addPhotos(page);
   await takeAway(page);
+  await addPhotos(page);
   await publishAnother(page);
   const message = page.locator("#new-version");
   await expect(message).toBeHidden();
@@ -58,18 +59,18 @@ test("when a new version took away a file, the page says so, and is right again 
   await expect(page.locator("#photo-count")).toHaveText("32 photos");
   await expect(page.locator("#text-summary")).toHaveText("Hello you");
   await expect(message).toBeHidden();
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 40_000 });
   await save(page);
   await download;
 });
 
 test("a finished picture is saved again without loading the new version, and nothing says that it failed", async ({ page }) => {
   await page.addInitScript(() => delete window.showSaveFilePicker); // Nobody can answer it here.
+  await page.context().route(/collage-file-worker/, (route) => route.fulfill({ status: 404, body: "" })); // Before the page holds it.
   await addPhotos(page);
   const saved = page.waitForEvent("download");
   await save(page);
   await saved;
-  await page.context().route(/collage-file-worker/, (route) => route.fulfill({ status: 404, body: "" }));
   await takeAway(page);
   await publishAnother(page);
   await page.locator("#export").click();
@@ -84,10 +85,10 @@ test("a finished picture is saved again without loading the new version, and not
 });
 
 test("without a new version, a file that can't be read is only a problem of this try", async ({ page }) => {
-  await addPhotos(page);
   await takeAway(page);
+  await addPhotos(page);
   await save(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.");
   await expect(page.locator("#new-version")).toBeHidden();
 });
 
@@ -108,13 +109,13 @@ test("after Back to a page of an earlier version, the collage is only one press 
 
 for (const [width, height] of [[390, 844], [320, 568]] as const) test(`at ${width} x ${height}, no message about a failed export lies over another`, async ({ page }) => {
   await page.setViewportSize({ width, height });
+  await takeAway(page);
   await addPhotos(page);
   await page.locator("#without-room").evaluate((message: HTMLElement) => {
     message.querySelector("span")!.textContent = "This device has no graphics memory left, so 12 photos show as grey tiles. They stay in the collage and in what you export.";
     message.hidden = false;
   });
   await expect(page.locator("#without-room")).toBeVisible();
-  await takeAway(page);
   await save(page);
   await expect(page.locator("#saving-result")).toBeVisible();
   await expectApart(page, 2);
@@ -183,17 +184,15 @@ for (const fails of ["once", "each time"] as const) test(`while another version 
   await addPhotos(page);
   await publishAnother(page);
   let started = 0;
-  await page.context().route(/picture-worker/, async (route) => {
-    const response = await route.fetch();
-    if (started++ > 0 && fails === "once") return route.fulfill({ response });
-    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `{
-      const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
-      FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
-        setTimeout(() => { throw new Error("crash"); }, 20);
-        return open.call(this);
-      };
-    }\n${await response.text()}` });
-  });
+  await page.route("**/may-it-crash", (route) => route.fulfill({ body: started++ > 0 && fails === "once" ? "no" : "yes" }));
+  await beforeWorker(page, "picture-worker", `{
+    const asked = fetch(self.origin + "/may-it-crash").then((answer) => answer.text());
+    const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
+    FileSystemFileHandle.prototype.createSyncAccessHandle = async function () {
+      if (await asked === "yes") setTimeout(() => { throw new Error("crash"); }, 20);
+      return open.call(this);
+    };
+  }`);
   const seenMessages = await watchMessages(page);
   await save(page);
   if (fails === "once") {
@@ -209,8 +208,8 @@ for (const fails of ["once", "each time"] as const) test(`while another version 
 
 for (const [width, height] of [[1280, 800], [320, 568]] as const) test(`at ${width} x ${height}, a photomosaic that needs a new version doesn't ask to try again`, async ({ page }) => {
   await page.setViewportSize({ width, height });
-  await addPhotos(page);
   await page.context().route(/photomosaic-worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  await addPhotos(page);
   await publishAnother(page);
   const panels = page.locator("#panel-choice");
   if (await panels.isVisible()) await panels.locator("[value=settings]").click();
@@ -227,16 +226,30 @@ for (const [width, height] of [[1280, 800], [320, 568]] as const) test(`at ${wid
 });
 
 test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {
-  await addPhotos(page);
   await page.context().route(/quilto_imaging/, (route) => route.fulfill({ status: 404, body: "" }));
+  await addPhotos(page);
   let started = 0;
-  page.on("worker", (worker) => void (started += Number(worker.url().includes("picture-worker"))));
+  page.on("worker", (worker) => void (started += Number(worker.url().startsWith("blob:"))));
   await save(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
-  expect(started).toBe(1);
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.");
+  expect(started).toBe(0);
   await publishAnother(page);
   await save(page);
   await expect(page.locator("#new-version span")).toHaveText(failed);
   await expect(page.locator("#saving-result")).toBeHidden();
-  expect(started).toBe(2);
+  expect(started).toBe(0);
+});
+
+test("an open page of an older version still saves and makes a photomosaic", async ({ page }) => {
+  test.slow();
+  await addPhotos(page);
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some(({ name }) => name.includes("adjusting-worker")));
+  await page.context().route("**/assets/**", (route) => route.fulfill({ status: 404, body: "" }));
+  await publishAnother(page);
+  const download = page.waitForEvent("download", { timeout: 30_000 });
+  await save(page);
+  expect((await download).suggestedFilename()).toMatch(/\.png$/);
+  await page.locator('#layout [value="photomosaic"]').click();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await expect(page.locator("#new-version")).toBeHidden();
 });

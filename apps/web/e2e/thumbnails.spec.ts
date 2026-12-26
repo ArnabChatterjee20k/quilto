@@ -58,7 +58,7 @@ test("a photo that is shrunk while it is decoded, or never decoded in full, look
     const differences = pixels.map((value, at) => Math.abs(value - afterwards.made[i]!.pixels[at]!));
     expect(Math.max(...differences)).toBeLessThanOrEqual(browserName === "webkit" ? 8 : 3); // Of 255. Nobody can see that.
   }
-  expect([afterwards.decoded, lean.decoded]).toEqual([photos.length, 0]);
+  expect([afterwards.decoded, lean.decoded]).toEqual([photos.length, browserName === "webkit" ? photos.length : 0]); // WebKit can't read a photo smaller than it is.
   for (const [i, { pixels }] of lean.made.entries()) expect(farthest(pixels, afterwards.made[i]!.pixels)).toBeLessThanOrEqual(6);
   expect(farthest(lean.sharp, afterwards.sharp)).toBeLessThanOrEqual(12); // Hardly smaller than it is read, so its noise is smoothed in another way.
   for (const { made } of [whileDecoding, lean]) expect(made.map(({ width, height, thumbnail }) => [width, height, ...thumbnail])).toEqual([

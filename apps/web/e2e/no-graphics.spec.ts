@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { changeRequests } from "./keeping-requests.ts";
 import { resizeWindow } from "./window-size.ts";
 
 test("without WebGL2 the page says what is missing, and the last collage is there once it is back", async ({ page }) => {
@@ -80,6 +81,27 @@ test("graphics that stop during work and don't come back are told, and a new try
   await expect(page.locator("#collage")).toBeVisible();
   await expect(message).toBeHidden();
   await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
+});
+
+test("someone who stayed because not everything is kept yet can still try again later", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#empty")).toBeVisible();
+  await changeRequests(page, () => {}); // Nothing is kept.
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.evaluate(() => document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  const message = page.getByRole("alert").filter({ hasText: "Your collage can’t be drawn now" });
+  await expect(message).toContainText("Not everything about your collage is kept yet");
+  for (const stays of [true, true, false]) {
+    const asked = page.waitForEvent("dialog");
+    void message.getByRole("button", { name: "Try again" }).click().catch(() => {}); // It waits for the answer.
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await (stays ? dialog.dismiss() : dialog.accept());
+    if (stays) await expect(message).toBeVisible();
+  }
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect(message).toBeHidden();
 });
 
 test("photos come back with the background, texts and sharper copies when the graphics stop, also in the middle of an import and a drag, and undo goes on", async ({ page }) => {
