@@ -543,14 +543,21 @@ test("the picture for messages of a large poster is a JPEG of a few MB, and half
   const saved = await openSaved(page, bytes);
   expect([saved.width, saved.height]).toEqual([1792, 2560]);
 
-  // Somebody who wants it as a PNG gets that the next time too, and it doesn't change the type for a print.
+  // The type that somebody chose last counts for all sizes, the next time too.
   await page.getByRole("button", { name: "Export" }).click();
   await expect(choice("JPEG")).toBeChecked();
   await choice("PNG").click();
   await choice("For printing").click();
+  await expect(choice("PNG")).toBeChecked();
   await choice("JPEG").click();
   await choice("Quick share").click();
-  await expect(choice("PNG")).toBeChecked();
+  await expect(choice("JPEG")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Export" }).click();
+  for (const size of ["For printing", "For a smaller print", "Quick share"]) {
+    await choice(size).click();
+    await expect(choice("JPEG")).toBeChecked();
+  }
 });
 
 test("a see-through picture for messages stays a PNG", async ({ page }) => {

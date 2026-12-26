@@ -165,8 +165,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
-  /** The same for the file type, once the person picked it. A picture for messages, or with many pixels and not for paper, is a JPEG until then. */
-  const chosenFormats: { message?: PictureFormat; other?: PictureFormat } = {};
+  /** The file type that the person picked last, for all sizes. Until then a picture for messages, or with many pixels and not for paper, is a JPEG. */
+  let chosenFormat: PictureFormat | undefined;
   const zoomOf = (picture: Picture) => sizeOfZoom(picture, collage.size);
   const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](picture.collage.canvas, zoomOf(picture).scale);
   const isForMessages = () => scale.value === "quick-share";
@@ -231,7 +231,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const useFormatForScale = () => {
     const picture = kindOfSize() === "print" ? undefined : collage.picture();
     const pixels = picture ? pixelsIn(pictureSize(picture.collage, scaleOf(picture, scale.value as PictureScale))) : 0;
-    format.value = chosenFormats[isForMessages() ? "message" : "other"] ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
+    format.value = chosenFormat ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
     showForFormat();
   };
   const showForFormat = () => {
@@ -375,7 +375,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     });
   });
   format.addEventListener("valuechange", ({ detail }) => {
-    chosenFormats[isForMessages() ? "message" : "other"] = detail.value as PictureFormat;
+    chosenFormat = detail.value as PictureFormat;
     queueMicrotask(showForFormat);
   });
   element("save-picture").addEventListener("click", () => saveAsChosen(false));
