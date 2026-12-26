@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@quilto/engine";
 import { colorOf, contrast, solid } from "../src/background-choices.ts";
-import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame, withSuggestions } from "../src/collage-frame.ts";
+import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame, startingWords } from "../src/collage-frame.ts";
 import type { CollageFrame, Context, DrawnFrame, Rectangle } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
@@ -59,21 +59,14 @@ describe("the frames whose drawings come later", () => {
     }
   });
 
-  it("show examples where they are nothing without words, until there are some", () => {
-    const needy = later.filter((kind) => (collageFrameKinds[kind] as FrameKind).needsWords);
-    expect(needy).toEqual(["magazine", "newspaper", "card", "notebook"]);
-    const textsOf = (frame: DrawnFrame) => {
-      const { context, words } = recording();
-      drawCollageFrame(context, frame, portrait, 1);
-      return words.map(({ text }) => text);
-    };
-    for (const kind of later) {
-      const examples = needy.includes(kind) ? (collageFrameKinds[kind] as FrameKind).words!.map(({ example }) => example) : [];
-      expect(textsOf(withSuggestions(frameWith(kind))).filter((text) => examples.includes(text)), kind).toEqual(examples);
-      expect(textsOf(frameWith(kind)).filter((text) => examples.includes(text)), kind).toEqual([]); // As it is saved.
-      const written = frameWith(kind, { title: "Ours" });
-      expect(withSuggestions(written)).toBe(written);
-    }
+  it("start with words of their own where they are nothing without, until somebody writes some", () => {
+    const starting = Object.fromEntries(later.flatMap((kind) => { const { title } = startingWords(kind, {}); return title ? [[kind, title]] : []; }));
+    expect(starting).toEqual({ magazine: "MEMORIES", newspaper: "Good News", card: "Favorites", notebook: "Notes" });
+    // Another frame's go, and what the person wrote stays, on every frame.
+    expect(startingWords("newspaper", { title: "MEMORIES", second: "12 July" })).toEqual({ title: "Good News", second: "12 July" });
+    expect(startingWords("ticket", { title: "Notes", second: "Row 7" })).toEqual({ second: "Row 7" });
+    for (const kind of later) expect(startingWords(kind, { title: "Ours" }, true)).toEqual({ title: "Ours" });
+    expect(startingWords("magazine", {}, true)).toEqual({});
   });
 
   it("have words that can be read when a story is as small as on a phone", () => {

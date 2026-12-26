@@ -87,7 +87,7 @@ import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
-import { createMarksBesideFaces, frameAsText, frameInWords, kindOf, listenForFrames, withSuggestions } from "./collage-frame.ts";
+import { createMarksBesideFaces, frameAsText, frameInWords, kindOf, listenForFrames } from "./collage-frame.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
 import { listenForShades } from "./later-shades.ts";
 import { createLightAndShadowLayer } from "./light-and-shadow-layer.ts";
@@ -2078,8 +2078,7 @@ function showPicked(): void {
     picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId, isZoomedIn());
     photoColorsPanel.show(picking.pickedId);
-    const frame = frameNow(shownChoices());
-    collageFrameLayer.show(frame && withSuggestions(frame), collageNow(), view);
+    collageFrameLayer.show(frameNow(shownChoices()), collageNow(), view);
     element("collage-frame").toggleAttribute("data-faded", cropping.photoId !== undefined); // The whole photo is behind it.
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
