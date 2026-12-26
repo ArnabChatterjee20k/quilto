@@ -1,5 +1,5 @@
 import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
-import type { CanvasSize, CollageSticker, CollageText, Color, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
+import type { CanvasSize, CollageSticker, CollageText, Color, Point, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
 import { isDrawable, partsOfSticker } from "./later-stickers.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
 import { kept, prepareLetters } from "./text-drawing.ts";
@@ -69,6 +69,32 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
   }
   context.restore();
   if (sticker.words) drawWords(context, sticker, sticker.words, canvas);
+}
+
+/** Whether something of the sticker is drawn within `reach` canvas pixels of this point. Everywhere in its box while its drawing hasn't come. */
+export function isDrawnNear(sticker: CollageSticker, at: Point, canvas: CanvasSize, reach: number): boolean {
+  if (!isDrawable(sticker.drawing)) return true;
+  const { box: [left, top, width, height], room } = stickerDrawings[sticker.drawing];
+  const scale = (sticker.size * canvas.width) / Math.max(width, height);
+  const turn = (sticker.angle * Math.PI) / 180;
+  const [right, down] = [at.x - sticker.x * canvas.width, at.y - sticker.y * canvas.height];
+  const [across, along] = [right * Math.cos(turn) + down * Math.sin(turn), down * Math.cos(turn) - right * Math.sin(turn)];
+  const [x, y] = [left + width / 2 + (sticker.isMirrored ? -across : across) / scale, top + height / 2 + along / scale];
+  const by = reach / scale;
+  if (sticker.words && room) {
+    const [areaLeft, areaTop, areaWidth, areaHeight] = room.area;
+    if (x > areaLeft - by && x < areaLeft + areaWidth + by && y > areaTop - by && y < areaTop + areaHeight + by) return true;
+  }
+  const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
+  context.save();
+  context.resetTransform();
+  context.lineCap = context.lineJoin = "round";
+  const isNear = partsOf(sticker.drawing).some(({ path, line }) => {
+    context.lineWidth = (line ?? 0) + (sticker.hasEdge ? EDGE * 2 : 0) + by * 2;
+    return context.isPointInStroke(path, x, y) || (line === undefined && context.isPointInPath(path, x, y));
+  });
+  context.restore();
+  return isNear;
 }
 
 /** Only the words, such as those that show where one can write. */

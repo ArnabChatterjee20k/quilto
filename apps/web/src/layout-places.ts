@@ -1,6 +1,6 @@
-import { isSame, placeLayout } from "@quilto/engine";
+import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
+import { insideOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
@@ -11,10 +11,15 @@ const UNSEEN = 0.5;
 /** Shuffle asks for the same places up to six times: to see what changes, to look for alike photos and for faces, to keep them and to draw them. */
 const MOST_REMEMBERED = 6;
 
+/** How long one call of `prepare` works. A frame has more to do than this. */
+const PREPARE_FOR_MS = 8;
+
 /** Where the chosen layout has the photos. A collage that was kept under older rules stays as it was until something changes that the layout goes by. */
 export interface LayoutPlaces {
   /** The photos as `photosInPlaces` gives them. */
   place(photos: readonly Photo[], choices: CollageChoices): TilePlacements;
+  /** Works a little on the same places, and says whether `place` gives them at once now. Otherwise call it again in the next frame, so that the page doesn't stop. */
+  prepare(photos: readonly Photo[], choices: CollageChoices): boolean;
   /** Call it with what was kept, before anything of it is placed. */
   open(choices: CollageChoices, places: KeptPlaces | undefined): void;
   /** What to keep with these choices. Nothing in Freeform once a photo was moved by hand, or while a photo can't be shown. */
@@ -28,13 +33,31 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
   /** The last ones, the newest first. */
   const remembered: { readonly photos: readonly Photo[]; readonly collage: Collage; readonly tiles: TilePlacements }[] = [];
 
-  function placed(photos: readonly Photo[], choices: CollageChoices): TilePlacements {
+  /** The one that `prepare` works on. */
+  let underway: { readonly photos: readonly Photo[]; readonly collage: Collage; readonly steps: Iterator<undefined, TilePlacements> } | undefined;
+
+  /** Undefined when it isn't done within the time. */
+  function calculated(photos: readonly Photo[], choices: CollageChoices, forMs = Infinity): (typeof remembered)[number] | undefined {
     const collage = collageFrom(choices, photos.length);
-    const known = remembered.find((one) => isSamePhotos(one.photos, photos) && isSame(one.collage, collage));
-    if (known) remembered.splice(remembered.indexOf(known), 1);
-    const one = known ?? { photos, collage, tiles: placeLayout(photos, collage) };
+    const isIt = (one: Pick<(typeof remembered)[number], "photos" | "collage">) => isSamePhotos(one.photos, photos) && isSame(one.collage, collage);
+    let one = remembered.find(isIt);
+    if (one) remembered.splice(remembered.indexOf(one), 1);
+    else {
+      if (!underway || !isIt(underway)) underway = { photos, collage, steps: placeLayoutInSteps(photos, collage) };
+      const until = performance.now() + forMs;
+      let step = underway.steps.next();
+      while (!step.done && performance.now() < until) step = underway.steps.next();
+      if (!step.done) return undefined;
+      underway = undefined;
+      one = { photos, collage, tiles: step.value };
+    }
     remembered.unshift(one);
     remembered.length = Math.min(remembered.length, MOST_REMEMBERED);
+    return one;
+  }
+
+  function placed(photos: readonly Photo[], choices: CollageChoices): TilePlacements {
+    const one = calculated(photos, choices)!;
     return { photoIds: one.tiles.photoIds, placements: one.tiles.placements.slice(), angles: one.tiles.angles.slice() };
   }
 
@@ -60,6 +83,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
         angles: kept.angles ? Float32Array.from(kept.angles) : new Float32Array(photos.length),
       };
     },
+    prepare: (photos, choices) => photomosaicIn(choices) !== undefined || openedPlacesOf(photos, choices) !== undefined || calculated(photos, choices, PREPARE_FOR_MS) !== undefined,
     open(choices, places) {
       noteOpened(choices, places?.titleRoom);
       if (places?.mosaic) mosaics?.open(choices, places.mosaic);
@@ -69,7 +93,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
         const titleRoom = titlesIn(choices)?.room;
-        return { canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
+        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
       };
       if (photomosaicIn(choices)) {
         const mosaic = photos.length < choices.photoIds.length ? undefined : mosaics?.toKeep(photos, choices);
@@ -94,15 +118,15 @@ const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.
   && some.every((photo, i) => photo === others[i] || (photo.id === others[i]!.id && photo.width === others[i]!.width && photo.height === others[i]!.height && photo.placeShape === others[i]!.placeShape));
 
 const goneBy = (choices: CollageChoices) => {
-  const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin, titlesIn(choices)?.room];
+  const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, gap, margin, titlesIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
     && isSameRoom(places.titleRoom, titlesIn(choices)?.room)
-    && isSame([places.canvas, places.layout], [canvasOf(choices.size), drawnLayout(choices)])
+    && isSame([places.canvas, places.layout], [insideOf(choices), drawnLayout(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 

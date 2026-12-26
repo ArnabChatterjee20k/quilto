@@ -8,7 +8,7 @@ import type { PhotoLibrary } from "../../src/photo-library.ts";
 import type { CaptionStrips, Collage, PhotoFrame } from "@quilto/engine";
 import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
-import { isSizeInVain, sizeGroupsOf, stripsInDrag } from "../../src/caption-strips.ts";
+import { HARD_TO_READ, isSizeInVain, sizeGroupsOf, stripsInDrag } from "../../src/caption-strips.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -564,6 +564,20 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       expect(await isSeenUnder(here!.width / 2 - 25, -195), `a ${outline} covers more than itself`);
       expect(!(await isSeenUnder(-100, -100)), `a ${outline} doesn't cover it`);
     }
+  },
+  "captions: a frame around the collage makes none smaller than can be read in the whole picture, and without one nothing changes": async () => {
+    const inside = { width: 480, height: 320 }, readable = HARD_TO_READ * Math.sqrt(CANVAS.width * CANVAS.height) * 0.999;
+    const photos = captioned({ placements: Float32Array.of(0, 0, 240, 160, 240, 0, 240, 160, 0, 160, 240, 160, 240, 160, 240, 160), captions: ["Mia", "Grandma and Mia by the sea", "Summer by the sea", "Ida"], hasOneSize: true, captionSize: "small", collage: { ...collage, canvas: inside } });
+    const framed = { ...photos, collage: { ...photos.collage, within: { canvas: CANVAS, x: 360, y: 240, corners: [0, 0] as const } } };
+    const [asPicture, small] = [await placed(framed), await placed(photos)];
+    expect(asPicture.length === 4 && asPicture.every(({ size }) => size >= readable) && small.every(({ size }) => size < readable), `${asPicture.map(({ size }) => size)} with a frame, ${small.map(({ size }) => size)} in a small picture`);
+    expect(asPicture.every(({ x, y, width, height }) => x - width / 2 >= 0 && x + width / 2 <= inside.width && y - height / 2 >= 0 && y + height / 2 <= inside.height), "one reaches out of the frame's inside");
+    const round = await placed({ ...framed, collage: { ...framed.collage, within: { ...framed.collage.within, corners: [120, 120] as const } } });
+    const lost = round.filter(({ x, y, width, height }) => [-1, 1].some((across) => [-1, 1].some((down) => {
+      const [fromSide, fromEnd] = [Math.min(x + (across * width) / 2, inside.width - x - (across * width) / 2), Math.min(y + (down * height) / 2, inside.height - y - (down * height) / 2)];
+      return fromSide < 120 && fromEnd < 120 && Math.hypot(120 - fromSide, 120 - fromEnd) > 120.01;
+    })));
+    expect(round.length === 4 && lost.length === 0 && round.some(({ y }, i) => y < asPicture[i]!.y - 1), `round corners cut off ${lost.length} of ${round.length}`);
   },
   "captions: over a saved picture they are as on screen, also in two bands, and nothing else changes": async () => {
     // Many that lie on each other, turned.

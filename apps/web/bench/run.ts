@@ -18,7 +18,9 @@ import { chromium } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
+import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
+import { timeNumber } from "./shape.ts";
 
 const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
@@ -94,7 +96,7 @@ try {
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Patchwork", undefined]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     layoutChanges.push([layout, [
-      ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
+      ...(await pressSlider(page, layout === "Scatter" ? "Padding" : "Gap", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
     ]]);
   }
@@ -108,6 +110,7 @@ try {
     const times = summary(wallMs);
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
+  const numberWithPeopleMs = summary(timeNumber("2026", PHOTO_COUNT));
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
@@ -150,6 +153,7 @@ try {
     somePhotos: { photos: Math.min(SOME_PHOTO_COUNT, photos.paths.length), mainThread: some },
     mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
+    numberWithPeopleMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
@@ -172,6 +176,7 @@ try {
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
     [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
+    [`${PHOTO_COUNT} photos with people in 2026 under ${LAYOUT_TARGET_MS} ms`]: numberWithPeopleMs.median < LAYOUT_TARGET_MS ? "met" : "not met",
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
@@ -313,7 +318,7 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   if (!isDrawing) await page.evaluate(() => (window.renderer.draw = () => {}));
   await page.waitForTimeout(1000); // A person takes at least that long. The page gets its shaders ready meanwhile.
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
-  const slider = page.getByRole("slider", { name: "Space between photos" });
+  const { slider } = await adjusting(page, "Gap");
   await importPhotos(page, paths, give);
   await slider.focus();
   for (let i = 0; i < STEPS_RIGHT_AFTER; i++) await page.keyboard.press(i < STEPS_RIGHT_AFTER / 2 ? "ArrowRight" : "ArrowLeft");
@@ -418,7 +423,7 @@ function startOf({ name, ts, tts }: TraceEvent): Moment {
 /** Presses the keys in turn. From each key press to the end of the frame that draws its result, which includes waiting for that frame. */
 async function pressSlider(page: Page, name: string, keys: readonly string[]): Promise<number[]> {
   const durations: number[] = [];
-  await page.getByRole("slider", { name }).focus();
+  await (name === "Padding" || name === "Gap" ? (await adjusting(page, name)).slider : page.getByRole("slider", { name })).focus();
   for (let i = 0; i < SLIDER_PRESSES; i++) {
     await page.evaluate(() => (window.drawnFrames = []));
     await page.keyboard.press(keys[i % keys.length]!);

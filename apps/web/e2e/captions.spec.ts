@@ -106,9 +106,17 @@ test("it is gone while a photo is cropped", async ({ page }) => {
   await expectOnPhoto(page, colors[2]!);
 });
 
-test("the saved picture has it at the same place with the same letters", async ({ page }) => {
+for (const frame of [undefined, "Wood"]) test(`the saved picture has it at the same place with the same letters${frame ? ", also inside of a frame around the collage" : ""}`, async ({ page }) => {
   await openWithCaption(page, 2, "Grandma and Mia");
   await expectOnPhoto(page, colors[2]!);
+  const without = (await ink(page))!;
+  if (frame) {
+    await page.locator("#collage-frame-section > summary").click();
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: frame, exact: true }).click();
+    await page.getByRole("slider", { name: "Width of the frame", exact: true }).press("End");
+    await expect.poll(async () => (await ink(page))!.y).not.toBeCloseTo(without.y, 0);
+    await expectOnPhoto(page, colors[2]!);
+  }
   const shown = (await ink(page))!;
   const stage = (await page.locator("#stage").boundingBox())!;
   const edge = await page.locator("#collage-edge").evaluate(({ style }: HTMLElement, stage) => {

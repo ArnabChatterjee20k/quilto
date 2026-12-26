@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Photo, View } from "@quilto/engine";
-import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, insideOf, photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingFrame } from "../src/collage-frame.ts";
 import { createEditing } from "../src/editing.ts";
 import { withPhoto } from "../src/first-arrangements.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -25,6 +26,7 @@ function startWith(ids: readonly string[], view: View = { scale: 0.5, offsetX: 1
       photos = value;
     },
     photosOf: (choices: CollageChoices) => choices.photoIds.map(square),
+    missingIn: (): readonly string[] => [],
     /** The app has the number of photos of the last frame here. */
     drawnCount: undefined as number | undefined,
     get collage() {
@@ -384,6 +386,46 @@ describe("freeform", () => {
     expect(editing.choices.arrangement).toBe(first);
   });
 
+  it("gets the same places on another canvas after a look at other layouts and orders", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    const { editing, freeform, drag } = startWith(ids);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    const story = () => canvas.move(editing.choices, "Story 9:16").arrangement!;
+    freeform.start();
+    drag("c", 60, -40);
+    freeform.drop();
+    const before = story();
+    expect(before.height / before.width).toBeCloseTo(1920 / 1080);
+    for (const looked of [{ layout: { kind: "scatter" } }, { layout: { kind: "grid", columns: 3 }, gap: 30, margin: 60 }, { photoIds: ids.toReversed() }] as Partial<CollageChoices>[]) {
+      editing.change("Look", { ...looked, isFreeform: false, arrangement: freeform.kept });
+      freeform.start();
+      expect(story().tiles, JSON.stringify(looked)).toEqual(before.tiles);
+    }
+    // A photo that was replaced or came later doesn't take the places of the others.
+    editing.change("Replace photo", photoReplaced(editing.choices, "b", "new", 1));
+    expect(story().tiles.map(({ photoId }) => photoId)).toEqual(before.tiles.map(({ photoId }) => (photoId === "b" ? "new" : photoId)));
+    expect(story().tiles.map(({ x, y }) => [x, y])).toEqual(before.tiles.map(({ x, y }) => [x, y]));
+    editing.change("Start again", { arrangement: null });
+    freeform.nudge("a", { x: 1, y: 0 }, false);
+    expect(editing.choices.arrangement!.startedIn).toEqual({ layout: { kind: "grid", columns: 3 }, gap: 30, margin: 60, photoIds: editing.choices.photoIds });
+  });
+
+  it("also fills another canvas when a photo came later, while the others still are where the layout has them", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    const { editing, freeform, drag } = startWith(ids);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    editing.change("Grid", { layout: { kind: "grid", columns: 3 } });
+    freeform.start();
+    drag("b", 40, -30);
+    freeform.drop();
+    editing.change("Add photo", { photoIds: [...ids, "later"] }); // The grid has a free place for it.
+    drag("later", 5, 5);
+    freeform.drop();
+    const { width, height, tiles } = canvas.move(editing.choices, "Story 9:16").arrangement!;
+    expect(height / width).toBeCloseTo(1920 / 1080);
+    expect(tiles.map(({ photoId }) => photoId).sort()).toEqual([...ids, "later"].sort());
+  });
+
   it("changes only what was changed meanwhile when the first shape comes back", () => {
     const { editing, freeform, drag } = startWith(["a", "b", "c", "d", "e", "f"]);
     const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
@@ -485,6 +527,23 @@ describe("freeform", () => {
       freeform.drop();
       const { choices } = editing;
       expect(freeform.arrangementIn(choices, { ...choices, size: { width: 1000, height: 3000, unit: "px" } }) !== choices.arrangement, `${count}`).toBe(isAnew);
+    }
+  });
+
+  it("arranges anew inside of a frame too, and all of it fits there", () => {
+    for (const kind of ["wood", "browser"] as const) for (const spacesFrom of ["gallery", null]) {
+      const { editing, freeform, drag } = startWith(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+      editing.change("Collage frame", { collageFrame: startingFrame(kind, editing.choices.background), spacesFrom });
+      freeform.start();
+      drag("e", 3, 3);
+      freeform.drop();
+      const { choices } = editing;
+      const tall: CollageChoices = { ...choices, size: { width: 1000, height: 3000, unit: "px" } };
+      const anew = freeform.arrangementIn(choices, tall)!;
+      expect(anew, kind).not.toBe(choices.arrangement);
+      const inside = insideOf(tall);
+      expect(anew.width / anew.height).toBeCloseTo(inside.width / inside.height, 5);
+      for (const { x, width } of anew.tiles) expect(Math.abs(x) + width / 2).toBeLessThanOrEqual(anew.width / 2 + 1);
     }
   });
 

@@ -17,6 +17,10 @@ export const presetTitles: Readonly<Record<string, Pick<OfferedTitle, "font"> & 
   party: { words: "Let’s party", font: "shantell-sans" },
   "our-day": { words: "Our day", font: "cormorant-garamond" },
   "love-notes": { words: "All my love", font: "caveat" },
+  diwali: { words: "Happy Diwali", font: "abril-fatface" },
+  "festival-of-colors": { words: "Happy Holi", font: "righteous" },
+  "best-friends": { words: "Best friends", font: "pacifico" },
+  "my-pet": { words: "My best buddy", font: "shantell-sans" },
 };
 
 /** The year in which most photos were taken, and the later one of two. The dates of files don't count, because copying changes them. */

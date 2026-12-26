@@ -1,14 +1,13 @@
 import "@ui-sdk/web/checkbox";
 import type { CanvasSize } from "@quilto/engine";
-import { canvasOf, drawnLayout, sheetOf } from "./collage-choices.ts";
-import type { ChosenSize } from "./collage-choices.ts";
+import { canvasOf, drawnLayout, insideOf, sheetOf } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
-import { layoutNames } from "./settings.ts";
+import { fieldOf, layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
-import type { NumberField } from "./typed-number.ts";
 import type { Units } from "./written-number.ts";
 
 const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
@@ -23,7 +22,7 @@ const unitNames = { cm: "cm", in: "inches", "%": "percent" } as const;
 
 export interface FreeformSettings {
   /** Shows the picked photo's size and angle, or how to pick one. */
-  show(pickedId: string | undefined): void;
+  show(pickedId: string | undefined, isZoomedIn: boolean): void;
 }
 
 /** What the Layout section has in Freeform instead of rows, columns and spaces. */
@@ -36,6 +35,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   const snapping = section.querySelector("ui-checkbox")!;
   const again = section.querySelector<HTMLButtonElement>("#start-again")!;
   let shownPicked: string | undefined;
+  let shownZoomedIn: boolean | undefined;
   let shownChoices: unknown;
 
   /** Chosen with a tap. Without one, it is the collage's own. */
@@ -86,12 +86,12 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     const percent = whole[side] / 100;
     const { sheet } = whole;
     const lengths = whole.unit !== "%" ? unitsFor(whole.unit) : sheet && Object.fromEntries(Object.entries(unitsFor("cm")).map(([name, cm]) => [name, (cm / sheet[side]) * 100]));
-    return { ...lengths, "%": percent, percent, px: whole[side] / canvasOf(editing.choices.size)[side] };
+    return { ...lengths, "%": percent, percent, px: whole[side] / insideOf(editing.choices)[side] };
   }
 
   /** The sides count in cm or inches when the collage's size does, until another unit is chosen. */
   function showUnit(): void {
-    const next = wholeOf(editing.choices.size, chosenUnit);
+    const next = wholeOf(editing.choices, chosenUnit);
     if (next.unit === whole.unit && next.width === whole.width && next.height === whole.height && !next.sheet === !whole.sheet) return;
     whole = next;
     const { unit, steps, sheet } = whole;
@@ -122,9 +122,10 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   }
 
   return {
-    show(pickedId) {
+    show(pickedId, isZoomedIn) {
       const { choices } = editing;
-      if (pickedId === shownPicked && choices === shownChoices) return;
+      if (pickedId === shownPicked && choices === shownChoices && isZoomedIn === shownZoomedIn) return;
+      shownZoomedIn = isZoomedIn;
       shownPicked = pickedId;
       shownChoices = choices;
       section.hidden = !choices.isFreeform;
@@ -134,6 +135,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       const shape = pickedId === undefined || isLocked ? undefined : freeform.placeOf(pickedId);
       hint.textContent = isLocked ? "This photo is locked. Unlock it to move it."
         : shape ? "Corners resize. Sides change the shape. The top handle turns it."
+        : isZoomedIn ? "Pick a photo first, then drag it to move it. Its corners resize it."
         : "Drag a photo to move it. Pick one to resize or turn it.";
       again.textContent = `Start again from ${layoutNames[drawnLayout(choices).kind]}`;
       pickedSliders.hidden = shape === undefined;
@@ -153,16 +155,20 @@ interface Whole {
 }
 
 /** The collage's sides in the unit that a photo's are shown in. Without a real size that is percent. */
-function wholeOf(size: ChosenSize | undefined, chosen: PhotoUnit | undefined): Whole {
-  const sheet = size === undefined ? undefined : sheetOf(size);
+function wholeOf(choices: CollageChoices | undefined, chosen: PhotoUnit | undefined): Whole {
+  const size = choices?.size;
+  const paper = size === undefined ? undefined : sheetOf(size);
+  const sheet = paper && insideOnPaper(choices!, paper);
   const unit = !sheet ? "%" : chosen ?? (typeof size === "object" && size.unit === "in" ? "in" : "cm");
   if (!sheet || unit === "%") return { width: 100, height: 100, steps: 10, unit, sheet };
   const cm = unit === "cm" ? 1 : CM_PER_INCH;
   return { width: sheet.width / cm, height: sheet.height / cm, steps: unit === "cm" ? 10 : 100, unit, sheet };
 }
 
-function fieldOf(slider: Slider): NumberField {
-  return slider.parentElement!.querySelector("ui-number-input")!;
+/** A frame takes some of the paper. */
+function insideOnPaper(choices: CollageChoices, paper: CanvasSize): CanvasSize {
+  const [canvas, inside] = [canvasOf(choices.size), insideOf(choices)];
+  return { width: (paper.width * inside.width) / canvas.width, height: (paper.height * inside.height) / canvas.height };
 }
 
 /** A drag can make a photo larger than the slider would. */

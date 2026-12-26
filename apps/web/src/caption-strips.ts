@@ -1,5 +1,5 @@
-import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea, rimsOfStrip } from "@quilto/engine";
-import type { CanvasSize, CaptionStrips, Collage, Color, PlacedTile, TextFont } from "@quilto/engine";
+import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea, rimsOfStrip, wholeCanvas } from "@quilto/engine";
+import type { CaptionStrips, Collage, Color, PlacedTile, TextFont } from "@quilto/engine";
 import { WHITE } from "./background-choices.ts";
 import { EM, halvesOf, lineOf, PADDING, shortened, shortenedInTwo, widestWord, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
@@ -83,9 +83,9 @@ export function isSizeInVain(photos: CaptionsOfPhotos, placed: readonly { readon
 
 const shortSide = ({ placements }: CaptionsOfPhotos, index: number) => Math.min(placements[index * 4 + 2]!, placements[index * 4 + 3]!);
 
-function sizeOn({ collage: { canvas } }: CaptionsOfPhotos, size: CaptionSize, side: number): number {
+function sizeOn({ collage }: CaptionsOfPhotos, size: CaptionSize, side: number): number {
   const [ofPhoto, most, least] = PARTS[size];
-  return Math.max(Math.min(least * sideOf(canvas), MOST_OF_PHOTO * side), Math.min(ofPhoto * side, most * sideOf(canvas)));
+  return Math.max(Math.min(least * sideOf(collage), MOST_OF_PHOTO * side), Math.min(ofPhoto * side, most * sideOf(collage)));
 }
 
 /** For a photo that is resized. It keeps what it has in common with others until it is let go. */
@@ -98,7 +98,7 @@ export function sizeInDrag(photos: CaptionsOfPhotos, index: number, tile: Placed
 
 /** The least size of the letters on this photo. */
 const leastIn = (photos: CaptionsOfPhotos, index: number) =>
-  photos.captionSize ? Math.min(HARD_TO_READ * sideOf(photos.collage.canvas), MOST_OF_PHOTO * shortSide(photos, index)) : leastSize(photos.collage.canvas);
+  photos.captionSize ? Math.min(HARD_TO_READ * sideOf(photos.collage), MOST_OF_PHOTO * shortSide(photos, index)) : leastSize(photos.collage);
 
 /** The lines of a caption and their font size. */
 export interface Letters {
@@ -115,7 +115,7 @@ export function* lettersFor(photos: CaptionsOfPhotos, index: number, words: stri
   const least = Math.min(wanted, leastIn(photos, index));
   for (const size of sizesDown(wanted, least)) if (size <= most) for (const lines of linesWith(photos, index, words, size, isUnder).whole) yield { lines, size };
   if (least <= most) for (const lines of linesWith(photos, index, words, least, isUnder).cut()) yield { lines, size: least };
-  for (const size of sizesDown(least, Math.min(least, leastSize(photos.collage.canvas))).slice(1)) {
+  for (const size of sizesDown(least, Math.min(least, leastSize(photos.collage))).slice(1)) {
     if (size > most) continue;
     const { whole, cut } = linesWith(photos, index, words, size, isUnder);
     for (const lines of [...whole, ...cut()]) yield { lines, size };
@@ -163,16 +163,21 @@ function roomOnPhoto({ collage, placements, angles, captionFont }: CaptionsOfPho
 function sizeForAll(photos: CaptionsOfPhotos, isUnder = photos.collage.captionStrips !== undefined): number | undefined {
   if (!photos.hasOneSize) return undefined;
   const largest = photos.captions.flatMap((words, i) => (words ? [largestSize(photos, i, words, isUnder)] : [])).sort((a, b) => a - b);
-  return Math.max(leastSize(photos.collage.canvas), largest[0] ?? 0, (largest[largest.length >> 1] ?? 0) * LEAST_FOR_ALL);
+  return Math.max(leastSize(photos.collage), largest[0] ?? 0, (largest[largest.length >> 1] ?? 0) * LEAST_FOR_ALL);
 }
 
 /** That one, or less for words or a photo that it is too large for. */
 export function sizeOf(photos: CaptionsOfPhotos, index: number, words: string, forAll: number, isUnder: boolean): number {
-  return Math.max(leastSize(photos.collage.canvas), Math.min(forAll, largestSize(photos, index, words, isUnder)));
+  return Math.max(leastSize(photos.collage), Math.min(forAll, largestSize(photos, index, words, isUnder)));
 }
 
-const sideOf = ({ width, height }: CanvasSize) => Math.sqrt(width * height);
-const leastSize = (canvas: CanvasSize) => sideOf(canvas) * LEAST_SIZE;
+/** Of the canvas if it were a square. It is the whole one, also with a frame around the collage: how well letters can be read depends on how large the picture is. */
+export function sideOf(collage: Pick<Collage, "canvas" | "within">): number {
+  const { width, height } = wholeCanvas(collage);
+  return Math.sqrt(width * height);
+}
+
+const leastSize = (collage: Collage) => sideOf(collage) * LEAST_SIZE;
 
 /** The largest one with which all of the words fit. */
 function largestSize(photos: CaptionsOfPhotos, index: number, words: string, isUnder: boolean): number {
@@ -185,7 +190,7 @@ function largestSize(photos: CaptionsOfPhotos, index: number, words: string, isU
     return place ? Math.min(place.size, place.width / widthOf(inOne, 1)) : Infinity;
   }
   const [, , width, height] = tile as unknown as [number, number, number, number];
-  const usual = Math.min(Math.min(width, height) * PART_OF_PLACE, sideOf(collage.canvas) * PART_OF_CANVAS);
+  const usual = Math.min(Math.min(width, height) * PART_OF_PLACE, sideOf(collage) * PART_OF_CANVAS);
   const sizeWith = (lines: readonly CaptionLine[]) =>
     Math.min(usual, areaIn(photos, index).width / widthOf(lines, 1), (height * MOST_STRIP - bothRims(photos, index)) / linesHeight(lines, 1, captionFont));
   return Math.max(sizeWith(inOne), sizeWith(halvesOf(words, captionFont)));
@@ -269,7 +274,7 @@ function* lettersInStrip(photos: CaptionsOfPhotos, index: number, words: string,
   }
   const largest = sizeOf(photos, index, words, wanted, true);
   for (const part of SIZES_TRIED) {
-    const size = Math.max(largest * part, leastSize(photos.collage.canvas));
+    const size = Math.max(largest * part, leastSize(photos.collage));
     yield { lines: linesInStrip(photos, index, words, size), size };
   }
 }

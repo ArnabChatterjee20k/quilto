@@ -83,9 +83,15 @@ it("doesn't call letters on a ribbon lost", () => {
 });
 
 it("counts every caption that loses its end, also when it is too small to read as well", () => {
-  const canvas = { width: 1000, height: 1000 };
+  const collage = { canvas: { width: 1000, height: 1000 } };
   const caption = (size: number, isCut: boolean) => ({ size, isCut });
-  expect(captionNote([caption(30, false)], canvas)).toBe("");
-  expect(captionNote([caption(30, false), caption(30, true)], canvas)).toBe("1 caption doesn’t fit and ends in “…”.");
-  expect(captionNote([caption(5, true), caption(5, true), caption(30, true), caption(5, false)], canvas)).toBe("3 captions don’t fit and end in “…”. 3 captions are too small to read.");
+  expect(captionNote([caption(30, false)], collage)).toBe("");
+  expect(captionNote([caption(30, false), caption(30, true)], collage)).toBe("1 caption doesn’t fit and ends in “…”.");
+  expect(captionNote([caption(5, true), caption(5, true), caption(30, true), caption(5, false)], collage)).toBe("3 captions don’t fit and end in “…”. 3 captions are too small to read.");
+});
+
+it("measures captions by the whole picture, also inside of a frame", () => {
+  const inside = { canvas: { width: 500, height: 500 } };
+  expect(captionNote([{ size: 8, isCut: false }], inside)).toBe("");
+  expect(captionNote([{ size: 8, isCut: false }], { ...inside, within: { canvas: { width: 1000, height: 1000 }, x: 250, y: 250, corners: [0, 0] } })).toBe("1 caption is too small to read.");
 });

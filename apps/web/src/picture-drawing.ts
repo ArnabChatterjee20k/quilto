@@ -1,11 +1,11 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, edgeAlongShape, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder, wholeCanvas } from "@quilto/engine";
 import type { AdjustmentAmounts, Figure, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
-import { photoShape } from "./photo-shape.ts";
-import { UnreadablePhotos } from "./picture-problem.ts";
+import { canHaveShape } from "./photo-shape.ts";
+import { UndecodedPhoto, UnreadablePhotos } from "./picture-problem.ts";
 import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { cutToShape } from "./shape-cutting.ts";
@@ -13,11 +13,12 @@ import type { ShapeCut } from "./shape-cutting.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
 import { FEW, unlessSilent } from "./silent-files.ts";
-import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
+import { decodeSmaller, smallerBy, tryReadingSmaller } from "./smaller-decoding.ts";
 import type { DrawnEffect, PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
+import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
 
 /** Rows handed over at once. */
 const STRIP_ROWS = 64;
@@ -33,8 +34,9 @@ const BREAK_MS = 50;
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
-  openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
+  openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size, picture.effects?.some(Boolean) ?? false)),
 ): Promise<void> {
+  if (memory.readsSmaller) await tryReadingSmaller();
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
@@ -73,6 +75,8 @@ export async function drawPicture(
   try {
     for (const { top, bottom, indexes } of bands) {
       await background.draw(context, top, 0);
+      const view = viewIn(picture.collage, size, top);
+      const closeCollage = openCollage(context, picture.collage, view);
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {
         while (level < nextLevel) await background.draw(context, top, ++level);
@@ -125,10 +129,11 @@ export async function drawPicture(
       });
       await drawCutOutsUpTo(indexes.length);
       await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
-      const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
       drawCaptions(context, captions, picture.captionFont, view);
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
+      closeCollage();
+      if (picture.frame) drawFrameAround(context, picture.frame, picture.collage, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
@@ -168,25 +173,27 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
   // Shadows and frames have one scale, and the photo has to fit them.
   const { shadow, frame } = drawnPhotoStyle(collage);
-  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / collage.canvas.width;
-  const scaleY = shadow || frame ? scaleX : size.height / collage.canvas.height;
+  const whole = wholeCanvas(collage);
+  const { x: startX, y: startY } = collage.within ?? { x: 0, y: 0 };
+  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / whole.width;
+  const scaleY = shadow || frame ? scaleX : size.height / whole.height;
   const turn = turnOf(angles?.[index]);
   const [cos, sin] = [Math.abs(turn[0]), Math.abs(turn[1])];
   const isStraight = cos === 0 || sin === 0;
   let width = placements[index * 4 + 2]! * scaleX;
   let height = placements[index * 4 + 3]! * scaleY;
-  let middleX = placements[index * 4]! * scaleX + width / 2;
-  let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
+  let middleX = (startX + placements[index * 4]!) * scaleX + width / 2;
+  let middleY = (startY + placements[index * 4 + 1]!) * scaleY + height / 2;
   if (!(width > 0 && height > 0)) return undefined;
   const outline = outlineOf(collage);
   let cornerRadius = cornerRadiusOf(collage);
-  let cut = figures && { figures, scale: scaleX, inset: 0 };
+  let cut = figures && { figures, scale: scaleX, inset: 0, startX, startY };
   if (frame) {
     const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, index));
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
     middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
     middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
-    if (cut) cut = { ...cut, inset: (width - area.width * scaleX) / 2 };
+    if (cut) cut = { ...cut, inset: edgeAlongShape(placements[index * 4 + 2]!, placements[index * 4 + 3]!, frame) * scaleX };
     [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
   }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
@@ -201,7 +208,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   // Most photos are far enough inside.
-  if (cut && outsideFigures(cut.figures, middleX / scaleX, middleY / scaleX) * scaleX + cut.inset < -Math.hypot(width, height) / 2 - 1) cut = undefined;
+  if (cut && outsideFigures(cut.figures, middleX / scaleX - startX, middleY / scaleX - startY) * scaleX + cut.inset < -Math.hypot(width, height) / 2 - 1) cut = undefined;
   return {
     x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, cut, speckPx: speckSize(collage.canvas) * scaleX,
     reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
@@ -423,18 +430,24 @@ export function whenSilent(tell: (file: File) => void): void {
   onSilent = tell;
 }
 
-/** From the kept file when the chosen one went away or fell silent since the picture was begun. After a few silent ones, the kept file comes first. */
+/** From the kept file when the chosen one went away, fell silent or can't be decoded since the picture was begun. After a few silent ones, the kept file comes first. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
+  let undecoded: UndecodedPhoto | undefined;
   for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
     if (!file || silent.has(file)) continue;
     const decoding = decodeFile({ photo: { ...photo, file }, by });
-    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined);
+    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined).catch((error: unknown) => {
+      if (!(error instanceof UndecodedPhoto)) throw error;
+      undecoded ??= error;
+      return undefined;
+    });
     if (bitmap === "silent") {
       if (!silent.has(file)) onSilent(file);
       silent.add(file);
       void decoding.then((late) => late?.close(), () => {});
     } else if (bitmap) return bitmap;
   }
+  if (undecoded) throw undecoded;
   return undefined;
 }
 
@@ -447,9 +460,8 @@ async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | u
   try {
     bitmap = await createImageBitmap(file); // Upright: EXIF rotation is applied.
   } catch (error) {
-    // Browsers say the same when there is no memory for it.
-    const shape = await file.arrayBuffer().then((bytes) => photoShape(new DataView(bytes)), () => undefined);
-    if (shape?.width === width && shape.height === height) throw new Error("A photo that can be read was not decoded", { cause: error });
+    const isThere = await file.arrayBuffer().then((bytes) => canHaveShape(new DataView(bytes), photo), () => false);
+    if (isThere) throw new UndecodedPhoto(file.name, error);
     return undefined;
   }
   if (bitmap.width === width && bitmap.height === height) return bitmap;

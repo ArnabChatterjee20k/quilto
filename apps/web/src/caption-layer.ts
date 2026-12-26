@@ -3,6 +3,7 @@ import type { PlacedTile, View } from "@quilto/engine";
 import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, isTooSmall, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { isSizeInVain } from "./caption-strips.ts";
+import { clipToCollage } from "./collage-frame.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -80,7 +81,10 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       if (layer.height !== height) layer.height = height;
       const context = layer.getContext("2d")!;
       context.clearRect(0, 0, width, height);
+      context.save();
+      clipToCollage(context, shown!.collage, inPixels);
       drawCaptions(context, captions, shown!.captionFont, inPixels, SMALLEST_LETTERS * devicePixelRatio);
+      context.restore();
       layer.style.transform = "";
     };
     const dragged = draggedIndex ?? Infinity;
@@ -188,7 +192,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     problemOf(index) {
       if (!shown?.captions[index]) return undefined;
       const caption = placed.find((one) => one.index === index);
-      return !caption ? "hidden" : caption.hidesFace ? "face" : isTooSmall(caption, shown.collage.canvas) ? "small" : caption.isCut ? "cut" : undefined;
+      return !caption ? "hidden" : caption.hidesFace ? "face" : isTooSmall(caption, shown.collage) ? "small" : caption.isCut ? "cut" : undefined;
     },
     get hasNoRoomForSize() {
       if (!shown) return false;

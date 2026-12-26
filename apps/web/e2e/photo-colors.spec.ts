@@ -585,7 +585,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   const collage = () => page.locator("#stage").boundingBox();
   await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Layout/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frame/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);

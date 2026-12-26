@@ -5,7 +5,7 @@ import type { CanvasSize, CaptionPlace, CaptionStrips, Collage, CollageText, Out
 import { clearestOn, WHITE as WHITE_LETTERS } from "./background-choices.ts";
 import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
-import { alone, evenInRows, HARD_TO_READ, lettersFor, linesHeight, linesInStrip, rimsIn, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
+import { alone, evenInRows, HARD_TO_READ, lettersFor, linesHeight, linesInStrip, rimsIn, sideOf, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
 import type { CaptionStrip, Letters } from "./caption-strips.ts";
 import { textsOf } from "./collage-choices.ts";
 import type { CaptionSize, CollageChoices } from "./collage-choices.ts";
@@ -157,7 +157,7 @@ function inStrip(photos: CaptionsOfPhotos, index: number, words: string, { heigh
 }
 
 function canBeSeen({ collage, placements, angles }: CaptionsOfPhotos, caption: PlacedCaption, others: readonly number[]): boolean {
-  return isInside(caption, collage.canvas) && !others.some((other) => other > caption.index && liesOn(tileOf(placements, angles, other), caption, outlineOf(collage)));
+  return isInside(caption, collage) && !others.some((other) => other > caption.index && liesOn(tileOf(placements, angles, other), caption, outlineOf(collage)));
 }
 
 function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wanted: number | undefined, photosAt: PhotosAt, before?: PlacedCaption): PlacedCaption | undefined {
@@ -171,9 +171,9 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
       const isAsFirst = before?.part === undefined && before?.lines.length === first.lines.length;
       const same = isAsFirst ? first : before && lettersAsBefore(photos, index, words, wanted, first.size * (before.part ?? 1) * (1 + 1e-6), before.lines.length);
       const found = same && placeLetters(photos, index, words, same, photosAt, before);
-      if (found && found.hidden < 1) return { ...found.caption, part: before.part, hidesFace: before.hidesFace };
+      if (before && found && found.hidden < 1) return { ...found.caption, part: before.part, hidesFace: before.hidesFace };
     }
-    if (best && best.hidden <= mostHidden && isTooSmall(letters, photos.collage.canvas)) break;
+    if (best && best.hidden <= mostHidden && isTooSmall(letters, photos.collage)) break;
     const found = placeLetters(photos, index, words, letters, photosAt);
     if (!found || (best && found.hidden > best.hidden - 1)) continue;
     best = { ...found, caption: { ...found.caption, part: letters === first ? undefined : letters.size / first.size } };
@@ -252,9 +252,15 @@ function placeLetters(photos: CaptionsOfPhotos, index: number, words: string, wa
   return beside && (!inMiddle || beside.hidden < inMiddle.hidden * WORTH_A_SIDE) ? beside : inMiddle;
 }
 
-function isInside({ x, y, width, height, angle }: PlacedCaption, canvas: CanvasSize): boolean {
+/** A frame around the collage can have round corners inside. */
+function isInside({ x, y, width, height, angle }: PlacedCaption, { canvas, within }: Collage): boolean {
   const { left, right, top, bottom } = areaOf(x, y, width, height, angle);
-  return left >= 0 && top >= 0 && right <= canvas.width && bottom <= canvas.height;
+  if (!(left >= 0 && top >= 0 && right <= canvas.width && bottom <= canvas.height)) return false;
+  const fromSide = Math.min(left, canvas.width - right);
+  return !within || [top, canvas.height - bottom].every((fromEnd, i) => {
+    const radius = Math.min(within.corners[i]!, canvas.width / 2, canvas.height / 2);
+    return fromSide >= radius || fromEnd >= radius || Math.hypot(radius - fromSide, radius - fromEnd) <= radius;
+  });
 }
 
 /** Lines through a caption, along which it is measured what is under it. */
@@ -298,7 +304,7 @@ export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, ti
 const isCut = (lines: readonly CaptionLine[], words: string) => lines.at(-1)!.words.endsWith("…") && !words.endsWith("…");
 
 /** Whether letters are too small to read in the picture, whatever is done with it. */
-export const isTooSmall = ({ size }: Pick<PlacedCaption, "size">, { width, height }: CanvasSize): boolean => size < Math.sqrt(width * height) * HARD_TO_READ * (1 - 1e-6);
+export const isTooSmall = ({ size }: Pick<PlacedCaption, "size">, collage: Pick<Collage, "canvas" | "within">): boolean => size < sideOf(collage) * HARD_TO_READ * (1 - 1e-6);
 
 /** Corners of a photo in canvas pixels. Round ones have many. */
 export function cornersOf({ x, y, width, height, angle }: PlacedTile, outline: Outline): readonly (readonly [number, number])[] {

@@ -98,7 +98,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await page.keyboard.press("Control+z");
   await expect(summary(page)).toHaveText("Linen");
   // A choice below the sliders that stay at the bottom comes into view.
-  const last = page.locator("aside").getByRole("radio", { name: "Carnival" });
+  const last = page.locator("aside").getByRole("radio", { name: gradientChoices.at(-1)![1].at(-1)!.name });
   await page.keyboard.press("ArrowLeft");
   if (browserName === "webkit") await last.focus(); // There, the arrow keys stop at the first choice.
   else await page.keyboard.press("ArrowLeft");
@@ -601,7 +601,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   await openTab(page, "Color");
   await page.evaluate(() => {
     document.querySelector<HTMLInputElement>("#suggested-backgrounds input:last-of-type")!.click();
-    document.querySelector<HTMLElement>("ui-color-picker-swatch-item[value='#ffffff']")!.click();
+    document.querySelector<HTMLElement>("#background-color ui-color-picker-swatch-item[value='#ffffff']")!.click();
   });
   await expect(summary(page)).toHaveText("White");
   await page.waitForTimeout(500);

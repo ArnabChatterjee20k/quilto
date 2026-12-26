@@ -1,5 +1,7 @@
 import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, Placements, TextFont, Thumbnail } from "@quilto/engine";
+import { wholeCanvas } from "@quilto/engine";
 import type { CaptionSize } from "./collage-choices.ts";
+import type { DrawnFrame } from "./collage-frame.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
@@ -16,6 +18,8 @@ export interface PhotoToDraw {
 /** A collage and everything needed to draw it as a file, at any size. */
 export interface Picture {
   readonly collage: Collage;
+  /** Around the whole collage. Its place is in `collage.within`. */
+  readonly frame?: DrawnFrame | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
@@ -101,11 +105,12 @@ export function paperScaleOf(choice: keyof typeof pictureScales, scale: number):
   return choice === "quick-share" ? 1 : scale;
 }
 
-export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
+export function pictureSize(collage: Collage, scale: number): PictureSize {
+  const canvas = wholeCanvas(collage);
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
 
 /** For a `sheet`, in cm, on paper that is `paperScale` times as wide. Unless told, more pixels are for larger paper, and fewer for the same. */
-export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined, paperScale = Math.max(1, scale)): number {
-  return sheet ? Math.round((canvas.width * (scale / paperScale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
+export function pictureDpi(collage: Collage, scale: number, sheet: CanvasSize | undefined, paperScale = Math.max(1, scale)): number {
+  return sheet ? Math.round((wholeCanvas(collage).width * (scale / paperScale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
 }
