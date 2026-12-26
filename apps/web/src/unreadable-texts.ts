@@ -3,6 +3,7 @@ import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from ".
 import type { Picture } from "./picture.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
+import { lookNameOf, lookOn } from "./text-looks.ts";
 
 /** Points across and down a frame that are looked at. */
 const [ACROSS, DOWN] = [15, 3];
@@ -51,11 +52,16 @@ const knownColors = (background: Background) => (["photo", "image", "transparent
 
 /**
  * What a new text looks like where it lands: on photos as readable as a first text, and with nothing behind it beside them. Its color is that of the
- * last text, unless nobody could read that. `last` is as it is drawn.
+ * last text, unless nobody could read that. A look stays that look. `last` is as it is drawn.
  */
-export function lookWhereItLands(last: Pick<CollageText, "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> {
+export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> {
   const { color, backing } = last;
   const behind = knownColors(background);
+  const look = lookNameOf(last);
+  if (look) {
+    const { color, backing } = lookOn(look, isBesidePhotos && behind.length > 0 ? background : undefined);
+    return { color, backing };
+  }
   if (isBesidePhotos && behind.length > 0)
     return { color: behind.every((one) => contrast(color, one) >= READABLE_CONTRAST) ? color : clearestOn(background), backing: { kind: "none" } };
   return { color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
