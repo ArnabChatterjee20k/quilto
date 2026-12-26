@@ -5784,7 +5784,13 @@ test.describe("on a phone", () => {
     // A mouse is steadier.
     await done.tap();
     await page.mouse.click(second.x, second.y);
-    const other = await boxOf(page, "#picked-ring");
+    let other = await boxOf(page, "#picked-ring");
+    await expect.poll(async () => { // The collage moves a little when the photo's buttons come.
+      const last = other;
+      await page.waitForTimeout(100);
+      other = await boxOf(page, "#picked-ring");
+      return other.y === last.y;
+    }).toBe(true);
     await drag(page, second, { x: second.x, y: second.y + 6 });
     await nextFrame(page);
     expect((await boxOf(page, "#picked-ring")).y - other.y).toBeCloseTo(6, 0);
