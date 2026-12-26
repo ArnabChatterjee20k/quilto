@@ -188,6 +188,23 @@ export const textChecks: Record<string, () => Promise<void>> = {
       worker.terminate();
     }
   },
+  "texts: diagnosis": async () => {
+    const said: string[] = [];
+    const ask = (texts: readonly CollageText[]) => {
+      const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
+      return new Promise<Uint8ClampedArray>((resolve, reject) => {
+        worker.onmessage = ({ data }) => (worker.terminate(), resolve(data));
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage({ texts, canvas: CANVAS });
+      });
+    };
+    for (const one of mixedTexts)
+      for (const [name, text] of [["as is", one], ["latin", { ...one, words: "Our summer" }], ["plain", { ...one, backing: { kind: "none" } }], ["latin plain", { ...one, words: "Our summer", backing: { kind: "none" } }]] as const) {
+        const count = different(await ask([text]), await drawn([text]), 40);
+        if (count > 0) said.push(`${one.font} ${one.backing.kind} ${one.words.slice(0, 6)} ${name}: ${count}`);
+      }
+    expect(false, said.join("; "));
+  },
   "texts: drawn in bands, they are the same as drawn at once": async () => {
     const whole = await drawn(mixedTexts);
     const rows = 100;
