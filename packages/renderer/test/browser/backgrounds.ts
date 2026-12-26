@@ -1,9 +1,10 @@
 import {
   glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
-  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
+  topPatterns, type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop,
 } from "@quilto/engine";
+import { patternDrawings } from "../../../engine/drawings/patterns.ts";
 import { createBackgroundDrawing } from "../../src/background-drawing.ts";
-import { createRenderer } from "../../src/index.ts";
+import { createRenderer, givePatternDrawings } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
   type Color, type Stage,
@@ -182,24 +183,38 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectNear(thickness(300, 150), standing, 1.5, "rows of light lying down");
   },
 
-  async "drawApart gives a glow as on the screen, also when it isn't built yet"() {
-    const stage = openStage(60, 60);
+  async "drawApart gives a glow as on the screen, also with a pattern on top and when neither is built yet"() {
+    givePatternDrawings(patternDrawings);
     // Told apart from the others. If not, drawApart would go round without end, and without a pause in which this check could fail.
-    const drawing = createBackgroundDrawing(stage.gl, 0);
+    const drawing = createBackgroundDrawing(openStage(60, 60).gl, 0);
     for (const { draw } of drawing.glowWarmUps()) draw();
     expectEqual(drawing.isGlowBuilt && !drawing.isBuilt, true, "only the glow is built");
     drawing.dispose();
-    const collage = collageOf(60, 60, { background: glowPresets[0]!.background });
-    const apart = () => Promise.race([
-      stage.renderer.drawApart(60, 60, collage, [], new Float32Array()),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("it never comes")), 30_000)),
-    ]);
-    const calls = countCalls(stage.gl, ["linkProgram"]);
-    const first = (await apart())!;
-    expectEqual((calls.linkProgram ?? 0) > 0, true, "built for it");
-    const second = (await apart())!;
-    const screen = show(stage, collage.background as Background, 60, 60);
-    for (const { data } of [first, second]) for (let i = 0; i < screen.length; i++) expectNear(data[i]!, screen[i]!, 1, `value ${i}`);
+    const { background } = glowPresets[0]!;
+    const hearts: PatternOnTop = { pattern: "hearts", strength: 1, spacing: 30, angle: 0, colors: [[0, 1, 0, 1]] };
+    let plain: Uint8Array | undefined;
+    for (const patternOnTop of [undefined, hearts]) {
+      const stage = openStage(60, 60);
+      const collage = collageOf(60, 60, { background, ...(patternOnTop && { patternOnTop }) });
+      const calls = countCalls(stage.gl, ["linkProgram"]);
+      const pictures: Uint8ClampedArray[] = [];
+      for (let i = 0; i < 2; i++) pictures.push((await Promise.race([
+        stage.renderer.drawApart(60, 60, collage, [], new Float32Array()),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("it never comes")), 30_000)),
+      ]))!.data);
+      expectEqual((calls.linkProgram ?? 0) > 0, true, "built for it");
+      stage.renderer.setCollage(collage, [], new Float32Array());
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const screen = stage.pixels();
+      for (const picture of pictures) for (let i = 0; i < screen.length; i++) expectNear(picture[i]!, screen[i]!, 1, `value ${i}`);
+      if (!plain) plain = screen;
+      else {
+        const [before, green] = [plain, screen.filter((value, i) => i % 4 === 1 && value > 250).length];
+        if (green < 60 || green > 2400) throw new Error(`the hearts cover ${green} pixels`);
+        // Between them the glow is as before.
+        for (let i = 0; i < screen.length; i += 4) if (screen[i + 1]! < before[i + 1]! + 2) expectNear(screen[i]!, before[i]!, 2, `the glow at ${i}`);
+      }
+    }
   },
 
   async "a glow is built only when it is prepared or drawn, once"() {
@@ -821,6 +836,59 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
         }
       }
     }
+  },
+
+  async "every pattern over a background is there, is the same in tiles, and is under the photos"() {
+    givePatternDrawings(patternDrawings);
+    for (const pattern of topPatterns) {
+      const patternOnTop: PatternOnTop = { pattern, strength: 1, spacing: 60, angle: 20, colors: [[1, 1, 1, 1], [1, 0, 0, 1], [0, 1, 1, 1]] };
+      const draw = async (tileWidth: number, tileHeight: number, background: Background | readonly [number, number, number, number]) => {
+        const picture = new Uint8Array(240 * 160 * 4);
+        const stage = openStage(tileWidth, tileHeight);
+        await stage.set("a", photo(16, 16, () => GREEN));
+        const collage = collageOf(240, 160, { background, patternOnTop });
+        await stage.renderer.preparePattern(patternOnTop);
+        for (let top = 0; top < 160; top += tileHeight) for (let left = 0; left < 240; left += tileWidth) {
+          stage.renderer.setCollage(collage, ["a"], Float32Array.of(100, 60, 40, 40));
+          stage.renderer.setView({ scale: 1, offsetX: -left, offsetY: -top });
+          const pixels = stage.pixels();
+          for (let y = 0; y < tileHeight; y++) picture.set(pixels.subarray(y * tileWidth * 4, (y + 1) * tileWidth * 4), ((top + y) * 240 + left) * 4);
+        }
+        return picture;
+      };
+      const whole = await draw(240, 160, [0, 0, 0.4, 1]);
+      try {
+        expectSame(await draw(80, 80, [0, 0, 0.4, 1]), whole);
+      } catch (error) {
+        throw new Error(`${pattern}: ${error}`);
+      }
+      const colored = whole.filter((value, i) => i % 4 === 0 && value > 128).length / (240 * 160);
+      if (colored < 0.01 || colored > 0.7) throw new Error(`${pattern} covers ${Math.round(colored * 100)} %`);
+      for (let y = 62; y < 98; y++) for (let x = 102; x < 138; x++) if (whole[(y * 240 + x) * 4]) throw new Error(`${pattern} is on the photo`);
+      // Without a background, only the pattern is there.
+      const alone = await draw(240, 160, CLEAR);
+      const [empty, full] = [0, 255].map((alpha) => alone.filter((value, i) => i % 4 === 3 && value === alpha).length);
+      if (!empty || !full) throw new Error(`${pattern} alone has ${empty} empty and ${full} full pixels`);
+    }
+  },
+
+  async "a pattern on top follows its strength, waits until it is built, and comes back after a lost context"() {
+    givePatternDrawings(patternDrawings);
+    const stage = openStage(200, 200);
+    const patternOnTop: PatternOnTop = { pattern: "hearts", strength: 1, spacing: 50, angle: 0, colors: [[1, 0, 0, 1]] };
+    const draw = (strength: number) => {
+      stage.renderer.setCollage(collageOf(200, 200, { patternOnTop: { ...patternOnTop, strength } }), [], new Float32Array());
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      return Math.max(...stage.pixels().filter((_, i) => i % 4 === 0));
+    };
+    expectEqual(draw(1), 0, "the red before it is built");
+    await stage.renderer.preparePattern(patternOnTop);
+    expectNear(draw(1), 255, 1, "the red at full strength");
+    expectNear(draw(0.5), 128, 2, "the red at half strength");
+    expectEqual(draw(0), 0, "the red without strength");
+    await loseAndRestore(stage);
+    await stage.renderer.preparePattern(patternOnTop);
+    expectNear(draw(1), 255, 1, "the red after a lost context");
   },
 
   async "no background shows beside a photo at the canvas edge"() {

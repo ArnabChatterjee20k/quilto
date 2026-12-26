@@ -252,6 +252,66 @@ test("a sticker goes to the front and to the back", async ({ page }) => {
   await expect.poll(() => count(page, RED)).toBe(covered);
 });
 
+test("stickers that nobody has put somewhere give way to a title in the same step, and one that somebody put stays", async ({ page }) => {
+  test.slow();
+  const collage = await edge(page);
+  const isUpThere = ({ y, height }: { y: number; height: number }) => y - height / 2 < collage.y + collage.height * 0.08;
+  await add(page, "Heart");
+  for (let i = 1; !isUpThere(await ring(page)); i++) {
+    expect(i, "one should have to go up by now").toBeLessThan(20);
+    await add(page, "Heart");
+  }
+  await page.keyboard.press("Escape");
+  const stickers = page.locator("#sticker-list button");
+  const places = async () => {
+    if (await stickers.first().isHidden()) await page.locator("#sticker-section > summary").click();
+    const all = [];
+    for (const button of await stickers.all()) {
+      await button.click();
+      const { x, y, width, height } = await ring(page);
+      all.push({ x: Math.round(x), y: Math.round(y), width, height });
+      await page.keyboard.press("Escape");
+    }
+    return all;
+  };
+  const undo = page.locator("#undo");
+  const writeTitle = async (words: string) => {
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type(words);
+  };
+  const before = await places();
+
+  await writeTitle("Mia turns 7");
+  await page.keyboard.press("Escape");
+  const title = await ring(page);
+  await page.keyboard.press("Escape");
+  const isUnder = (sticker: { x: number; y: number; width: number; height: number }) => Math.abs(sticker.x - title.x) < (sticker.width + title.width) / 2 - 2 && Math.abs(sticker.y - title.y) < (sticker.height + title.height) / 2 - 2;
+  expect(before.some(isUnder)).toBe(true);
+  expect((await places()).filter(isUnder)).toEqual([]);
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", "Undo: Add sticker");
+  expect(await places()).toEqual(before);
+
+  // Words that are taken back leave nothing behind.
+  await writeTitle("Mia");
+  await nextFrame(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(undo).toHaveAttribute("title", "Undo: Add sticker");
+  expect(await places()).toEqual(before);
+
+  await stickers.nth(before.findIndex(isUnder)).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  const put = (await places())[before.findIndex(isUnder)];
+  await writeTitle("Mia turns 7");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  expect((await places())[before.findIndex(isUnder)]).toEqual(put);
+});
+
 test("a line says why a sticker stays behind a text, only while one covers it", async ({ page }) => {
   const note = page.getByText("Texts are always in front of stickers.");
   await page.locator("#text-section > summary").click();

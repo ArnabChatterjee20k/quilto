@@ -7,6 +7,8 @@ import {
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
+import { patternFrom, patternName } from "./pattern-choices.ts";
+import { createPatternPanel } from "./pattern-panel.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -44,6 +46,8 @@ export interface BackgroundPanel {
   readonly openingName: string | undefined;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
+  /** Whether the drawings of the pattern on top could be loaded. */
+  sayPatternLoaded(isLoaded: boolean): void;
   /** The picture behind the collage was fine once but can't be read any more. */
   sayUnreadable(background: Background): void;
 }
@@ -61,6 +65,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const file = element<HTMLInputElement>("background-file");
   const problem = element("background-problem");
   const [angle, spread, spacing, shapeSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider];
+  const patternPanel = createPatternPanel(editing, joinDrags, pictures);
   const adjustments = element<HTMLDetailsElement>("background-adjustments");
   const colorItems = [...picker.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
   const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
@@ -70,7 +75,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let tabInSight: BackgroundTab | undefined;
   let shown: Background | undefined;
   /** What the swatch next to the section's title shows. */
-  let swatchShows: { readonly background: Background; readonly size: ChosenSize } | undefined;
+  let swatchShows: Pick<CollageChoices, "background" | "patternOnTop" | "size"> | undefined;
   let lastColor = "#ffffff";
   let pickedId: string | undefined;
   /** What the choices on screen were made for. */
@@ -219,6 +224,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function showControls(): void {
     if (!section.open) return;
+    patternPanel.show(editing.choices);
     const background = current();
     void findPhotoColors();
     if (suggested.length === 0) {
@@ -404,18 +410,19 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   });
 
   return {
-    show({ background, size }) {
+    show({ background, patternOnTop, size }) {
       if (background.kind === "image" && !addedImages.some((added) => isSameChoice(added.background, background))) {
         addedImages.push({ name: pictures.imageName(background.imageId), background }); // From an earlier visit.
         builtFor = undefined;
       }
       if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
-      if (background !== shown) summarize("background", nameOf(background, nameOfColor));
+      const name = nameOf(background, nameOfColor);
+      summarize("background", patternOnTop ? `${name}, ${patternName(patternOnTop.pattern).toLowerCase()}` : name);
       shown = background;
       // Nothing but the collage is drawn during a drag. Letting go comes back here.
-      if (!editing.history.gesture && (swatchShows?.background !== background || swatchShows.size !== size)) {
-        swatchShows = { background, size };
-        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size));
+      if (!editing.history.gesture && (swatchShows?.background !== background || swatchShows.patternOnTop !== patternOnTop || swatchShows.size !== size)) {
+        swatchShows = { background, patternOnTop, size };
+        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size), patternOnTop ? patternFrom(patternOnTop, background, canvasOf(size)) : undefined);
       }
       showControls();
     },
@@ -431,6 +438,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       pickedId = photoId;
       if (tab === "photo") showControls();
     },
+    sayPatternLoaded: patternPanel.sayLoaded,
     sayUnreadable(background) {
       const name = background.kind === "image" ? pictures.imageName(background.imageId) : background.kind === "photo" ? photos.nameOf(background.photoId) : "";
       sayProblem(`“${name}” can’t be read any more, so a small copy is shown.`);
