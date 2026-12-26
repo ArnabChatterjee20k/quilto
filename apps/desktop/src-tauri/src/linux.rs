@@ -142,6 +142,9 @@ pub fn ask_for_folder(window: &WebviewWindow) -> Option<PathBuf> {
         let (title, action) = ("Choose a folder", FileChooserAction::SelectFolder);
         let dialog = FileChooserNative::new(Some(title), parent.gtk_window().ok().as_ref(), action, None, None);
         dialog.set_modal(true);
+        // Without one, it opens on recent files, where no folder can be picked.
+        let start = glib::user_special_dir(glib::UserDirectory::Pictures).filter(|folder| folder.is_dir());
+        dialog.set_current_folder(start.unwrap_or_else(glib::home_dir));
         glib::spawn_future_local(async move {
             let response = dialog.run_future().await;
             let _ = tell.send(dialog.filename().filter(|_| response == ResponseType::Accept));

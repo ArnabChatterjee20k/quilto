@@ -151,6 +151,7 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await spread(page, 2);
   await pagesOf(page).nth(1).click();
   await page.locator("#export").click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
 });
