@@ -184,6 +184,7 @@ export function createPresetStrip(
     if (event.key === " " || event.key === "Enter") chooseAgain(event);
   });
   element("shuffle").addEventListener("click", () => {
+    const zzStart = performance.now(); let zzBefore: any;
     const end = performance.now() + MOST_BETTERING_MS;
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
@@ -209,11 +210,13 @@ export function createPresetStrip(
     if (!isNew) return sayNothingNew(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
     if (!keepsPlaces && !mosaic) {
       next = withAlikeApart(next, staying, isSeen, end);
+      zzBefore = { ...choices, ...next, arrangement: null };
       // It has the last word: a person who is cut off is worse than two photos that look alike.
       const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, end - performance.now());
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
+    { const now = performance.now(); const w = globalThis as any; if (zzBefore) (w.zz ??= []).push({ ms: now - zzStart, kind: (next.layout as any)?.kind, before: w.zzCut(zzBefore), after: w.zzCut({ ...choices, ...next, arrangement: null }) }); }
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");

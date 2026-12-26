@@ -75,6 +75,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     return undefined;
   }
 
+  (globalThis as any).zzCut = (c: CollageChoices) => photosCuttingFaces(placedIn(c, undefined)).length;
   return {
     showEverybody(choices, mostMs = USUAL_MS) {
       if (mostMs <= 0 && choices.photoIds.length > FEW_PHOTOS) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
