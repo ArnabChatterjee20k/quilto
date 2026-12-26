@@ -7,12 +7,15 @@ import keepingUrl from "./keeping-worker.ts?worker&url";
 import { answerStarts } from "./open-tabs.ts";
 import { countTogether } from "./silent-files.ts";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
+import type { FindKept } from "./kept-originals.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
 import { hasNewVersion } from "./new-version.ts";
 import { runInFrame } from "./worker-in-frame.ts";
 
 /** How long nothing must change before the choices are written, except for the first change after such a time. */
 const SETTLED_MS = 500;
+/** The storage has these at hand. When it doesn't answer, the chosen files have to do. */
+const ORIGINALS_WITHIN_MS = 10_000;
 /** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it, and what comes later is given to `onLate`. */
 const ANSWER_MS = 6000;
 /** After that much more, it may never answer: WebKit's can hang for good. The page goes on waiting. */
@@ -78,6 +81,8 @@ export interface CollageKeeping {
   addOriginal(id: string, file: File): void;
   /** All photos of the collage whose files don't answer. They count as kept meanwhile. */
   noteSilent(files: ReadonlyMap<string, File>): void;
+  /** What is kept of these chosen files, as far as it is all of them. Soon, or nothing. `areNeeded` when the chosen ones can't be read. */
+  originalsOf: FindKept;
   /** Asks for thumbnails from the small copies. Returns false when that can't be answered. */
   askForThumbnails(ids: readonly string[]): boolean;
   /** Asks for the other kept collages. The answer goes to `onOthers`. */
@@ -180,6 +185,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
+  /** The photos and images that were added on this page. */
+  const idOf = new WeakMap<File, string>();
+  const onOriginals = new Map<number, (originals: readonly (Blob | undefined)[]) => void>();
+  let originalsAsked = 0;
   /** By number. A save that was canceled can still wait for its file when the next one asks. */
   const onPacked = new Map<number, (packed: Extract<KeepingNews, { packed: unknown }>["packed"]) => void>();
   let packedCount = 0;
@@ -353,6 +362,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         onKept();
         onCopied({ hasNoRoom: false });
         onReadyToClose();
+        for (const settle of onOriginals.values()) settle([]);
         for (const settle of onPacked.values()) settle(undefined);
         onPacked.clear();
         onChecked({ problem: "not kept" });
@@ -424,6 +434,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           if (IS_WEBKIT) forgetLeftChoices(ownId);
         } else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part ? [part] : []));
+        else if ("originals" in data) onOriginals.get(data.number)?.(data.originals);
         else if ("packed" in data) {
           onPacked.get(data.number)?.(data.packed);
           onPacked.delete(data.number);
@@ -475,6 +486,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       write();
     },
     addPicture(id, picture, file) {
+      idOf.set(file, id);
       ask({ task: "keep picture", id, picture: { ...picture, name: file.name }, file });
       if (hasAskedToStay) return;
       hasAskedToStay = true;
@@ -482,10 +494,29 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       void navigator.storage?.persist?.().catch(() => {});
     },
     addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
-    addOriginal: (id, file) => ask({ task: "keep original", id, file }),
     noteSilent(files) {
       ask({ task: "note silent", ids: [...files.keys()], files: new Map([...files].filter(([id]) => !silentIds.has(id))) }); // Handing over a file takes a moment.
       silentIds = new Set(files.keys());
+    },
+    addOriginal(id, file) {
+      idOf.set(file, id);
+      ask({ task: "keep original", id, file });
+    },
+    async originalsOf(chosen, areNeeded) {
+      const files = chosen.filter((file) => idOf.has(file));
+      if (hasGivenUp || files.length === 0) return new Map();
+      const number = originalsAsked++;
+      const answer = new Promise<readonly (Blob | undefined)[]>((resolve) => {
+        onOriginals.set(number, resolve);
+        setTimeout(resolve, ORIGINALS_WITHIN_MS, []);
+      });
+      ask({ task: "find originals", ids: files.map((file) => idOf.get(file)!), areNeeded, number });
+      const originals = await answer;
+      onOriginals.delete(number);
+      return new Map(files.flatMap((file, i) => {
+        const kept = originals[i];
+        return kept ? [[file, new File([kept], file.name, { type: kept.type, lastModified: file.lastModified })] as const] : [];
+      }));
     },
     askForThumbnails(ids) {
       ask({ task: "send thumbnails", ids });

@@ -628,6 +628,8 @@ test("the keyboard leads to a photo shown large, where it is removed, and Undo s
 });
 
 test("a photo whose file is gone is shown as its small copy, and says so", async ({ page }, testInfo) => {
+  await page.addInitScript(() => (window.roomToKeep = async () => 0)); // So that the app has no whole copy of its own.
+  await page.reload();
   await mkdir(testInfo.outputDir, { recursive: true });
   const [photo] = await photosOf(page, 1);
   const paths = ["one.jpg", "two.jpg"].map((name) => testInfo.outputPath(name));

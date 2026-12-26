@@ -168,7 +168,20 @@ export async function canRead(file: Blob): Promise<boolean> {
   return true;
 }
 
-/** The same, but false when it takes long. */
-export function canReadSoon(file: Blob): Promise<boolean> {
-  return Promise.race([ask(file), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHORT_MS))]);
+/**
+ * Asks these files now. With `hurries`, none gets the full time: when the person waited already, or there is something else to
+ * read instead. `areStillComing` when some don't answer. It ends in any case.
+ */
+export async function readableOnes<File extends Blob>(files: readonly File[], options: { hurries?: boolean; areStored?: boolean } = {}): Promise<{ readonly readable: ReadonlySet<File>; readonly areStillComing: boolean }> {
+  let onNews = () => {};
+  const checks = createFileChecks(() => onNews(), options);
+  for (;;) {
+    const answers = files.map((file) => checks.check(file));
+    if (files.every((file, i) => answers[i] !== undefined || checks.isHeldUp(file)))
+      return { readable: new Set(files.filter((_, i) => answers[i] === true)), areStillComing: answers.some((answer) => typeof answer !== "boolean") };
+    await new Promise<void>((resolve) => (onNews = resolve));
+  }
 }
+
+/** False when it doesn't answer soon. */
+export const canReadSoon = async (file: Blob): Promise<boolean> => (await readableOnes([file], { hurries: true })).readable.has(file);

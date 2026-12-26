@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, speckSize, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -10,6 +10,7 @@ import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
+import { readableOnes } from "./silent-files.ts";
 import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -29,14 +30,14 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  wanted: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
   openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
+  const picture = await withReadableFiles(wanted);
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
   const firstOf = picture.photos.map(({ file }) => firstWith.get(file)!);
-  await checkFiles([...[...firstWith.values()].map((i) => picture.photos[i]!), ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])]);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(memory.bandPixels / size.width)));
   const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
   const toDecode = toDecodeFor(picture, boxes, memory);
@@ -151,6 +152,7 @@ interface PhotoBox {
   readonly reach: number;
   /** Cosine and sine of the clockwise turn around the center. */
   readonly turn: readonly [number, number];
+  readonly speckPx: number;
   /** All pixels it can touch. */
   readonly left: number;
   readonly right: number;
@@ -193,7 +195,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   return {
-    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline,
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, speckPx: speckSize(collage.canvas) * scaleX,
     reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
     radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
@@ -315,7 +317,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     tintPixels(pixels.data, tint);
     shape.putImageData(pixels, 0, 0);
   }
-  if (amounts) await adjusting.adjust(shape, left, top, amounts);
+  if (amounts) await adjusting.adjust(shape, left, top, amounts, { middleX: x + width / 2, middleY: y + height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: box.turn, speckPx: box.speckPx });
   if (!fillsWholePixels) {
     shape.globalCompositeOperation = "destination-in";
     shape.beginPath();
@@ -402,8 +404,13 @@ async function inOrder(photos: readonly PhotoToDecode[], mostPixels: number, mos
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }
 
-/** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
+/** From the kept file when the chosen one went away since the picture was begun. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
+  return (await decodeFile({ photo, by })) ?? (photo.kept && decodeFile({ photo: { ...photo, file: photo.kept }, by }));
+}
+
+/** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
+async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
   const { file, width, height } = photo;
   const smaller = by > 1 ? await decodeSmaller(photo, by) : undefined;
   if (smaller) return smaller;
@@ -421,13 +428,21 @@ async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undef
   return undefined;
 }
 
-/** Finds files that were moved, deleted or changed before any work is done, so all of them can be named at once. */
-async function checkFiles(photos: readonly PhotoToDraw[]): Promise<void> {
-  const unreadable: string[] = [];
-  for (let i = 0; i < photos.length; i += 32) {
-    const group = photos.slice(i, i + 32);
-    const results = await Promise.allSettled(group.map(({ file }) => file.slice(0, 1).arrayBuffer()));
-    results.forEach(({ status }, at) => status === "rejected" && unreadable.push(group[at]!.file.name));
-  }
-  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
+/**
+ * Takes the kept file of each photo whose chosen one can't be read or doesn't answer soon. Before any work is done, so that all
+ * photos of which there is neither can be named at once. A chosen file without a kept one gets more time.
+ */
+async function withReadableFiles(picture: Picture): Promise<Picture> {
+  const { photos, backgroundPhoto } = picture;
+  const keptOf = new Map([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file, kept }) => [file, kept]));
+  const chosen = [...keptOf.keys()];
+  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), { hurries: true }), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
+  const gone = chosen.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
+  if (gone.length === 0) return picture;
+  const { readable: readableKept } = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), { hurries: true, areStored: true });
+  const unreadable = gone.filter((file) => !readableKept.has(keptOf.get(file)!));
+  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
+  const areGone = new Set(gone);
+  const readable = (photo: PhotoToDraw): PhotoToDraw => (areGone.has(photo.file) ? { ...photo, file: photo.kept!, kept: undefined } : photo);
+  return { ...picture, photos: photos.map(readable), backgroundPhoto: backgroundPhoto && readable(backgroundPhoto) };
 }

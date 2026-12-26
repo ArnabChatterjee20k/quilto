@@ -33,6 +33,8 @@ export interface FinishedImport {
   readonly openedIds: readonly string[];
   /** Photos whose file could not be opened, in collage order. */
   readonly unreadableIds: readonly string[];
+  /** Photos that were not even tried, because a part of the page couldn't be loaded. */
+  readonly untriedIds: readonly string[];
   /** Those of an earlier visit. They were fine then, so they stay in the collage, and the next visit tries again. */
   readonly keptIds: readonly string[];
   /** Photos whose files don't answer. They stay in the collage, are hidden like unreadable ones, and are added once they do. */
@@ -107,6 +109,8 @@ interface LibraryPhoto {
   traits: FileTraits | undefined;
   photo: Photo;
   unreadable: boolean;
+  /** Only while it is `unreadable`. */
+  isUntried: boolean;
   /** It is from an earlier visit. */
   readonly isKept: boolean;
   /** An import told that it is unreadable. */
@@ -348,7 +352,7 @@ export function createPhotoLibrary(
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
+        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
       for (const { photoId, file } of added) unanswered.set(photoId, file);
       askForShapes();
       return added.map(({ photoId }) => photoId);
@@ -359,7 +363,7 @@ export function createPhotoLibrary(
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isKept: true, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable && !isAbsent) unanswered.set(id, file);
       }
@@ -429,9 +433,6 @@ export function createPhotoLibrary(
       for (const id of isNew) {
         loading.add(id);
         importIds.push(id);
-        // Decoding a video as a photo would read all of it into memory first.
-        const { file: { type } } = library.get(id)!;
-        if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       decode(missing);
 
@@ -558,6 +559,7 @@ export function createPhotoLibrary(
         if (result.bitmap === null) {
           entry.unreadable = true;
           if (silent.has(result.photoId)) unsearched.delete(result.photoId); // Its original would hold up the others.
+          entry.isUntried = result.isUntried === true;
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
@@ -579,7 +581,9 @@ export function createPhotoLibrary(
       importIds = [];
       const keptIds = failedIds.filter((id) => library.get(id)!.isKept);
       for (const id of keptIds) library.get(id)!.isNamed = true;
-      return { openedIds, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds, silentIds };
+      const newIds = failedIds.filter((id) => !library.get(id)!.isKept);
+      const isUntried = (id: string) => library.get(id)!.isUntried;
+      return { openedIds, unreadableIds: newIds.filter((id) => !isUntried(id)), untriedIds: newIds.filter(isUntried), keptIds, silentIds };
     },
   };
 }

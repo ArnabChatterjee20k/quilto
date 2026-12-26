@@ -241,7 +241,7 @@ test("silent files hold up nothing, and their photos come once they answer", () 
 
   for (const id of [ids[0], ids[1], ids[3]]) answer(id, "silent");
   tellNews();
-  expect(library.takeArrivals(false)).toEqual({ openedIds: [ids[2], ids[4]], unreadableIds: [], keptIds: [], silentIds: [ids[0], ids[1], ids[3]] });
+  expect(library.takeArrivals(false)).toEqual({ openedIds: [ids[2], ids[4]], unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [ids[0], ids[1], ids[3]] });
   expect([library.isImporting, library.silentIds.length, library.photosOf(ids).length]).toEqual([false, 3, 2]);
   library.show(ids); // Nothing begins again.
   expect([library.isImporting, onAnswered.mock.calls.length]).toEqual([false, 0]);
@@ -255,7 +255,7 @@ test("silent files hold up nothing, and their photos come once they answer", () 
   library.show(ids);
   expect(library.progress).toEqual({ done: 0, total: 2 });
   expect(waitingForDecode()).toEqual([ids[1], ids[3]]);
-  expect(decode()).toEqual({ openedIds: [ids[1], ids[3]], unreadableIds: [], keptIds: [], silentIds: [] });
+  expect(decode()).toEqual({ openedIds: [ids[1], ids[3]], unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [] });
   expect(library.silentIds).toEqual([ids[0]]);
   library.keepOnly(new Set(ids.slice(1)));
   answers.clear();
@@ -276,7 +276,7 @@ test.each(["answers", "is added again"])("a photo is not lost when its silent fi
     tellNews();
   } else library.complete([same], ids);
   library.show(ids);
-  expect(decode()).toEqual({ openedIds: ids, unreadableIds: [], keptIds: [], silentIds: [] });
+  expect(decode()).toEqual({ openedIds: ids, unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [] });
 });
 
 test("a replacement whose file answers last is decoded first", () => {

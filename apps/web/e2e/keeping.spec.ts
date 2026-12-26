@@ -2324,6 +2324,64 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 9, originals: 9 });
 });
 
+test("while no photo has arrived nothing can be saved, and in Freeform late ones leave the others where they are", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const arrived = Object.assign(window, { arrived: [] as string[] }).arrived;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      const isSilent = () => this instanceof File && this.name.startsWith("cloud") && !arrived.includes(this.name);
+      return !isSilent() ? part : Object.assign(part, { arrayBuffer: async () => {
+        while (isSilent()) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
+  await page.reload();
+  await choose(page, await photos(page, 3, "cloud"));
+  await expect(page.locator("#skipped-summary")).toContainText("3 photos haven’t arrived yet");
+  const save = page.locator("#export");
+  await expect(save).toBeHidden();
+  await expect(page.locator("#empty")).toBeVisible();
+  expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)).toBe(true); // Read as a whole.
+  await page.screenshot({ path: test.info().outputPath("none.png") });
+  await arrive("cloud-0.jpg");
+  await expectPhotos(page, 1);
+  await expect(save).toBeEnabled();
+
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  for (const key of ["Enter", "Shift+ArrowLeft", "ArrowLeft", "ArrowUp", "Escape"]) await page.keyboard.press(key);
+  const tiles = async () => {
+    await page.waitForTimeout(1500); // `kept` waits until nothing would be lost, which isn't so yet.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    return page.evaluate(async () => {
+      const ask = <Answer>(request: IDBRequest<Answer>) => new Promise<Answer>((resolve) => (request.onsuccess = () => resolve(request.result)));
+      const database = await ask(indexedDB.open("quilto"));
+      const [collage] = await ask(database.transaction("collages").objectStore("collages").getAll()) as { data: Blob }[];
+      database.close();
+      return (JSON.parse(await collage!.data.text()) as { choices: { arrangement: { tiles: unknown[] } } }).choices.arrangement.tiles;
+    });
+  };
+  const byHand = await tiles();
+  expect(byHand).toHaveLength(1);
+  await arrive("cloud-1.jpg");
+  await expectPhotos(page, 2);
+  const withOne = await tiles();
+  expect(withOne.slice(0, 1)).toEqual(byHand);
+  await arrive("cloud-2.jpg");
+  await expectPhotos(page, 3);
+  const all = await tiles();
+  expect(all).toHaveLength(3);
+  expect(all.slice(0, 2)).toEqual(withOne);
+});
+
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);
