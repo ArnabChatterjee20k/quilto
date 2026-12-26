@@ -4,8 +4,9 @@ import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -20,6 +21,16 @@ test("remembers what a look brought until somebody changes that part, also with 
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, fromLook: [] });
   editing.undo();
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, matching: startingChoices.matching, fromLook: [] });
+});
+
+test("doesn't place photos anew when somebody changes what a look brought", () => {
+  const brought: CollageChoices = { ...startingChoices, photoIds: ["a"], lightAndShadow: startingLight("palm"), fromLook: ["lightAndShadow", "adjustments", "matching"] };
+  const editing = createEditing(brought, () => {});
+  editing.change("Filter", { adjustments: { ...startingChoices.adjustments, saturation: 20 } });
+  const { choices } = editing;
+  expect([differsOnlyInAdjustments(choices, brought), arePlacedAlike(choices, brought)]).toEqual([true, true]);
+  editing.change("Light and shadow", { lightAndShadow: null });
+  expect([differsOnlyOverPhotos(editing.choices, choices), arePlacedAlike(editing.choices, choices)]).toEqual([true, true]);
 });
 
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
