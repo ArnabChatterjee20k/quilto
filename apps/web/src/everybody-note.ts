@@ -22,6 +22,8 @@ export interface CutPhotos {
   readonly steps: readonly { readonly label: string }[];
   /** While the person moves something, or photos are on their way. */
   readonly isChanging: boolean;
+  /** While another note counts more. This one comes back after it. */
+  readonly isWaiting: boolean;
   /** Swaps photos as one step called `SHOW_EVERYBODY`, if that helps. */
   showEverybody(): void;
   /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the photos stay where they are. */
@@ -52,6 +54,8 @@ export interface EverybodyNote {
   readonly isAsGoodAsItGets: boolean;
   /** Call it when photos have another place, size or part to show. */
   follow(): void;
+  /** Call it when `isWaiting` has changed. */
+  letOtherGoFirst(): void;
   /** The person asked for it, and that is their last word: no Dismiss came after it, and no photo was moved by hand. So a preset does it too, without a question. */
   readonly isWanted: boolean;
   /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
@@ -131,7 +135,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     const layout = left?.layout;
     const isLooking = left?.isLooking ?? false;
     const says = missingText(photoIds.length, left && { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name, isLooking });
-    const isShown = !isQuiet && photoIds.some((id) => !dismissedIds.has(id));
+    const isShown = !isQuiet && !photos.isWaiting && photoIds.some((id) => !dismissedIds.has(id));
     if (isShown && !isLooking && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
     writeOnButton(lookButton, photoIds.length === 1 ? "Look at it" : "Look at them");
@@ -201,6 +205,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
       hasNewLook = true;
     },
     follow: lookLater,
+    letOtherGoFirst: () => (photos.isWaiting ? show() : lookLater()),
     look,
     showEverybody,
   };
