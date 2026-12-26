@@ -1,8 +1,10 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, photoIdsOfAllPages, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
+import type { KeptPlaces } from "./kept-collage.ts";
+import { openPageIndex, pageCount, withPageOpen } from "./pages.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
@@ -17,6 +19,8 @@ export interface Editing {
   cancelDrag(): boolean;
   undo(): void;
   redo(): void;
+  /** No step of its own. Undo and redo open the page that they change. `places` are where the photos of the page that was open are. */
+  openPage(index: number, places?: KeptPlaces): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
   /**
@@ -84,8 +88,12 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       return true;
     },
     startFrom: (choices) => moveTo(startHistory(choices)),
-    undo: () => moveTo(undo(history)),
-    redo: () => moveTo(redo(history)),
+    openPage(index, places) {
+      const settled = endGesture(history);
+      moveTo({ ...settled, current: withPageOpen(settled.current, index, places) });
+    },
+    undo: () => moveTo(undo(onPageOf(history, history.undoSteps))),
+    redo: () => moveTo(redo(onPageOf(history, history.redoSteps))),
     correctTexts(correct, alsoCorrect) {
       const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
       const corrected = (choices: CollageChoices) => {
@@ -110,6 +118,14 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
   };
 }
 
+/** Opens the page that the last of the steps is about, so that what comes next can be seen, and the way back leads there too. Where pages came or went, the step itself says which is open. */
+function onPageOf(history: EditHistory<CollageChoices>, steps: readonly EditStep<CollageChoices>[]): EditHistory<CollageChoices> {
+  const next = steps.at(-1)?.state;
+  return !next || history.gesture ? history : { ...history, current: onPage(history.current, next) };
+}
+
+const onPage = (choices: CollageChoices, other: CollageChoices): CollageChoices => (pageCount(choices) === pageCount(other) ? withPageOpen(choices, openPageIndex(other)) : choices);
+
 /** The same object until a look brings others. */
 function usualsOf({ usuals, spacesFrom, cornersFrom }: CollageChoices): CollageChoices["usuals"] {
   const next = { spaces: spacesFrom ?? usuals.spaces, style: cornersFrom ?? usuals.style };
@@ -120,7 +136,7 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
   // Steps share their choices, and an open drag compares them by identity.
   const known = new Map<CollageChoices, CollageChoices>();
   const without = (choices: CollageChoices) => {
-    if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
+    if (!photoIdsOfAllPages(choices).some((id) => goneIds.has(id))) return choices;
     if (!known.has(choices)) {
       known.set(choices, clearedIfEmpty(withoutPhotos(choices, goneIds)));
     }
@@ -132,7 +148,8 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
       .filter(({ state }, i) => {
         const next = steps[i + 1]?.state ?? nextTo;
         // Adding also writes down where earlier photos were put automatically, which nobody sees.
-        const [before, after] = [without(state), without(next)];
+        const before = without(state);
+        const after = onPage(without(next), before); // Another page can have been opened since.
         const isSamePlaces = state.photoIds !== next.photoIds && isSameByHand(before, after);
         return !isSameChoices(before, isSamePlaces ? { ...after, arrangement: before.arrangement } : after);
       })
@@ -171,7 +188,13 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
-    && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
+    && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook) && isSamePages(first.pages, second.pages);
+}
+
+/** Where photos were when their page was open last is nothing that a step did. */
+function isSamePages(one: CollageChoices["pages"], other: CollageChoices["pages"]): boolean {
+  const withoutPlaces = (pages: CollageChoices["pages"]) => pages && [pages.before, pages.after].map((some) => some.map((page) => ({ ...page, places: undefined })));
+  return one === other || isSame(withoutPlaces(one), withoutPlaces(other));
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
@@ -185,7 +208,7 @@ function isSameEntries(one: Readonly<Record<string, unknown>>, other: Readonly<R
 export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: EditHistory<CollageChoices>): Set<string> {
   // Most steps leave the photos alone and share one list.
   const reachable = [current, ...[...undoSteps, ...redoSteps, ...(gesture ? [gesture] : [])].map((step) => step.state)];
-  const lists = new Set(reachable.map(({ photoIds }) => photoIds));
+  const lists = new Set(reachable.flatMap(({ photoIds, pages }) => [photoIds, ...[...(pages?.before ?? []), ...(pages?.after ?? [])].map((page) => page.photoIds)]));
   const behind = reachable.flatMap(({ background }) => (background.kind === "photo" ? [background.photoId] : []));
   return new Set([...[...lists].flat(), ...behind]);
 }

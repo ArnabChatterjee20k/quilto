@@ -1,65 +1,45 @@
 import { spreadOverPages } from "@quilto/engine";
-import { largeInFront, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import { inLookOf, largeInFront, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
+import type { KeptPlaces } from "./kept-collage.ts";
 
-/** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
-const OWN = [
-  "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
-] as const satisfies readonly (keyof CollageChoices)[];
+/** More are neither made nor opened. */
+export const MOST_PAGES = 100;
 
-export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
-  /** The look that its spaces can go back to. What shadow and frame go back to is the same for all pages. */
-  readonly usualSpaces: string;
-}
+const pagesOf = (choices: CollageChoices): readonly Page[] => [...(choices.pages?.before ?? []), ownOf(choices), ...(choices.pages?.after ?? [])];
 
-/** The pages around the open one, which is in the choices themselves. So everything that works on a collage works on the open page. */
-export interface Pages {
-  readonly before: readonly Page[];
-  readonly after: readonly Page[];
-}
+export const openPageIndex = ({ pages }: CollageChoices): number => pages?.before.length ?? 0;
 
-/** `pages` is null with a single page. */
-export type PagedChoices = CollageChoices & { readonly pages: Pages | null };
-
-const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntries(OWN.map((key) => [key, choices[key]])) as unknown as Page), usualSpaces: choices.usuals.spaces });
-
-const pagesOf = ({ pages, ...open }: PagedChoices): readonly Page[] => (pages ? [...pages.before, ownOf(open), ...pages.after] : [ownOf(open)]);
-
-export const openPageIndex = ({ pages }: PagedChoices): number => pages?.before.length ?? 0;
-
-export const pageCount = ({ pages }: PagedChoices): number => (pages ? pages.before.length + 1 + pages.after.length : 1);
-
-/** Of all pages. Whoever keeps, copies or cleans up photos has to ask for these and not for `photoIds`, or those of the other pages get lost. */
-export function photoIdsOfAllPages({ pages, photoIds }: PagedChoices): readonly string[] {
-  return pages ? [...pages.before.flatMap((page) => page.photoIds), ...photoIds, ...pages.after.flatMap((page) => page.photoIds)] : photoIds;
-}
+export const pageCount = ({ pages }: CollageChoices): number => (pages ? pages.before.length + 1 + pages.after.length : 1);
 
 /** The choices for one page, with what it shares. */
-export function choicesOfPage(choices: PagedChoices, index: number): CollageChoices {
-  const { pages: _, ...open } = choices;
-  return index === openPageIndex(choices) ? open : inLookOf(open, pagesOf(choices)[index]!);
+export function choicesOfPage(choices: CollageChoices, index: number): CollageChoices {
+  return index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, pagesOf(choices)[index]!);
 }
 
-const inLookOf = (shared: CollageChoices, { usualSpaces, ...page }: Page): CollageChoices => ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style } });
-
-function withPages({ pages: _, ...shared }: PagedChoices, all: readonly Page[], open: number): PagedChoices {
+function withPages(shared: CollageChoices, all: readonly Page[], open: number): CollageChoices {
   return { ...inLookOf(shared, all[open]!), pages: all.length > 1 ? { before: all.slice(0, open), after: all.slice(open + 1) } : null };
 }
 
-/** No change for the person, so this is no step to undo. */
-export function withPageOpen(choices: PagedChoices, index: number): PagedChoices {
-  return index === openPageIndex(choices) || !pagesOf(choices)[index] ? choices : withPages(choices, pagesOf(choices), index);
+/** No change for the person, so this is no step to undo. `places` are where the photos of the page that was open are. */
+export function withPageOpen(choices: CollageChoices, index: number, places?: KeptPlaces): CollageChoices {
+  const all = pagesOf(choices);
+  const open = openPageIndex(choices);
+  return index === open || !all[index] ? choices : withPages(choices, places ? all.with(open, { ...all[open]!, places }) : all, index);
 }
 
+/** Where the photos of a page were when it was last open. */
+export const placesOfPage = (choices: CollageChoices, index: number): KeptPlaces | undefined => pagesOf(choices)[index]?.places;
+
 /** An empty one behind the open page, with the same layout. It is open then. */
-export function withPageAdded(choices: PagedChoices): PagedChoices {
+export function withPageAdded(choices: CollageChoices): CollageChoices {
+  if (pageCount(choices) >= MOST_PAGES) return choices;
   const at = openPageIndex(choices) + 1;
   return withPages(choices, pagesOf(choices).toSpliced(at, 0, pageWith(choices, [])), at);
 }
 
 /** A page's place among the others. The open one stays open. */
-export function withPageMoved(choices: PagedChoices, from: number, to: number): PagedChoices {
+export function withPageMoved(choices: CollageChoices, from: number, to: number): CollageChoices {
   const all = pagesOf(choices);
   if (from === to || !all[from] || !all[to]) return choices;
   const moved = all.toSpliced(from, 1).toSpliced(to, 0, all[from]);
@@ -67,7 +47,7 @@ export function withPageMoved(choices: PagedChoices, from: number, to: number): 
 }
 
 /** The photos of the page go to the one before it, or after it if it is the first. Its texts and stickers go with the page. */
-export function withoutPage(choices: PagedChoices, index: number): PagedChoices {
+export function withoutPage(choices: CollageChoices, index: number): CollageChoices {
   const all = pagesOf(choices);
   const gone = all[index];
   if (!gone || all.length === 1) return choices;
@@ -78,7 +58,7 @@ export function withoutPage(choices: PagedChoices, index: number): PagedChoices 
 }
 
 /** The photo comes last on its new page, with its crop, colors, caption and lock. The open page stays open. */
-export function withPhotoOnPage(choices: PagedChoices, photoId: string, index: number): PagedChoices {
+export function withPhotoOnPage(choices: CollageChoices, photoId: string, index: number): CollageChoices {
   const all = pagesOf(choices);
   const from = all.findIndex(({ photoIds }) => photoIds.includes(photoId));
   if (from < 0 || from === index || !all[index]) return choices;
@@ -90,7 +70,7 @@ export function withPhotoOnPage(choices: PagedChoices, photoId: string, index: n
  * The photos of all pages, spread by the time they were taken, see `spreadOverPages`. All pages get the layout of the open one, without what was
  * placed by hand in Freeform. Texts and stickers stay on their page, or go to the last one if theirs is gone. The first page is open then.
  */
-export function spreadByDate(choices: PagedChoices, count: number, takenAt: (photoId: string) => number | undefined): PagedChoices {
+export function spreadByDate(choices: CollageChoices, count: number, takenAt: (photoId: string) => number | undefined): CollageChoices {
   const all = pagesOf(choices);
   const photoIds = photoIdsOfAllPages(choices);
   if (photoIds.length === 0) return choices;
@@ -127,7 +107,7 @@ function withPhotosOf(page: CollageChoices, from: Page, photoIds: readonly strin
 }
 
 /** A new page that looks like the open one. A photomosaic would need its picture, and many photos. */
-function pageWith(choices: PagedChoices, photoIds: readonly string[]): Page {
+function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   const { layout, keepLayout, keepsLayoutForFreeform } = choices;
   return ownOf({
     ...withSpacesFor(choices, photoIds), layout: layout.kind === "photomosaic" ? startingChoices.layout : layout,
