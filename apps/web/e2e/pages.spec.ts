@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
 const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
@@ -234,4 +235,36 @@ test("a page that is carried to the edge of the strip scrolls it, so one drag go
   await page.mouse.move(list.x + list.width - 6, first.y);
   await page.mouse.up();
   expect((await labelsOf(page)).at(-1)).toBe("2 photos");
+});
+
+test("faces that are found later move nothing on a page that isn't open any more", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color, topColor: colors[(i + 2) % 6]!, face: [0.5, 0.75, 0.3] as const })));
+  await page.setInputFiles("#choose-photos", [0, 1].flatMap((day) => drawn.map((photo, i) => taken({ ...photo, name: `${day}-${i}.jpg` }, `2026:07:1${day} 1${i}:00:00`))));
+  await expect(page.locator("#export")).toBeEnabled();
+  await spread(page, 2);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Spotlight", exact: true }).click();
+  await pagesOf(page).nth(1).click();
+  const firstPage = async () => {
+    await page.waitForTimeout(1500); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    return page.evaluate(() => new Promise<string>((resolve, reject) => {
+      const opening = indexedDB.open("quilto");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+        asked.onsuccess = () => {
+          opening.result.close();
+          resolve(JSON.stringify(asked.result[0].choices.pages.before));
+        };
+      };
+    }));
+  };
+  const before = await firstPage();
+  expect(before).toContain("photo-0");
+  bringFaceFinder();
+  await page.waitForTimeout(8000);
+  expect(await firstPage()).toBe(before);
 });

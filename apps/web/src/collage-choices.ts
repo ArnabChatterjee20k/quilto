@@ -638,8 +638,8 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 }
 
 /**
- * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, people go where nothing cuts them.
- * After that everybody stays. Only `withEverybodyInShape` changes something when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, or the same shape is chosen again without an
+ * order, people go where nothing cuts them. After that everybody stays. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
@@ -647,7 +647,8 @@ export function withShapeOrder(after: CollageChoices, before: CollageChoices, ph
   if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return withShapeOrder({ ...after, layout: withoutDates(shape) }, before, photosOf);
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
-  if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
+  const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
+  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;
   if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
   return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
