@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -39,8 +39,22 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
-  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
+  // An older Quilto shows the photos without an effect, so that needs no higher one.
+  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, effect: _, effectStrength: _strength, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
   return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
+}
+
+/** With another font beside each one that an older Quilto doesn't know, so that it shows the text in that one. The choices can come from anywhere. */
+export function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" | "stickers" | "captionLook">> | undefined>(choices: Choices): Choices {
+  const kept = <Value>(value: Value): Value => ({ ...value, ...fontForOlder((value as { readonly font?: unknown } | null)?.font) });
+  if (!choices) return choices;
+  const { texts, stickers, captionLook } = choices;
+  return {
+    ...choices,
+    ...(Array.isArray(texts) && { texts: texts.map(kept) }),
+    ...(Array.isArray(stickers) && { stickers: stickers.map((sticker: CollageChoices["stickers"][number]) => (sticker?.words ? { ...sticker, words: kept(sticker.words) } : sticker)) }),
+    ...(captionLook?.font && { captionLook: kept(captionLook) }),
+  };
 }
 
 /** The collage as it is stored. */
@@ -295,7 +309,7 @@ function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
-  const font = textFonts.find((one) => one === fields.font);
+  const font = keptFont(fields);
   return { ...(place && { place }), ...(font && { font }) };
 }
 

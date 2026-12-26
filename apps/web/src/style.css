@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -423,6 +423,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-bottom: 26px;
@@ -1172,7 +1173,7 @@ button.kept-collage:hover {
 }
 
 /* They keep their size and place under it. */
-[data-photo-look] :is(#presets, #panel-choice, aside) {
+[data-photo-look] :is(#presets, #panel-choice, #filter-parts, aside) {
   visibility: hidden;
 }
 
@@ -1922,7 +1923,8 @@ details.names ul {
 
 /* Presets */
 
-#panel-choice {
+#panel-choice,
+#filter-parts {
   display: none;
 }
 
@@ -2554,7 +2556,7 @@ ui-checkbox svg {
 }
 
 /* 0 is in the middle here, where a bar from the left would look half full. */
-#photo-colors-section ui-slider:not(#fade, #vignette, #photo-grain, #filter-strength) {
+#photo-colors-section ui-slider:not(#fade, #vignette, #photo-grain, #filter-strength, #effect-strength) {
   & ui-slider-indicator {
     background: none;
   }
@@ -2573,12 +2575,30 @@ ui-checkbox svg {
   -webkit-touch-callout: none;
 }
 
-#photo-looks ui-segmented-control-item {
+:is(#photo-looks, #photo-effects) ui-segmented-control-item {
   justify-content: flex-start;
   text-align: center;
 }
 
-#photo-looks canvas {
+/* Fewer in a row when the names need more room. */
+#text-looks {
+  grid-template-columns: repeat(auto-fill, minmax(max(30%, 5.5rem), 1fr));
+}
+
+#text-looks ui-segmented-control-item {
+  gap: 4px;
+  font-size: 0.8125rem;
+  padding: 5px 5px 6px;
+  text-align: center;
+}
+
+#text-looks canvas {
+  width: 100%;
+  aspect-ratio: 96 / 52;
+  border-radius: 6px;
+}
+
+:is(#photo-looks, #photo-effects) canvas {
   width: 100%;
   height: 48px;
   border-radius: 6px;
@@ -3229,7 +3249,7 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #presets:not(:focus-within)),
+  & > :is(header, #panel-choice, #filter-parts, #presets:not(:focus-within)),
   & #presets > :not(#own-letters),
   & #layout-section > summary,
   & #layout-section .controls > :not(#shape),
@@ -3389,7 +3409,8 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
+  /* Those that wait behind the one about the kept collage aren't in sight. */
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)))) #collage-facts {
     display: none;
   }
 
@@ -3419,12 +3440,35 @@ body[data-keyboard] {
   }
 
   .dialog-buttons {
-    flex-wrap: wrap;
     gap: 6px;
   }
 
   #go-to-note {
     flex: 1 0 100%;
+  }
+}
+
+/* With large letters, a size and how many pixels it has don't fit beside each other. */
+@media (width < 16rem) or (480px <= width < 21rem) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale ui-segmented-control-item {
+    flex-wrap: wrap;
+    align-content: center;
+    padding-block: 6px;
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+}
+
+@media (480px <= width < 21rem) {
+  #go-to-note {
+    width: min-content; /* In two lines, so that it stays beside the others. */
+    white-space: normal;
   }
 }
 
@@ -3473,16 +3517,22 @@ body[data-keyboard] {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
 
-  body:not([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
-  :is([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
-  [data-panel="settings"] :is(#text-section, #sticker-section),
+  body:not([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
+  :is([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
+  [data-panel="filters"] aside > details:not(#photo-colors-section, #photo-style-section),
+  [data-panel="settings"] :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
-  :is(#text-section, #sticker-section) > summary {
+  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
+  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength),
+  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength),
+  #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
+  #photo-effects-label,
+  #photo-adjustments > summary {
     display: none;
   }
 
-  :is(#text-section, #sticker-section) > .controls {
+  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -3496,9 +3546,33 @@ body[data-keyboard] {
     border-top: 0;
   }
 
+  /* Close together, so that the filters are in sight also below the choice between all photos and one. */
+  #photo-colors-section > .controls {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  [data-panel="filters"] #filter-parts {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--panel);
+  }
+
+  /* The row above takes its place, so that the collage stays as large as with the other panels. A small phone needs a little more for a filter and its strength. */
+  [data-panel="filters"] aside {
+    height: calc(max(round(36dvh, 1px), 252px) - 44px);
+  }
+
+  #filter-parts ui-segmented-control-item {
+    padding: 0 8px;
+    font-size: min(0.875rem, 5cqw);
+  }
+
   #panel-choice {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, auto);
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
@@ -3523,7 +3597,7 @@ body[data-keyboard] {
   }
 
   /* They are for the collage, and the photos need the room. */
-  [data-all-photos] :is(#panel-choice, #presets, aside) {
+  [data-all-photos] :is(#panel-choice, #filter-parts, #presets, aside) {
     display: none !important;
   }
 
@@ -3657,7 +3731,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets], #kept-note:not([hidden]) ~ *)):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3731,7 +3805,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3742,15 +3816,16 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
   #photo-looks,
+  #photo-effects,
   #frame,
   #background-choices .swatch-group > .swatches {
     display: flex;
@@ -3771,14 +3846,25 @@ body[data-keyboard] {
     min-width: 76px;
   }
 
-  #photo-looks ui-segmented-control-item {
+  :is(#photo-looks, #photo-effects) ui-segmented-control-item {
     box-sizing: border-box;
     min-width: 82px;
     padding-inline: 5px;
   }
 
-  #photo-looks canvas {
+  :is(#photo-looks, #photo-effects) canvas {
     width: 68px;
+  }
+
+  #text-looks canvas {
+    width: 96px;
+  }
+
+  /* Down each column first, so that six are in sight and the row is half as long. */
+  #text-looks {
+    display: grid;
+    grid: repeat(2, auto) / auto-flow max-content;
+    justify-content: start;
   }
 
   #background-adjustments {
@@ -3800,12 +3886,16 @@ body[data-keyboard] {
     gap: 10px;
   }
 
-  #photo-looks ui-segmented-control-item {
+  :is(#photo-looks, #photo-effects) ui-segmented-control-item {
     gap: 4px;
     padding-block: 5px;
   }
 
-  #photo-looks canvas {
+  #text-looks {
+    grid-template-rows: auto;
+  }
+
+  :is(#photo-looks, #photo-effects) canvas {
     height: 38px;
   }
 
@@ -4059,7 +4149,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note) ~ #zoom,
+  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)) ~ #zoom,
   .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
