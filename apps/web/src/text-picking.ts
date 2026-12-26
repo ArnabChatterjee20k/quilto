@@ -21,7 +21,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { changingLookOf, isBareByChoice, lookNameOf, lookOn } from "./text-looks.ts";
+import { changingLookOf, hasChosenColor, isBareByChoice, isLeftBare, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coloredText, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
@@ -94,8 +94,8 @@ export interface ShownCollage {
 }
 
 type Thing = CollageText | CollageSticker;
-type OwnLook = Pick<CollageText, "color" | "backing"> & { readonly followsBackground: boolean | undefined; readonly withShadow: true | undefined };
-const ownLook = ({ color, backing, followsBackground, withShadow }: CollageText): OwnLook => ({ color, backing, followsBackground, withShadow });
+type OwnLook = Pick<CollageText, "color" | "backing" | "hasUsualColor"> & { readonly followsBackground: boolean | undefined; readonly withShadow: true | undefined };
+const ownLook = ({ color, backing, followsBackground, withShadow, hasUsualColor }: CollageText): OwnLook => ({ color, backing, followsBackground, withShadow, ...(hasUsualColor && { hasUsualColor }) });
 const isSticker = (thing: Thing): thing is CollageSticker => "drawing" in thing;
 
 /** Picking, moving, resizing and turning texts and stickers on the collage. What isn't for one of them goes on to the photos. */
@@ -302,14 +302,13 @@ export function createTextPicking(
   function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
     if (!text) return changes;
     const next = { ...text, ...changes } as CollageText;
-    // A color that was tapped, and not one that stays because what is behind it was chosen.
-    if (changes.color && changes.followsBackground === false && isSame(next.backing, text.backing)) return changes;
+    if (changes.color && hasChosenColor(next)) return changes;
     const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text, backgroundBehind(text)));
     const look = isAsChosen ? undefined : changingLookOf(next);
     // A title gets its look anew for each background, so it only keeps the color that suits that one.
-    if (isAsChosen && next.titleAt && text.followsBackground === undefined && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: true };
+    if (isAsChosen && next.titleAt && text.followsBackground !== true && !hasChosenColor(text) && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: true, hasUsualColor: true };
     // Elsewhere nothing may bring it back with another background.
-    if (isAsChosen && !next.titleAt && next.followsBackground === undefined && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: false };
+    if (isAsChosen && !next.titleAt && next.followsBackground === undefined && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: false, hasUsualColor: true };
     const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
     return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, isLeavingStrip ? undefined : backgroundBehind(next))) };
   }
@@ -440,7 +439,8 @@ export function createTextPicking(
 
   /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    return { ...withoutStrip(title), titleAt: undefined, followsBackground: title.followsBackground === false ? false : undefined, clearOfApps: undefined };
+    const placed = withoutStrip(title);
+    return { ...placed, titleAt: undefined, followsBackground: placed.followsBackground, clearOfApps: undefined };
   }
 
   /** Undo can take it away, and only the next frame lets go of it. */
@@ -592,11 +592,11 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, followsBackground, withShadow } = title;
+    const { font, color, backing, followsBackground, withShadow, hasUsualColor } = title;
     const { followsBackground: _, withShadow: __, ...start } = startingTitle;
     const details: CollageText = {
       ...start, id, titleAt: "bottom", size: DETAILS_SIZE, font, color,
-      ...(followsBackground !== undefined && { followsBackground }), ...(withShadow ? { withShadow } : { backing }),
+      ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(withShadow ? { withShadow } : { backing }),
     };
     return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
@@ -692,7 +692,7 @@ export function createTextPicking(
       const before = coloredText({ ...text, ...was } as CollageText, editing.choices.background);
       const isBesideNow = isBeside(before);
       const { background } = editing.choices;
-      const stays = isBesideNow ? was.followsBackground !== undefined || !lookNameOf(before) : was.followsBackground === false && isBareByChoice(before, background);
+      const stays = isBesideNow ? was.followsBackground !== undefined || !lookNameOf(before) : isLeftBare(before) || (was.followsBackground === false && isBareByChoice(before, background));
       const given: OwnLook = stays ? was : was.followsBackground === false ? { ...was, ...readableOnPhotos(was) } : lookWhereItLands(before, isBesideNow, background);
       if (isBesideNow) gotUnderneath.delete(text.id);
       else gotUnderneath.set(text.id, { was, given });

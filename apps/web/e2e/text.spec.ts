@@ -214,6 +214,27 @@ test("Nothing behind a text on the photos stays, and its color too, when the bac
   await expect(behind("Nothing")).toBeChecked();
 });
 
+test("a text with Nothing behind it can be read at the top and the bottom, also after a reload", async ({ page }) => {
+  test.slow();
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await addText(page, "With love");
+  await look(page, "Handwritten").click();
+  await behind("Nothing").click();
+  await nextFrame(page);
+  const { colors: onPhotos } = (await ink(page))!;
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  for (const edge of ["Top", "Bottom"]) {
+    await page.locator("#title-place").getByRole("radio", { name: edge, exact: true }).click();
+    await nextFrame(page);
+    await expect(behind("Nothing"), edge).toBeChecked();
+    expect((await ink(page))!.colors, edge).not.toEqual(onPhotos);
+  }
+});
+
 test("Nothing takes away what a look has behind a title, also after a reload and on other backgrounds", async ({ page }) => {
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await page.locator("details:has(#background-tab) > summary").click();
