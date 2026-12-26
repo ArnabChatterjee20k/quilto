@@ -77,7 +77,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
 
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
-  const figures = figuresIn(form, area);
+  const figures = figuresIn(form, area, true);
   const coarse: Raster[] = [];
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
