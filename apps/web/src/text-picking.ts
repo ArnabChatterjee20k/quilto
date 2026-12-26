@@ -7,7 +7,7 @@ import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { hasNewVersion } from "./new-version.ts";
-import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
+import { drawStickers, drawStickerWords, isDrawnNear, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
@@ -58,6 +58,8 @@ const NEXT_TITLE_SIZE = 0.06;
 /** The first text is mostly a title, and later ones say more in several lines, such as when, where and what to bring. On the photos it is a part of the shorter side, so that they cover little of a wide canvas, too. */
 const DETAILS_SIZE = 0.045;
 
+/** CSS pixels around what is drawn of a sticker, in which a pull still moves it. */
+const PULL_REACH = 12;
 /** Lines that a text gets room for where it goes, so that it doesn't have to move again for each of them. */
 const LINES_TO_COME = 2;
 /** After the file of the later stickers could not be read. */
@@ -217,11 +219,15 @@ export function createTextPicking(
     return { x: (x - width / 2) * scale + offsetX, y: (y - height / 2) * scale + offsetY, width: width * scale, height: height * scale, angle };
   }
 
-  function idAt(at: Point): string | undefined {
+  /** With `isPull`, the empty parts of a sticker are for what is below it. A tap has more reach. */
+  function idAt(at: Point, isPull = false): string | undefined {
+    const { scale, offsetX, offsetY } = shown.view;
     const things = [...editing.choices.stickers, ...drawnTexts(), ...(draft ? [draft] : [])];
     return things.findLast((thing) => {
       const box = boxOf(thing);
       const { x, y } = fromMiddle(box, at);
+      const isLarge = Math.min(box.width, box.height) > PULL_REACH * 4; // A finger needs all of a small one.
+      if (isPull && isLarge && isSticker(thing) && !isDrawnNear(thing, { x: (at.x - offsetX) / scale, y: (at.y - offsetY) / scale }, shown.canvas, PULL_REACH / scale)) return false;
       return Math.abs(x) <= Math.max(SMALLEST_REACH, box.width / 2) && Math.abs(y) <= Math.max(SMALLEST_REACH, box.height / 2);
     })?.id;
   }
@@ -864,7 +870,7 @@ export function createTextPicking(
         [pickedId, draft] = [idBefore, draftBefore];
         requestFrame();
       };
-      const under = photos.needsPress ? undefined : idAt(at);
+      const under = photos.needsPress ? undefined : idAt(at, true);
       // Around a handle there is room for a finger, but not where another sticker or text is.
       const handle = handleOfPicked(at, under === undefined || under === pickedId ? reachOf(source) : HANDLE_REACH);
       const id = handle ? pickedId : photos.hasHandleAt(at, source) ? undefined : under;

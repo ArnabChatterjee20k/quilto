@@ -643,6 +643,35 @@ test.describe("on a phone", () => {
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
   });
 
+  test("a pull inside a large drawn heart is for the photo below, and one on its line moves it", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.getByRole("button", { name: "Add drawn heart", exact: true }).tap();
+    const size = page.getByLabel("Sticker size");
+    await expect.poll(() => count(page, RED)).toBeGreaterThan(50); // Its drawing comes from a file.
+    const small = await ring(page);
+    await swipe(page, small, { x: small.x + 20, y: small.y + 9 }); // All of a small one is for the finger.
+    expect((await ring(page)).x).toBeCloseTo(small.x + 20, 0);
+    await size.focus();
+    while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    const heart = await ring(page);
+    const before = await edge(page);
+    const steps = (await page.locator("#undo").getAttribute("title"))!;
+    await swipe(page, heart, { x: heart.x + 30, y: heart.y });
+    expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", steps);
+    const now = await ring(page);
+    expect(now.x).toBeCloseTo(heart.x + 30, 0); // Along with the collage.
+
+    const line = { x: now.x - now.width / 2 + 8, y: now.y - now.height * 0.15 };
+    await swipe(page, line, { x: line.x + 5, y: line.y + 31 });
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    expect((await ring(page)).y).toBeGreaterThan(now.y + 5); // It catches at the edge.
+    expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
+    await page.locator("[data-text=done]").tap();
+    await page.touchscreen.tap(now.x, now.y + 10); // A tap has its wide reach.
+    await expect(page.locator("#text-toolbar")).toHaveAttribute("aria-label", "Selected sticker");
+  });
+
   test("above the keyboard there is only the collage and the field for the words", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.locator("#sticker-group").getByText("Words").tap();
