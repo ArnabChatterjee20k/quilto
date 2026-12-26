@@ -7,7 +7,7 @@ import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
 import { fieldOf, layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
-import { createTypedNumber } from "./typed-number.ts";
+import { createTypedNumber, showNumberIn } from "./typed-number.ts";
 import type { Units } from "./written-number.ts";
 
 const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
@@ -179,5 +179,5 @@ function showNumber(slider: Slider, exact: number, steps: number): void {
   if (slider.max !== Math.max(max, value)) slider.max = Math.max(max, value);
   if (slider.value !== value) slider.value = value;
   if (slider.id !== "tile-angle") field.max = slider.max; // An angle goes around.
-  if (field.value !== value) field.value = value;
+  showNumberIn(field, value);
 }
