@@ -40,6 +40,13 @@ const LAYOUT_TARGET_MS = 50;
 const MOST_HELD_UP_CHANGES = 2;
 const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
+/**
+ * What a frame and a change of the layout may cost, in times of the fixed work in reference.ts. Runs on eight machines at
+ * GitHub, with four kinds of processors, gave 0.51 to 0.60 for a frame, and those on three machines 15.3 to 18.4 for the layouts. With the shapes in every
+ * photo's shader (#1464), a frame took 0.59 to 0.77. Raise one only for something that is worth it, and say so.
+ */
+const MOST_FRAME_COST = 0.68;
+const MOST_LAYOUT_COST = 21;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
@@ -227,6 +234,10 @@ try {
     [`${FRAMES_PER_SECOND_TARGET} fps while panning and zooming`]:
       softwareGraphics || !reachesTarget(onBlankPage.perSecond) ? "not provable here"
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
+    ...(softwareGraphics && !ownFolder && !options["pixel-ratio"] && { // What they were measured with.
+      [`A frame costs at most ${MOST_FRAME_COST} times the reference: ${results.cost.frame}`]: results.cost.frame <= MOST_FRAME_COST ? "met" : "not met",
+      [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference: ${results.cost.layoutChanges}`]: results.cost.layoutChanges <= MOST_LAYOUT_COST ? "met" : "not met",
+    }),
   };
 } finally {
   await browser.close();
