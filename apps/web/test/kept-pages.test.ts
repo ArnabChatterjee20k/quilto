@@ -93,7 +93,7 @@ describe("a kept collage with several pages", () => {
     for (const open of [0, 1, 2]) {
       const choices = withPageOpen({ ...three(), layout: { kind: "grid", columns: 1 }, goesOver }, open);
       expect(formatFor(choices)).toBe(OVER_CUT_FORMAT);
-      const { choices: opened, isRepaired } = read(unpackCollage(packCollage(keptAs(choices), false)));
+      const { choices: opened, isRepaired } = read(await unpackCollage(packCollage(keptAs(choices), false)));
       expect([opened, isRepaired]).toEqual([choices, false]);
       expect(choicesOfPage(opened, 1).goesOver).toEqual(goesOver);
     }
