@@ -121,9 +121,11 @@ float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
   vec3 random = randomIn(cell, salt);
   vec3 other = randomIn(cell, salt + 50u);
   float radius = 0.12 + 0.34 * other.x * other.x;
-  float past = length(at - cell - radius - random.xy * (1.0 - 2.0 * radius)) - radius;
-  float isThere = step(random.z, thick);
-  return mix(covered(past, pixel) * isThere, thick * 0.17, smoothstep(0.35, 0.8, pixel));
+  // Smaller than a pixel, it is wider and paler, so that there is as much paint at every size.
+  float drawn = max(radius, pixel * 0.6);
+  float past = length(at - cell - radius - random.xy * (1.0 - 2.0 * radius)) - drawn;
+  float share = covered(past, pixel) * step(random.z, thick) * radius * radius / (drawn * drawn);
+  return mix(share, thick * 0.2, smoothstep(0.25, 0.6, pixel));
 }
 
 #if IS_SIMPLE == 0
@@ -152,13 +154,13 @@ float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
   paint *= 0.9 + 0.1 * smoothstep(0.2, 0.6, cloudy + thick * 0.2);
   float away = max(past, 0.0);
   float mist = exp(-away / 0.030) * 0.55 + exp(-away / 0.085) * 0.16;
-  float drops = 0.0;
+  float bare = 1.0; // What the drops leave free. Together they cover more than the largest of them, also where they are too small to see.
   for (int i = 0; i < 3; i++) {
     vec3 look = i == 0 ? vec3(0, 85, mist) : i == 1 ? vec3(7.3, 42, mist * 0.34) : vec3(3.1, 190, min(1.0, mist * 1.5));
-    drops = max(drops, specks(at + look.x, look.y, look.z, 24u + uint(i), pixel) * (i == 2 ? 0.8 : 1.0));
+    bare *= 1.0 - specks(at + look.x, look.y, look.z, 24u + uint(i), pixel) * (i == 2 ? 0.8 : 1.0);
   }
   float haze = 0.2 * exp(-away / 0.045) * (0.6 + 0.8 * grain);
-  float dry = max(paint, max(drops, haze));
+  float dry = 1.0 - (1.0 - max(paint, haze)) * bare;
   return mix(dry, covered(past, pixel), smoothstep(0.4, 0.6, drawing.w));
 }
 
@@ -255,9 +257,9 @@ vec4 scattered(Layer layer, vec2 at, float pixel) {
 /** Drops that flew off, in groups. */
 vec4 spatter(vec2 at, float pixel, uint salt) {
   vec4 paint = vec4(0);
-  float near = smoothstep(0.5, 0.85, noise(at * 1.3, salt, pixel));
   for (int i = 0; i < 2; i++) {
     float perUnit = i == 0 ? 7.0 : 19.0;
+    float near = smoothstep(0.5, 0.85, noise((floor(at * perUnit) + 0.5) / perUnit * 1.3, salt, pixel)); // The same for a whole drop, or it would be cut.
     float share = specks(at, perUnit, near * (i == 0 ? 0.22 : 0.4), salt + 1u + uint(i), pixel);
     paint = paintOver(paint, colorOf(randomIn(at * perUnit, salt + 5u).x), share);
   }

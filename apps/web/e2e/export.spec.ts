@@ -348,9 +348,9 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const summary = page.locator("#background-summary");
-    const saveAs = async (name: string) => {
+    const saveAs = async (name: string, edges?: number) => {
       await expect(summary).toHaveText(name);
-      await expectSavedAsShown(page);
+      await expectSavedAsShown(page, edges);
     };
 
     await page.getByRole("option", { name: "Ink" }).click();
@@ -375,10 +375,10 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await saveAs("Your image");
     await page.locator("#pattern-on-top > summary").click();
     for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top").getByText(name, { exact: true }).click();
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
       await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
-      await saveAs(`Your image, ${name.toLowerCase()}`);
+      await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
     }
   });
 }

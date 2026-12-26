@@ -105,6 +105,7 @@ try {
   await page.waitForTimeout(5000); // Until it is loaded and built.
   layoutChanges.push(["Graffiti on top", []]);
   for (const name of ["Strength", "Size", "Turn"]) layoutChanges.at(-1)![1] = [...layoutChanges.at(-1)![1], ...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"]))];
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
   const layoutProcessorMs = processorMsOfChanges(await stopTracing());
   const longLayoutChanges: number[] = []; // Their processor time.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */

@@ -86,13 +86,24 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
+  const onTop = page.locator("#pattern-on-top");
+  await expect(onTop.locator("> summary")).toBeFocused();
+  // Its sixteen patterns are one stop, too.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(onTop.getByRole("radio", { name: "None" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#background-adjustments > summary")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter"); // Closes it again.
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter"); // Opens Adjust.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("181°");
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
   await expect(paper).toBeFocused();
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
