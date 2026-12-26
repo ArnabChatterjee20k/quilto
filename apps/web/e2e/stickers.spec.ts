@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { captionInk } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
-import { drag, edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { carried, drag, edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
@@ -581,15 +581,17 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "Add heart", exact: true }).tap();
     const start = await ring(page);
     await expect(page.locator("#text-toolbar")).toBeInViewport({ ratio: 1 });
-    await swipe(page, start, { x: start.x, y: start.y - 50 });
-    expect((await ring(page)).y).toBeCloseTo(start.y - 50, 0);
+    const above = { x: start.x, y: start.y - 50 };
+    await swipe(page, start, above);
+    const put = carried(start, above);
+    expect((await ring(page)).y).toBeCloseTo(put.y, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
     await page.getByRole("button", { name: "Edit sticker" }).tap();
     await expect(page.locator("#sticker-colors").getByRole("radio", { name: "Red" })).toBeInViewport();
     await letGo(page);
     await page.locator("#panel-choice").getByText("Text").tap();
     await expect(page.locator("#add-text")).toBeVisible();
-    await page.touchscreen.tap(start.x, start.y - 50);
+    await page.touchscreen.tap(put.x, put.y);
     await expect(page.locator("#sticker-controls")).toBeVisible();
     await expect(page.locator("#panel-choice [data-checked]")).toHaveText("Stickers");
     await page.locator("#panel-choice").getByText("Settings").tap();
@@ -610,10 +612,11 @@ test.describe("on a phone", () => {
       expect(before.width).toBeCloseTo(collage.width * factor, 0);
       const inWindow = (at: { x: number; y: number }) => ({ x: before.x + (at.x - collage.x) * factor, y: before.y + (at.y - collage.y) * factor });
       const [from, pickedBefore] = [inWindow(heart), inWindow(star)];
-      await swipe(page, from, { x: from.x + 20, y: from.y + 33 });
-      const after = await ring(page);
-      expect(after.x).toBeCloseTo(from.x + 20, 0);
-      expect(after.y).toBeCloseTo(from.y + 33, 0);
+      const to = { x: from.x + 20, y: from.y + 33 };
+      await swipe(page, from, to);
+      const [after, put] = [await ring(page), carried(from, to)];
+      expect(after.x).toBeCloseTo(put.x, 0);
+      expect(after.y).toBeCloseTo(put.y, 0);
       expect(await edge(page)).toEqual(before);
       await page.locator("#undo").tap();
       await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
@@ -646,11 +649,11 @@ test.describe("on a phone", () => {
   test("a pull inside a large drawn heart is for the photo below, and one on its line moves it", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.getByRole("button", { name: "Add drawn heart", exact: true }).tap();
-    const size = page.getByLabel("Sticker size");
     await expect.poll(() => count(page, RED)).toBeGreaterThan(50); // Its drawing comes from a file.
     const small = await ring(page);
-    await swipe(page, small, { x: small.x + 20, y: small.y + 9 }); // All of a small one is for the finger.
-    expect((await ring(page)).x).toBeCloseTo(small.x + 20, 0);
+    const beside = { x: small.x + 20, y: small.y + 9 };
+    await swipe(page, small, beside); // All of a small one is for the finger.
+    expect((await ring(page)).x).toBeCloseTo(carried(small, beside).x, 0);
     await focusSize(page);
     while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
     const heart = await ring(page);
@@ -665,14 +668,15 @@ test.describe("on a phone", () => {
     const line = { x: now.x - now.width / 2 + 8, y: now.y - now.height * 0.15 };
     await swipe(page, line, { x: line.x + 5, y: line.y + 31 });
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
-    expect((await ring(page)).y).toBeGreaterThan(now.y + 5); // It catches at the edge.
+    const moved = await ring(page);
+    expect(moved.y).toBeGreaterThan(now.y + 5); // It catches at the edge.
     expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
     await letGo(page);
-    await page.touchscreen.tap(now.x, now.y + 10); // A tap in its empty middle, too.
+    await page.touchscreen.tap(moved.x, moved.y + 20); // A tap in its empty middle, too.
     await expect(page.locator("#photo-toolbar")).toBeVisible();
     await expect(page.locator("#text-toolbar")).toBeHidden();
     await page.locator("#photo-toolbar [data-photo=done]").tap();
-    await page.touchscreen.tap(now.x - now.width / 2 + 8, now.y - now.height * 0.15 + 31);
+    await page.touchscreen.tap(moved.x - moved.width / 2 + 8, moved.y - moved.height * 0.15);
     await expect(page.locator("#text-toolbar")).toHaveAttribute("aria-label", "Selected sticker");
   });
 

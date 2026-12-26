@@ -46,7 +46,7 @@ describe("the frames whose drawings come later", () => {
     for (const kind of later) for (const canvas of canvases) for (const words of ["Mia", LONG]) {
       const frame = frameWith(kind, allWords(kind, words));
       const { inside, outside } = placeOf(frame, canvas), areas: [string, Rectangle][] = [];
-      drawCollageFrame(recording().context, frame, canvas, 1, 1, (id, area) => areas.push([id, area]));
+      drawCollageFrame(recording().context, frame, canvas, 1, 1, undefined, (id, area) => areas.push([id, area]));
       expect(areas.map(([id]) => id).sort(), kind).toEqual(Object.keys(frame.words).sort());
       for (const [id, { x, y, width, height }] of areas) {
         const [what, middle] = [`${kind} ${id} ${canvas.width}x${canvas.height} "${words}"`, y + height / 2];
@@ -62,7 +62,7 @@ describe("the frames whose drawings come later", () => {
     const canvas = canvases[0]!, shown = 200 / canvas.width;
     for (const kind of later) {
       const frame = frameWith(kind, allWords(kind, "Mia"));
-      drawCollageFrame(recording().context, frame, canvas, 1, 1, (id, { height }) =>
+      drawCollageFrame(recording().context, frame, canvas, 1, 1, undefined, (id, { height }) =>
         expect((height * shown) / fontShapes[(collageFrameKinds[kind] as FrameKind).words!.find((words) => words.id === id)!.font].lineHeight, `${kind} ${id}`).toBeGreaterThan(7.4));
     }
   });

@@ -26,6 +26,7 @@ export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => {
   /** Where the words are, in pixels of the whole canvas, and how that is seen now. */
   let areas: { readonly id: FrameWords["id"]; readonly area: Rectangle }[] = [];
   let toWindow = { scale: 1, x: 0, y: 0 };
+  let letters: ReturnType<typeof frameAsText> | undefined;
 
   function loadFont(retries = false): void {
     void loadTextFonts(frameAsText(shown), retries).catch(() => undefined);
@@ -40,19 +41,20 @@ export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => {
       shown = frame;
       canvas.hidden = !frame;
       if (!frame) {
-        [drawnFor, words, areas] = ["", undefined, []];
+        [drawnFor, letters, words, areas] = ["", undefined, undefined, []];
         canvas.width = canvas.height = 0; // Frees its memory.
         return;
       }
       if (!isFrameDrawable(frame)) void loadFrame(frame).catch(() => undefined); // Asks once at a time, and again in the next frame of the page.
-      if (!isSame(words, frame.words)) {
-        words = frame.words;
+      const next = frameAsText(frame); // The same words have another font in another frame.
+      if (!isSame(letters, next)) {
+        letters = next;
         loadFont();
       }
       const { width, height } = size();
-      const next = JSON.stringify([frame, collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio, isFrameDrawable(frame), frameAsText(frame).length > 0 && loadedFileCount()]);
-      if (next === drawnFor) return;
-      drawnFor = next;
+      const nextFor = JSON.stringify([frame, collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio, isFrameDrawable(frame), next.length > 0 && loadedFileCount()]);
+      if (nextFor === drawnFor) return;
+      drawnFor = nextFor;
       areas = [];
       const { x, y } = collage.within!;
       toWindow = { scale: view.scale, x: view.offsetX - x * view.scale, y: view.offsetY - y * view.scale };

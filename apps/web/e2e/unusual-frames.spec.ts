@@ -132,6 +132,37 @@ for (const isPhone of [false, true])
     });
   });
 
+for (const width of [320, 390, 1280])
+  test(`at ${width} px, the frames of photos and those of the collage say what they go around, and lead to each other`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await start(page);
+    const isPhone = width < 480, toCollage = page.locator("#to-collage-frame"), toPhotos = page.locator("#to-photo-frames");
+    if (isPhone) {
+      await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+      await page.locator("#filter-parts").getByRole("radio", { name: "Photo frames" }).click();
+      const [name, box] = await page.locator("#filter-parts [value=frames]").evaluate((item) => {
+        const words = document.createRange();
+        words.selectNodeContents(item);
+        return [words.getBoundingClientRect().toJSON(), item.getBoundingClientRect().toJSON()] as DOMRect[];
+      });
+      expect(name!.left).toBeGreaterThanOrEqual(box!.left);
+      expect(name!.right).toBeLessThanOrEqual(box!.right);
+    } else await page.locator("aside > details > summary", { hasText: "Photo frames" }).click();
+    await expect(toCollage).toHaveText(isPhone ? "Around the whole collage: Settings, Collage frame" : "Around the whole collage: Collage frame", { useInnerText: true });
+    await expect(toCollage).toBeInViewport({ ratio: 0.99 });
+    await toCollage.click();
+    await expect(kind(page, "None")).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator("#collage-frame-section > summary")).toBeFocused();
+    await expect(page.locator("#photo-style-section")).not.toHaveAttribute("open");
+
+    await expect(toPhotos).toHaveText(isPhone ? "Around each photo: Filters, Photo frames" : "Around each photo: Photo frames", { useInnerText: true });
+    await toPhotos.click();
+    await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 0.99 });
+    if (isPhone) await expect(page.locator("#filter-parts").getByRole("radio", { name: "Photo frames" })).toBeChecked();
+    expect(await page.evaluate(() => document.activeElement !== document.body && document.querySelector("#photo-style-section")!.contains(document.activeElement))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+
 async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));

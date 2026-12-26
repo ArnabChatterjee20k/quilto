@@ -1,4 +1,4 @@
-import { frameRims, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -240,6 +240,7 @@ uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+uniform float edgeAlongShape; // the wider edge of a frame there, on the canvas
 uniform int shapeFigureCount; // above 0 these figures cut all photos together
 uniform vec4 shapeFigures[${MOST_LETTERS}]; // from where to where on the canvas, and its first part and the one after its last
 uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
@@ -557,7 +558,10 @@ void drawPhoto() {
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
   if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
   // Where the shape cuts a photo, its frame goes along the cut.
-  if (hasFrame) outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + halfSizePx.x - photoAreaPx.z);
+  if (hasFrame) {
+    float edgePx = min(edgeAlongShape * viewPx.x, 2.0 * min(halfSizePx.x, halfSizePx.y) * ${MOST_ALONG_SHAPE});
+    outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + max(halfSizePx.x - photoAreaPx.z, edgePx));
+  }
   bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.

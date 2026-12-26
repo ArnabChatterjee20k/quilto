@@ -236,7 +236,7 @@ async function preview({ collage, frame, photos: all, placements, angles, crops,
   const context = new OffscreenCanvas(width, height).getContext("2d")!;
   context.drawImage(element, 0, 0);
   renderer.dispose();
-  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, width)); // As the layer over the photos.
+  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, { width, height })); // As the layer over the photos.
   return context.getImageData(0, 0, width, height).data;
 }
 
@@ -611,6 +611,22 @@ for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2
       }
     };
 
+const inShape: Readonly<Record<string, Pick<Collage, "layout" | "photoStyle">>> = {
+  "letters": { layout: { kind: "shape", form: "letters", words: "5A" } },
+  "letters with a wider edge": { layout: { kind: "shape", form: "letters", words: "5A" }, photoStyle: { frame: { kind: "border", width: 3, edge: 12, color: [1, 0.3, 0.8, 1] } } },
+  "an arrow with two lines": { layout: { kind: "shape", form: "arrow" }, photoStyle: { frame: { kind: "double", width: 10, color: [0.1, 0.3, 0.4, 1] } } },
+};
+for (const [name, changes] of Object.entries(inShape))
+  checks[`cuts a shape as the preview does: ${name}`] = async () => {
+    const picture = await pictureOf({ ...changes, gap: 8 });
+    for (const scale of [0.5, 1]) {
+      const { width } = pictureSize(picture.collage, scale);
+      // Edges are smoothed a little differently, but nothing may be much brighter or darker than what is around it.
+      const { count, most, at } = compareAround(premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale)), width, 20);
+      expect(count <= 0.15 * width && most <= 40, `at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+    }
+  };
+
 for (const [name, background] of Object.entries(backgrounds))
   checks[`has the background of the preview: ${name}`] = async () => {
     const picture = await onlyBackground(background);
@@ -660,6 +676,15 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
       expect(around.count <= 30 * scale, problem("of the frame", around));
       const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
       expect(plain > CANVAS.width * scale, "the frame hardly shows");
+    }
+    // The height is rounded for itself, and can be a pixel more than the width makes of it. The frame ends with the picture all the same.
+    if (["border", "print", "wood", "old-computer"].includes(kind)) {
+      const clear = { kind: "transparent" } as const, tall = { width: 1000, height: 2590 };
+      const atEdge = { ...startingFrame(kind, clear), corners: 0, shadow: 0, space: 0 };
+      const { inside } = placeOf(atEdge, tall);
+      const pixels = await drawn({ ...(await pictureOf({ background: clear, within: placeWithin(atEdge, tall), canvas: { width: inside.width, height: inside.height } })), frame: drawnFrame(atEdge, {}, clear) }, 0.9884);
+      const lastRow = pixels.subarray(-988 * 4);
+      expect(pixels.length === 988 * 2560 * 4 && lastRow.every((value, i) => i % 4 !== 3 || value > 250), "the last row has no frame");
     }
     // At half the size, what is inside can start within a pixel. Photos that touch still leave no line.
     const within = placeWithin(startingFrame(kind, white), CANVAS), { inside } = placeOf(startingFrame(kind, white), CANVAS);

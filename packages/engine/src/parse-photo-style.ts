@@ -39,5 +39,6 @@ function photoFrame(value: unknown): PhotoFrame {
   const from = fields(value, "frame");
   const kind = oneOf(from.kind, "frame.kind", frameKinds);
   const width = number(from.width, "frame.width", 0, limits.maxFrameWidth);
+  if (kind === "border" && from.edge != null) return { kind, width, edge: number(from.edge, "frame.edge", 0, limits.maxFrameWidth), color: color(from.color, "frame.color") };
   return kind === "border" || kind === "double" || kind === "framed" || kind === "tape" ? { kind, width, color: color(from.color, "frame.color") } : { kind, width };
 }

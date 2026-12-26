@@ -33,7 +33,7 @@ export async function collagePicture(photos: CaptionsOfPhotos, frame: DrawnFrame
   element.height = image.height;
   const context = element.getContext("2d")!;
   context.putImageData(image, 0, 0);
-  const view = viewIn(photos.collage, image.width);
+  const view = viewIn(photos.collage, image);
   const closeCollage = openCollage(context, photos.collage, view);
   drawCaptions(context, placeCaptions(photos), photos.captionFont, view, (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE);
   drawStickers(context, stickers, canvas, view);
