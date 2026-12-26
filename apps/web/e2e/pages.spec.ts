@@ -261,9 +261,10 @@ test("faces that are found later move nothing on a page that isn't open any more
       opening.onerror = () => reject(opening.error);
       opening.onsuccess = () => {
         const asked = opening.result.transaction("collages").objectStore("collages").getAll();
-        asked.onsuccess = () => {
+        asked.onsuccess = async () => {
           opening.result.close();
-          const { choices, photoNames } = JSON.parse(new TextDecoder().decode((asked.result[0] as { data: Uint8Array<ArrayBuffer> }).data)) as { choices: { pages: { before: unknown[] } }; photoNames: string[] };
+          const { data } = asked.result[0] as { data: Blob | Uint8Array<ArrayBuffer> }; // The latter in WebKit.
+          const { choices, photoNames } = JSON.parse(await new Response(data).text()) as { choices: { pages: { before: unknown[] } }; photoNames: string[] };
           resolve(JSON.stringify([choices.pages.before, photoNames]));
         };
       };
