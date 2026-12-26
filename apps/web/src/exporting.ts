@@ -39,6 +39,10 @@ import { sizeToZoomIn } from "./zoom-size.ts";
 export interface ExportedCollage {
   /** The picture as it is now, or nothing while photos are still being added or a photomosaic is being made. */
   picture(): Picture | undefined;
+  /** Whether the photos are still being measured to match each other. `picture` doesn't have it yet then. */
+  readonly isMatchingDue: boolean;
+  /** Once they match. */
+  allMatched(): Promise<void>;
   readonly size: ChosenSize;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
   asFile(): Promise<PackedCollageFile | undefined>;
@@ -209,6 +213,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const beingSaved = new Set<FinishedPicture>();
   /** The last picture, until the collage changes, so that it needn't be made again. `madeFor` is what was chosen. */
   let finished: { readonly outcome: PictureReady; readonly madeFor: string; readonly forSharing: boolean } | undefined;
+  /** Nothing is drawn yet, so nothing can be outdated. */
+  let isWaitingForMatch = false;
   let begunAt = 0;
   let wasLong = false;
   /** While the end of a long save waits for the person to do something. */
@@ -430,8 +436,24 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     void save();
   }
 
+  /** A save that waits is like one that has just begun, and has everything that changes until then. */
+  async function waitUntilMatched(): Promise<"canceled" | undefined> {
+    let isCanceled = false;
+    begin(() => {
+      isCanceled = true;
+      isWaitingForMatch = false;
+    });
+    isWaitingForMatch = true;
+    await collage.allMatched();
+    if (isCanceled) return "canceled"; // Another one can have begun.
+    isWaitingForMatch = false;
+    stop();
+    return undefined;
+  }
+
   async function save(): Promise<void> {
     const { forSharing } = choices;
+    if (collage.isMatchingDue && collage.picture() && (await waitUntilMatched()) === "canceled") return;
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
     const canvas = wholeCanvas(picture.collage);
@@ -547,6 +569,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function begin(cancel: () => void): void {
     setCurrent({ cancel });
+    isWaitingForMatch = false;
     hasChanged = isTryingAgain = wasLong = false;
     begunAt = performance.now();
     showPart(0);
@@ -807,6 +830,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     noteChange() {
       hasChanged = true;
       forgetFinished();
+      if (isWaitingForMatch) return;
       if (current && choices.forSharing) {
         current.cancel();
         stop();

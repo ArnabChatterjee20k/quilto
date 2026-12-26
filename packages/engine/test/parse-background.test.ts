@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundLimits, gradientPresets, meshPresets, parseBackground, parseBackgroundText } from "../src/index.ts";
+import { backgroundLimits, glowForms, glowPresets, gradientPresets, meshPresets, parseBackground, parseBackgroundText } from "../src/index.ts";
 import type { Background, Color } from "../src/index.ts";
 
 const red: Color = [1, 0, 0, 1];
@@ -16,6 +16,7 @@ const examples: Background[] = [
   { kind: "image", imageId: "paper", fit: "contain", blur: 0, color: red, grain: 0 },
   { kind: "photo", photoId: "photo-1", blur: 0.5, color: red, grain: 0 },
   { kind: "surface", surface: "black-marble", centimeter: 60, angle: 45, color: red, grain: 0 },
+  { kind: "glow", form: "halo", angle: -90, color: red, first: clear, second: red, grain: 0.1 },
 ];
 
 /** Every copy of a value in which one nested part is removed or replaced. */
@@ -40,9 +41,13 @@ function expectError(result: ReturnType<typeof parseBackground>): string {
 
 describe("parseBackground", () => {
   it("reads back every kind and every preset unchanged", () => {
-    for (const background of [...examples, ...[...gradientPresets, ...meshPresets].map((preset) => preset.background)]) {
+    for (const background of [...examples, ...[...gradientPresets, ...meshPresets, ...glowPresets].map((preset) => preset.background)]) {
       expect(parseBackgroundText(JSON.stringify(background))).toEqual({ ok: true, background });
     }
+  });
+
+  it("has one glow of each form, in the order they are listed", () => {
+    expect(glowPresets.map(({ background }) => background.form)).toEqual(glowForms);
   });
 
   it("refuses every kind with any one part damaged, and says what is wrong", () => {

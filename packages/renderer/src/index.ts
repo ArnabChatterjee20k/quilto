@@ -5,7 +5,7 @@ export { turnOf } from "./turn.ts";
 export { createRenderer, THUMBNAIL_SIZE } from "./renderer.ts";
 export { BACKGROUND_PICTURE_SIZE } from "./background-drawing.ts";
 export type { BackgroundPicture } from "./background-drawing.ts";
-export { createSheetDrawing } from "./surface-painting.ts";
+export { createSheetDrawing, GraphicsLost } from "./surface-painting.ts";
 export type { SheetRequest, SurfaceSheet } from "./surface-painting.ts";
 export { sheetSide } from "./surface-drawing.ts";
 export type { DrawSheet } from "./surface-drawing.ts";

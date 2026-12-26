@@ -44,7 +44,7 @@ describe("shadows and frames", () => {
     };
     expect(colorOn(light)).toBeLessThan(0.2);
     expect(colorOn(dark)).toBe(1);
-    for (const kind of ["print", "paper", "stamp", "tape", "torn"] as const) {
+    for (const kind of ["print", "paper", "stamp", "tape", "magnet", "torn"] as const) {
       expect(withFrame({}, kind, light).shadow).toEqual(soft);
       expect(withFrame({}, kind, dark).shadow).toBeUndefined();
       expect(withFrame({ shadow: strong }, kind, light).shadow).toEqual(strong);
@@ -62,6 +62,9 @@ describe("shadows and frames", () => {
     expect([colorOn("double", light), colorOn("double", dark)]).toEqual([colorOf("#1b1b1c"), colorOf("#ffffff")]);
     expect([colorOn("framed", light), colorOn("framed", wood), colorOn("framed", dark)]).toEqual([colorOf("#1b1b1c"), colorOf("#1b1b1c"), colorOf("#d6b271")]);
     for (const background of [light, wood, dark]) expect(colorOn("tape", background, { kind: "tape", width: 3, color: red })).toEqual(red);
+    // Magnets have several colors until one is chosen for all.
+    expect(withFrame({}, "magnet", wood).frame).toEqual({ kind: "magnet", width: expect.any(Number) });
+    expect(withFrame({}, "magnet", wood, { kind: "magnet", width: 3, color: red }).frame).toEqual({ kind: "magnet", width: 3, color: red });
     for (const kind of ["double", "framed", "film"] as const) expect(withFrame({}, kind, light).shadow).toBeUndefined();
     for (const kind of kinds) for (const background of [light, wood, dark])
       expect(isLostOn(background, withFrame({}, kind, background)), kind).toBe(kind === "film" && background === dark);

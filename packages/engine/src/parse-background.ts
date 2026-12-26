@@ -1,4 +1,4 @@
-import { backgroundLimits as limits, patternShapes, surfaceNames } from "./background.ts";
+import { backgroundLimits as limits, glowForms, patternShapes, surfaceNames } from "./background.ts";
 import type { Background, ColorStop, MeshPoint } from "./background.ts";
 import { color, fields, id, InvalidValue, list, number, oneOf } from "./checked-values.ts";
 
@@ -32,7 +32,7 @@ export function parseBackground(value: unknown): ParsedBackground {
 function background(value: unknown): Background {
   const from = fields(value, "The background");
   const kind = oneOf(from.kind, "kind", [
-    "solid", "linear-gradient", "radial-gradient", "mesh", "pattern", "surface", "image", "photo", "transparent",
+    "solid", "linear-gradient", "radial-gradient", "mesh", "pattern", "surface", "glow", "image", "photo", "transparent",
   ]);
   if (kind === "transparent") return { kind };
   const grain = number(from.grain, "grain", 0, 1);
@@ -74,6 +74,16 @@ function background(value: unknown): Background {
         grain,
       };
     }
+    case "glow":
+      return {
+        kind,
+        form: oneOf(from.form, "form", glowForms),
+        angle: number(from.angle, "angle", -360, 360),
+        color: color(from.color, "color"),
+        first: color(from.first, "first"),
+        second: color(from.second, "second"),
+        grain,
+      };
     case "image":
       return {
         kind,

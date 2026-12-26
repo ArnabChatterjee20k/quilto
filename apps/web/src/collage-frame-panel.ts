@@ -11,6 +11,7 @@ import type { CollageFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
@@ -145,7 +146,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     }
   }
   const section = element<HTMLDetailsElement>("section");
-  section.addEventListener("toggle", () => section.open && drawPreviews());
+  onOpenOrClose(section, () => section.open && drawPreviews());
 
   return {
     show(choices) {

@@ -116,7 +116,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
-  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Torn"]) await test.step(name, async () => {
+  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
     await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
@@ -356,7 +356,7 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
 
     await page.getByRole("option", { name: "Ink" }).click();
     await saveAs("Ink");
-    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"]] as const) {
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Glow", "Ribbon"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name, undefined, kind === "Surface" ? 60_000 : undefined); // Without a graphics card, a surface takes several seconds.
@@ -406,6 +406,23 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   expect(await colorsAtTop(page)).toBeGreaterThan(20);
   await expectSavedAsShown(page, 0.01); // The edges along the arrow, and the words of the window.
   await expect(page.locator("#background-summary")).toHaveText("Ink, leaves");
+});
+
+test("a pattern on a glow is on the screen and in the saved picture", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#d02020" }, { name: "b.jpg", width: 600, height: 400, color: "#2050d0" }]));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Glow", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Ribbon", exact: true }).check();
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon");
+  await page.waitForTimeout(500);
+  const alone = await colorsAtTop(page);
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(alone * 1.5);
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
+  await expectSavedAsShown(page);
 });
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)

@@ -72,6 +72,52 @@ test("dragging the angle turns the gradient, as one undo step", async ({ page })
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("150°");
 });
 
+test("a glow takes the person's colors and angle, keeps them after a reload, and goes back step by step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Glow");
+  await choose(page, "Two corners");
+  await expect(summary(page)).toHaveText("Two corners");
+  const corners = async () => {
+    const seen = await marginPixels(page, [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99]]);
+    const isNavy = (pixel: readonly number[]) => [0x26, 0x3b, 0x5e].every((value, i) => Math.abs(pixel[i]! - value) < 12);
+    return seen.map((pixel) => (isNavy(pixel) ? "navy" : pixel[2]! > 225 ? "white" : "other")).join(" ");
+  };
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await expect(summary(page)).toHaveText("Two corners");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  // A drag is one step, and names the color too.
+  await page.locator("#background-color summary").click();
+  const hue = page.locator("#background-color ui-color-picker-slider");
+  await hue.scrollIntoViewIfNeeded();
+  const hues = (await hue.boundingBox())!;
+  await page.mouse.move(hues.x + hues.width * 0.6, hues.y + hues.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hues.x + hues.width * 0.05, hues.y + hues.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(corners).toBe("other white other");
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.locator("#background-adjustments > summary").click();
+  const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  await expect.poll(corners).toBe("navy white other");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await undo.click();
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.waitForTimeout(1500); // Until it is kept.
+  await page.reload();
+  await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
+  await expect.poll(corners, { timeout: 15_000 }).toBe("other white navy");
+});
+
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
   await start(page, ["#d02020"]);
   await page.locator("#background-tab [value=color]").focus();
@@ -234,6 +280,43 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await page.reload();
   await expect(summary(page)).toHaveText("Red velvet");
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
+});
+
+test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds until it is good.
+  await page.route(/surface-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `{
+      const { getContext } = OffscreenCanvas.prototype;
+      OffscreenCanvas.prototype.getContext = function (...asked) {
+        return (self.lastContext = getContext.apply(this, asked));
+      };
+    }
+    ${await response.text()}` });
+  });
+  await start(page, ["#d02020"]);
+  await openTab(page, "Surface");
+  const uneven = async () => {
+    const pixels = await marginPixels(page, Array.from({ length: 300 }, (_, i) => [0.05 + i * 0.003, 0.04] as const));
+    return pixels.slice(1).reduce((sum, [red], i) => sum + Math.abs(red! - pixels[i]![0]!), 0) / pixels.length;
+  };
+  await choose(page, "Dark walnut");
+  await expect.poll(uneven, { message: "how uneven the wood is", timeout: 60_000 }).toBeGreaterThan(1.5);
+  await page.waitForFunction(() => document.querySelector("#preset-strip")!.ariaBusy === "false", undefined, { timeout: 60_000 }); // So nothing is asked for in between.
+  const drawsSurfaces = await Promise.all(page.workers().map((worker) => worker.evaluate(() => "lastContext" in self)));
+  const worker = page.workers()[drawsSurfaces.indexOf(true)]!;
+  const loseThere = () => worker.evaluate(() => (self as unknown as { lastContext: WebGL2RenderingContext }).lastContext.getExtension("WEBGL_lose_context")!.loseContext());
+  await loseThere();
+  await page.evaluate(async () => {
+    const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    lost.loseContext();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    lost.restoreContext();
+  });
+  await expect.poll(uneven, { message: "how uneven it is after the graphics started anew", timeout: 15_000 }).toBeGreaterThan(1.5);
+  await loseThere(); // Also when the page keeps its own.
+  await choose(page, "Light oak");
+  await expect.poll(uneven, { message: "how uneven another wood is", timeout: 60_000 }).toBeGreaterThan(1.5);
 });
 
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
@@ -953,7 +1036,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();
@@ -1013,7 +1096,7 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();
