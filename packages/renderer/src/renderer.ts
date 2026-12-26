@@ -890,6 +890,7 @@ export function createRenderer(
         const { color, isPaper, secondColor } = frameMaterial(frame, collage!.captionStrips?.color);
         gl!.uniform4fv(uniforms.secondColor, premultiplied(secondColor));
         gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
+        gl!.uniform1f(uniforms.edgeAlongShape, frame.kind === "border" ? frame.edge ?? 0 : 0);
         gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
       }
     }
@@ -1405,6 +1406,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
+    edgeAlongShape: gl.getUniformLocation(program, "edgeAlongShape"),
     frameColor: gl.getUniformLocation(program, "frameColor"),
     frameShape: gl.getUniformLocation(program, "frameShape"),
     secondColor: gl.getUniformLocation(program, "secondColor"),
