@@ -189,7 +189,9 @@ export function createPresetStrip(
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
-    isMarkNew = false; // It stays under the pointer, so that a double click is one on the same preset.
+    isMarkNew = false;
+    // Under a pointer it stays where it is, so that a double click is one on the same preset.
+    if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
     return true;
   }
   joinDrags(strip, "Preset");
@@ -201,7 +203,9 @@ export function createPresetStrip(
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
     if (!item || item.value !== markedBefore) return;
     const isForLetters = (layout: Layout | undefined) => layout?.kind === "shape" && layout.form === "letters";
-    if (!isForLetters(previews.find((preview) => preview.item === item)!.preset.layout) || !isForLetters(shapeIn(editing.choices))) choose(item.value, event);
+    const { preset } = previews.find((preview) => preview.item === item)!;
+    const { background } = chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))); // It can have been kept until now.
+    if (!isForLetters(preset.layout) || !isForLetters(shapeIn(editing.choices)) || (background && !isSame(background, editing.choices.background))) choose(item.value, event);
     else if (!isJustChosen(item.value)) {
       event.preventDefault(); // Or a space would be written.
       writeLetters();
@@ -398,6 +402,7 @@ export function createPresetStrip(
       const { stickers } = choices;
       const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
+      if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
