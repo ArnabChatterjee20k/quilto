@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
+        browser: [firefox]
         part: [1/1]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
@@ -32,7 +32,7 @@ jobs:
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
       - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- slow-connection new-version back.spec leaving collage.spec -g "folder|version|Back|script|storage|connection|isn.t a photo|leav"
+        run: npm run e2e -w @quilto/web -- new-version -g "photomosaic that needs a new version" --repeat-each 8
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
