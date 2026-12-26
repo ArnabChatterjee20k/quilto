@@ -101,11 +101,14 @@ export interface FramePlace {
 /** So much of the canvas's shorter side is left for the collage at least. */
 const LEAST_INSIDE = 0.3;
 
+/** Its words can need room, see `sides`. */
+type FrameWithWords = CollageFrame & { readonly words?: WordsOnFrame };
+
 /** Where the frame is on the canvas. `zoom` makes it larger, for a small picture of it. */
-export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): FramePlace {
+export function placeOf(frame: FrameWithWords, canvas: CanvasSize, zoom = 1): FramePlace {
   const { width, corners, space } = frame;
   const shorter = Math.min(canvas.width, canvas.height);
-  const sides = kindOf(frame).sides(width, canvas);
+  const sides = kindOf(frame).sides(width, canvas, frame.words ?? {});
   const taken = space * 2 + Math.max(sides.side * 2, sides.above + sides.below);
   // Narrower when the canvas has no room for all of it.
   const scale = Math.min((shorter / 1000) * zoom, ((1 - LEAST_INSIDE) * shorter) / taken);
@@ -121,7 +124,7 @@ export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): Fram
 }
 
 /** For the engine and the renderer. */
-export function placeWithin(frame: CollageFrame, canvas: CanvasSize): PlaceWithin {
+export function placeWithin(frame: FrameWithWords, canvas: CanvasSize): PlaceWithin {
   const { inside, insideRadius } = placeOf(frame, canvas);
   return { canvas, x: inside.x, y: inside.y, corners: insideRadius };
 }

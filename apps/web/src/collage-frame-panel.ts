@@ -11,6 +11,7 @@ import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -189,7 +190,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     });
   }
   const section = element<HTMLDetailsElement>("section");
-  section.addEventListener("toggle", () => section.open && drawPreviews());
+  onOpenOrClose(section, () => section.open && drawPreviews());
   addEventListener("online", () => section.open && void askAgainForLaterFrames().catch(() => undefined));
   listenForFrames(() => areMissing.hidden || drawPreviews());
 

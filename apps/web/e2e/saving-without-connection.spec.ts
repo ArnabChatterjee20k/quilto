@@ -124,3 +124,46 @@ test("a connection that stalls doesn't hold a save for ever", async ({ page }) =
   await save(page, "Save image");
   await expect(result(page)).toHaveText("Your picture is now in Downloads");
 });
+
+const isFontThere = (page: Page, name: string) => page.evaluate((name) => [...document.fonts].some(({ family, status }) => family.replaceAll('"', "") === `quilto-${name}` && status === "loaded"), name);
+
+test("once there is a text, its other fonts and looks need no connection either", async ({ page, context }) => {
+  await page.goto("/");
+  await addPhotos(page);
+  await page.waitForTimeout(1500);
+  expect(await isFontThere(page, "anton")).toBe(false); // Nobody has written anything.
+  await page.locator("#panel-choice [value=text]").tap();
+  await page.locator("#add-text").tap();
+  await page.locator("#text-words").fill("Lake");
+  await expect.poll(() => isFontThere(page, "anton")).toBe(true);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText(/^3 photos/);
+  await expect.poll(() => isFontThere(page, "anton"), { timeout: 20_000 }).toBe(true); // Without opening the texts.
+  await context.setOffline(true);
+  await context.route(/\/assets\//, (route) => route.abort());
+  await page.locator("#panel-choice [value=text]").tap();
+  await page.locator("#text-list button").tap();
+  await page.locator("#text-looks").getByRole("radio", { name: "Poster" }).tap();
+  await expect(page.locator("#text-looks").getByRole("radio", { name: "Poster" })).toBeChecked();
+  await expect(page.locator("#font-missing")).toBeHidden();
+});
+
+test("a font that can't come without a connection says so, until it is there", async ({ page, context }) => {
+  await page.goto("/");
+  await addPhotos(page);
+  await context.setOffline(true);
+  await context.route(/\.woff2/, (route) => route.abort());
+  await page.locator("#panel-choice [value=text]").tap();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#add-text").tap();
+  await page.locator("#text-words").fill("Lake");
+  const note = page.locator("#font-missing");
+  await expect(note).toHaveText(/^This font needs a connection the first time/);
+  await page.locator("#text-looks").getByRole("radio", { name: "Poster" }).tap();
+  await expect(page.locator("#text-looks").getByRole("radio", { name: "Poster" })).toBeChecked();
+  await expect(note).toBeVisible();
+  await context.unroute(/\.woff2/);
+  await context.setOffline(false);
+  await expect.poll(() => isFontThere(page, "anton")).toBe(true);
+  await expect(note).toBeHidden();
+});

@@ -31,8 +31,8 @@ export interface FrameKind {
   readonly printed?: readonly TextFont[];
   /** It never has round corners, so there is no slider for them. */
   readonly isSquare?: boolean;
-  /** How far the collage is from the frame's outside, for a width. The canvas is there for one that has other proportions in some sizes. */
-  sides(width: number, canvas: CanvasSize): { readonly side: number; readonly above: number; readonly below: number };
+  /** How far the collage is from the frame's outside, for a width. Where words would leave an empty place, the photos have it until there are some. The canvas is there for one that has other proportions in some sizes. */
+  sides(width: number, canvas: CanvasSize, words: Readonly<Partial<Record<FrameWords["id"], string>>>): { readonly side: number; readonly above: number; readonly below: number };
   /** Its drawing is in the file that comes only when somebody needs it. */
   readonly isLater?: boolean;
 }
@@ -132,7 +132,7 @@ export const collageFrameKinds = {
   card: {
     name: "Trading card", group: "paper", width: 62, corners: 36, shadow: 0.6, space: 45, leastWidth: 44, color: color(233, 182, 62), isLater: true, startsWith: "Favorites",
     words: [line("title", "Name", "Mia", "oswald"), line("second", "What is special", "Finds every ice cream shop", "montserrat")],
-    sides: (width, canvas) => ({ side: width * 0.56, above: tallOf(width, canvas) * 1.5, below: tallOf(width, canvas) * 1.75 }),
+    sides: (width, canvas, { second }) => ({ side: width * 0.56, above: tallOf(width, canvas) * 1.5, below: second ? tallOf(width, canvas) * 1.75 : width * 0.56 }),
   },
   notebook: {
     name: "Spiral notebook", group: "paper", width: 66, corners: 18, shadow: 0.5, space: 52, leastWidth: 40, color: color(253, 252, 247), isLater: true, startsWith: "Notes",

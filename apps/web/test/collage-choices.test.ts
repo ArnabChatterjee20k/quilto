@@ -311,6 +311,12 @@ describe("photoReplaced", () => {
     expect(photoReplaced({ ...choices, ownAdjustments }, "b", "new", 1).ownAdjustments).toEqual({ c: noAdjustments });
   });
 
+  it("matches the photos to the middle of all once the one they matched is gone", () => {
+    const matched = { ...choices, matching: { strength: 60, photoId: "b" } };
+    for (const after of [photoReplaced(matched, "b", "new", 1), withoutPhotos(matched, new Set(["b"]))]) expect(after.matching).toEqual({ strength: 60, photoId: null });
+    for (const after of [photoReplaced(matched, "c", "new", 1), withoutPhotos(matched, new Set(["c"]))]) expect(after.matching).toBe(matched.matching);
+  });
+
   it("takes away the room around photos once fewer are there, or another one is alone there", () => {
     const layout = { kind: "grid", columns: "auto" } as const, fit = { photos: 2, shape: 1.5, width: 0.8, height: 1 };
     const two = { ...choices, photoIds: ["a", "b"], lockedPhotoIds: [], largePhotoIds: [], layout: { ...layout, fit } };

@@ -16,6 +16,7 @@ import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
 import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
@@ -134,8 +135,8 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
-  // After the background panel, which fills its section when it opens.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  // Last, when the panels have filled their sections, so it moves only once.
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -156,11 +157,11 @@ export function createSettings(
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
-  function joinDrags(control: HTMLElement, label: string): void {
+  function joinDrags(control: HTMLElement, label: string | (() => string)): void {
     const startDrag = (key?: string) => {
       heldKey = key;
       isDragging = true;
-      editing.startDrag(label);
+      editing.startDrag(typeof label === "string" ? label : label());
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
@@ -313,7 +314,7 @@ export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): vo
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
-export type JoinDrags = (control: HTMLElement, label: string) => void;
+export type JoinDrags = (control: HTMLElement, label: string | (() => string)) => void;
 
 export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
