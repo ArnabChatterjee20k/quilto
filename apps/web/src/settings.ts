@@ -10,6 +10,7 @@ import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
@@ -119,6 +120,7 @@ export function createSettings(
   changesInDrags(corners, "Round corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
   const shapePanel = createShapePanel(editing, otherCanvas);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
@@ -267,6 +269,7 @@ export function createSettings(
       writeOnButton(showSizeButton, sizeName(choices.size));
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
       summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : isCut ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle));
+      collageFramePanel.show(choices);
       photoStylePanel.show(choices, placements, shape, isCut);
       backgroundPanel.show(choices);
     },

@@ -1,0 +1,307 @@
+import { breakLines, wholeCanvas } from "@quilto/engine";
+import type { Background, CanvasSize, Collage, Color, PlaceWithin, TextFont } from "@quilto/engine";
+import { clearestOn } from "./background-choices.ts";
+import { EM, lineOf, shortened } from "./caption-lines.ts";
+import { frameDrawings } from "./frame-drawings.ts";
+import { collageFrameKinds } from "./frame-kinds.ts";
+import type { FrameKind, FrameWords } from "./frame-kinds.ts";
+import { prepareLetters } from "./text-drawing.ts";
+import { fontShapes } from "./text-fonts.ts";
+
+/** The frame around the whole collage: around the photos and the background between them. The rest of the background is outside. */
+export interface CollageFrame {
+  readonly kind: keyof typeof collageFrameKinds;
+  /** Lengths are in thousandths of the canvas's shorter side, so that a frame looks the same in every size. */
+  readonly width: number;
+  /** Unset, it is the kind's own. */
+  readonly color?: Color;
+  /** The dark one of the two that some kinds have. */
+  readonly isDark?: boolean;
+  /** How round the outside is. */
+  readonly corners: number;
+  /** From 0 to 1. */
+  readonly shadow: number;
+  /** Between the frame and the edge of the canvas. */
+  readonly space: number;
+}
+
+/** By their ids. A missing one is empty. They stay when the frame goes. */
+export type WordsOnFrame = Readonly<Partial<Record<FrameWords["id"], string>>>;
+
+/** With all that is needed to draw it. */
+export interface DrawnFrame extends CollageFrame {
+  readonly color: Color;
+  /** Only those that this kind has. */
+  readonly words: WordsOnFrame;
+}
+
+/** What the numbers can be. */
+export const frameLimits = { width: { min: 1, max: 100 }, corners: { min: 0, max: 200 }, space: { min: 0, max: 150 }, shadow: { min: 0, max: 1 } } as const;
+
+export const kindOf = ({ kind }: Pick<CollageFrame, "kind">): FrameKind => collageFrameKinds[kind];
+
+/** One of this kind as it starts. On a clear background it goes to the edge, because nothing would be around it. */
+export function startingFrame(kind: CollageFrame["kind"], background: Background): CollageFrame {
+  const { width, corners, shadow, space } = collageFrameKinds[kind];
+  return { kind, width, corners, shadow, space: background.kind === "transparent" ? 0 : space };
+}
+
+export function drawnFrame(frame: CollageFrame, words: WordsOnFrame, background: Background): DrawnFrame {
+  const { color: own, words: lines = [] } = kindOf(frame);
+  const color = frame.color ?? (own && "light" in own ? own[frame.isDark ? "dark" : "light"] : own) ?? clearestOn(background);
+  return { ...frame, color, words: Object.fromEntries(lines.flatMap(({ id }) => (words[id] ? [[id, words[id]]] : []))) };
+}
+
+/** For what loads the fonts. */
+export const frameAsText = (frame: DrawnFrame | undefined): { readonly font: TextFont; readonly words: string }[] =>
+  (frame && kindOf(frame).words || []).flatMap(({ id, font }) => (frame!.words[id] ? [{ font, words: `${frame!.words[id]}…` }] : []));
+
+/** For someone who can't see it. */
+export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => frame!.words[id] ?? []).join(", ");
+
+export interface Rectangle {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+type Radii = readonly [upper: number, lower: number];
+
+export interface FramePlace {
+  /** What is inside of the frame: the collage itself is laid out in it. In whole canvas pixels. */
+  readonly inside: Rectangle;
+  /** Of its upper and its lower corners. */
+  readonly insideRadius: Radii;
+  readonly outside: Rectangle;
+  readonly outsideRadius: number;
+}
+
+/** So much of the canvas's shorter side is left for the collage at least. */
+const LEAST_INSIDE = 0.3;
+
+/** Where the frame is on the canvas. `zoom` makes it larger, for a small picture of it. */
+export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): FramePlace {
+  const { width, corners, space } = frame;
+  const shorter = Math.min(canvas.width, canvas.height);
+  const sides = kindOf(frame).sides(width, canvas);
+  const taken = space * 2 + Math.max(sides.side * 2, sides.above + sides.below);
+  // Narrower when the canvas has no room for all of it.
+  const scale = Math.min((shorter / 1000) * zoom, ((1 - LEAST_INSIDE) * shorter) / taken);
+  const [around, side, above, below] = [space, sides.side, sides.above, sides.below].map((length) => (zoom === 1 ? Math.round(length * scale) : length * scale)) as [number, number, number, number];
+  const outside = { x: around, y: around, width: canvas.width - around * 2, height: canvas.height - around * 2 };
+  const outsideRadius = Math.min(corners * scale, outside.width / 2, outside.height / 2);
+  return {
+    inside: { x: around + side, y: around + above, width: outside.width - side * 2, height: outside.height - above - below },
+    insideRadius: [Math.max(0, outsideRadius - Math.max(side, above)), Math.max(0, outsideRadius - side)],
+    outside, outsideRadius,
+  };
+}
+
+/** For the engine and the renderer. */
+export function placeWithin(frame: CollageFrame, canvas: CanvasSize): PlaceWithin {
+  const { inside, insideRadius } = placeOf(frame, canvas);
+  return { canvas, x: inside.x, y: inside.y, corners: insideRadius };
+}
+
+export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+export const cssColor = ([red, green, blue]: Color, opacity = 1) => `rgb(${Math.round(red * 255)} ${Math.round(green * 255)} ${Math.round(blue * 255)} / ${opacity})`;
+/** Towards white or black. */
+export const mixed = ([red, green, blue]: Color, to: number, part: number): Color => [red + (to - red) * part, green + (to - green) * part, blue + (to - blue) * part, 1];
+export const isDark = ([red, green, blue]: Color) => red * 0.3 + green * 0.59 + blue * 0.11 < 0.5;
+
+/** Adds a rectangle with round corners to the path. */
+export function addRound(context: Context, { x, y, width, height }: Rectangle, radius: number | Radii): void {
+  const [upper, lower] = (typeof radius === "number" ? [radius, radius] : radius).map((length) => Math.max(0, Math.min(length, width / 2, height / 2))) as [number, number];
+  context.roundRect(x, y, width, height, [upper, upper, lower, lower]);
+}
+export const inset = ({ x, y, width, height }: Rectangle, by: number): Rectangle => ({ x: x + by, y: y + by, width: width - by * 2, height: height - by * 2 });
+
+/** Where the collage's own canvas is on the context, in its pixels. */
+interface View {
+  readonly scale: number;
+  readonly offsetX: number;
+  readonly offsetY: number;
+}
+
+/** For a picture of the whole collage that is `width` pixels wide, on a context that starts `top` pixels further down. */
+export function viewIn(collage: Collage, width: number, top = 0): View {
+  const scale = width / wholeCanvas(collage).width;
+  return { scale, offsetX: (collage.within?.x ?? 0) * scale, offsetY: (collage.within?.y ?? 0) * scale - top };
+}
+
+/** Inside of a frame, nothing of the collage is drawn over it. Without one, nothing changes. */
+export function clipToCollage(context: Context, { canvas, within }: Collage, { scale, offsetX, offsetY }: View): void {
+  if (!within) return;
+  context.beginPath();
+  addRound(context, { x: offsetX, y: offsetY, width: canvas.width * scale, height: canvas.height * scale }, within.corners.map((radius) => radius * scale) as [number, number]);
+  context.clip();
+}
+
+/** `drawCollageFrame` for a collage of which the view is known. */
+export function drawFrameAround(context: Context, frame: DrawnFrame, collage: Collage, { scale, offsetX, offsetY }: View): void {
+  const { x, y } = collage.within!;
+  context.save();
+  context.transform(scale, 0, 0, scale, offsetX - x * scale, offsetY - y * scale);
+  drawCollageFrame(context, frame, wholeCanvas(collage), scale);
+  context.restore();
+}
+
+/** What a frame is drawn with. Lengths are canvas pixels. */
+export interface FrameTools extends FramePlace {
+  readonly context: Context;
+  readonly frame: DrawnFrame;
+  /** A thousandth of the canvas's shorter side. */
+  readonly unit: number;
+  /** All of the frame, in the fill style that is set. */
+  fillRing(): void;
+  /** A line along the outside. */
+  edge(width: number, style: string): void;
+  /** A line around the inside. */
+  lineAround(width: number, style: string): void;
+  /** The person's words with this id, if there are any. */
+  write(id: FrameWords["id"], place: WordsPlace): void;
+}
+
+export interface WordsPlace {
+  /** Where they start, end or have their middle. */
+  readonly x: number;
+  /** Of the middle of the line, or of all lines. */
+  readonly y: number;
+  /** Of the letters, as in a text. */
+  readonly size: number;
+  /** What is wider ends with "…". */
+  readonly room: number;
+  readonly color: string;
+  readonly align?: "left" | "center" | "right";
+  /** They only take the second one when they need it. */
+  readonly mostLines?: 1 | 2;
+}
+
+export interface FrameDrawing {
+  /** The path of the outside, for the shadow and `fillRing`, when it isn't a rectangle. */
+  outline?(context: Context, place: FramePlace, unit: number): void;
+  /** Over the photos too, for the few that have something there. The context can be left changed. */
+  draw(tools: FrameTools): void;
+}
+
+type Drawings = Readonly<Record<string, FrameDrawing | undefined>>;
+let laterDrawings: Drawings | undefined;
+let loading: Promise<void> | undefined;
+let onLoaded = () => {};
+
+/** `run` is called once the later drawings are there. What was drawn before that has to be drawn again. */
+export function listenForFrames(run: () => void): void {
+  onLoaded = run;
+}
+
+/** Reads the drawing of this frame, if it isn't there. Until then nothing of it is drawn. It fails when the file can't be read, and the next call asks again. */
+export async function loadFrame(frame: CollageFrame | undefined, load = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings): Promise<void> {
+  if (!frame || !kindOf(frame).isLater || laterDrawings) return;
+  await (loading ??= load().then((drawings) => {
+    laterDrawings = drawings;
+    onLoaded();
+  }).finally(() => (loading = undefined)));
+}
+
+export const isFrameDrawable = (frame: CollageFrame) => drawingOf(frame) !== undefined;
+const drawingOf = ({ kind }: CollageFrame): FrameDrawing | undefined => (frameDrawings as Drawings)[kind] ?? laterDrawings?.[kind];
+
+/**
+ * Draws the frame. On the screen and in a file it is the same drawing: `context` has the canvas's pixels as its units, and `pixels` is
+ * how many of its own one of them takes.
+ */
+export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1): void {
+  const drawing = drawingOf(frame);
+  if (!drawing) return;
+  const place = onWholePixels(context, placeOf(frame, canvas, zoom));
+  const { inside, insideRadius, outside, outsideRadius } = place;
+  const unit = (Math.min(canvas.width, canvas.height) / 1000) * zoom;
+  const addOutline = () => (drawing.outline ? drawing.outline(context, place, unit) : addRound(context, outside, outsideRadius));
+  context.save();
+  if (frame.shadow > 0) {
+    context.save();
+    context.beginPath();
+    context.rect(0, 0, canvas.width, canvas.height);
+    addOutline();
+    context.clip("evenodd");
+    // Only its shadow falls on the canvas: the shape itself is beside it. Shadows don't follow the context's scale.
+    const away = canvas.width * 2;
+    for (const [distance, softness, strength] of [[14, 38, 0.5], [3, 9, 0.35]] as const) {
+      context.shadowColor = `rgb(20 16 24 / ${strength * frame.shadow})`;
+      context.shadowBlur = softness * unit * pixels;
+      context.shadowOffsetX = away * pixels;
+      context.shadowOffsetY = distance * unit * pixels;
+      context.fillStyle = "#000";
+      context.save();
+      context.translate(-away, 0);
+      context.beginPath();
+      addOutline();
+      context.fill();
+      context.restore();
+    }
+    context.restore();
+  }
+  context.fillStyle = cssColor(frame.color);
+  drawing.draw({
+    ...place, context, frame, unit,
+    fillRing() {
+      context.beginPath();
+      addOutline();
+      addRound(context, inside, insideRadius);
+      context.fill("evenodd");
+    },
+    lineAround(width, style) {
+      context.fillStyle = style;
+      context.beginPath();
+      addRound(context, inset(inside, -width), insideRadius.map((radius) => radius && radius + width) as [number, number]);
+      addRound(context, inside, insideRadius);
+      context.fill("evenodd");
+    },
+    edge(width, style) {
+      context.fillStyle = style;
+      context.beginPath();
+      addRound(context, outside, outsideRadius);
+      addRound(context, inset(outside, width), outsideRadius - width);
+      context.fill("evenodd");
+    },
+    write(id, where) {
+      const words = frame.words[id];
+      if (words) writeWords(context, words, kindOf(frame).words!.find((line) => line.id === id)!.font, where);
+    },
+  });
+  context.restore();
+}
+
+/** Two smoothed edges that touch let what is behind them through as a thin line. So the frame covers all pixels where the photos end. */
+function onWholePixels(context: Context, place: FramePlace): FramePlace {
+  const { a: scale, e: startX, f: startY } = context.getTransform();
+  const snapped = ({ x, y, width, height }: Rectangle, start: (length: number) => number, end: (length: number) => number): Rectangle => {
+    const [left, right] = [start(x * scale + startX), end((x + width) * scale + startX)].map((at) => (at - startX) / scale) as [number, number];
+    const [top, bottom] = [start(y * scale + startY), end((y + height) * scale + startY)].map((at) => (at - startY) / scale) as [number, number];
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  };
+  return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside: snapped(place.outside, Math.round, Math.round) };
+}
+
+function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): void {
+  const { size, baseline, lineHeight } = fontShapes[font];
+  const letters = wanted * size, room = (width / letters) * EM;
+  if (!(room > 0)) return;
+  const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
+  let lines = [fitted(words)];
+  if (mostLines === 2 && lineOf(words, font).width > room) {
+    const first = breakLines(words, room, (part) => lineOf(part, font).width)[0]!.words;
+    const others = words.slice(first.length).trim();
+    if (words.startsWith(first) && others) lines = [fitted(first), fitted(others)];
+  }
+  context.save();
+  context.translate(x, y);
+  context.scale(letters / EM, letters / EM);
+  prepareLetters(context, { font });
+  context.textAlign = align;
+  context.fillStyle = color;
+  lines.forEach((line, i) => context.fillText(line, 0, (baseline + (i - (lines.length - 1) / 2) * lineHeight) * EM));
+  context.restore();
+}

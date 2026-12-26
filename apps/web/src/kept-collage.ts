@@ -1,9 +1,13 @@
 import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Color, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import { frameLimits } from "./collage-frame.ts";
+import { collageFrameKinds } from "./frame-kinds.ts";
+import type { FrameKind } from "./frame-kinds.ts";
+import type { CollageFrame } from "./collage-frame.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
@@ -24,13 +28,16 @@ export const NEW_STICKERS_FORMAT = 6;
 export const NEW_PATTERNS_FORMAT = 7;
 /** Has photos in a shape. Older versions would show and keep rows instead. */
 export const SHAPE_FORMAT = 8;
-export const NEWEST_FORMAT = SHAPE_FORMAT;
+/** Has a frame around the whole collage. Older versions would leave it out, and keep the collage without it. */
+export const COLLAGE_FRAME_FORMAT = 9;
+export const NEWEST_FORMAT = COLLAGE_FRAME_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "collageFrame">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, collageFrame } = choices ?? {};
+  if (collageFrame) return COLLAGE_FRAME_FORMAT;
   if (layout?.kind === "shape") return SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
@@ -158,6 +165,12 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     const parsed = parsePhotoStyle(value);
     if (!parsed.ok) throw new Unreadable();
     return parsed.photoStyle;
+  },
+  collageFrame: (value) => (value === null ? null : collageFrame(value)),
+  frameWords: (value, noteRepair) => {
+    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) ? [[id, usableCaption(words)]] : []));
+    if (usable.length < Object.keys(value as object).length) noteRepair();
+    return Object.fromEntries(usable);
   },
   adjustments: photoAdjustments,
   background: (value): Background => {
@@ -290,6 +303,20 @@ function caption(value: unknown): PhotoCaption {
 }
 
 /** Another version can have other fonts and places. */
+const frameWordIds: ReadonlySet<string> = new Set(Object.values<FrameKind>(collageFrameKinds).flatMap(({ words = [] }) => words.map(({ id }) => id)));
+
+function collageFrame(value: unknown): CollageFrame {
+  const { kind, width, corners, shadow, space, color, isDark } = fieldsOf(value) ?? {};
+  if (typeof kind !== "string" || !Object.hasOwn(collageFrameKinds, kind)) throw new Unreadable();
+  if (color !== undefined && !(Array.isArray(color) && color.length === 4)) throw new Unreadable();
+  if (isDark !== undefined) yesOrNo(isDark);
+  const within = (part: unknown, name: keyof typeof frameLimits) => number(part, frameLimits[name].min, frameLimits[name].max);
+  return {
+    kind: kind as CollageFrame["kind"], width: within(width, "width"), corners: within(corners, "corners"), shadow: within(shadow, "shadow"), space: within(space, "space"), ...(isDark === true && { isDark }),
+    ...(color !== undefined && { color: color.map((part: unknown) => number(part, 0, 1)) as unknown as Color }),
+  };
+}
+
 function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();

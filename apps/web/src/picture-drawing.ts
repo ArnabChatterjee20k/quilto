@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder, wholeCanvas } from "@quilto/engine";
 import type { AdjustmentAmounts, Figure, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -18,6 +18,7 @@ import type { DrawnEffect, PhotoToDraw, Picture, PictureSize } from "./picture.t
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
+import { clipToCollage, drawFrameAround, viewIn } from "./collage-frame.ts";
 
 /** Rows handed over at once. */
 const STRIP_ROWS = 64;
@@ -73,6 +74,9 @@ export async function drawPicture(
   try {
     for (const { top, bottom, indexes } of bands) {
       await background.draw(context, top, 0);
+      const view = viewIn(picture.collage, size.width, top);
+      context.save();
+      clipToCollage(context, picture.collage, view);
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {
         while (level < nextLevel) await background.draw(context, top, ++level);
@@ -125,10 +129,11 @@ export async function drawPicture(
       });
       await drawCutOutsUpTo(indexes.length);
       await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
-      const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
       drawCaptions(context, captions, picture.captionFont, view);
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
+      context.restore();
+      if (picture.frame) drawFrameAround(context, picture.frame, picture.collage, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
@@ -168,19 +173,21 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
   // Shadows and frames have one scale, and the photo has to fit them.
   const { shadow, frame } = drawnPhotoStyle(collage);
-  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / collage.canvas.width;
-  const scaleY = shadow || frame ? scaleX : size.height / collage.canvas.height;
+  const whole = wholeCanvas(collage);
+  const { x: startX, y: startY } = collage.within ?? { x: 0, y: 0 };
+  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / whole.width;
+  const scaleY = shadow || frame ? scaleX : size.height / whole.height;
   const turn = turnOf(angles?.[index]);
   const [cos, sin] = [Math.abs(turn[0]), Math.abs(turn[1])];
   const isStraight = cos === 0 || sin === 0;
   let width = placements[index * 4 + 2]! * scaleX;
   let height = placements[index * 4 + 3]! * scaleY;
-  let middleX = placements[index * 4]! * scaleX + width / 2;
-  let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
+  let middleX = (startX + placements[index * 4]!) * scaleX + width / 2;
+  let middleY = (startY + placements[index * 4 + 1]!) * scaleY + height / 2;
   if (!(width > 0 && height > 0)) return undefined;
   const outline = outlineOf(collage);
   let cornerRadius = cornerRadiusOf(collage);
-  let cut = figures && { figures, scale: scaleX, inset: 0 };
+  let cut = figures && { figures, scale: scaleX, inset: 0, startX, startY };
   if (frame) {
     const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, index));
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
@@ -201,7 +208,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   // Most photos are far enough inside.
-  if (cut && outsideFigures(cut.figures, middleX / scaleX, middleY / scaleX) * scaleX + cut.inset < -Math.hypot(width, height) / 2 - 1) cut = undefined;
+  if (cut && outsideFigures(cut.figures, middleX / scaleX - startX, middleY / scaleX - startY) * scaleX + cut.inset < -Math.hypot(width, height) / 2 - 1) cut = undefined;
   return {
     x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, cut, speckPx: speckSize(collage.canvas) * scaleX,
     reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,

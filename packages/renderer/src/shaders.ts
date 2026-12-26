@@ -223,6 +223,7 @@ flat in vec2 canvasStartPx;
 uniform vec2 canvasSize;
 uniform vec3 viewPx;
 uniform bool showsOutside;
+uniform vec2 canvasCorners; // how round the canvas is, above and below. Below 0 it ends as its pixels do
 uniform float cornerRadius;
 flat in vec2 tileTurn;
 flat in int hasSoftEdges;
@@ -507,7 +508,15 @@ vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
 }
 #endif
 
-void main() {
+/** How much of this pixel is on a canvas that ends inside of a frame. */
+float onCanvas() {
+  vec2 halfPx = canvasSize * viewPx.x * 0.5, point = fromCenterPx - canvasStartPx - halfPx;
+  float radius = min((point.y < 0.0 ? canvasCorners.x : canvasCorners.y) * viewPx.x, min(halfPx.x, halfPx.y));
+  vec2 past = abs(point) - halfPx + radius;
+  return clamp(0.5 + radius - length(max(past, 0.0)) - min(max(past.x, past.y), 0.0), 0.0, 1.0);
+}
+
+void drawPhoto() {
   // The canvas's last pixel shows what is just inside it.
   float radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
   vec2 canvasEndPx = showsOutside ? vec2(1e6) : canvasStartPx + canvasSize * viewPx.x;
@@ -589,5 +598,10 @@ void main() {
     color = tape + color * (1.0 - tape.a);
   }
 #endif
+}
+
+void main() {
+  drawPhoto();
+  if (canvasCorners.x >= 0.0 && !showsOutside) color *= onCanvas();
 }`;
 }
