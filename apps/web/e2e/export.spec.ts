@@ -441,10 +441,10 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
     await page.getByRole("button", { name: "Export" }).click();
   };
   await openAt("Photo 3:2");
-  await expect(notes).toHaveText(["1620 × 1080", "2400 × 1600", "4800 × 3200"]);
+  await expect(notes).toHaveText(["1620 × 1080, about 4 MB", "2400 × 1600, about 8 MB", "4800 × 3200, about 30 MB"]);
   await choice("Quick share").click();
 
-  for (const [size, expected] of [["Post 4:5", ["1080 × 1350", "2160 × 2700"]], ["Story 9:16", ["1080 × 1920", "2160 × 3840"]]] as const) {
+  for (const [size, expected] of [["Post 4:5", [/^1080 × 1350, /, /^2160 × 2700, /]], ["Story 9:16", [/^1080 × 1920, /, /^2160 × 3840, /]]] as const) {
     await openAt(size);
     await expect(notes).toHaveText(expected);
     await expect(choice("Quick share")).toBeHidden();
@@ -459,6 +459,28 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
   await expect(choice("Large print")).toBeChecked();
   await openAt("Photo 3:2");
   await expect(choice("Large print")).toBeChecked();
+});
+
+test("with many photos, full quality is large enough to zoom in, and the usual size is one to post", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, Array.from({ length: 130 }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 900, height: i % 3 ? 900 : 1200, color: "#3060d0" }))));
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("#export-scale span:first-child").filter({ visible: true })).toHaveText(["Quick share, for messages", "Smaller, to post", "Full quality, to zoom in on every photo"]);
+  await expect(dialog.getByRole("radio", { name: "Full quality" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "JPEG" })).toBeChecked();
+  await expect(dialog.locator("#print-note")).toHaveText("Zoomed in, a small photo is about 250 pixels wide.");
+  const text = await dialog.locator("[value=full-quality] .note").textContent();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), dialog.getByRole("button", { name: "Save image" }).click()]);
+  const bytes = await readFile(await download.path());
+  const frame = bytes.findIndex((byte, i) => byte === 0xff && (bytes[i + 1] === 0xc0 || bytes[i + 1] === 0xc2));
+  const [height, width] = [bytes.readUInt16BE(frame + 5), bytes.readUInt16BE(frame + 7)];
+  expect(text).toMatch(new RegExp(`^${width} × ${height}, about \\d+ MB$`));
+  expect(width).toBeGreaterThan(4500);
+  await page.getByRole("button", { name: "Export" }).click();
+  await dialog.getByRole("radio", { name: "Smaller, to post" }).click();
+  await expect(dialog.getByRole("radio", { name: "PNG" })).toBeChecked();
 });
 
 test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
@@ -543,7 +565,7 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
   await page.getByRole("button", { name: "Turn" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
-  await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
+  await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText([/^4961 × 3508, /, /^9922 × 7016, /, /^2481 × 1754, /]); // The one for printing comes first.
   await expect(dialog.getByRole("radio", { name: "For printing, A3 landscape" })).toBeChecked();
   await expect(dialog.getByText("Independent JPEG Group")).toBeHidden();
   await dialog.getByRole("radio", { name: "JPEG" }).click();
@@ -892,6 +914,7 @@ test("the message that a picture was saved goes away by itself, but not from und
 
   const { x, y } = (await page.locator("#stage").boundingBox())!;
   await page.mouse.move(x + 20, y + 20);
+  await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
   await expect(message).toBeHidden({ timeout: 3000 });
   await page.waitForTimeout(200);
@@ -1055,6 +1078,7 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeVisible();
   await page.locator("#undo").click();
   await expect(message).toBeHidden();
+  pageErrors = pageErrors.filter(({ message }) => message !== "no worker"); // WebKit tells errors of workers too.
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
@@ -1281,7 +1305,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
-      setTimeout(() => { throw new Error("crash"); }, 20);
+      queueMicrotask(() => { throw new Error("crash"); });
       return open.call(this);
     };
   }`);
@@ -1295,6 +1319,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   const details = await page.evaluate(() => navigator.clipboard.readText());
   expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 /** A device that has no memory for a canvas with more pixels than this. */
@@ -1325,6 +1350,95 @@ test("where a size can't be made, a smaller one is saved and the message says so
   await expect(page.getByRole("button", { name: "Copy details" })).toBeHidden();
   expect(await storedPictures(page)).toBe(1); // Nothing is left of the tries before.
 });
+
+test("a size that is made instead has its own name, and the message still says so after a change", async ({ page }) => {
+  await page.addInitScript(() => Object.assign(navigator, { canShare: () => true, share: async () => {} }));
+  await page.reload();
+  await beforePictureWorker(page, `{
+    const { getContext } = OffscreenCanvas.prototype;
+    const go = fetch("/go-on");
+    globalThis.createImageBitmap = ((create) => async (...asked) => (await go, create(...asked)))(createImageBitmap);
+    OffscreenCanvas.prototype.getContext = function (...asked) { return this.width > 2500 ? null : getContext.apply(this, asked); };
+  }`);
+  let goOn = () => {};
+  const untilChanged = new Promise<void>((resolve) => (goOn = resolve));
+  await page.route("**/go-on", async (route) => (await untilChanged, route.fulfill({ body: "" })));
+  await choose(page, await generatePhotos(page, photos));
+  const download = page.waitForEvent("download", { timeout: 40_000 });
+  await startExport(page, "PNG", "Large print");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click();
+  goOn();
+  expect((await download).suggestedFilename()).toMatch(/^Quilto photo \d{4}-\d\d-\d\d\.png$/);
+  await expect(page.locator("#saving-result-text")).toHaveText("Saved, but smaller than you chose: 2400 × 1600 pixels. This device couldn’t make the larger one. Your collage has changed since.");
+});
+
+test("a save that was cut off is told once at the next visit, and the next one takes the least memory", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const letGo = await holdSaving(page);
+  await startExport(page, "PNG", "Full quality");
+  expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("saving-")).map(([, value]) => value))).toEqual(['{"kind":"picture","hasDied":true}']);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload(); // The person did this, so it says nothing about memory.
+  letGo();
+  const message = page.locator("#saving-result-text");
+  const said = "Your picture was not saved, because Quilto was closed before it was ready. Export again, and pick a smaller size if that happens once more.";
+  await expect(message).toHaveText(said);
+  for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expectReadable(page);
+  }
+  const note = page.locator("#kept-note");
+  await note.evaluate((message: HTMLElement) => {
+    message.querySelector("span")!.textContent = "Your last collage is back. It stays on this device. Of 12 photos only small copies are here. Add the photos again to have them whole.";
+    message.hidden = false;
+  });
+  await expect(note).toBeHidden(); // One at a time where there is little room.
+  await page.locator("#dismiss-saving-result").click();
+  await expect(note).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText(`${photos.length} photos`);
+  await expect(message).toBeHidden();
+
+  await page.evaluate(() => localStorage.setItem("saving-of-a-page-that-died", JSON.stringify({ kind: "picture", hasDied: true })));
+  await page.reload();
+  await expect(message).toHaveText(said);
+  await page.unrouteAll();
+  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory');" }));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startExport(page, "PNG", "Quick share");
+  await page.getByRole("button", { name: "Copy details" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const details = await page.evaluate(() => navigator.clipboard.readText());
+  expect(details).toContain("least memory");
+  expect(details).not.toContain("usual memory");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
+});
+
+test("on a phone, the message about many files that are gone can be read in full", async ({ page }) => {
+  const letGo = await holdSaving(page, "unreadable");
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Full quality");
+  letGo();
+  await expect(page.locator("#saving-result-text")).toContainText("photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again.");
+  for (const [width, height] of [[390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expectReadable(page);
+  }
+});
+
+/** Nothing of the message is cut off, and its buttons are below it. */
+async function expectReadable(page: Page): Promise<void> {
+  await expect.poll(() => page.locator("#saving-result-text").evaluate((text) => {
+    const { top, bottom, left, right } = text.getBoundingClientRect();
+    return text.scrollHeight <= text.clientHeight + 1 && top >= 0 && left >= 0 && right <= innerWidth && bottom <= innerHeight;
+  })).toBe(true);
+  if (page.viewportSize()!.width > 400) return;
+  const text = (await page.locator("#saving-result-text").boundingBox())!;
+  const dismiss = (await page.locator("#dismiss-saving-result").boundingBox())!;
+  expect(dismiss.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+}
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -1362,8 +1476,7 @@ test("a program with its own way to save gets the picture, and the message says 
   await expect(message).toHaveText("Your picture is now in <b>Trips</b>");
   expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual([expect.stringMatching(/^Quilto photo \d{4}-\d\d-\d\d\.png$/), "image/png", true]);
   await save(); // The dialog for the place is closed.
-  await expect(page.locator("#saving")).toBeVisible();
-  await expect(page.locator("#saving")).toBeHidden();
+  await expect(page.locator("#status")).toHaveText("Export canceled");
   await expect(message).toBeHidden();
   await save();
   await expect(message).toContainText("There isn’t enough free space");
@@ -1417,14 +1530,40 @@ test("a browser without private storage still saves", async ({ page }) => {
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
-  for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
+  for (const name of ["Gallery", "Classic", "Gallery", "Classic", "Gallery"]) { // Without a change, the same file is used again.
+    await page.locator("#preset-strip").getByRole("radio", { name }).click();
+    await exportPicture(page, "PNG", "Quick share");
+  }
   expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
-  await page.clock.runFor(60_000);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
+  await page.clock.runFor(61_000);
   await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
+test("the message at the end of a long save stays until the person is back", async ({ page }) => {
+  await withClock(page);
+  const letDraw = await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+  await page.clock.runFor(11_000);
+  letDraw();
+  const message = page.locator("#saving-result");
+  await expect(message).toContainText("Your picture is now in Downloads");
+  await page.clock.runFor(120_000);
+  await expect(message).toBeVisible();
+  await page.mouse.move(300, 200);
+  await page.clock.runFor(4000);
+  await expect(message).toBeVisible();
+  await page.clock.runFor(4000);
+  await expect(message).toBeHidden();
+});
+
 test("without a way to share files, nothing offers it", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: undefined })); // On a Mac, WebKit has one.
+  await page.reload();
   await choose(page, await generatePhotos(page, photos));
   await exportPicture(page, "PNG", "Quick share");
   await expect(page.locator("#saving-result")).toBeVisible();
@@ -1524,6 +1663,26 @@ test.describe("on a phone that can share files", () => {
     expect((await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
   });
 
+  test("a picture that was saved isn't made again to share it, until the collage changes", async ({ page }) => {
+    const saved = await exportPicture(page, "PNG", "Quick share");
+    await page.locator("#dismiss-saving-result").tap();
+    let workers = 0;
+    page.on("worker", (worker) => /picture-worker/.test(worker.url()) && workers++);
+    await page.getByRole("button", { name: "Export" }).tap();
+    await page.locator("#share-picture").tap();
+    await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
+    await expect(page.locator(result)).toBeHidden();
+    const again = await exportPicture(page, "PNG", "Quick share");
+    expect(again.equals(saved)).toBe(true);
+    expect(workers).toBe(0);
+    expect(await storedPictures(page)).toBe(1);
+    await exportPicture(page, "JPEG", "Quick share");
+    expect(workers).toBe(1);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
+    await exportPicture(page, "JPEG", "Quick share");
+    expect(workers).toBe(2);
+  });
+
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
     const downloads = downloadsOf(page);
     await page.evaluate(() => {
@@ -1535,6 +1694,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Your picture is now in Trips");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Trips.");
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click()); // Or it is shared at once.
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
     await page.locator("#share-saved").tap();
@@ -1834,6 +1994,7 @@ test.describe("on a phone that can share files", () => {
     await page.clock.runFor(14_000);
     await expect(page.locator(result)).toBeHidden();
     await answerWith(page, "shared");
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await prepare(page, "PNG");
     await expectSharedAsNow(page);
   });
@@ -1949,7 +2110,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toBeHidden();
   });
 
-  test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {
+  test("the file stays while it can be shared, also from the dialog, and goes a minute after a change", async ({ page }) => {
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
     await withClock(page);
     await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -1960,6 +2121,9 @@ test.describe("on a phone that can share files", () => {
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toBeHidden();
     expect((await openSaved(page, Buffer.from((await shared(page))[0]!.base64, "base64"))).width).toBe(1620);
+    await page.clock.runFor(300_000);
+    expect(await storedPictures(page)).toBe(1);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
     await page.clock.runFor(59_000);
     expect(await storedPictures(page)).toBe(1);
     await page.clock.runFor(2000);
@@ -2083,7 +2247,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  expect(share).toBeLessThan(edges);
+  const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
+  expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {
