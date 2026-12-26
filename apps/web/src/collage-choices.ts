@@ -1,5 +1,5 @@
-import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TextFont, TitleRoom } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
@@ -198,7 +198,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
@@ -224,9 +225,17 @@ export function photomosaicIn({ layout, isFreeform }: Pick<CollageChoices, "layo
   return layout.kind === "photomosaic" && !isFreeform ? layout : undefined;
 }
 
+/** The shape, while photos are cut into it. */
+export function shapeIn({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): ShapeLayout | undefined {
+  return layout.kind === "shape" && !isFreeform ? layout : undefined;
+}
+
 export const widestGap = 50;
 export const widestMargin = 140;
 export const roundestCorners = 80;
+
+/** About how much of the area a heart, a star or letters fill. */
+const FILLED_BY_SHAPE = 0.5;
 
 /** How large the margin, gap and corners can get before more would only shrink the photos to slivers. */
 export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
@@ -236,7 +245,7 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   const titleHeight = titles ? (heightOf(titles.room) / canvasOf(choices.size).width) * 1000 : 0;
   const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
-  const averageCell = Math.sqrt((area.width * area.height) / (columns * rows));
+  const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
   return {
     margin: mostMargin(choices),
     gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
@@ -277,10 +286,17 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
     return arrangement && spacesOf(arrangement, photoIds.length);
   });
   return {
-    ...choices, photoIds,
+    ...choices, photoIds, layout: withOrderFor(choices.layout, choices.photoIds, photoIds),
     ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
     ...(corners ? { corners: corners.corners } : {}),
   };
+}
+
+/** The shape with the photos that are left in the same order, and new ones behind them. */
+function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {
+  if (layout.kind !== "shape" || !layout.order) return layout;
+  const indexes = new Map(after.map((id, i) => [id, i]));
+  return { ...layout, order: layout.order.flatMap((photo) => indexes.get(before[photo] ?? "") ?? []) };
 }
 
 /** What "auto" was before looks had spaces for many photos. */
@@ -367,8 +383,9 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
-    // Around thousands of small photos, shadows and frames would hide the picture.
-    photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(choices.photoStyle, pixels),
+    ...(choices.isFreeform && { isFreeform: true as const }),
+    // Around thousands of small photos, shadows and frames would hide the picture. And shadows would fall outside of a shape that cuts their photos.
+    photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(shapeIn(choices) ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle, pixels),
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
   };
@@ -494,6 +511,25 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
   if (after.isFreeform) return false;
   if (before.isFreeform || !isSame(after.layout, before.layout)) return true;
   return after.photoIds.length === before.photoIds.length && after.photoIds.filter((id, i) => id !== before.photoIds[i]).length > 2;
+}
+
+/**
+ * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, people go where nothing cuts them.
+ * After that everybody stays, also when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ */
+export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
+  const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
+  if (!shape || after === before) return after;
+  const isSameShape = former?.form === shape.form && (former.words ?? "") === (shape.words ?? "");
+  const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length;
+  if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
+  const { order, ...unordered } = shape;
+  const start: ShapeLayout = isSameShape && order ? { ...unordered, order } : unordered;
+  const photos = photosOf(after);
+  if (photos.length < after.photoIds.length) return { ...after, layout: start }; // Some are still on their way.
+  const locked = new Set(after.lockedPhotoIds);
+  const next = orderInShape(photos, collageFrom({ ...after, layout: start }, photos.length), new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))));
+  return { ...after, layout: next.every((photo, i) => photo === i) ? unordered : { ...unordered, order: next } };
 }
 
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;

@@ -1,0 +1,250 @@
+import type { Collage, ShapeLayout } from "./collage.ts";
+import type { Area } from "./photomosaic.ts";
+import { areaForPhotos } from "./place-photos.ts";
+
+/** What photos can form together. Letters are drawn here, because the engine has no fonts. */
+export type ShapeForm = Pick<ShapeLayout, "form" | "words">;
+
+/** What stands there until the person writes something. */
+export const EXAMPLE_LETTERS = "50";
+
+/**
+ * A piece of an outline. A figure is all its groups together, and a group is where all its parts are: in every solid one
+ * and in no hole. So the graphics card, the saved picture and the arranging can all go by the same numbers.
+ */
+export interface FigurePart {
+  /** "round" has its middle, half its size, and the radii at the top left, top right, bottom right and bottom left. "quad" has four corners, clockwise. */
+  readonly kind: "round" | "quad";
+  readonly numbers: readonly number[];
+  readonly isHole: boolean;
+  readonly beginsGroup: boolean;
+}
+
+/** One heart, or one letter, and the box around it. */
+export interface Figure {
+  readonly box: Area;
+  readonly parts: readonly FigurePart[];
+}
+
+/** More than any figure has. The graphics card needs to know. */
+export const MOST_FIGURE_PARTS = 8;
+
+/** Width over height of a letter with one stroke at each side, at its narrowest and widest. */
+const NARROWEST = 0.42, WIDEST = 0.8;
+const LETTER_GAP = 0.12;
+const SHAPES = { heart: 1.08, star: 1.051 };
+
+/** What cuts the photos of this collage, if anything does. */
+export function figuresOf(collage: Collage): readonly Figure[] | undefined {
+  return collage.layout.kind === "shape" && !collage.isFreeform ? figuresIn(collage.layout, areaForPhotos(collage)) : undefined;
+}
+
+export function figuresIn(form: ShapeForm, area: Area): Figure[] {
+  if (!(area.width > 0 && area.height > 0)) return [];
+  if (form.form !== "letters") return [plainFigure(form.form, area)];
+  const letters = [...(lettersIn(form.words ?? "") || EXAMPLE_LETTERS)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
+  const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
+  const each = Math.min(area.height * WIDEST, area.width / total);
+  const height = Math.min(area.height, each / NARROWEST);
+  const stroke = Math.min(each * 0.38, height * 0.27);
+  let { x } = centered(area, each * total, height);
+  const { y } = centered(area, each * total, height);
+  return letters.map(({ letter, wide }) => {
+    const box = { x, y, width: each * wide, height };
+    x += each * (wide + LETTER_GAP);
+    if (letter === "♥") return plainFigure("heart", { ...box, y: y + height * 0.05, height: height * 0.9 });
+    return figureOf(box, drawings[letter]!(box.width, height, Math.min(stroke, box.width), Math.min(stroke * 0.92, height * 0.2)));
+  });
+}
+
+/** How far outside of all figures a point is. Negative inside. Never more than it really is, but near the outline exact. */
+export function outsideFigures(figures: readonly Figure[], x: number, y: number): number {
+  let least = Infinity;
+  for (const { parts } of figures) {
+    let group = Infinity;
+    for (const part of parts) {
+      const outside = part.isHole ? -outsidePart(part, x, y) : outsidePart(part, x, y);
+      if (part.beginsGroup) {
+        least = Math.min(least, group);
+        group = outside;
+      } else group = Math.max(group, outside);
+    }
+    least = Math.min(least, group);
+  }
+  return least;
+}
+
+function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): number {
+  if (kind === "quad") {
+    let most = -Infinity;
+    for (let i = 0; i < 8; i += 2) {
+      const fromX = numbers[i]!, fromY = numbers[i + 1]!;
+      const alongX = numbers[(i + 2) % 8]! - fromX, alongY = numbers[(i + 3) % 8]! - fromY;
+      most = Math.max(most, ((x - fromX) * alongY - (y - fromY) * alongX) / Math.max(Math.sqrt(alongX * alongX + alongY * alongY), 1e-6));
+    }
+    return most;
+  }
+  const fromX = x - numbers[0]!, fromY = y - numbers[1]!;
+  const radius = numbers[4 + (fromY > 0 ? (fromX > 0 ? 2 : 3) : fromX > 0 ? 1 : 0)]!;
+  const pastX = Math.abs(fromX) - numbers[2]! + radius, pastY = Math.abs(fromY) - numbers[3]! + radius;
+  return (pastX > 0 && pastY > 0 ? Math.sqrt(pastX * pastX + pastY * pastY) : Math.max(pastX, pastY)) - radius;
+}
+
+/** A little above the middle, where it looks as if it were in the middle, and a title has more room below. */
+const ABOVE = 0.42;
+const centered = (area: Area, width: number, height: number): Area => ({ x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) * ABOVE, width, height });
+
+function plainFigure(kind: keyof typeof SHAPES, area: Area): Figure {
+  const width = Math.min(area.width, area.height * SHAPES[kind]), height = width / SHAPES[kind];
+  const groups = kind === "star" ? star(width) : heart(width);
+  return figureOf(centered(area, width, height), groups);
+}
+
+type Part = Omit<FigurePart, "beginsGroup">;
+/** Each is the part where all of its pieces are. */
+type Groups = readonly (readonly Part[])[];
+
+/** From places in the figure's own box to places on the canvas. */
+function figureOf(box: Area, groups: Groups): Figure {
+  const parts = groups.flatMap((group) => group.map(({ kind, numbers, isHole }, i) => ({
+    kind, isHole, beginsGroup: i === 0, numbers: numbers.map((number, at) => (kind === "round" && at > 1 ? number : number + (at % 2 === 0 ? box.x : box.y))),
+  })));
+  return { box, parts };
+}
+
+/** A box with round corners: top left, top right, bottom right, bottom left. */
+function rounded(left: number, top: number, right: number, bottom: number, radii: readonly [number, number, number, number]): Groups {
+  const [halfWidth, halfHeight] = [(right - left) / 2, (bottom - top) / 2];
+  return [[{ kind: "round", isHole: false, numbers: [left + halfWidth, top + halfHeight, halfWidth, halfHeight, ...radii.map((radius) => Math.min(radius, halfWidth, halfHeight))] }]];
+}
+
+const box = (left: number, top: number, right: number, bottom: number) => rounded(left, top, right, bottom, [0, 0, 0, 0]);
+const circle = (x: number, y: number, radius: number) => rounded(x - radius, y - radius, x + radius, y + radius, [radius, radius, radius, radius]);
+const quad = (...numbers: number[]): Groups => [[{ kind: "quad", isHole: false, numbers }]];
+
+/** From a place at the top to one at the bottom, cut off level at both. `wide` is measured along the line. */
+const slanted = (from: number, top: number, to: number, bottom: number, wide: number) =>
+  quad(from - wide / 2, top, from + wide / 2, top, to + wide / 2, bottom, to - wide / 2, bottom);
+
+const any = (...all: Groups[]): Groups => all.flat();
+const both = (...all: Groups[]): Groups => [all.flat(2)];
+const without = (from: Groups, ...holes: Groups[]): Groups => {
+  const parts = holes.flat(2).map((part) => ({ ...part, isHole: true }));
+  return from.map((group) => [...group, ...parts]);
+};
+
+/** Two circles, and between them and the point below two wide arcs that go on from the circles without a corner. */
+function heart(width: number): Groups {
+  const half = width / 2, radius = half * 0.51, across = half - radius, turn = (28 * Math.PI) / 180;
+  const down = width / SHAPES.heart - radius;
+  const wider = (across ** 2 + down ** 2 - radius ** 2) / (2 * (radius + across * Math.cos(turn) - down * Math.sin(turn)));
+  const [arcX, arcY] = [across - wider * Math.cos(turn), radius - wider * Math.sin(turn)];
+  const [meetX, meetY] = [across + radius * Math.cos(turn), radius + radius * Math.sin(turn)];
+  return any(
+    circle(half - across, radius, radius), circle(half + across, radius, radius),
+    both(circle(half + arcX, arcY, wider + radius), circle(half - arcX, arcY, wider + radius), box(half - meetX, meetY, half + meetX, radius + down)),
+    quad(half - across, radius, half + across, radius, half + across / 2, radius * 2.2, half - across / 2, radius * 2.2), // What is left open between the three.
+  );
+}
+
+/** Five points around a circle. */
+function star(width: number): Groups {
+  const outer = width / 2 / Math.sin((Math.PI * 2) / 5), inner = outer * 0.52;
+  const at = (tenth: number, radius: number) => [width / 2 + Math.sin((tenth * Math.PI) / 5) * radius, outer - Math.cos((tenth * Math.PI) / 5) * radius];
+  return any(circle(width / 2, outer, inner), ...[0, 2, 4, 6, 8].map((tip) => quad(...at(tip, outer), ...at(tip + 1, inner), ...at(tip + 5, inner), ...at(tip - 1, inner))));
+}
+
+/** A frame with round corners: strokes at the sides are `wide`, those at the top and bottom `high`. */
+function ring(left: number, top: number, right: number, bottom: number, wide: number, high: number): Groups {
+  const round = Math.min(right - left, bottom - top) / 2;
+  const inner = Math.max(Math.min(wide, high) * 0.25, round - (wide + high) / 2);
+  return without(rounded(left, top, right, bottom, [round, round, round, round]), rounded(left + wide, top + high, right - wide, bottom - high, [inner, inner, inner, inner]));
+}
+
+/** Like a frame, but with a straight left side, as in B, D and P. */
+const bowl = (left: number, top: number, right: number, bottom: number, wide: number, high: number): Groups => {
+  const round = Math.min(right - left, (bottom - top) / 2);
+  const inner = Math.max(Math.min(wide, high) * 0.25, round - (wide + high) / 2);
+  return without(rounded(left, top, right, bottom, [0, round, round, 0]), rounded(left + wide, top + high, right - wide, bottom - high, [0, inner, inner, 0]));
+};
+
+/**
+ * `w` and `h` are the letter's size, `s` is the width of its upright strokes and `t` the height of its level ones. A hole that opens a letter
+ * goes on far past it: where both end on one line, a thin line of photo would stay.
+ */
+type Draw = (w: number, h: number, s: number, t: number) => Groups;
+
+const six: Draw = (w, h, s, t) => any(ring(0, h * 0.4, w, h, s, t), without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.27, w * 2, h * 2)));
+const zero: Draw = (w, h, s, t) => ring(0, 0, w, h, s, t);
+const cup: Draw = (w, h, s, t) => without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.32, w * 2, h * 0.68));
+const pillar: Draw = (w, h, s, t) => any(bowl(0, 0, w, h * 0.58, s, t), box(0, 0, s, h));
+
+const drawings: Readonly<Record<string, Draw>> = {
+  A: (w, h, s, t) => any(slanted(w / 2, 0, s * 0.5, h, s), slanted(w / 2, 0, w - s * 0.5, h, s), box(w * 0.2, h * 0.64, w * 0.8, h * 0.64 + t * 0.8)),
+  B: (w, h, s, t) => any(bowl(0, 0, w * 0.95, h * 0.5 + t / 2, s, t), bowl(0, h * 0.5 - t / 2, w, h, s, t)),
+  C: cup,
+  D: (w, h, s, t) => bowl(0, 0, w, h, s, t),
+  E: (w, h, s, t) => any(box(0, 0, s, h), box(0, 0, w, t), box(0, (h - t) / 2, w * 0.92, (h + t) / 2), box(0, h - t, w, h)),
+  F: (w, h, s, t) => any(box(0, 0, s, h), box(0, 0, w, t), box(0, h * 0.42, w * 0.92, h * 0.42 + t)),
+  G: (w, h, s, t) => any(cup(w, h, s, t), box(w * 0.5, h * 0.5, w, h * 0.5 + t * 0.9), box(w - s, h * 0.5, w, h * 0.75)),
+  H: (w, h, s, t) => any(box(0, 0, s, h), box(w - s, 0, w, h), box(0, (h - t) / 2, w, (h + t) / 2)),
+  I: (w, h) => box(0, 0, w, h),
+  J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(-w, -h, w * 2, h * 0.64))),
+  K: (w, h, s) => any(box(0, 0, s, h), slanted(w - s * 0.62, 0, s * 0.8, h * 0.6, s * 1.2), slanted(s * 1.1, h * 0.36, w - s * 0.6, h, s * 1.2)),
+  L: (w, h, s, t) => any(box(0, 0, s, h), box(0, h - t, w, h)),
+  M: (w, h, s) => any(box(0, 0, s, h), box(w - s, 0, w, h), slanted(s * 0.55, 0, w / 2, h * 0.72, s * 1.12), slanted(w - s * 0.55, 0, w / 2, h * 0.72, s * 1.12)),
+  N: (w, h, s) => any(box(0, 0, s, h), box(w - s, 0, w, h), slanted(s * 0.6, 0, w - s * 0.6, h, s * 1.2)),
+  O: zero,
+  P: pillar,
+  Q: (w, h, s, t) => any(zero(w, h, s, t), slanted(w * 0.52, h * 0.66, w - s * 0.55, h, s * 1.1)),
+  R: (w, h, s, t) => any(pillar(w, h, s, t), slanted(w * 0.45, h * 0.5, w - s * 0.58, h, s * 1.15)),
+  S: (w, h, s, t) => any(
+    without(ring(0, 0, w, (h + t) / 2, s, t), box(w * 0.5, h * 0.3, w * 2, (h - t) / 2)),
+    without(ring(0, (h - t) / 2, w, h, s, t), box(-w, (h + t) / 2, w * 0.5, h * 0.7)),
+  ),
+  T: (w, h, s, t) => any(box(0, 0, w, t), box((w - s) / 2, 0, (w + s) / 2, h)),
+  U: (w, h, s, t) => any(box(0, 0, s, h * 0.6), box(w - s, 0, w, h * 0.6), without(ring(0, h * 0.2, w, h, s, t), box(-w, -h, w * 2, h * 0.55))),
+  V: (w, h, s) => any(slanted(s * 0.56, 0, w / 2, h, s * 1.12), slanted(w - s * 0.56, 0, w / 2, h, s * 1.12)),
+  W: (w, h, s) => any(
+    slanted(s * 0.52, 0, w * 0.29, h, s * 1.04), slanted(w / 2, h * 0.12, w * 0.29, h, s * 1.04),
+    slanted(w / 2, h * 0.12, w * 0.71, h, s * 1.04), slanted(w - s * 0.52, 0, w * 0.71, h, s * 1.04),
+  ),
+  X: (w, h, s) => any(slanted(s * 0.52, 0, w - s * 0.52, h, s * 1.04), slanted(w - s * 0.52, 0, s * 0.52, h, s * 1.04)),
+  Y: (w, h, s) => any(slanted(s * 0.6, 0, w / 2, h * 0.55, s * 1.2), slanted(w - s * 0.6, 0, w / 2, h * 0.55, s * 1.2), box((w - s) / 2, h * 0.45, (w + s) / 2, h)),
+  Z: (w, h, s, t) => any(box(0, 0, w, t), box(0, h - t, w, h), slanted(w - s * 0.62, 0, s * 0.62, h, s * 1.24)),
+  0: zero,
+  1: (w, h, s) => any(box(w - s, 0, w, h), without(slanted(w - s * 0.3, 0, 0, h * 0.34, s * 1.2), box(w, -h, w * 2, h * 2))),
+  2: (w, h, s, t) => any(
+    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, w * 0.6, h), box(-w, h * 0.44, w * 2, h)),
+    slanted(w - s * 0.56, h * 0.42, s * 0.6, h - t / 2, s * 1.15), box(0, h - t, w, h),
+    quad(w - s * 0.9, h * 0.34, w - s * 0.1, h * 0.34, w - s * 0.3, h * 0.46, w - s * 1.1, h * 0.46), // The two meet here without a line between them.
+  ),
+  3: (w, h, s, t) => any(
+    without(ring(0, 0, w * 0.97, (h + t) / 2, s, t), box(-w, h * 0.27, w * 0.42, h)),
+    without(ring(0, (h - t) / 2, w, h, s, t), box(-w, 0, w * 0.42, h * 0.73)),
+  ),
+  4: (w, h, s, t) => any(box(w * 0.92 - s, 0, w * 0.92, h), slanted(w * 0.92 - s * 0.7, 0, s * 0.42, h * 0.65, s * 0.84), box(0, h * 0.62, w, h * 0.62 + t * 0.9)),
+  5: (w, h, s, t) => any(
+    box(0, 0, w * 0.94, t), box(0, 0, s, h * 0.5),
+    without(ring(0, h * 0.36, w, h, s, t), box(-w, 0, w * 0.5, h * 0.73)), box(0, h * 0.36, w * 0.55, h * 0.36 + t),
+  ),
+  6: six,
+  7: (w, h, s, t) => any(box(0, 0, w, t), slanted(w - s * 0.6, 0, w * 0.36, h, s * 1.2)),
+  8: (w, h, s, t) => any(ring(w * 0.03, 0, w * 0.97, (h + t) / 2, s, t), ring(0, (h - t) / 2, w, h, s, t)),
+  9: (w, h, s, t) => any(ring(0, 0, w, h * 0.6, s, t), without(ring(0, 0, w, h, s, t), box(-w, -h, w * 0.5, h * 0.73))),
+  "&": (w, h, s, t) => any(
+    ring(w * 0.1, 0, w * 0.76, (h + t) / 2, s * 0.85, t), without(ring(0, (h - t) / 2, w * 0.88, h, s, t), box(w * 0.6, 0, w * 2, h * 0.62)),
+    slanted(w * 0.32, h * 0.38, w - s * 0.55, h, s * 1.1), slanted(w - s * 0.5, h * 0.56, w * 0.62, h * 0.94, s),
+  ),
+};
+/** Of a letter with one stroke at each side and nothing between. */
+const widths: Readonly<Record<string, number>> = { I: 0.38, M: 1.35, W: 1.5, A: 1.3, V: 1.15, X: 1.2, 4: 1.2, K: 1.08, N: 1.1, Q: 1.05, 1: 0.62, "&": 1.2, "♥": 1.5, J: 0.9, E: 0.88, F: 0.88, L: 0.85 };
+
+/** How many characters a person can write. */
+export const MOST_LETTERS = 4;
+
+/** What is drawn of what a person writes: capitals, digits, & and ♥. Marks on letters go, and so does all else. */
+export function lettersIn(written: string): string {
+  const plain = written.replace(/ß/g, "ss").normalize("NFD").replace(/[\u2764\u2665\u{1f493}-\u{1f49f}\u{1f5a4}\u{1f90d}\u{1f90e}\u{1f9e1}]/gu, "♥").toUpperCase();
+  return [...plain].filter((letter) => letter === "♥" || Object.hasOwn(drawings, letter)).slice(0, MOST_LETTERS).join("");
+}
