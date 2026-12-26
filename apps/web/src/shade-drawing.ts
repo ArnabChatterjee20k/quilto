@@ -1,26 +1,32 @@
 import { SHEET_UNITS, sheetCorner } from "./light-and-shadow.ts";
-import type { ShadeKind, ShadeSheet } from "./light-and-shadow.ts";
+import type { FirstShadeKind, ShadeSheet } from "./light-and-shadow.ts";
 
 /**
  * Draws the shadows, as they fall in real sunlight: the sun is round and not a point, so an edge gets softer the farther
  * away it is from what its shadow falls on. Lengths are in units: a collage of 3:2 is one unit wide.
  */
-export function drawShade(kind: ShadeKind, side: number): ShadeSheet {
-  const sheet = new Sheet(side), draw = shades[kind](sheet);
-  const [sharp, usual] = [draw(0.45), draw(1)];
-  const levels = [sharp, usual, sheet.blurred(usual, 0.008), sheet.blurred(usual, 0.02)];
-  return { side, levels: levels.map((cover) => Uint8Array.from(cover, (value) => Math.max(0, Math.min(255, Math.round(value * 255))))) };
+export function drawSheet(shade: Shade, side: number): ShadeSheet {
+  const sheet = new Sheet(side), draw = shade(sheet);
+  const covers = [draw(0.45), draw(1)].map((cover) => (Array.isArray(cover) ? cover : [cover]) as readonly Cover[]) as [readonly Cover[], readonly Cover[]];
+  const [sharp, usual] = covers, count = usual.length;
+  const levels = [sharp, usual, ...[0.008, 0.02].map((radius) => usual.map((cover) => sheet.blurred(cover, radius)))];
+  const bytes = levels.map((level) => {
+    const all = new Uint8Array(side ** 2 * count);
+    for (const [channel, cover] of level.entries()) for (let i = 0; i < cover.length; i++) all[i * count + channel] = Math.max(0, Math.min(255, Math.round(cover[i]! * 255)));
+    return all;
+  });
+  return { side, ...(count > 1 && { isColored: true }), levels: bytes };
 }
 
 /** How much of the sun is covered at each pixel, from 0 to 1. */
-type Cover = Float32Array<ArrayBuffer>;
-type Context = OffscreenCanvasRenderingContext2D;
-type Pair = readonly [x: number, y: number];
-type Curve = readonly [Pair, Pair, Pair, Pair];
-/** Draws what is in the sun, and gives its shadow. `softness` multiplies how soft the edges are. */
-type Shade = (sheet: Sheet) => (softness: number) => Cover;
+export type Cover = Float32Array<ArrayBuffer>;
+export type Context = OffscreenCanvasRenderingContext2D;
+export type Pair = readonly [x: number, y: number];
+export type Curve = readonly [Pair, Pair, Pair, Pair];
+/** Draws what is in the sun, and gives its shadow, or one each for red, green and blue light. `softness` multiplies how soft the edges are. */
+export type Shade = (sheet: Sheet) => (softness: number) => Cover | readonly [Cover, Cover, Cover];
 
-class Sheet {
+export class Sheet {
   readonly side: number;
   /** Pixels in a unit. */
   readonly scale: number;
@@ -144,12 +150,12 @@ function doubled(cover: Cover, half: number): Cover {
 }
 
 /** What several things cover together. */
-const together = (...covers: Cover[]): Cover => covers.reduce((all, cover) => all.map((covered, i) => 1 - (1 - covered) * (1 - cover[i]!)));
+export const together = (...covers: Cover[]): Cover => covers.reduce((all, cover) => all.map((covered, i) => 1 - (1 - covered) * (1 - cover[i]!)));
 /** Lets some light through. */
-const lighter = (cover: Cover, part: number): Cover => cover.map((covered) => covered * part);
+export const lighter = (cover: Cover, part: number): Cover => cover.map((covered) => covered * part);
 
 /** The same numbers each time. */
-function numbersFrom(seed: number): () => number {
+export function numbersFrom(seed: number): () => number {
   let state = seed;
   return () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -159,14 +165,14 @@ function numbersFrom(seed: number): () => number {
   };
 }
 
-function along([a, b, c, d]: Curve, part: number): { readonly x: number; readonly y: number; readonly angle: number } {
+export function along([a, b, c, d]: Curve, part: number): { readonly x: number; readonly y: number; readonly angle: number } {
   const rest = 1 - part;
   const at = (i: 0 | 1) => rest ** 3 * a[i] + 3 * rest ** 2 * part * b[i] + 3 * rest * part ** 2 * c[i] + part ** 3 * d[i];
   const towards = (i: 0 | 1) => 3 * rest ** 2 * (b[i] - a[i]) + 6 * rest * part * (c[i] - b[i]) + 3 * part ** 2 * (d[i] - c[i]);
   return { x: at(0), y: at(1), angle: Math.atan2(towards(1), towards(0)) };
 }
 
-function drawLine(context: Context, x: number, y: number, toX: number, toY: number, width: number): void {
+export function drawLine(context: Context, x: number, y: number, toX: number, toY: number, width: number): void {
   context.lineWidth = width;
   context.beginPath();
   context.moveTo(x, y);
@@ -175,7 +181,7 @@ function drawLine(context: Context, x: number, y: number, toX: number, toY: numb
 }
 
 /** Thinner towards its end. */
-function drawStem(context: Context, curve: Curve, width: number, endWidth: number): void {
+export function drawStem(context: Context, curve: Curve, width: number, endWidth: number): void {
   const pieces = 40;
   for (let i = 0; i < pieces; i++) {
     const from = along(curve, i / pieces), to = along(curve, (i + 1) / pieces);
@@ -184,7 +190,7 @@ function drawStem(context: Context, curve: Curve, width: number, endWidth: numbe
 }
 
 /** From its stalk along the angle. `bend` is part of its length. */
-function drawLeaf(context: Context, x: number, y: number, angle: number, length: number, width: number, bend = 0, widestAt = 0.35): void {
+export function drawLeaf(context: Context, x: number, y: number, angle: number, length: number, width: number, bend = 0, widestAt = 0.35): void {
   context.save();
   context.translate(x, y);
   context.rotate(angle);
@@ -209,7 +215,7 @@ function drawPalmLeaf(context: Context, curve: Curve, length: number, seed: numb
   }
 }
 
-function drawBranch(context: Context, curve: Curve, seed: number, count: number, size: number, hasTwigs = true): void {
+export function drawBranch(context: Context, curve: Curve, seed: number, count: number, size: number, hasTwigs = true): void {
   const next = numbersFrom(seed);
   drawStem(context, curve, hasTwigs ? 0.007 : 0.0035, 0.0018);
   for (let i = 1; i <= count; i++) {
@@ -281,35 +287,35 @@ function drawMonstera(context: Context, x: number, y: number, angle: number, len
 }
 
 /** Leaves can hang from outside of the collage. At the edge of the sheet they fade away, because the shadow can be turned that far. */
-function fadedAtEdge(sheet: Sheet, cover: Cover): Cover {
+export function fadedAtEdge(sheet: Sheet, cover: Cover): Cover {
   return sheet.map(cover, (covered, x, y) => covered * Math.min(1, Math.min(x, y, SHEET_UNITS - x, SHEET_UNITS - y) / 0.05));
 }
-const fromCorner = (across: number) => (x: number, y: number) => Math.hypot(x - sheetCorner.x, y - sheetCorner.y) / across;
+export const fromCorner = (across: number) => (x: number, y: number) => Math.hypot(x - sheetCorner.x, y - sheetCorner.y) / across;
 
 /** For what stands in a room, the middle of the sheet is the middle of a collage of 3:2. */
-const room = { x: SHEET_UNITS / 2 - 0.5, y: SHEET_UNITS / 2 - 1 / 3 };
-const downTheWall = (far: number) => (_: number, y: number) => (y - room.y) / far;
+export const room = { x: SHEET_UNITS / 2 - 0.5, y: SHEET_UNITS / 2 - 1 / 3 };
+export const downTheWall = (far: number) => (_: number, y: number) => (y - room.y) / far;
 /** The room gives its shade some light, and more of it beside the window's. */
-function inRoom(sheet: Sheet, cover: Cover): Cover {
+export function inRoom(sheet: Sheet, cover: Cover): Cover {
   return sheet.map(cover, (covered, x, y) => {
     const [across, down] = [x - room.x - 0.56, (y - room.y) * 1.5 - 0.42];
     return covered * (0.56 + 0.17 * Math.min(1, 1.5 * Math.sqrt(across ** 2 + 0.7 * down ** 2)));
   });
 }
 /** Points of the light that a window throws on the collage, slanted. Its own sides go from 0 to 1. */
-const slanted = (x: number, y: number, width: number, height: number, lean: number, drop: number) => (across: number, down: number): Pair => [x + across * width - down * lean, y + down * height + across * drop];
-function fillAround(context: Context): void {
+export const slanted = (x: number, y: number, width: number, height: number, lean: number, drop: number) => (across: number, down: number): Pair => [x + across * width - down * lean, y + down * height + across * drop];
+export function fillAround(context: Context): void {
   context.fillRect(-SHEET_UNITS, -SHEET_UNITS, SHEET_UNITS * 3, SHEET_UNITS * 3);
   context.globalCompositeOperation = "destination-out";
 }
-function fillPoints(context: Context, points: readonly Pair[]): void {
+export function fillPoints(context: Context, points: readonly Pair[]): void {
   context.beginPath();
   for (const [x, y] of points) context.lineTo(x, y);
   context.closePath();
   context.fill();
 }
 
-const shades: Readonly<Record<ShadeKind, Shade>> = {
+export const shades: Readonly<Record<FirstShadeKind, Shade>> = {
   palm(sheet) {
     const near = sheet.shape(sheetCorner, (context) => drawPalmLeaf(context, [[0.05, -0.06], [-0.2, 0], [-0.46, 0.12], [-0.66, 0.42]], 0.3, 3, 38));
     const far = sheet.shape(sheetCorner, (context) => drawPalmLeaf(context, [[0.06, 0.1], [-0.06, 0.22], [-0.16, 0.42], [-0.2, 0.74]], 0.24, 9, 40));
