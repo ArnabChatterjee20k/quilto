@@ -292,7 +292,7 @@ export function scrollInRow(row: HTMLElement, choice: HTMLElement): void {
   else if (after > 0) row.scrollLeft += after;
 }
 
-/** Next to a closed Adjust, what these sliders are set to, so that nobody has to look for a setting that is on. */
+/** Next to a closed Fine-tune, what these sliders are set to, so that nobody has to look for a setting that is on. */
 export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): void {
   const text = changed.length > 2 ? `${changed.length} changed`
     : changed.map(({ children, format, value }) => `${children[0]!.firstElementChild!.textContent} ${typeof format === "function" ? format(value as number) : value}`).join(", ");

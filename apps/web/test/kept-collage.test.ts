@@ -6,7 +6,7 @@ import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin,
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -174,6 +174,15 @@ describe("readCollage", () => {
     }
   });
 
+  it("tells an older Quilto that it is too old for a border it would draw and keep thinner", async () => {
+    for (const isWebKit of [false, true]) {
+      const wide: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle" }, photoStyle: { frame: { kind: "border", width: 24, color: [1, 0, 0, 1], most: 0.5 } } };
+      const packed = packCollage({ ...stored, choices: wide }, isWebKit);
+      expect(packed.format).toBe(WIDE_BORDER_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { photoStyle: wide.photoStyle } });
+    }
+  });
+
   it("tells an older Quilto that it is too old for a new sticker, which it would leave out for good", async () => {
     for (const isWebKit of [false, true]) {
       const packed = packCollage({ ...stored, choices: { ...choices, stickers: [sticker, { ...sticker, id: "s2", drawing: "candle" }] } }, isWebKit);
@@ -259,7 +268,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [10, 11, 12, 13]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
