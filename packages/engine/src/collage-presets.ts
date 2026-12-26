@@ -117,7 +117,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("picnic", "Picnic", "Colorful", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
   preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
-  preset("birthday", "Birthday", "Occasions", oneLarge("center", 20), 16, 60, 26, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
+  preset("birthday", "Birthday", "Occasions", oneLarge("corner", -60), 16, 60, 26, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
   preset("wedding", "Wedding", "Occasions", columns, 16, 106, 0, builtIn("linen"), ["Neutral"], { frame: border(2, "#b99a5f") }),
   preset("travel", "Travel", "Occasions", rows, 0, 82, 0, presetPatterns.airmail, ["Pattern", "Cool", "Neutral"], { frame: { kind: "paper", width: 8 } }),
   preset("baby", "Baby", "Occasions", { kind: "circles" }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
@@ -135,10 +135,10 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("chalkboard", "Chalkboard", "Dark", mosaic(13), 26, 62, 10, solid("#2f3f39", 0.5), ["Dark"], { frame: border(5, "#e9ece4") }),
   preset("carousel", "Carousel", "Colorful", grid, 0, 84, 0, presetPatterns.carousel, ["Pattern"], { frame: border(4, "#ffffff") }),
   preset("pop", "Pop", "Colorful", mosaic(12), 18, 26, 30, solid("#2f55e8"), ["Vivid"]),
-  preset("theatre", "Theatre", "Dark", oneLarge("center", 20), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
+  preset("theatre", "Theatre", "Dark", oneLarge("center", -60), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
   preset("afterglow", "Afterglow", "Colorful", { kind: "circles" }, 14, 46, 0, "photo-mesh", ["From photos", "Soft"], { shadow: shadow(0.35, 34, 9) }),
   preset("notebook", "Notebook", "Handmade", scatter, 14, 62, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Wood"], { frame: { kind: "print", width: 10 }, shadow: shadow(0.35, 16, 5) }),
-  preset("citrus", "Citrus", "Colorful", oneLarge("center", 20), 26, 50, 80, builtIn("honey"), ["Warm", "Vivid"]),
+  preset("citrus", "Citrus", "Colorful", oneLarge("corner", -60), 26, 50, 80, builtIn("honey"), ["Warm", "Vivid"]),
 ];
 
 function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {

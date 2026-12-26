@@ -109,7 +109,7 @@ describe("collagePresets", () => {
         const areas = four.map((_, i) => placements[i * 4 + 2]! * placements[i * 4 + 3]!);
         return { name: preset.name, layout, parts: areas.map((area) => area / areas.reduce((sum, each) => sum + each)) };
       });
-      for (const { name, layout, parts } of arranged) if (layout.kind === "feature") expect(parts[0]! / Math.max(...parts.slice(1)), name).toBeGreaterThan(2);
+      for (const { name, layout, parts } of arranged) if (layout.kind === "feature") expect(parts[0]! / Math.max(...parts.slice(1)), name).toBeGreaterThan(1.6);
       arranged.slice(1).forEach(({ name, layout, parts }, i) => {
         const before = arranged[i]!;
         const differs = layout.kind !== before.layout.kind || parts.some((part, k) => Math.abs(part - before.parts[k]!) > 0.05);
