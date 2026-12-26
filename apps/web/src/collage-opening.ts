@@ -19,6 +19,7 @@ declare global {
 
 const CHECKING = "Quilto checks it first.";
 const ENDING = /\.quilto$/i;
+const shownName = (name: string) => name.replace(ENDING, "") || name;
 export const isCollageFile = ({ name }: File) => ENDING.test(name);
 
 /**
@@ -51,13 +52,13 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     dialog.open = true;
   }
 
-  function showProblem(problem: FileProblem, size: number): void {
-    show("This file can’t be opened", explanationOf(problem, size), true);
+  function showProblem(problem: FileProblem, size: number, name = "This file"): void {
+    show(`${shownName(name)} can’t be opened`, explanationOf(problem, size), true);
   }
 
   function showOpening(name: string, text: string): void {
     progress.value = null;
-    show(`Opening ${name.replace(ENDING, "") || name}…`, text, false);
+    show(`Opening ${shownName(name)}…`, text, false);
   }
 
   async function open(file: ReadableCollageFile): Promise<void> {
@@ -85,7 +86,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     isReading = checking;
     const checked = await checking;
     if (mine !== attempt) return;
-    if ("problem" in checked) return showProblem(checked.problem, file.size);
+    if ("problem" in checked) return showProblem(checked.problem, file.size, file.name);
     dialog.open = false; // Leaving can have a question. This doesn't cancel: that is only said when the person closes it.
     if (checked.keptId !== undefined && checked.keptId === keeping().collageId) return announce("This collage is open already");
     await leave(() => void (async () => {
@@ -97,7 +98,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
       isReading = keepingFile;
       const kept = await keepingFile;
       if (mine !== attempt) return "keptId" in kept ? keeping().removeKeptFile(kept.keptId) : undefined; // Canceled after the last photo was read.
-      if ("problem" in kept) showProblem(kept.problem, file.size);
+      if ("problem" in kept) showProblem(kept.problem, file.size, file.name);
       else goTo(kept.keptId);
     })());
   }
