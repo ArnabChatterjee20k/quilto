@@ -1,3 +1,4 @@
+import { withKeptOriginals } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { adjustingWorker, encoder, fontPart, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
@@ -76,7 +77,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
         throw new MissingFont("A font can't be read", { cause });
       });
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, adjustingWorker.load().catch(() => undefined), areFilesHeld]);
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, both] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, adjustingWorker.load().catch(() => undefined), withKeptOriginals(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -94,7 +95,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl } satisfies PictureRequest);
+      worker.postMessage({ picture: both, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl } satisfies PictureRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

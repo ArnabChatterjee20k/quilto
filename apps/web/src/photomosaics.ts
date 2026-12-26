@@ -3,6 +3,7 @@ import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, Photomosai
 import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
+import { whenReadable } from "./kept-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { photomosaicWorker } from "./parts.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
@@ -269,7 +270,10 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       isPartMissing = false;
       sentIds = new Set();
       finish({});
-    } else (worker ??= startWorker(photomosaicWorker.url!)).postMessage(request);
+      return;
+    }
+    const asked = worker ??= startWorker(photomosaicWorker.url!);
+    whenReadable(request.formed.file, (file) => asked.postMessage({ ...request, formed: { ...request.formed, file } } satisfies PhotomosaicRequest));
   }
 
   /** Without an answer it failed. */

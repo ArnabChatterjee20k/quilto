@@ -32,6 +32,7 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
+import { readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
@@ -833,7 +834,8 @@ const noteResize = () => {
 };
 new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
-const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar])")].filter((message) => !savingMessages.includes(message));
+/** Without the one about adding photos, which comes and goes: the collage would jump right after its first frame. */
+const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar], #import-progress)")].filter((message) => !savingMessages.includes(message));
 const isWithSaving = (message: HTMLElement) => message === newVersion && newVersion.hasAttribute("data-is-new");
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
@@ -892,6 +894,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   showKeptWithoutGraphics();
   askBeforeLosing();
 });
+readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));

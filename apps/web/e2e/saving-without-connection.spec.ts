@@ -43,6 +43,9 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await areThere(page);
   await page.waitForTimeout(2000); // Until the font is held, too.
   await context.setOffline(true);
+  // As ten minutes later, when the browser asks the server again for what it kept. That is off with a route, and nothing gets through this one.
+  const askedFor: string[] = [];
+  await context.route(/\/assets\//, (route) => (askedFor.push(route.request().url()), route.abort()));
   for (let i = 0; i < 2; i++) { // Each picture has a worker of its own.
     const picture = await save(page, "Save image");
     expect(picture.subarray(1, 4).toString()).toBe("PNG");
@@ -53,6 +56,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator('#layout [value="photomosaic"]').tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(page.locator("#mosaic-failed")).toBeHidden();
+  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker/.test(address))).toEqual([]);
 });
 
 test("a part that is missing is said as that, for pictures, files and the photomosaic, and it works with the connection back", async ({ page, context }) => {
