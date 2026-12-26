@@ -2352,9 +2352,14 @@ const undoTitle = (page: Page) => page.locator("#undo").getAttribute("title");
 async function countPreviews(page: Page, areDrawn = allPreviewsDrawn): Promise<() => Promise<number>> {
   await areDrawn(page);
   await page.evaluate(() => {
-    const counted = window as unknown as { previews: number };
+    const counted = window as unknown as { previews: number; previewNames: string[] };
     counted.previews = 0;
-    new MutationObserver((changes) => (counted.previews += changes.filter(({ attributeName }) => attributeName === "height").length))
+    counted.previewNames = [];
+    new MutationObserver((changes) => {
+      const drawn = changes.filter(({ attributeName }) => attributeName === "height");
+      counted.previews += drawn.length;
+      counted.previewNames.push(...drawn.map(({ target }) => target.parentElement!.closest("[value]")!.textContent!.trim()));
+    })
       .observe(document.querySelector("#preset-strip")!, { subtree: true, attributes: true, attributeFilter: ["height"] });
   });
   return async () => {
@@ -2362,6 +2367,9 @@ async function countPreviews(page: Page, areDrawn = allPreviewsDrawn): Promise<(
     return page.evaluate(() => (window as unknown as { previews: number }).previews);
   };
 }
+
+/** Which were drawn since `countPreviews`. */
+const drawnNames = (page: Page) => page.evaluate(() => (window as unknown as { previewNames: string[] }).previewNames);
 
 /** How many were drawn since `countPreviews`, also when some still have to wait. */
 async function previewsAfterPause(page: Page): Promise<number> {
@@ -2578,10 +2586,15 @@ test("previews show the person's own photos, and only change when choosing one w
   for (let i = 0; i < 5; i++) await gap.press("ArrowRight");
   await page.getByRole("button", { name: "Shuffle" }).click();
   await preset(page, "Blush").click();
-  expect(await drawn()).toBe(0);
+  // The row scrolls to it, and only surfaces that come near are drawn then: until now they had just their color.
+  const surfaces = presetsInOrder.filter(({ background }) => typeof background === "object" && "kind" in background && background.kind === "surface").map(({ name }) => name);
+  await drawn();
+  const come = await drawnNames(page);
+  expect(come.filter((name) => !surfaces.includes(name))).toEqual([]);
+  expect(new Set(come).size).toBe(come.length);
   await openSection(page, "Size");
   await page.getByRole("radio", { name: "Square" }).click();
-  expect(await drawn()).toBe(presetsInOrder.length);
+  expect(await drawn()).toBe(come.length + presetsInOrder.length);
   expect(await preset(page, "Gallery").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
   expect((await pictures(page)).opened).toBe(opened);
 
