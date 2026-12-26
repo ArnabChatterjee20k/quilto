@@ -112,6 +112,7 @@ export function createPresetStrip(
   });
   function showGroup(group: string): void {
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
+    mark();
     strip.scrollLeft = 0;
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
     previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -293,13 +294,18 @@ export function createPresetStrip(
     shown = choices;
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
-    const current = previews.find(({ preset }) => preset.id === choices.presetId);
-    if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
-    element("preset-name").textContent = current?.preset.name ?? "Your own mix";
+    mark();
+    element("preset-name").textContent = collagePresets.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
     keepRoom(choices);
     isOutdated = true;
     showBusy();
     wait();
+  }
+
+  /** The row can't mark a preset of another group, and would leave the mark where it was. */
+  function mark(): void {
+    const id = previews.find(({ preset, item }) => preset.id === shown.presetId && !item.hidden)?.preset.id ?? null;
+    if (strip.value !== id) strip.value = id;
   }
 
   /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */

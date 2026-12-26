@@ -38,6 +38,14 @@ it("leaves the locked photos where they are when the shape changes", () => {
   for (const id of lockedPhotoIds) expect(own.indexOf(id)).toBe(grid.photoIds.indexOf(id));
 });
 
+it("leaves the locked photos where they are when the canvas gets another size", () => {
+  const lockedPhotoIds = ["photo-0", "photo-3", "photo-17"];
+  for (const size of ["Square", "Story 9:16", "Wide 16:9"] as const) {
+    const [before, after] = [placesOf(heart), placesOf(inShape({ ...heart, lockedPhotoIds }, { size }))];
+    for (const id of lockedPhotoIds) expect(after.indexOf(id), size).toBe(before.indexOf(id));
+  }
+});
+
 it("keeps the order of the photos that are left when others come or go", () => {
   const left = heart.photoIds.filter((_, i) => i % 5 !== 0);
   const order = placesOf(heart).filter((id) => left.includes(id!));

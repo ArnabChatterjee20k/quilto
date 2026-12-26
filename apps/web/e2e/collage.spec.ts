@@ -2542,13 +2542,31 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.11)); // Blush, which has no frame or shadow.
+  await page.evaluate(() => (Math.random = () => 0.09)); // Blush, which has no frame or shadow.
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.11);
+  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.09);
   expect(expected.spacesFrom).toBe("blush");
   await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
+});
+
+test("after Undo no preset of the group is marked when the collage has the look of another group again", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await preset(page, "Gallery").click();
+  const group = (name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
+  await group("Occasions").click();
+  await preset(page, "Travel").click();
+  await expect(preset(page, "Travel")).toBeChecked();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#preset-name")).toHaveText("Gallery");
+  await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(0);
+  await group("All").click();
+  await expect(preset(page, "Gallery")).toBeChecked();
+  await group("Occasions").click();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(preset(page, "Travel")).toBeChecked();
 });
 
 test("choosing the marked preset again gives what its preview shows now, once", async ({ page }) => {
