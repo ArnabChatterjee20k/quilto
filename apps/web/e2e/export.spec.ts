@@ -119,7 +119,7 @@ for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters
     await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
     await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
-    await expectSavedAsShown(page, 0.004);
+    await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
   });
 
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {

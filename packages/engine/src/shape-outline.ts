@@ -168,12 +168,15 @@ const bowl = (left: number, top: number, right: number, bottom: number, wide: nu
   return without(rounded(left, top, right, bottom, [0, round, round, 0]), rounded(left + wide, top + high, right - wide, bottom - high, [0, inner, inner, 0]));
 };
 
-/** `w` and `h` are the letter's size, `s` is the width of its upright strokes and `t` the height of its level ones. */
+/**
+ * `w` and `h` are the letter's size, `s` is the width of its upright strokes and `t` the height of its level ones. A hole that opens a letter
+ * goes on far past it: where both end on one line, a thin line of photo would stay.
+ */
 type Draw = (w: number, h: number, s: number, t: number) => Groups;
 
-const six: Draw = (w, h, s, t) => any(ring(0, h * 0.4, w, h, s, t), without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.27, w, h)));
+const six: Draw = (w, h, s, t) => any(ring(0, h * 0.4, w, h, s, t), without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.27, w * 2, h * 2)));
 const zero: Draw = (w, h, s, t) => ring(0, 0, w, h, s, t);
-const cup: Draw = (w, h, s, t) => without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.32, w, h * 0.68));
+const cup: Draw = (w, h, s, t) => without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.32, w * 2, h * 0.68));
 const pillar: Draw = (w, h, s, t) => any(bowl(0, 0, w, h * 0.58, s, t), box(0, 0, s, h));
 
 const drawings: Readonly<Record<string, Draw>> = {
@@ -186,7 +189,7 @@ const drawings: Readonly<Record<string, Draw>> = {
   G: (w, h, s, t) => any(cup(w, h, s, t), box(w * 0.5, h * 0.5, w, h * 0.5 + t * 0.9), box(w - s, h * 0.5, w, h * 0.75)),
   H: (w, h, s, t) => any(box(0, 0, s, h), box(w - s, 0, w, h), box(0, (h - t) / 2, w, (h + t) / 2)),
   I: (w, h) => box(0, 0, w, h),
-  J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(0, 0, w, h * 0.64))),
+  J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(-w, -h, w * 2, h * 0.64))),
   K: (w, h, s) => any(box(0, 0, s, h), slanted(w - s * 0.62, 0, s * 0.8, h * 0.6, s * 1.2), slanted(s * 1.1, h * 0.36, w - s * 0.6, h, s * 1.2)),
   L: (w, h, s, t) => any(box(0, 0, s, h), box(0, h - t, w, h)),
   M: (w, h, s) => any(box(0, 0, s, h), box(w - s, 0, w, h), slanted(s * 0.55, 0, w / 2, h * 0.72, s * 1.12), slanted(w - s * 0.55, 0, w / 2, h * 0.72, s * 1.12)),
@@ -196,11 +199,11 @@ const drawings: Readonly<Record<string, Draw>> = {
   Q: (w, h, s, t) => any(zero(w, h, s, t), slanted(w * 0.52, h * 0.66, w - s * 0.55, h, s * 1.1)),
   R: (w, h, s, t) => any(pillar(w, h, s, t), slanted(w * 0.45, h * 0.5, w - s * 0.58, h, s * 1.15)),
   S: (w, h, s, t) => any(
-    without(ring(0, 0, w, (h + t) / 2, s, t), box(w * 0.5, h * 0.3, w, (h - t) / 2)),
-    without(ring(0, (h - t) / 2, w, h, s, t), box(0, (h + t) / 2, w * 0.5, h * 0.7)),
+    without(ring(0, 0, w, (h + t) / 2, s, t), box(w * 0.5, h * 0.3, w * 2, (h - t) / 2)),
+    without(ring(0, (h - t) / 2, w, h, s, t), box(-w, (h + t) / 2, w * 0.5, h * 0.7)),
   ),
   T: (w, h, s, t) => any(box(0, 0, w, t), box((w - s) / 2, 0, (w + s) / 2, h)),
-  U: (w, h, s, t) => any(box(0, 0, s, h * 0.6), box(w - s, 0, w, h * 0.6), without(ring(0, h * 0.2, w, h, s, t), box(0, 0, w, h * 0.55))),
+  U: (w, h, s, t) => any(box(0, 0, s, h * 0.6), box(w - s, 0, w, h * 0.6), without(ring(0, h * 0.2, w, h, s, t), box(-w, -h, w * 2, h * 0.55))),
   V: (w, h, s) => any(slanted(s * 0.56, 0, w / 2, h, s * 1.12), slanted(w - s * 0.56, 0, w / 2, h, s * 1.12)),
   W: (w, h, s) => any(
     slanted(s * 0.52, 0, w * 0.29, h, s * 1.04), slanted(w / 2, h * 0.12, w * 0.29, h, s * 1.04),
@@ -210,27 +213,27 @@ const drawings: Readonly<Record<string, Draw>> = {
   Y: (w, h, s) => any(slanted(s * 0.6, 0, w / 2, h * 0.55, s * 1.2), slanted(w - s * 0.6, 0, w / 2, h * 0.55, s * 1.2), box((w - s) / 2, h * 0.45, (w + s) / 2, h)),
   Z: (w, h, s, t) => any(box(0, 0, w, t), box(0, h - t, w, h), slanted(w - s * 0.62, 0, s * 0.62, h, s * 1.24)),
   0: zero,
-  1: (w, h, s) => any(box(w - s, 0, w, h), without(slanted(w - s * 0.3, 0, 0, h * 0.34, s * 1.2), box(w, 0, w * 2, h))),
+  1: (w, h, s) => any(box(w - s, 0, w, h), without(slanted(w - s * 0.3, 0, 0, h * 0.34, s * 1.2), box(w, -h, w * 2, h * 2))),
   2: (w, h, s, t) => any(
-    without(ring(0, 0, w, h * 0.62, s, t), box(0, h * 0.27, w * 0.6, h), box(0, h * 0.44, w, h)),
+    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, w * 0.6, h), box(-w, h * 0.44, w * 2, h)),
     slanted(w - s * 0.56, h * 0.42, s * 0.6, h - t / 2, s * 1.15), box(0, h - t, w, h),
     quad(w - s * 0.9, h * 0.34, w - s * 0.1, h * 0.34, w - s * 0.3, h * 0.46, w - s * 1.1, h * 0.46), // The two meet here without a line between them.
   ),
   3: (w, h, s, t) => any(
-    without(ring(0, 0, w * 0.97, (h + t) / 2, s, t), box(0, h * 0.27, w * 0.42, h)),
-    without(ring(0, (h - t) / 2, w, h, s, t), box(0, 0, w * 0.42, h * 0.73)),
+    without(ring(0, 0, w * 0.97, (h + t) / 2, s, t), box(-w, h * 0.27, w * 0.42, h)),
+    without(ring(0, (h - t) / 2, w, h, s, t), box(-w, 0, w * 0.42, h * 0.73)),
   ),
   4: (w, h, s, t) => any(box(w * 0.92 - s, 0, w * 0.92, h), slanted(w * 0.92 - s * 0.7, 0, s * 0.42, h * 0.65, s * 0.84), box(0, h * 0.62, w, h * 0.62 + t * 0.9)),
   5: (w, h, s, t) => any(
     box(0, 0, w * 0.94, t), box(0, 0, s, h * 0.5),
-    without(ring(0, h * 0.36, w, h, s, t), box(0, h * 0.36, w * 0.5, h * 0.73)), box(0, h * 0.36, w * 0.55, h * 0.36 + t),
+    without(ring(0, h * 0.36, w, h, s, t), box(-w, 0, w * 0.5, h * 0.73)), box(0, h * 0.36, w * 0.55, h * 0.36 + t),
   ),
   6: six,
   7: (w, h, s, t) => any(box(0, 0, w, t), slanted(w - s * 0.6, 0, w * 0.36, h, s * 1.2)),
   8: (w, h, s, t) => any(ring(w * 0.03, 0, w * 0.97, (h + t) / 2, s, t), ring(0, (h - t) / 2, w, h, s, t)),
-  9: (w, h, s, t) => any(ring(0, 0, w, h * 0.6, s, t), without(ring(0, 0, w, h, s, t), box(0, 0, w * 0.5, h * 0.73))),
+  9: (w, h, s, t) => any(ring(0, 0, w, h * 0.6, s, t), without(ring(0, 0, w, h, s, t), box(-w, -h, w * 0.5, h * 0.73))),
   "&": (w, h, s, t) => any(
-    ring(w * 0.1, 0, w * 0.76, (h + t) / 2, s * 0.85, t), without(ring(0, (h - t) / 2, w * 0.88, h, s, t), box(w * 0.6, 0, w, h * 0.62)),
+    ring(w * 0.1, 0, w * 0.76, (h + t) / 2, s * 0.85, t), without(ring(0, (h - t) / 2, w * 0.88, h, s, t), box(w * 0.6, 0, w * 2, h * 0.62)),
     slanted(w * 0.32, h * 0.38, w - s * 0.55, h, s * 1.1), slanted(w - s * 0.5, h * 0.56, w * 0.62, h * 0.94, s),
   ),
 };

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { figuresOf, orderInShape, outlineOf, placeLayout } from "../src/index.ts";
-import type { Collage, Photo } from "../src/index.ts";
+import type { Collage, Photo, ShapeLayout } from "../src/index.ts";
 import { placesForPeople, placesInShape } from "../src/photo-shape.ts";
 import type { ShapePlace } from "../src/photo-shape.ts";
 import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/shape-outline.ts";
@@ -144,4 +144,27 @@ it("does with one photo and up what it can", () => {
     expect(places.length, `${nameOf(form)}, ${count}`).toBeGreaterThanOrEqual(count);
     for (const { width, height } of places) expect(Math.min(width, height)).toBeGreaterThan(0);
   }
+});
+
+it("has no thin line of photo across an opening, and no crack in a stroke", () => {
+  const found: string[] = [];
+  for (const letter of ["heart", "star", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
+    // Not whole numbers, so that edges lie anywhere between the pixels.
+    const canvas = { width: 301, height: 407 };
+    const layout: ShapeLayout = letter === "heart" || letter === "star" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
+    const figures = figuresOf({ canvas, layout, gap: 0, margin: 13.3, cornerRadius: 0, background: [1, 1, 1, 1] })!;
+    const far = Float32Array.from({ length: canvas.width * canvas.height }, (_, i) => outsideFigures(figures, (i % canvas.width) + 0.5, Math.floor(i / canvas.width) + 0.5));
+    let [lines, cracks] = [0, 0];
+    for (let y = 3; y < canvas.height - 3; y++) for (let x = 3; x < canvas.width - 3; x++) {
+      const at = y * canvas.width + x, here = far[at]!;
+      for (const step of [3, 3 * canvas.width]) {
+        const [before, after] = [far[at - step]!, far[at + step]!];
+        if (here < 0.5 && before > 1.5 && after > 1.5) lines++;
+        if (here > -0.5 && before < -1.5 && after < -1.5) cracks++;
+      }
+    }
+    // The tips of a star and the notches of a W are thin as well.
+    if (lines > 12 || cracks > 45) found.push(`${letter}: ${lines} in openings, ${cracks} in strokes`);
+  }
+  expect(found).toEqual([]);
 });
