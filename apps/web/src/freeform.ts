@@ -1,6 +1,6 @@
 import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
-import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
-import { canvasOf, collageFrom, titlesIn } from "./collage-choices.ts";
+import type { Arrangement, CanvasSize, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
+import { collageFrom, insideOf, marginFor, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
 import type { Editing } from "./editing.ts";
@@ -177,7 +177,7 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       const first = firstOf(before.arrangement);
       if (!first || !before.isFreeform) return before.arrangement;
       const { width, height } = first;
-      const canvas = canvasOf(after.size);
+      const canvas = insideOf(after);
       const fills = (arrangement: Arrangement) => {
         const shapes = (arrangement.width * canvas.height) / (arrangement.height * canvas.width);
         return Math.min(shapes, 1 / shapes) >= FILLS;
@@ -192,14 +192,11 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
         const back = arrangedAnew(first, { ...first, tiles: asMade }, matchPhotos(madeFrom.first, photos), true);
         if (back) return made(back, first);
       }
-      const [inFirst, inAfter] = [{ ...before, size: { width, height, unit: "px" as const } }, after].map((choices) => {
-        const asStarted = { ...choices, ...startingLayout(first, choices), arrangement: null };
-        return layOut(asStarted, now.photosOf(asStarted));
-      }) as [Arrangement, Arrangement];
-      const anew = arrangedAnew(first, inFirst, inAfter, false, (arrangement) => {
-        const { width, height } = arrangement;
-        return now.missingIn({ ...after, size: { width, height, unit: "px" } }, arrangement);
-      });
+      /** Of a size that an arrangement has. A frame is already outside of that. */
+      const inside = (choices: CollageChoices, { width, height }: CanvasSize) => ({ ...choices, size: { width, height, unit: "px" as const }, collageFrame: null, margin: marginFor(choices) });
+      const [startedBefore, startedAfter] = [before, after].map((choices) => ({ ...choices, ...startingLayout(first, choices), arrangement: null })) as [CollageChoices, CollageChoices];
+      const [inFirst, inAfter] = [inside(startedBefore, first), startedAfter].map((choices) => layOut(choices, now.photosOf(choices))) as [Arrangement, Arrangement];
+      const anew = arrangedAnew(first, inFirst, inAfter, false, (arrangement) => now.missingIn(inside(after, arrangement), arrangement));
       return anew ? made(anew, first) : first;
     },
     firstOf,

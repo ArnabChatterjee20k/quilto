@@ -1,4 +1,4 @@
-import { frameMaterial, widestFrame } from "@quilto/engine";
+import { frameMaterial, photoStyleLimits, widestFrame } from "@quilto/engine";
 import type { Background, Color, PhotoFrame, PhotoShadow, PhotoStyle, Placements } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 
@@ -59,6 +59,13 @@ export function withFrame(style: PhotoStyle, choice: FrameChoice, background: Ba
   if (brought) broughtShadows.add(brought);
   const falling = shadow ?? brought;
   return { ...(falling && { shadow: falling }), frame };
+}
+
+/** The edge along a shape grows with the frame. */
+export function widened(frame: PhotoFrame, width: number): PhotoFrame {
+  if (frame.kind !== "border" || frame.edge === undefined || frame.width === 0) return { ...frame, width };
+  const edge = Math.min(photoStyleLimits.maxFrameWidth, (frame.edge * width) / frame.width), even = Math.round(edge * 1000) / 1000;
+  return { ...frame, width, edge: Math.abs(edge - even) < 1e-9 ? even : edge }; // So that back at its usual width, it is the usual one.
 }
 
 /** Where the width slider ends: a wider frame would not change any photo. */

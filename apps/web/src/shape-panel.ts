@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { areaForPhotos, exampleOf, figuresOf, lettersIn, lettersOf, MOST_LETTERS } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
-import { canvasOf, collageFrom, shapeIn } from "./collage-choices.ts";
+import { insideOf, collageFrom, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
@@ -114,7 +114,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     if (isBeside) changeButton.focus({ preventScroll: true });
   });
   function openField(): void {
-    if (!isInSight(field)) {
+    if (!beside.contains(writing) && !isInSight(field)) {
       ignoreSecondTap(); // It would fall on the heart, which comes to this place.
       beside.append(writing);
       changeButton.hidden = true;
@@ -133,6 +133,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
   }
   function putBack(): void {
+    const inUse = document.activeElement;
+    if (beside.contains(writing) && writing.contains(inUse)) (inUse as HTMLElement).blur(); // Comes back here. Moved while in use, it would do so in the middle of the move.
     if (!beside.contains(writing)) return;
     changeButton.hidden = false;
     panel.insertBefore(writing, few);
@@ -178,7 +180,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;
       few.hidden = photoCount === 0 || photoCount >= figures * FEW_PHOTOS;
       if (!few.hidden) few.textContent = shape.form === "letters" ? `This is easier to read with more photos: about ${FEW_PHOTOS} for each character, so ${figures * FEW_PHOTOS} or more.` : `This is easier to recognize with ${FEW_PHOTOS} photos or more.`;
-      const { width, height } = canvasOf(choices.size);
+      const { width, height } = insideOf(choices);
       const filled = width === height ? 1 : filledByShape(choices, photoCount);
       offer.hidden = 1 - filled < MUCH_EMPTY || filledByShape({ ...choices, size: "Square" }, photoCount) < filled + CLEARLY_MORE;
     },

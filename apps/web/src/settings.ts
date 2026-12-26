@@ -10,6 +10,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
@@ -124,6 +125,7 @@ export function createSettings(
   const shapePanel = createShapePanel(editing, otherCanvas);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -256,6 +258,7 @@ export function createSettings(
       summarize("photo-style", mosaic ? "None" : frameName(choices.photoStyle.frame?.kind));
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
+      collageFramePanel.show(choices);
       backgroundPanel.show(choices);
     },
   };

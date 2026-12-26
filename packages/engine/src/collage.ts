@@ -141,7 +141,7 @@ export interface PhotomosaicLayout {
  */
 export interface ShapeLayout {
   readonly kind: "shape";
-  readonly form: "heart" | "star" | "circle" | "letters";
+  readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
   /** The preset's own example. Without one it is "50". */
@@ -182,9 +182,24 @@ export interface CaptionStrips {
   readonly color: Color;
 }
 
+/** The whole picture around a collage that has a frame. The background goes on to its edges, and nothing else of the collage is outside of its own canvas. */
+export interface PlaceWithin {
+  readonly canvas: CanvasSize;
+  /** Where the collage's own canvas starts in it. */
+  readonly x: number;
+  readonly y: number;
+  /** How round the corners of the collage's own canvas are, the upper two and the lower two. */
+  readonly corners: readonly [upper: number, lower: number];
+}
+
+/** The canvas with the frame around it, if there is one. */
+export const wholeCanvas = ({ canvas, within }: Pick<Collage, "canvas" | "within">): CanvasSize => within?.canvas ?? canvas;
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
+  /** A frame goes around this canvas. */
+  readonly within?: PlaceWithin;
   readonly layout: Layout;
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
