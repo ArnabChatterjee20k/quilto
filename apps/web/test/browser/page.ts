@@ -1,6 +1,6 @@
-import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
-import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
@@ -16,6 +16,8 @@ import { savingMemory } from "../../src/saving-memory.ts";
 import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
+import { captionStrips, placeCaptions } from "../../src/captions.ts";
+import { startingWidths } from "../../src/photo-style-choices.ts";
 import { captionChecks } from "./captions.ts";
 import { stickerChecks } from "./stickers.ts";
 import { mixedTexts, textChecks } from "./text.ts";
@@ -724,6 +726,12 @@ const styles: Record<string, PhotoStyle> = {
   "a sharp shadow and a border": { shadow: { ...SHADOW, softness: 0 }, frame: { kind: "border", width: 9, color: [0.9, 0.1, 0.4, 0.7] } },
   "a print": { frame: { kind: "print", width: 12 } },
   "a shadow and paper": { shadow: SHADOW, frame: { kind: "paper", width: 11.3 } },
+  "two lines": { frame: { kind: "double", width: 12, color: [0.1, 0.3, 0.6, 1] } },
+  "a shadow, a bar and a mat": { shadow: SHADOW, frame: { kind: "framed", width: 24, color: [0.7, 0.5, 0.2, 1] } },
+  "film": { frame: { kind: "film", width: 26 } },
+  "a shadow and the edge of a stamp": { shadow: SHADOW, frame: { kind: "stamp", width: 15 } },
+  "a shadow and tape": { shadow: SHADOW, frame: { kind: "tape", width: 14, color: [0.9, 0.8, 0.4, 1] } },
+  "a shadow and torn paper": { shadow: SHADOW, frame: { kind: "torn", width: 14 } },
 };
 /** Some photos have their own colors, and one keeps its original ones. */
 /** With a vignette and grain. */
@@ -879,6 +887,38 @@ for (const [name, photoStyle] of [["no frame", {}], ["a shadow", { shadow: SHADO
       for (const [what, draw] of [["saved", drawn], ["shown", preview]] as const) {
         const { count, most } = compare(premultiplied(await draw(none, 1)), premultiplied(await draw(plain, 1)), 6);
         expect(count <= (saved.length / 4) * 0.0005, `${where}: without strips ${count} pixels are ${what} otherwise, most ${most}`);
+      }
+    }
+  };
+
+for (const kind of frameKinds)
+  checks[`saves captions under photos with every letter on the paper of the frame: ${kind}`] = async () => {
+    const [short, long, tooLong] = ["Joy by the quay", "Two weeks by the sea with everyone we love", "Two weeks by the sea with everyone we love, and the dog, and the cat, and maybe you"];
+    await loadTextFonts([{ words: `${short}${tooLong}…`, font: "montserrat" }]);
+    const placements = Float32Array.of(20, 20, 360, 400, 400, 20, 360, 260, 400, 300, 140, 180, 560, 300, 180, 120, 780, 20, 400, 400, 20, 440, 240, 340, 280, 500, 300, 280, 780, 440, 90, 120);
+    const count = placements.length / 4;
+    const [one] = await photos;
+    const GREEN = [0, 1, 0, 1] as const;
+    for (const width of [startingWidths[kind] * 1.2, 1000]) {
+      for (const captions of [[short, long], [long, tooLong], [tooLong, short]]) {
+        const frame = { kind, width, color: [0.6, 0.1, 0.1, 1] } as PhotoFrame;
+        const collage: Collage = { canvas: { width: 1200, height: 800 }, layout: { kind: "grid", columns: 2 }, margin: 0, gap: 0, cornerRadius: 0, background: GREEN, photoStyle: { frame } };
+        const written = { collage, placements, photos: Array.from({ length: count }, () => one!), captions: Array.from({ length: count }, (_, i) => captions[i % 2]), hasOneSize: true, captionFont: "montserrat" as const };
+        const strips = captionStrips({ ...written, angles: undefined, captionSides: [], faces: [] });
+        const placed = placeCaptions({ ...written, collage: { ...collage, captionStrips: strips }, angles: undefined, captionSides: [], faces: [] });
+        const isWritten = Float32Array.from(strips.heights, (height) => (height > 0 ? 1 : 0));
+        expect(isWritten[0] === 1 && isWritten[4] === 1 && placed.some(({ lines }) => lines.length === 2), `at ${width}: no two lines, or no strip`);
+        const picture = { ...written, collage: { ...collage, captionStrips: strips }, captions: written.captions.map((words, i) => (isWritten[i] ? words : undefined)) };
+        const [all, bare] = [await drawn(picture, 1), await drawn({ ...picture, captions: [] }, 1)];
+        const paper = frameMaterial(frame, GREEN).color;
+        let [letters, off, at] = [0, 0, -1];
+        for (let i = 0; i < all.length; i += 4) {
+          if ([0, 1, 2].every((c) => Math.abs(all[i + c]! - bare[i + c]!) < 24)) continue;
+          letters++;
+          // The letter, and a pixel around it.
+          for (const near of [i, i - 4, i + 4, i - 4800, i + 4800]) if ([0, 1, 2].some((c) => Math.abs(bare[near + c]! - paper[c]! * 255) > 45)) [off, at] = [off + 1, i / 4];
+        }
+        expect(letters > 500 && off === 0, `at ${width}: ${off} of ${letters} pixels of letters aren't on paper, one at ${at % 1200},${Math.floor(at / 1200)}`);
       }
     }
   };

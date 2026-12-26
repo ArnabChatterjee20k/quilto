@@ -5,7 +5,7 @@ import type { CanvasSize, CaptionPlace, CaptionStrips, Collage, CollageText, Out
 import { clearestOn, WHITE as WHITE_LETTERS } from "./background-choices.ts";
 import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
-import { alone, evenInRows, linesHeight, linesInStrip, sizeForAll, sizeOf, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
+import { alone, evenInRows, linesHeight, linesInStrip, rimsIn, sizeForAll, sizeOf, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
 import type { CaptionStrip } from "./caption-strips.ts";
 import { textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -137,7 +137,7 @@ function inStrip(photos: CaptionsOfPhotos, index: number, words: string, { heigh
   const tile = tileOf(placements, angles, index);
   const lines = linesInStrip(photos, index, words, size);
   const height = linesHeight(lines, size, captionFont);
-  const [right, below] = turned(0, tile.height / 2 - strip + height / 2, tile.angle);
+  const [right, below] = turned(0, tile.height / 2 - strip + rimsIn(photos, index)[0] + height / 2, tile.angle);
   const { frame } = visiblePhotoStyle(photoStyle);
   const color = frame ? frameMaterial(frame, stripColor(background)).color : stripColor(background);
   const ink = clearestOn({ kind: "solid", color, grain: 0 }) === WHITE_LETTERS ? WHITE : INK;

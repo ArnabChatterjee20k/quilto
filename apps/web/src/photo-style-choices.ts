@@ -12,7 +12,7 @@ export const shadows: Readonly<Record<Exclude<ShadowChoice, "none">, PhotoShadow
 };
 
 const widest = 40;
-const startingWidths: Readonly<Record<PhotoFrame["kind"], number>> = { border: 5, print: 9, paper: 8, double: 9, framed: 22, film: 26, stamp: 15, tape: 13, torn: 14 };
+export const startingWidths: Readonly<Record<PhotoFrame["kind"], number>> = { border: 5, print: 9, paper: 8, double: 9, framed: 22, film: 26, stamp: 15, tape: 13, torn: 14 };
 const WHITE = colorOf("#ffffff"), INK = colorOf("#1b1b1c"), TAPE = colorOf("#e6d3a1"), GOLD = colorOf("#d6b271");
 
 /** The frames of white paper. It only shows on a light background when there is a shadow. */
