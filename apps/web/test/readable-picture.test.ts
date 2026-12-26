@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { noteSilent, readFromKept, withReadableFiles } from "../src/kept-originals.ts";
+import { noteContent, noteSilent, readFromKept, readable, withReadableFiles } from "../src/kept-originals.ts";
 import type { PhotoToDraw, Picture } from "../src/picture.ts";
 import { readableOnes } from "../src/silent-files.ts";
 
@@ -64,4 +64,30 @@ test("a chosen file that is back is read again when its kept copy can't be read 
   expect(await save([chosen])).toEqual([chosen]);
   answers.set(chosen, "gone");
   expect(await save([chosen])).toEqual(["a.jpg"]);
+});
+
+/** Reads as another program changes it, as in Firefox. */
+function changingFile(name: string, content: string): { readonly file: File; change(to: string): void } {
+  const one = new File([content], name);
+  let now = content;
+  one.slice = (from, to) => new Blob([now]).slice(from, to);
+  return { file: one, change: (to) => void (now = to) };
+}
+
+test("a file into which something else was put is read from its kept copy, or named when there is none", async () => {
+  vi.useRealTimers();
+  const [withCopy, without, same] = [changingFile("a.jpg", "one"), changingFile("b.jpg", "two"), changingFile("c.jpg", "three")];
+  const copy = file("", "at once");
+  kept.set(withCopy.file, copy);
+  const drawn = (files: readonly File[]) => withReadableFiles(pictureOf(files)).then(({ photos }) => photos.map((photo) => photo.file), ({ names }: { names: readonly string[] }) => names);
+  for (const one of [withCopy, without, same]) noteContent(one.file);
+  expect(await drawn([withCopy.file, without.file, same.file])).toEqual([withCopy.file, without.file, same.file]);
+  withCopy.change("One");
+  without.change("Two");
+  expect(await drawn([without.file, same.file])).toEqual(["b.jpg"]);
+  expect(await readable(withCopy.file)).toBe(copy);
+  expect(await drawn([withCopy.file, same.file])).toEqual([copy, same.file]);
+  without.change("two");
+  expect(await drawn([without.file])).toEqual([without.file]);
+  vi.useFakeTimers(); // For `afterEach`.
 });
