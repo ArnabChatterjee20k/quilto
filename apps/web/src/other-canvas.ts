@@ -1,6 +1,6 @@
 import { changeSticker, changeText, isSame } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
-import { insideOf, textsOf } from "./collage-choices.ts";
+import { insideOf, textsOf, withoutFit } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Freeform } from "./freeform.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
@@ -132,10 +132,10 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
 
 const isSameCanvas = (one: CanvasSize, other: CanvasSize) => one.width === other.width && one.height === other.height;
 
-/** What decides where the photos and the title are, apart from the size. */
+/** What decides where the photos and the title are, apart from the size and the room that is left for it. */
 function surroundings({ photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, arrangement, gap, margin, texts }: CollageChoices): string {
   const titles = texts.filter(({ titleAt }) => titleAt);
-  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, layout, isFreeform, isFreeform && arrangement, gap, margin, titles.map((title) => ({ ...title, x: 0, y: 0 }))]);
+  return JSON.stringify([photoIds, placesTaken, replacedShapes, largePhotoIds, withoutFit(layout), isFreeform, isFreeform && arrangement, gap, margin, titles.map((title) => ({ ...title, x: 0, y: 0 }))]);
 }
 
 const partOn = (frame: TextFrame, other: TextFrame) => partWhere(frame, ({ x, y }) => isIn(other, x, y));
