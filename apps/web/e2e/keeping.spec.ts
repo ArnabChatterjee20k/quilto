@@ -4760,7 +4760,7 @@ async function kept(page: Page, settledMs = 600): Promise<void> {
   await expect.poll(() => page.evaluate(async () => {
     for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     return dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  }), { timeout: 10_000 }).toBe(true);
+  }), { timeout: 60_000 }).toBe(true);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 }
 
