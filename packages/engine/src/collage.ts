@@ -142,12 +142,20 @@ export interface ShapeLayout {
   readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
+  /** How `words` look, when a font has to draw some of them. Kept with them, so that photos are in the same places in every browser. */
+  readonly drawn?: WordDrawing;
   /** The preset's own example. Without one it is "50". */
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
   readonly order?: readonly number[];
   /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
   readonly byDate?: "due" | "done";
+}
+
+/** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */
+export interface WordDrawing {
+  readonly columns: number;
+  readonly cells: string;
 }
 
 export type Layout =
