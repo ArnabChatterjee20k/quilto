@@ -5664,7 +5664,7 @@ test.describe("on a phone", () => {
     await expect(width).not.toBeFocused(); // So the phone's keyboard goes.
   });
 
-  test("a finger moves the picked photo and the view from anywhere else", async ({ page }) => {
+  test("in Freeform one finger moves and resizes photos, picked or not, and two move the collage", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
     await showSettings(page);
@@ -5706,9 +5706,19 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
 
     await page.getByRole("button", { name: "Done" }).click();
-    await swipe(photo, { x: photo.x + 40, y: photo.y + 20 });
+    // A second finger means the collage, although the first one had moved the photo.
+    const [first, second] = [{ x: photo.x + 20, y: photo.y }, { x: photo.x + 20, y: photo.y + 80 }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [photo] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: first.x + 10, y: first.y }, { x: second.x + 10, y: second.y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await nextFrame(page);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
     await expect(ring).toBeHidden();
+    await swipe(photo, { x: photo.x + 40, y: photo.y + 20 });
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Move photo");
+    await expect(ring).toBeVisible();
   });
 });
 
