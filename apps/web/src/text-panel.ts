@@ -14,7 +14,7 @@ import type { JoinDrags } from "./settings.ts";
 import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
 import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { createTextLookRow } from "./text-look-row.ts";
-import { lookNameOf, lookOn } from "./text-looks.ts";
+import { hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
 import { fontShapes, hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
@@ -455,8 +455,8 @@ function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> 
 }
 
 /** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
-function keptColor({ color }: CollageText): Partial<CollageText> {
-  return { color, followsBackground: false };
+function keptColor(text: CollageText): Partial<CollageText> {
+  return { color: text.color, followsBackground: false, ...(!hasChosenColor(text) && { hasUsualColor: true }) };
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {

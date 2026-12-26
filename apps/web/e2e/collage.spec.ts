@@ -2475,7 +2475,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#preset-name")).toHaveText("Year in review");
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // To All.
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
   await expect(shown).toHaveCount(presetsInOrder.length);
   await expect(preset(page, "Year in review")).toBeChecked();
 });
@@ -3513,8 +3513,8 @@ test("on the smallest phones held sideways, the number of photos and the size li
   await importFinished(page, "4 photos");
   await showSettings(page);
   await openSection(page, "Size");
-  await page.locator("#size").getByRole("radio", { name: "A3" }).click();
-  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340]] as const) {
+  await page.locator("#size").getByRole("radio", { name: "70 × 100 cm" }).click(); // The longest.
+  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [552, 320], [568, 320], [579, 320], [580, 320], [599, 340], [600, 340]] as const) {
     await page.setViewportSize({ width, height });
     const hidden = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#show-size, #show-all-photos, #zoom button, header button")].filter((button) => {
       const { left, right, top, height, width } = button.getBoundingClientRect();
@@ -3522,6 +3522,10 @@ test("on the smallest phones held sideways, the number of photos and the size li
     }).map(({ id, ariaLabel }) => id || ariaLabel));
     await expect.poll(hidden, `${width} x ${height}`).toEqual([]);
     await expect(page.locator("#photo-count")).toBeInViewport({ ratio: 1 });
+    // The boxes around them don't touch either.
+    const [facts, zoom] = [await boxOf(page, "#collage-facts"), await boxOf(page, "#zoom")];
+    expect(facts.y + facts.height < zoom.y || facts.x + facts.width < zoom.x, `${width} x ${height}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect((await boxOf(page, "#show-size")).height).toBeGreaterThanOrEqual(44);
   }
 });

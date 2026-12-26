@@ -1,15 +1,17 @@
 import type { Collage, ShapeLayout } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
+import { mapOf, scriptOf, splitLetters } from "./word-drawing.ts";
+import type { DistanceMap } from "./word-drawing.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example" | "isTall">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "drawn" | "example" | "isTall">;
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
 export const exampleOf = ({ example }: Pick<ShapeLayout, "example">): string => lettersIn(example ?? "") || EXAMPLE_LETTERS;
-/** The letters that photos form, for the form "letters". */
-export const lettersOf = (form: Pick<ShapeLayout, "words" | "example">): string => lettersIn(form.words ?? "") || exampleOf(form);
+/** The letters that photos form, for the form "letters". Those that a font draws are only there with their drawing. */
+export const lettersOf = (form: Pick<ShapeLayout, "words" | "drawn" | "example">): string => (form.drawn && form.words) || lettersIn(form.words ?? "") || exampleOf(form);
 
 /**
  * A piece of an outline. A figure is all its groups together, and a group is where all its parts are: in every solid one
@@ -26,6 +28,8 @@ export interface FigurePart {
 /** One heart, or one letter, and the box around it. */
 export interface Figure {
   readonly box: Area;
+  /** Of a word in a script that isn't drawn from parts. It covers the box. */
+  readonly map?: DistanceMap;
   readonly parts: readonly FigurePart[];
   /** Between a letter and its mark, where a row of photos has to end. */
   readonly seam?: number;
@@ -55,6 +59,10 @@ export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Fig
   if (form.form === "arrow") return [arrow(area)];
   if (form.form === "heart" && form.isTall) return [plainFigure("heart", area, Math.min(SHAPES.heart, Math.max(TALL_HEART, area.width / area.height)))];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
+  if (form.drawn) {
+    const map = mapOf(form.drawn), { columns, lines } = map, height = Math.min(area.height, (area.width * lines) / columns);
+    return [{ box: centered(area, (height * columns) / lines, height), map, parts: [] }];
+  }
   const letters = [...lettersOf(form)].map(glyphOf);
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
   // All letters are equally high and stand on one line, also when only one has a mark.
@@ -85,7 +93,8 @@ export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Fig
 /** How far outside of all figures a point is. Negative inside. Never more than it really is, but near the outline exact. */
 export function outsideFigures(figures: readonly Figure[], x: number, y: number): number {
   let least = Infinity;
-  for (const { parts } of figures) {
+  for (const { box, map, parts } of figures) {
+    if (map) least = Math.min(least, outsideMap(map, box, x, y));
     let group = Infinity;
     for (const part of parts) {
       const outside = part.isHole ? -outsidePart(part, x, y) : outsidePart(part, x, y);
@@ -97,6 +106,17 @@ export function outsideFigures(figures: readonly Figure[], x: number, y: number)
     least = Math.min(least, group);
   }
   return least;
+}
+
+/** Between the four nearest cells. Outside of the map, the way to it comes on top. */
+function outsideMap({ columns, lines, distances }: DistanceMap, box: Area, x: number, y: number): number {
+  const size = box.height / lines;
+  const column = (x - box.x) / size - 0.5, line = (y - box.y) / size - 0.5;
+  const nearColumn = Math.min(columns - 1, Math.max(0, column)), nearLine = Math.min(lines - 1, Math.max(0, line));
+  const left = Math.min(columns - 2, Math.floor(nearColumn)), top = Math.min(lines - 2, Math.floor(nearLine));
+  const right = nearColumn - left, down = nearLine - top, at = top * columns + left;
+  const upper = distances[at]! * (1 - right) + distances[at + 1]! * right, lower = distances[at + columns]! * (1 - right) + distances[at + columns + 1]! * right;
+  return (upper * (1 - down) + lower * down + Math.hypot(column - nearColumn, line - nearLine)) * size;
 }
 
 function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): number {
@@ -406,9 +426,15 @@ function glyphOf(character: string): { readonly letter: string; readonly mark?: 
 
 /** What is drawn of what a person writes: capitals with their marks, digits, & and ♥. A letter with marks that have no drawing loses them, and all else goes. */
 export function lettersIn(written: string): string {
+  return charactersIn(written, false).join("");
+}
+
+/** The same, one by one, and with letters that a font draws. */
+export function charactersIn(written: string, isWithScripts = true): readonly string[] {
   const capitals = written.replace(/[ßẞ]/g, "ss").replace(/[\u2764\u2665\u{1f493}-\u{1f49f}\u{1f5a4}\u{1f90d}\u{1f90e}\u{1f9e1}]/gu, "♥").toUpperCase().normalize("NFC");
-  return [...capitals].flatMap((character) => {
+  return splitLetters(capitals).flatMap((character) => {
+    if (scriptOf(character)) return isWithScripts ? [character] : [];
     const plain = character.normalize("NFD")[0]!;
     return partsOf(character) ? [character] : Object.hasOwn(drawings, plain) ? [plain] : [];
-  }).slice(0, MOST_LETTERS).join("");
+  }).slice(0, MOST_LETTERS);
 }
