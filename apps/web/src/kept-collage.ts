@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -534,18 +534,29 @@ function ownSize(value: unknown): OwnSize {
   return size;
 }
 
+/** Without one that can be read, the photos fill their space again. */
+function fit(value: unknown): { readonly fit?: Fit } {
+  try {
+    const { photos, shape, width, height } = fieldsOf(value) ?? {};
+    return { fit: { photos: wholeNumber(photos, 1, MOST_PHOTOS), shape: number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER), width: number(width, 0.1, 1), height: number(height, 0.1, 1) } };
+  } catch {
+    return {};
+  }
+}
+
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, fit: made } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
+  const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }) };
-    case "masonry": return { kind, columns: count(columns) };
-    case "justified": return { kind, rows: count(rows) };
-    case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...fitting };
+    case "masonry": return { kind, columns: count(columns), ...fitting };
+    case "justified": return { kind, rows: count(rows), ...fitting };
+    case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), ...fitting };
     case "feature":
       if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
-      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }), ...fitting };
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {
@@ -563,7 +574,8 @@ function layout(value: unknown): Layout {
         ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
-    case "scatter": case "honeycomb": case "circles": return { kind };
+    case "scatter": return { kind, ...fitting };
+    case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
 }
