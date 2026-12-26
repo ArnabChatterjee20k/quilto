@@ -4,6 +4,7 @@ import { collageFrom, frameIn, insideOf, marginFor, startingChoices } from "../s
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { frameInWords, frameLimits, placeOf, startingFrame } from "../src/collage-frame.ts";
 import type { CollageFrame } from "../src/collage-frame.ts";
+import { differsOnlyOverPhotos } from "../src/editing.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 
 const kinds = Object.keys(collageFrameKinds) as CollageFrame["kind"][];
@@ -60,6 +61,18 @@ describe("the frame around the collage", () => {
       expect(collage.within!.canvas).toEqual(collageFrom({ ...choices, collageFrame: null }, 9).canvas);
     }
     expect(collageFrom(startingChoices, 9)).not.toHaveProperty("within");
+  });
+
+  it("gives the photos the room of words that nobody has written, and lays them out again once there are some", () => {
+    const [empty, named] = [withFrame("card", { frameWords: { title: "Favorites" } }), withFrame("card", { frameWords: { title: "Mia" } })];
+    const special = withFrame("card", { frameWords: { title: "Mia", second: "Finds every ice cream shop" } });
+    expect(insideOf(named)).toEqual(insideOf(empty));
+    expect(insideOf(named).height).toBeGreaterThan(insideOf(special).height * 1.05);
+    for (const choices of [named, special]) {
+      const { inside } = placeOf(frameIn(choices)!, collageFrom(choices, 9).within!.canvas); // As the frame is drawn.
+      expect({ width: inside.width, height: inside.height }).toEqual(collageFrom(choices, 9).canvas);
+    }
+    expect([differsOnlyOverPhotos(empty, named), differsOnlyOverPhotos(named, special)]).toEqual([true, false]);
   });
 
   it("takes little of the photos when it is thin", () => {

@@ -8,6 +8,7 @@ import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { withWidePlaces } from "./wide-places.ts";
 
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
@@ -48,6 +49,8 @@ export interface ShowingEverybody {
   /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
   missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
+  /** Two places for groups in a grid that was just chosen. */
+  inWidePlaces(choices: CollageChoices): CollageChoices;
   /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
   /** The same together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
@@ -148,6 +151,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       fits.set(key, best);
       return best;
     },
+    inWidePlaces: (choices) => withWidePlaces(choices, library.photosOf(choices.photoIds), (tried) => placedIn(tried, undefined)),
     missingIn(choices, arrangement) {
       const placed = placedIn({ ...choices, captions: {} }, arrangement);
       return photosCuttingFaces(placed).map((index) => placed.ids[index]!);

@@ -89,6 +89,8 @@ export interface ShownCollage {
   readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "noteFound">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
+  /** For the words on the collage's frame that are here: opens their field. */
+  typingOnFrame(at: Point): (() => void) | undefined;
 }
 
 type Thing = CollageText | CollageSticker;
@@ -176,6 +178,8 @@ export function createTextPicking(
   let unfinished: { readonly step: string; readonly stickers: readonly CollageSticker[]; readonly textId?: string; readonly isAdded?: true; readonly forTexts?: "photos moved" | "photos stay" } | undefined;
   /** The last step that `letStickersFollow` was about, or that added a sticker. */
   let followedIn: string | undefined;
+  /** Stickers as they were before "Move it". Undo brings back the same objects, and then they are wanted there. */
+  const movedFrom = new Map<string, CollageSticker>();
   /** Texts as somebody had put them on the photos before they went to a strip. */
   const putOnPhotos = new Map<string, CollageText>();
   /** Picks again what was picked before the last `pickUp`. */
@@ -187,6 +191,8 @@ export function createTextPicking(
   let wasTyping = false;
   /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
   let typesOnClick = false;
+  /** The same for the words on the frame. */
+  let typeOnFrame: (() => void) | undefined;
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly unknown[] = [];
   let askingAgain: ReturnType<typeof setTimeout> | undefined;
@@ -666,11 +672,12 @@ export function createTextPicking(
       for (const { thing } of together) {
         moved.add(thing.id);
         const to = { x: thing.x + (place.x - middle.x) / canvas.width, y: thing.y + (place.y - middle.y) / canvas.height };
-        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, to);
+        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true }); // Off faces in the next looks, too.
         else texts = changeText(texts, thing.id, to);
       }
     }
     if (stickers.some((sticker) => moved.has(sticker.id) && coversFace(areaIn(frameOf(sticker)), takenAreas.faces))) return false;
+    for (const sticker of editing.choices.stickers) if (moved.has(sticker.id)) movedFrom.set(sticker.id, sticker);
     editing.change(stickerIds.length === 1 ? "Move sticker" : "Move stickers", { stickers, texts });
     return true;
   }
@@ -736,7 +743,7 @@ export function createTextPicking(
     const { faces } = shown.takenAreas;
     if (faces.length === 0) return { put: [], withoutPlace: [] };
     const putIds = stickersPutByPerson();
-    const ids = editing.choices.stickers.filter((sticker) => coversFace(areaIn(frameOf(sticker)), faces)).map(({ id }) => id);
+    const ids = editing.choices.stickers.filter((sticker) => movedFrom.get(sticker.id) !== sticker && coversFace(areaIn(frameOf(sticker)), faces)).map(({ id }) => id);
     return { put: ids.filter((id) => putIds.has(id)), withoutPlace: ids.filter((id) => !putIds.has(id)) };
   }
 
@@ -835,11 +842,14 @@ export function createTextPicking(
   canvas.addEventListener("pointerdown", () => {
     wasTyping = ["text-words", "sticker-words"].includes(document.activeElement?.id ?? "");
     typesOnClick = false;
+    typeOnFrame = undefined;
   }, { capture: true });
   canvas.addEventListener("click", () => {
     if (typesOnClick && pickedText()) startTyping(false);
     else if (typesOnClick && hasRoom(pickedSticker())) startWriting();
+    else typeOnFrame?.();
     typesOnClick = false;
+    typeOnFrame = undefined;
   });
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons !== 0 || photos.needsPress) return;
@@ -848,7 +858,7 @@ export function createTextPicking(
     const handle = handleOfPicked(at, HANDLE_REACH);
     if (handle) canvas.style.cursor = cursorFor(handle, boxOf(picked()!).angle);
     else if (idAt(at)) canvas.style.cursor = "move";
-    else if (photos.pickedId === undefined) canvas.style.cursor = "";
+    else if (photos.pickedId === undefined) canvas.style.cursor = shown.typingOnFrame(at) ? "text" : "";
   });
   toolbar.addEventListener("click", (event) => {
     if (!letGoIfGone()) return;
@@ -1022,7 +1032,10 @@ export function createTextPicking(
       else {
         const endsTyping = wasTyping && pickedId !== undefined;
         pick(undefined);
-        if (!endsTyping) photos.press(at);
+        if (endsTyping) return;
+        typeOnFrame = photos.needsPress ? undefined : shown.typingOnFrame(at);
+        if (typeOnFrame) photos.unpick();
+        else photos.press(at);
       }
     },
     pickUp(at, source) {

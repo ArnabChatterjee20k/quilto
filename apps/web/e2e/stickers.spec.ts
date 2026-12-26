@@ -159,7 +159,7 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   await page.locator("#shuffle").click();
   await pickFirst(page);
   expect(await share()).toEqual(before);
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#sticker-summary")).toHaveText("Heart");
   await pickFirst(page);
@@ -584,7 +584,7 @@ test("a new sticker keeps off all captions, on the photos and under them", async
     await page.keyboard.type(`Photo number ${i}`);
     await page.keyboard.press("Enter");
   }
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   for (const place of ["On the photo", "Under the photo"]) {
     await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
     await page.getByRole("radio", { name: place, exact: true }).click();
@@ -809,7 +809,7 @@ async function captionUnderPhoto(page: Page): Promise<void> {
   await page.locator("#text-section > summary").click();
   await page.locator("#caption-words").fill("Mia");
   await page.keyboard.press("Tab");
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
 }
 
