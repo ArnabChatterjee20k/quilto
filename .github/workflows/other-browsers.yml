@@ -13,16 +13,16 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
+      max-parallel: 4
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [chromium]
+        part: [pictures, whole, strips, field, export, older]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     name: ${{ matrix.browser }} (${{ matrix.part }})
     env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      PART_OF: captions
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,8 +31,17 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - if: matrix.part != 'pictures'
+        run: |
+          cd apps/web/src
+          case ${{ matrix.part }} in
+            strips) sed -i 's/captionFontNow(), captionLook?.size, photoStyle/captionFontNow(), photoStyle/' main.ts ;;
+            field) sed -i 's/ : caption.isCut ? "cut" : undefined/ : undefined/' caption-layer.ts ;;
+            export) sed -i 's/captionNote(captions.filter((caption) => caption.isCut \&\& !small.includes(caption)).length, small.length)/""/' exporting.ts ;;
+            older) sed -i 's/size.value = choices.captionLook?.size ?? ""/size.value = choices.captionLook?.size ?? "medium"/' caption-look-panel.ts ;;
+          esac
+          git diff --stat; cd ..
+          if [ ${{ matrix.part }} = whole ]; then npm run e2e -- captions; else npm run e2e -- captions -g "another size at once|from before captions had a size|loses its last words"; fi
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact

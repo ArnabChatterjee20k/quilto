@@ -138,6 +138,41 @@ test("the saved picture has it at the same place with the same letters", async (
   expect(saved.middle).toBeCloseTo((shown.x - edge.x) / edge.width, 2);
 });
 
+for (const place of ["On the photo", "Under the photo"]) for (const size of ["Small", "Medium", "Large"]) for (const words of ["Mia", "Two weeks by the sea with everyone", "WOW ".repeat(20).trim()]) test(`PROBE saved ${place} ${size} ${words.slice(0, 8)}`, async ({ page }) => {
+  test.slow();
+  await openWithCaption(page, 2, words);
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  await page.getByRole("radio", { name: place, exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Size of all captions" }).getByRole("radio", { name: size }).click();
+  await page.waitForTimeout(500);
+  const shown = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#captions")!;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    const all = [canvas.width, 0, canvas.height, 0];
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 128 && data[i]! < 110) { const [x, y] = [(i / 4) % canvas.width, Math.floor(i / 4 / canvas.width)]; all[0] = Math.min(all[0]!, x); all[1] = Math.max(all[1]!, x + 1); all[2] = Math.min(all[2]!, y); all[3] = Math.max(all[3]!, y + 1); }
+    const [on, edge] = [canvas.getBoundingClientRect(), document.querySelector("#collage-edge")!.getBoundingClientRect()];
+    const scale = on.width / canvas.width;
+    return [(on.x + all[0]! * scale - edge.x) / edge.width, (on.x + all[1]! * scale - edge.x) / edge.width, (on.y + all[2]! * scale - edge.y) / edge.height, (on.y + all[3]! * scale - edge.y) / edge.height];
+  });
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  await page.getByRole("radio", { name: "Full quality" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const base64 = (await readFile(await download.path())).toString("base64");
+  const saved = await page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const all = [bitmap.width, 0, bitmap.height, 0];
+    for (let i = 0; i < data.length; i += 4) if (data[i]! < 110 && data[i + 1]! < 60 && data[i + 2]! < 60) { const [x, y] = [(i / 4) % bitmap.width, Math.floor(i / 4 / bitmap.width)]; all[0] = Math.min(all[0]!, x); all[1] = Math.max(all[1]!, x + 1); all[2] = Math.min(all[2]!, y); all[3] = Math.max(all[3]!, y + 1); }
+    return [all[0]! / bitmap.width, all[1]! / bitmap.width, all[2]! / bitmap.height, all[3]! / bitmap.height];
+  }, base64);
+  console.log("SHOWN", place, size, words.slice(0, 8), shown.map((v) => v.toFixed(4)), "saved", saved.map((v) => v.toFixed(4)));
+  for (const i of [0, 1, 2, 3]) expect(Math.abs(shown[i]! - saved[i]!)).toBeLessThan(0.006);
+});
+
 test("a caption is typed as one undo step, and Enter or Next photo goes on in the order of the collage", async ({ page }) => {
   const [field, next, status] = [page.getByLabel("Caption of this photo"), page.getByRole("button", { name: "Next photo" }), page.locator("#status")];
   await page.locator("#text-section > summary").click();
