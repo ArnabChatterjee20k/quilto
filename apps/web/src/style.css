@@ -3178,6 +3178,32 @@ ui-color-picker-input input {
   scroll-margin: 60px 0 160px; /* Clear of the sliders that stay at the bottom. */
 }
 
+/* All in one row on a phone. */
+#effect-colors > .swatches {
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 7px;
+}
+
+@media (pointer: fine) {
+  #effect-colors > .swatches {
+    grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  }
+}
+
+/* The two of a pair have words on them, so they need more room. */
+#effect-colors .own-color:has(span) {
+  grid-column: span 2;
+}
+
+#effect-colors :not(.own-color) + .own-color:has(span) {
+  grid-column: 1 / span 2;
+}
+
+/* A color that was chosen fills it, and until then all colors do. */
+#effect-colors .own-color i {
+  background: var(--own, conic-gradient(#ff5a4d, #ffc93c, #4fc96b, #35b8e0, #6a5cff, #e85ad0, #ff5a4d));
+}
+
 /* Text */
 
 #text-controls,
@@ -3682,7 +3708,7 @@ body[data-keyboard] {
   [data-panel="stickers"] aside > details:not(#sticker-section),
   :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
   #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength),
-  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength),
+  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength, #effect-colors),
   #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
   #photo-effects-label,
   #photo-adjustments > summary {

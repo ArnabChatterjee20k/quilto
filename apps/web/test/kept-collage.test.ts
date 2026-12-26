@@ -5,7 +5,7 @@ import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin,
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -162,6 +162,26 @@ describe("readCollage", () => {
     // Kept by an older one, which can still open it.
     const { skinKept, ...olds } = withColors("honey").adjustments;
     expect(formatFor({ ...choices, adjustments: olds as never })).toBe(NEW_COLORS_FORMAT);
+  });
+
+  it("keeps the colors of an effect, and tells an older Quilto that it is too old for them", async () => {
+    const blue = { ...noAdjustments, effect: "pink-light" as const, effectColors: [[0.2, 0.5, 1, 1]] as const };
+    const inTwo = { ...noAdjustments, effect: "two-colors" as const, effectColors: [[0, 0, 0.3, 1], [1, 0.8, 0.6, 1]] as const };
+    for (const changed of [{ ...choices, adjustments: blue }, { ...choices, ownAdjustments: { "photo-12": inTwo } }] as CollageChoices[]) for (const isWebKit of [false, true]) {
+      const packed = packCollage({ ...stored, choices: changed }, isWebKit);
+      expect(packed.format).toBe(EFFECT_COLORS_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { adjustments: changed.adjustments, ownAdjustments: changed.ownAdjustments } });
+    }
+    // Without a chosen color, nothing is different.
+    const { effectColors: _, ...plain } = blue;
+    expect(formatFor({ ...choices, adjustments: plain })).toBe(KEPT_FORMAT);
+    expect(Object.keys(read({ ...stored, choices: { ...choices, adjustments: plain } }).choices.adjustments)).not.toContain("effectColors");
+    for (const effectColors of ["blue", [], [[2, 0, 0, 1]], [[1, 0]], [[0, 0, null, 1]]]) expect(formatFor({ ...choices, adjustments: { ...blue, effectColors } as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("doesn't open what only another newer version has", () => {
+    expect([9, 10, 16, 22, 23, 24].filter(isTooNew)).toEqual([10, 16, 22, 24]);
+    expect(readCollage({ ...stored, format: 16 }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
