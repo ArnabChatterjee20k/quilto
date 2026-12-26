@@ -36,6 +36,27 @@ const ACCENTED = /[^A-Z0-9&♥]/;
 const GAP_IN_STROKE = 1 / 8, LEAST_GAP = 1 / 360;
 /** How many of a letter's cells are in strokes thinner than the one that counts. */
 const THIN = 0.15;
+const widestGap = (coarse: readonly Raster[], area: Area) => Math.max(Math.max(area.width, area.height) * LEAST_GAP, thinStroke(coarse) * GAP_IN_STROKE);
+
+/** A slider asks for it several times in one frame. */
+let lastWidest: { readonly key: string; readonly map: DistanceMap | undefined; readonly gap: number } | undefined;
+
+/** Where the gaps between photos stop getting wider in this shape, if they do. */
+export function widestGapIn(form: ShapeForm, area: Area): number | undefined {
+  if (form.form !== "letters" || !form.isNeat || !(area.width > 0 && area.height > 0)) return undefined;
+  const key = JSON.stringify([lettersOf(form), form.isTall, area]), map = form.drawn && mapOf(form.drawn);
+  if (lastWidest?.key !== key || lastWidest.map !== map) {
+    const coarse = figuresIn(form, area, true).map((figure) => {
+      const steps = rasterOf(figure, FEWEST_LINES);
+      let step = steps.next();
+      while (!step.done) step = steps.next();
+      return step.value;
+    });
+    lastWidest = { key, map, gap: widestGap(coarse, area) };
+  }
+  return lastWidest.gap;
+}
+
 /** A row's edge this near to the edge of a stroke along it, in rows, leaves a strip of the stroke in the wrong row, or cuts what hangs on the stroke. */
 const NEAR_STROKE = 0.4, STRIP_COSTS = 2.5, CUT_COSTS = 0.6;
 
@@ -102,7 +123,7 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
   const figures = figuresIn(form, area, true);
   const coarse: Raster[] = [], isNeat = form.form === "letters" && form.isNeat === true;
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
-  if (isNeat) gap = Math.min(gap, Math.max(Math.max(area.width, area.height) * LEAST_GAP, thinStroke(coarse) * GAP_IN_STROKE));
+  if (isNeat) gap = Math.min(gap, widestGap(coarse, area));
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [], sharesPhotos = form.form === "letters" && ACCENTED.test(lettersOf(form)) && count < figures.length * ENOUGH_FOR_MARKS;
