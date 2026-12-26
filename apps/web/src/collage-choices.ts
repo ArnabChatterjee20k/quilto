@@ -346,9 +346,13 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
   };
 }
 
-/** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
+/** The layout when all photos move anyway: they then go where new collages have them, also in one from before. In Freeform nothing moves. */
 export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
-  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : !isFreeform && layout.kind === "shape" && layout.form === "heart" ? { ...layout, isTall: true } : layout);
+  (isFreeform ? layout : layout.kind === "circles" || layout.kind === "honeycomb" ? { ...layout, isCentered: true } : layout.kind === "shape" ? { ...layout, ...newestShape(layout.form) } : layout);
+
+/** How new collages place photos in this shape. */
+export const newestShape = (form: ShapeLayout["form"]): Pick<ShapeLayout, "isTall" | "isNeat"> =>
+  (form === "heart" ? { isTall: true } : form === "letters" ? { isNeat: true } : {});
 
 /** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {

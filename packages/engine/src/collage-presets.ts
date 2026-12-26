@@ -129,8 +129,8 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
   preset("love", "Love", "Occasions", oneLarge("corner", 35), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
   preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart", isTall: true }, 8, 36, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
-  preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
-  preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
+  preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters", isNeat: true }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
+  preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A", isNeat: true }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
   preset("neon-number", "Neon number", "Dark", letters("25"), 14, 40, 0, solid("#0b0614", 0.1), ["Dark"], { frame: { kind: "border", width: 2, edge: 12, color: colorFromHex("#ff4fd0") } }),
   preset("paper-number", "Paper number", "Handmade", letters("30"), 14, 72, 0, pattern("paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"), ["Neutral", "Warm"], { frame: { kind: "border", width: 3, edge: 9, color: colorFromHex("#fffdf8") } }),
   preset("gold-initials", "Gold initials", "Occasions", letters("A&B"), 8, 76, 0, builtIn("linen"), ["Neutral"], { frame: { kind: "double", width: 12, color: colorFromHex("#a87a2a") } }),
@@ -209,7 +209,7 @@ export function comingYear(now = new Date()): string {
 }
 
 function letters(example: string): Layout {
-  return { kind: "shape", form: "letters", example };
+  return { kind: "shape", form: "letters", example, isNeat: true };
 }
 
 function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {
