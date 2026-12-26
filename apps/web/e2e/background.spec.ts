@@ -945,7 +945,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();
@@ -1005,7 +1005,7 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();

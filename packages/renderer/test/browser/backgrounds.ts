@@ -2,6 +2,7 @@ import {
   glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
 } from "@quilto/engine";
+import { createBackgroundDrawing } from "../../src/background-drawing.ts";
 import { createRenderer } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
@@ -163,6 +164,42 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
       }
       if (count > 20 && mixed / count < 0.6) throw new Error(`${name}: only ${mixed} of ${count} quiet rows are dithered`);
     }
+  },
+
+  async "a light is as thick on a canvas lying down as on a standing one"() {
+    const stage = openStage(300, 300);
+    const tide = glowPresets.find(({ background }) => background.form === "tide")!.background;
+    const inWhite = { ...tide, angle: 0, color: [0, 0, 0, 1], first: [1, 1, 1, 1], second: [1, 1, 1, 1], grain: 0 } as const;
+    /** Rows from the brightest one up to where half of it is left, in the middle. */
+    const thickness = (width: number, height: number) => {
+      const pixels = show(stage, inWhite, width, height);
+      const column = Array.from({ length: height }, (_, y) => pixels[(y * 300 + width / 2) * 4]!);
+      const brightest = column.indexOf(Math.max(...column));
+      return brightest - column.findIndex((value) => value > column[brightest]! / 2);
+    };
+    const standing = thickness(150, 300);
+    if (standing < 5) throw new Error(`no light to be measured: ${standing}`);
+    expectNear(thickness(300, 150), standing, 1.5, "rows of light lying down");
+  },
+
+  async "drawApart gives a glow as on the screen, also when it isn't built yet"() {
+    const stage = openStage(60, 60);
+    // Told apart from the others. If not, drawApart would go round without end, and without a pause in which this check could fail.
+    const drawing = createBackgroundDrawing(stage.gl, 0);
+    for (const { draw } of drawing.glowWarmUps()) draw();
+    expectEqual(drawing.isGlowBuilt && !drawing.isBuilt, true, "only the glow is built");
+    drawing.dispose();
+    const collage = collageOf(60, 60, { background: glowPresets[0]!.background });
+    const apart = () => Promise.race([
+      stage.renderer.drawApart(60, 60, collage, [], new Float32Array()),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("it never comes")), 30_000)),
+    ]);
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    const first = (await apart())!;
+    expectEqual((calls.linkProgram ?? 0) > 0, true, "built for it");
+    const second = (await apart())!;
+    const screen = show(stage, collage.background as Background, 60, 60);
+    for (const { data } of [first, second]) for (let i = 0; i < screen.length; i++) expectNear(data[i]!, screen[i]!, 1, `value ${i}`);
   },
 
   async "a glow is built only when it is prepared or drawn, once"() {
