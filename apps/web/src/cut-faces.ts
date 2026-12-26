@@ -34,6 +34,8 @@ export interface PhotosInPlaces {
   readonly angles: Float32Array | undefined;
   /** With the faces that were found. Without any, or with a crop that the person chose, nobody counts as missing. */
   readonly crops: readonly (PhotoCrop | undefined)[];
+  /** The faces in photos with a crop that the person chose. They only count for how much room a layout leaves. */
+  readonly facesByHand?: readonly (readonly FaceBox[] | undefined)[];
 }
 
 /** Which photos don't show everybody in them. */
@@ -51,11 +53,11 @@ export interface CutPeople {
   readonly withoutHair: number;
 }
 
-export function peopleCutIn({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): CutPeople {
+export function peopleCutIn({ collage, photos, placements, angles, crops, facesByHand }: Omit<PhotosInPlaces, "ids">): CutPeople {
   const { facesIn } = faceLooker(collage, placements, angles);
   const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
   const people = photos.flatMap((photo, i) => {
-    const { faces, isCutOff, hasHair } = facesIn(photo, crops[i], i, smallest);
+    const { faces, isCutOff, hasHair } = facesIn(photo, crops[i], i, smallest, facesByHand?.[i]);
     return faces.map((face) => ({ isMissing: isCutOff(face, MOST_CUT), isCut: isCutOff(face, 0), hasHair: hasHair(face) }));
   });
   const count = (is: (person: (typeof people)[number]) => boolean) => people.filter(is).length;
@@ -178,11 +180,11 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
 /** What is seen of each face, by its photo and which one it is there. */
 export type ShownFaces = ReadonlyMap<string, { readonly eyeLine: number; readonly points: number }>;
 
-export function shownFacesIn({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces): ShownFaces {
+export function shownFacesIn({ collage, ids, photos, placements, angles, crops, facesByHand }: PhotosInPlaces): ShownFaces {
   const { facesIn } = faceLooker(collage, placements, angles);
   return new Map(photos.flatMap((photo, i) => {
-    const { shownOf } = facesIn(photo, crops[i], i, 0);
-    return (crops[i]?.faces ?? []).map((face, which) => [`${ids[i]} ${which}`, shownOf(face)] as const);
+    const { shownOf } = facesIn(photo, crops[i], i, 0, facesByHand?.[i]);
+    return (facesByHand?.[i] ?? crops[i]?.faces ?? []).map((face, which) => [`${ids[i]} ${which}`, shownOf(face)] as const);
   }));
 }
 
@@ -219,8 +221,7 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
   }
 
   /** The faces that count in this place, and what is seen of each. */
-  function facesIn(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number) {
-    const faces = crop?.faces ?? [];
+  function facesIn(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number, faces = crop?.faces ?? []) {
     const tile = tileOf(place);
     const { x: left, y: top, width, height, cornerRadius } = photoArea(tile.width, tile.height, tileRadius, frame, outline, stripUnder(collage, place));
     const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, width, height, crop, outline);

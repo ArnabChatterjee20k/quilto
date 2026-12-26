@@ -74,6 +74,16 @@ test("the first size gives back the first places, also over several sizes and af
   expect(choices.stickers.map(({ x, y }) => ({ x, y }))).toEqual(first);
 });
 
+test("each size goes by the first one also when the layout leaves other room around few photos in each", () => {
+  const places = photoBelow((width, height) => (width === height ? 5 : width * 0.2));
+  const canvas = createOtherCanvas(places);
+  const first: CollageChoices = { ...collage([heart]), layout: { kind: "justified", rows: "auto" } };
+  const there: CollageChoices = { ...first, size: square, ...canvas.move(first, square), layout: { kind: "justified", rows: "auto", fit: { photos: 1, shape: 1, width: 0.7, height: 1 } } };
+  expect(there.stickers).not.toEqual(first.stickers);
+  const next = { width: 3000, height: 2500, unit: "px" } as const;
+  expect(canvas.move(there, next).stickers).toEqual(createOtherCanvas(places).move(first, next).stickers);
+});
+
 test("one that the person moved in another size starts from there", () => {
   const canvas = createOtherCanvas(photoBelow((width, height) => (width === height ? 5 : width * 0.2)));
   let choices: CollageChoices = { ...collage([heart]), size: square, ...canvas.move(collage([heart]), square) };
