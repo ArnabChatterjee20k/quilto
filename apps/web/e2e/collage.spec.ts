@@ -4658,6 +4658,34 @@ test("in Freeform, presets and Shuffle leave the photos where they are until Kee
   await expectColors(page, [[inCorner, colors[0]!]]);
 });
 
+test("what was arranged by hand fills a story in one undo step, and is as it was when the first size comes back", async ({ page }) => {
+  const [first] = await startFreeform(page, 9);
+  await drag(page, first, { x: first.x + 25, y: first.y + 15 });
+  await page.getByRole("button", { name: "Done" }).click();
+  /** What is drawn, as a picture without what is around the canvas. */
+  const drawn = async (size: string) => {
+    await nextFrame(page);
+    const { x, y, width, height } = await wholeCanvas(page, { size });
+    return { x, y, width, height, picture: (await page.screenshot({ clip: { x, y, width, height } })).toString("base64") };
+  };
+  const before = await drawn("Photo 3:2");
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "Story 9:16" }).click();
+  const { x, y, width, height } = await drawn("Story 9:16");
+  // Before, everything stayed in a band across the middle, with nothing in the upper and lower third.
+  const isPhotoAt = async (part: number) => {
+    const points = Array.from({ length: 12 }, (_, i) => ({ x: x + (width * (i + 0.5)) / 12, y: y + height * part }));
+    return (await colorsAt(page, points)).some((color) => color !== "#ffffff");
+  };
+  for (const part of [0.15, 0.5, 0.85]) expect(await isPhotoAt(part), `${part}`).toBe(true);
+  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await isPhotoAt(0.15)).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+});
+
 test("a locked photo stays put in Freeform", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);
@@ -4670,6 +4698,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.locator("#collage").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("#photo-note")).toBeHidden(); // Until then it covers the middle of the photo.
   await expectPhotoColors(page, colors.slice(0, 4));
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Lock photo");
 });
@@ -4702,7 +4731,7 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
 });
 
-test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+test("a photo low in an upright collage is there again after it was nudged sideways in a wide one", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   const turn = async (name: string) => {
     await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
@@ -4722,9 +4751,7 @@ test("a photo low in an upright collage is there again after it was nudged along
 
   await turn("Photo 3:2");
   await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowDown"); // It is at the edge already.
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); // Not down: the photos fill this shape too, so it isn't at the edge here.
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
   await turn("Photo 2:3");
   const after = await middle();

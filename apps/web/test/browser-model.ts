@@ -178,7 +178,8 @@ export class ModelBrowser {
       this.#events.splice(this.#events.indexOf(next), 1);
       this.now = Math.max(this.now, next.at);
       this.turn++;
-      if (!next.page?.isGone) next.run();
+      if (next.page?.isAway) next.page.waiting.push(next.run);
+      else if (!next.page?.isGone) next.run();
     }
     this.now = until;
   }
@@ -280,6 +281,10 @@ export class ModelPage {
   readonly tab: Map<string, string>;
   isGone = false;
   isVisible = true;
+  /** Another address is shown, and Back can bring it again. */
+  isAway = false;
+  /** What happens for it meanwhile. */
+  readonly waiting: (() => void)[] = [];
   onReload = () => {};
   /** In a browser other than WebKit, the worker still does what it was told. */
   #worker: ModelPage | undefined;
@@ -305,6 +310,22 @@ export class ModelPage {
     this.end();
     const worker = this.#worker;
     if (worker) this.browser.later(undefined, 20, () => worker.end());
+  }
+
+  /** To another address. In WebKit, the page hears only after `pagehide` that it is hidden, sometimes in the same millisecond. */
+  async goAway(hiddenAfter: number): Promise<void> {
+    this.tell("pagehide", { persisted: true });
+    this.browser.now += hiddenAfter;
+    this.setVisible(false);
+    await settled();
+    this.isAway = true;
+  }
+
+  comeBack(): void {
+    this.isAway = false;
+    for (const run of this.waiting.splice(0)) this.browser.later(this, 0, run);
+    this.setVisible(true);
+    this.tell("pageshow", { persisted: true });
   }
 
   kill(): void {
@@ -355,12 +376,16 @@ export class ModelPage {
     // The frame of WebKit goes with its page.
     const inside = new ModelPage(this.browser, this.tab);
     this.#worker = inside;
+    let isEnded = false;
     const outside = {
       onmessage: undefined as ((event: { data: unknown }) => void) | undefined,
       postMessage: (data: unknown) => void this.browser.later(inside, 0, () => inside.tell("message", { data })),
-      terminate: () => inside.end(),
+      terminate: () => {
+        isEnded = true;
+        inside.end();
+      },
     };
-    run(scripts!.worker, { ...inside.globals(), postMessage: (data: unknown) => this.browser.later(this, 0, () => outside.onmessage?.({ data })) });
+    run(scripts!.worker, { ...inside.globals(), postMessage: (data: unknown) => this.browser.later(this, 0, () => isEnded || outside.onmessage?.({ data })) });
     return outside;
   }
 }
