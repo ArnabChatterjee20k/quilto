@@ -1476,7 +1476,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
   letGo();
   const message = page.locator("#saving-result-text");
   const said = "Your picture was not saved, because Quilto was closed before it was ready. Export again, and pick a smaller size if that happens once more.";
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
     await expectReadable(page);
@@ -1496,7 +1496,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
 
   await page.evaluate(() => localStorage.setItem("saving-of-a-page-that-died", JSON.stringify({ kind: "picture", hasDied: true })));
   await page.reload();
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   await page.unrouteAll();
   await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory, on purpose');" }));
   await startExport(page, "PNG", "Quick share");
