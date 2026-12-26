@@ -142,10 +142,9 @@ test("a video of a preset on a surface has the surface, the shadows of the print
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   const [video] = await Promise.all([page.waitForEvent("download", { timeout: 150_000 }), page.getByRole("button", { name: "Save video" }).click()]);
   const seen = await differencesOf(page, picture, video, 2);
-  console.log(JSON.stringify(seen));
   expect(seen.start.different).toBeGreaterThan(0.1);
   for (const { different, others } of [seen.first, seen.last, seen.end]) {
-    expect(different).toBeLessThan(0.02);
+    expect(different).toBeLessThan(0.012); // Without the small things it is 1.6 %, and with them 0.8 %.
     expect(others).toBeLessThan(4);
   }
 });

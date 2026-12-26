@@ -107,7 +107,7 @@ export function createPresetStrip(
     item.ariaLabel = preset.name;
     const reason = document.createElement("small");
     item.append(picture, name, reason);
-    return { preset, item, picture, reason, drawnFor: "", wideFor: "", wideLayout: undefined as Layout | undefined };
+    return { preset, item, picture, reason, drawnFor: "", hasPicture: false, wideFor: "", wideLayout: undefined as Layout | undefined };
   });
   strip.append(...previews.map(({ item }) => item));
 
@@ -180,16 +180,19 @@ export function createPresetStrip(
   /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
   function previewsInTurn(): typeof previews {
     const shown = previews.filter(({ item }) => !item.hidden);
-    if (strip.hasAttribute("data-for-you")) return shown.toSorted((one, other) => [...strip.children].indexOf(one.item) - [...strip.children].indexOf(other.item));
     const { left, right } = strip.getBoundingClientRect();
     const isInSight = ({ item }: (typeof previews)[number]) => {
       const box = item.getBoundingClientRect();
       return box.right > left && box.left < right;
     };
-    // Without a graphics card, a surface takes a second or more. The others shouldn't wait for it.
-    const liesOnSurface = ({ preset: { background } }: (typeof previews)[number]) => typeof background === "object" && "kind" in background && background.kind === "surface";
-    const later = (preview: (typeof previews)[number]) => (isInSight(preview) ? 0 : 2) + (liesOnSurface(preview) ? 1 : 0);
-    return shown.map((preview) => [later(preview), preview] as const).toSorted(([one], [other]) => one - other).map(([, preview]) => preview);
+    // Without a graphics card, a surface takes seconds. At first its preview has only the color, and the others don't wait for more.
+    const waits = ({ hasPicture, preset: { background } }: (typeof previews)[number]) => hasPicture && typeof background === "object" && "kind" in background && background.kind === "surface";
+    if (strip.hasAttribute("data-for-you")) {
+      const inRow = shown.toSorted((one, other) => [...strip.children].indexOf(one.item) - [...strip.children].indexOf(other.item));
+      return [...inRow.filter((preview) => !waits(preview)), ...inRow.filter(waits)];
+    }
+    const turnOf = (preview: (typeof previews)[number]) => (isInSight(preview) ? 0 : 2) + (waits(preview) ? 1 : 0);
+    return shown.map((preview) => [turnOf(preview), preview] as const).toSorted(([one], [other]) => one - other).map(([, preview]) => preview);
   }
 
   const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
@@ -498,7 +501,8 @@ export function createPresetStrip(
       const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, chosenPart(lookOf(preview.preset, photosToSuit(sample))), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
-      const collage = drawnCollage(choices, sample.length, isArranged);
+      const { background } = choices, hasColorOnly = !preview.hasPicture && background.kind === "surface";
+      const collage = drawnCollage(hasColorOnly ? { ...choices, background: { kind: "solid", color: background.color, grain: 0 } } : choices, sample.length, isArranged);
       const texts = textsOf(choices);
       let stickers = stickersWith(preview.preset, (i) => `${i}`);
       void loadStickers(stickers).catch(() => {}); // They are asked for again with the next change.
@@ -507,6 +511,7 @@ export function createPresetStrip(
       if (preview.drawnFor === drawnFor) continue;
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
+      preview.hasPicture = true;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
       stickers = withPlaces(stickers, { collage, tiles: placed });
