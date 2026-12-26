@@ -304,8 +304,9 @@
           }, true);
           try {
             var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
+            var withPhotos = localStorage.getItem("last-collage-with-photos");
             // As the scripts say it, only that those can take seconds to come. It shows half a second later, also while they start.
-            if (id && id === localStorage.getItem("last-collage-with-photos")) {
+            if (id && id === withPhotos) {
               var opening = document.getElementById("opening");
               opening.hidden = document.getElementById("is-still-kept").hidden = false;
               setTimeout(function () {
@@ -316,7 +317,7 @@
                 if (body.hasAttribute("data-opening") && locks.held.some(function (lock) { return lock.name.indexOf("quilto-collage-") === 0; })) opening.hidden = true;
               });
             }
-            if (id) return;
+            if (id && withPhotos) return; // Another one is noted when this one is open in a second tab, so it can still be coming.
           } catch (error) {} // Turned off, so there is no collage to come back either.
           body.setAttribute("data-first-visit", "");
         })();

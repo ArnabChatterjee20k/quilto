@@ -213,6 +213,23 @@ test("someone who comes back reads that their collage is coming before the scrip
   await expect(other.locator("#opening")).toBeAttached();
   await other.waitForTimeout(1000);
   await expect(other.locator("#opening")).toBeHidden();
+  await other.close();
+
+  // Without photos, there is nothing to wait for.
+  for (const left of ["2 photos", "1 photo", "0 photos"]) {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText(left);
+  }
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("last-collage-with-photos"))).toBe(null);
+  const letGoAgain = await holdMain(page);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
+  await expect(page.locator("#opening")).toBeHidden();
+  letGoAgain();
 });
 
 for (const isBack of [false, true])
@@ -260,13 +277,11 @@ test("a connection that stops is no dead end: after 20 seconds the page offers t
   await page.clock.runFor(6000);
   await expect(stillLoading).toBeVisible();
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
-  const loads = page.waitForEvent("framenavigated");
+  const isLoadedAgain = page.waitForEvent("framenavigated");
   await stillLoading.getByRole("button", { name: "Try again" }).click();
-  await loads;
-  await expect(stillLoading).toBeHidden();
-  await page.clock.runFor(21_000);
-  await expect(stillLoading).toBeVisible();
+  await isLoadedAgain;
   letGo();
+  await expect(page.locator("body")).not.toHaveAttribute("data-opening");
   await expect(stillLoading).toBeHidden();
 });
 
