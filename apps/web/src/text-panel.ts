@@ -156,8 +156,7 @@ export function createTextPanel(
     start = undefined;
     const { gesture } = editing.history;
     if (!gesture || !isTyping(gesture.label)) return;
-    const { texts } = editing.choices;
-    if (texts.some(isBlank)) editing.change(gesture.label, { texts: texts.filter((text) => !isBlank(text)) });
+    if (editing.choices.texts.some(isBlank)) texts.keepOnly(gesture.label, (text) => !isBlank(text));
     editing.endDrag();
     if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words), typed.hasGone);
   }
