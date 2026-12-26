@@ -2499,8 +2499,18 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
-  { const { writeFileSync, mkdirSync } = await import("node:fs"); const n = `test-results-kept/${test.info().title.slice(10, 19).trim().replaceAll(" ", "-")}-${test.info().repeatEachIndex}`; mkdirSync("test-results-kept", { recursive: true });
-  writeFileSync(`${n}-screen.png`, Buffer.from(screen, "base64")); writeFileSync(`${n}-saved.png`, Buffer.from(saved, "base64")); writeFileSync(`${n}-later.png`, Buffer.from(await onScreen(), "base64")); }
+  const later = await onScreen();
+  for (const [name, picture] of [["screen", screen], ["later", later], ["saved", saved]] as const) {
+    const rows = await page.evaluate(async (picture) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const context = new OffscreenCanvas(12, 8).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(image, 0, 0, 12, 8);
+      const data = context.getImageData(0, 0, 12, 8).data;
+      return Array.from({ length: 8 }, (_, y) => Array.from({ length: 12 }, (_, x) => [0, 1, 2].map((c) => (data[(y * 12 + x) * 4 + c]! >> 4).toString(16)).join("")).join(" "));
+    }, picture);
+    for (const row of rows) console.log(`SHOWN ${test.info().title.slice(10, 19).trim()} ${test.info().repeatEachIndex} ${name} ${row}`);
+  }
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
   const compare = (screen: string) => page.evaluate(async ({ screen, saved, place }) => {
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
