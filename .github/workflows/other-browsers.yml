@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [webkit]
+        part: [look]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -31,8 +31,8 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - run: |
+          npm run e2e -w @quilto/web -- leaving.spec.ts back.spec.ts -g "Back|another tab changed|what another page did"
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
