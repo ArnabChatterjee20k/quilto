@@ -1,0 +1,51 @@
+diff --git a/apps/web/src/everybody.ts b/apps/web/src/everybody.ts
+index 2b438668..9a37d2e4 100644
+--- a/apps/web/src/everybody.ts
++++ b/apps/web/src/everybody.ts
+@@ -12,6 +12,8 @@ import type { PhotoLibrary } from "./photo-library.ts";
+ /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
+ const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
+ const USUAL_MS = 100;
++/** Without a fair chance for few photos, no try begins that would probably hold up the page for longer than this. The rest of the 50 ms is for the change itself. */
++const MOST_HOLDING_MS = 45;
+ /** So many photos get at least so long, also when a slow device used up the time before. More of them take that long alone to look at. */
+ const [LEAST_MS, MANY_PHOTOS] = [25, 300];
+ 
+@@ -83,7 +85,15 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
+       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
+       const start = performance.now();
+       let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
+-      return inOneGo(searchSwaps(choices, () => performance.now() - start < (triesLeft-- > 0 ? Math.max(mostMs, USUAL_MS) : mostMs)));
++      let [lastAt, longestMs] = [start, 0];
++      return inOneGo(searchSwaps(choices, () => {
++        const now = performance.now();
++        longestMs = Math.max(longestMs, now - lastAt);
++        lastAt = now;
++        const took = now - start;
++        if (triesLeft-- > 0) return took < Math.max(mostMs, USUAL_MS);
++        return took < mostMs && took + longestMs < Math.max(mostMs, MOST_HOLDING_MS);
++      }));
+     },
+     async layoutForEverybody(choices, isWanted) {
+       if (choices.isFreeform) return undefined;
+diff --git a/apps/web/src/preset-strip.ts b/apps/web/src/preset-strip.ts
+index 7ec1cb1f..0d3f026a 100644
+--- a/apps/web/src/preset-strip.ts
++++ b/apps/web/src/preset-strip.ts
+@@ -5,7 +5,7 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit,
+ import type { Renderer } from "@quilto/renderer";
+ import type { AlikePhotos } from "./alike-photos.ts";
+ import type { BackgroundPictures } from "./background-pictures.ts";
+-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
++import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf, shapeIn } from "./collage-choices.ts";
+ import type { CollageChoices } from "./collage-choices.ts";
+ import type { Editing } from "./editing.ts";
+ import type { ShowEverybody } from "./everybody.ts";
+@@ -161,6 +161,7 @@ export function createPresetStrip(
+ 
+   /** What changes so that everybody is shown, if anything. */
+   function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
++    if (shapeIn(choices)) return {}; // The change itself puts people where nothing cuts them.
+     const next = showEverybody(choices, MOST_SWAPPING_MS);
+     if (next === choices) return {};
+     const { photoIds, placesTaken, largePhotoIds } = next;
