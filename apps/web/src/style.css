@@ -3825,6 +3825,11 @@ body[data-keyboard] {
     padding-inline: 9px;
   }
 
+  /* One of the two is long enough there. This one waits. */
+  #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
+    display: none;
+  }
+
   /* The text above its buttons, so it needs fewer lines. */
   :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;

@@ -1,12 +1,18 @@
 import type { PhotoToDraw } from "./picture.ts";
 
+/** From so many times as large as its place on, a photo lost nothing that could be measured. */
+const CLEARLY_LARGER = 1.5;
+
 /**
  * How many times smaller a photo can be read for a place where it is drawn `timesSmaller`. A JPEG is stored in blocks of 8 pixels, and some
  * browsers can skip the detail in them. Only sizes that divide evenly, so that no edge moves.
+ * One that is hardly larger than its place loses some of its finest detail, so then the next larger size is read when it has at most `mostPixels`.
  */
-export function smallerBy({ file, width, height }: PhotoToDraw, timesSmaller: number): number {
+export function smallerBy({ file, width, height }: PhotoToDraw, timesSmaller: number, mostPixels = 0): number {
   if (file.type !== "image/jpeg" || !("ImageDecoder" in globalThis)) return 1;
-  return [8, 4, 2].find((by) => by <= timesSmaller && width % by === 0 && height % by === 0) ?? 1;
+  const by = [8, 4, 2].find((by) => by <= timesSmaller && width % by === 0 && height % by === 0) ?? 1;
+  const isLarger = by > 1 && timesSmaller < by * CLEARLY_LARGER && (width * height * 4) / by ** 2 <= mostPixels;
+  return isLarger ? by / 2 : by;
 }
 
 /** Never holds the photo in full. Upright, in the same colors as `createImageBitmap(file)`. Nothing when the browser can't do it. */
