@@ -1,6 +1,6 @@
 import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Color, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
-import { hasLaterStickers, partsOfSticker } from "./later-stickers.ts";
+import { isDrawable, partsOfSticker } from "./later-stickers.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
 import { kept, prepareLetters } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
@@ -86,7 +86,7 @@ export function wordsOnStickers(stickers: readonly CollageSticker[]): readonly P
 
 function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirrored }: CollageSticker, words: StickerWords, canvas: CanvasSize): void {
   const { box: [left, top, width, height], room } = stickerDrawings[drawing];
-  if (!room) return;
+  if (!room || !isDrawable(drawing)) return; // Words alone would look like a mistake.
   const { lines, size: lettersSize } = fitted(drawing, words);
   const [areaLeft, areaTop, areaWidth, areaHeight] = room.area;
   const [right, down] = [areaLeft + areaWidth / 2 - left - width / 2, areaTop + areaHeight / 2 - top - height / 2];
@@ -174,7 +174,7 @@ function fitted(drawing: StickerDrawingId, words: StickerWords): FittedWords {
 
 function partsOf(drawing: StickerDrawingId) {
   const parts = readParts.get(drawing) ?? partsOfSticker(drawing).map((part) => ({ ...part, path: new Path2D(part.path) }));
-  if (!stickerDrawings[drawing].isLater || hasLaterStickers()) readParts.set(drawing, parts);
+  if (isDrawable(drawing)) readParts.set(drawing, parts);
   return parts;
 }
 

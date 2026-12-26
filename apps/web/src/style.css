@@ -1588,6 +1588,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   & button {
     flex: none;
   }
+
+  /* It keeps its size, so that it can be told when there is room again. */
+  &[data-waits] {
+    visibility: hidden;
+  }
 }
 
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
@@ -3614,7 +3619,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #text-looks, #frame, #sticker-group) {
+  :is(#background-tab, #filter-groups, #photo-looks, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3634,8 +3639,19 @@ body[data-keyboard] {
   }
 
   #photo-looks,
-  #frame {
+  #frame,
+  #background-choices .swatch-group > .swatches {
     display: flex;
+  }
+
+  /* Each group is one row, with room around it for the ring of the chosen one. */
+  #background-choices .swatch-group > .swatches {
+    margin-block: -5px;
+    padding-block: 5px;
+  }
+
+  #background-choices .swatch-group label {
+    flex: 0 0 44px;
   }
 
   #frame ui-segmented-control-item {

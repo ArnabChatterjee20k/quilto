@@ -13,6 +13,7 @@ import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
@@ -53,6 +54,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
@@ -3487,10 +3489,13 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#layout-summary")).toContainText("Rows");
     for (let i = 0; i < 3; i++) await page.locator("#redo").click();
     await expect.poll(large).toBe(3);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Shuffle" }).click();
+    // Most looks that Shuffle has for others have no large photos.
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      await nextFrame(page);
+      await expect(page.locator("#layout-summary")).toContainText("Large photos");
+    }
     await page.locator("summary:has(#layout-summary)").click();
-    await page.getByRole("radio", { name: "Rows" }).click();
-    await page.getByRole("radio", { name: "Large photos" }).click();
     // Shuffle can choose wide spaces, which leave less than those 6% for a large one.
     for (const name of ["Space between photos", "Space around the edge"]) await page.getByRole("slider", { name }).press("Home");
     await expect.poll(large).toBe(3);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, photoFilters, spacesOf } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -195,6 +195,15 @@ describe("readCollage", () => {
       const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
       expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
       expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
+  });
+
+  it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
+    for (const shape of patternShapes) for (const isWebKit of [false, true]) {
+      const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };
+      const packed = packCollage({ ...stored, choices: patterned }, isWebKit);
+      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_PATTERNS_FORMAT);
+      expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
     }
   });
 

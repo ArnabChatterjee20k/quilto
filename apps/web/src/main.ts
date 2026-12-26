@@ -883,6 +883,13 @@ const makeRoomForMessages = () => {
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
+/** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
+const mosaicFailed = element("mosaic-failed");
+const letMosaicMessageWait = () => {
+  if (!isShown(mosaicFailed)) return;
+  const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
+};
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
@@ -1698,6 +1705,7 @@ function drawCollageFrame(): void {
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
+  letMosaicMessageWait();
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();

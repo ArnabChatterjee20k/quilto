@@ -1,5 +1,5 @@
 import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
-import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
 import { colorName } from "./color-name.ts";
 
 /** The kinds of background to choose from, as the panel groups them. */
@@ -18,30 +18,59 @@ export const suggestedChoices: readonly BackgroundChoice[] = suggestedPresetIds.
 export const gradientChoices: readonly (readonly [BackgroundGroup, readonly BackgroundChoice[]])[] =
   [...new Set(presets.map(({ group }) => group))].map((name) => [name, presets.filter(({ group }) => group === name)]);
 
-/** Like the other lengths the person chooses, `spacing` is in thousandths of the canvas width. */
-export const patternChoices: readonly BackgroundChoice[] = [
-  pattern("Oat dots", "dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
-  pattern("Mint dots", "dots", 44, 0.5, 0, "#bfe0d0", "#eef8f2"),
-  pattern("Star dots", "dots", 36, 0.16, 30, "#e9d9a6", "#1c2540"),
-  pattern("Berry dots", "dots", 52, 0.62, 45, "#c9415f", "#f4b8b4"),
-  pattern("Confetti", "dots", 64, 0.36, 30, "#ffd65c", "#f0587c"),
-  pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
-  pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
-  pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
-  pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
-  pattern("Deckchair", "lines", 60, 0.5, 90, "#b5d0d3", "#f5f1e7"),
-  pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
-  pattern("Ruled paper", "lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"),
-  pattern("Candy stripes", "lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
-  pattern("Awning stripes", "lines", 110, 0.5, 90, "#f3b9b4", "#fdf3e7"),
-  pattern("Airmail", "lines", 58, 0.4, 135, "#c8493f", "#33598c"),
-  pattern("Dusk slant", "lines", 40, 0.4, 135, "#4a3d6b", "#352b50"),
-  pattern("Pistachio checks", "checks", 40, 1, 0, "#cfdcb9", "#edf2e2"),
-  pattern("Picnic", "checks", 48, 1, 0, "#edb9ad", "#fbf3e9"),
-  pattern("Harlequin", "checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
-  pattern("Slate tiles", "checks", 44, 0.86, 45, "#4b5560", "#39424c"),
-  pattern("Wood", "lines", 95, 0.03, 90, "#5b3d29", "#8d6547"),
+/** The patterns, group by group. Like the other lengths the person chooses, `spacing` is in thousandths of the canvas width. */
+export const patternGroups: readonly (readonly [string, readonly BackgroundChoice[]])[] = [
+  ["Dots and shapes", [
+    pattern("Oat dots", "dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
+    pattern("Mint dots", "dots", 44, 0.5, 0, "#bfe0d0", "#eef8f2"),
+    pattern("Star dots", "dots", 36, 0.16, 30, "#e9d9a6", "#1c2540"),
+    pattern("Berry dots", "dots", 52, 0.62, 45, "#c9415f", "#f4b8b4"),
+    pattern("Party dots", "dots", 64, 0.36, 30, "#ffd65c", "#f0587c"),
+    pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
+    pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
+    pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
+    pattern("Little hearts", "hearts", 46, 0.42, 0, "#e58a97", "#fdeeee"),
+    pattern("Red hearts", "hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"),
+    pattern("Little stars", "stars", 48, 0.42, 0, "#e7b95a", "#fbf6ea"),
+    pattern("Night stars", "stars", 56, 0.34, 15, "#f3e2a4", "#22305a"),
+    pattern("Confetti", "confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"),
+    pattern("Gold confetti", "confetti", 26, 0.42, 0, "#e9c56c", "#26233a"),
+  ]],
+  ["Stripes and waves", [
+    pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
+    pattern("Deckchair", "lines", 60, 0.5, 90, "#b5d0d3", "#f5f1e7"),
+    pattern("Candy stripes", "lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
+    pattern("Awning stripes", "lines", 110, 0.5, 90, "#f3b9b4", "#fdf3e7"),
+    pattern("Airmail", "lines", 58, 0.4, 135, "#c8493f", "#33598c"),
+    pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
+    pattern("Ruled paper", "lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"),
+    pattern("Dusk slant", "lines", 40, 0.4, 135, "#4a3d6b", "#352b50"),
+    pattern("Wood", "lines", 95, 0.03, 90, "#5b3d29", "#8d6547"),
+    pattern("Waves", "waves", 60, 0.42, 0, "#8fc3cf", "#e6f3f3"),
+    pattern("Deep water", "waves", 44, 0.12, 0, "#6fa3c2", "#1f3d58"),
+    pattern("Zigzag", "zigzag", 56, 0.5, 0, "#f2c56b", "#fdf5e2"),
+    pattern("Rosy zigzag", "zigzag", 36, 0.3, 90, "#d98f8f", "#f8e4df"),
+    pattern("Fish scales", "scales", 64, 0.16, 0, "#e9f3ec", "#5f9f93"),
+    pattern("Sandy scales", "scales", 48, 0.2, 0, "#e3cfae", "#faf4e8"),
+  ]],
+  ["Checks", [
+    pattern("Pistachio checks", "checks", 40, 1, 0, "#cfdcb9", "#edf2e2"),
+    pattern("Picnic", "checks", 48, 1, 0, "#edb9ad", "#fbf3e9"),
+    pattern("Harlequin", "checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
+    pattern("Slate tiles", "checks", 44, 0.86, 45, "#4b5560", "#39424c"),
+    pattern("Gingham", "gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"),
+    pattern("Blue gingham", "gingham", 30, 0.5, 45, "#6d93bd", "#f6f9fb"),
+    pattern("Graph paper", "grid", 24, 0.05, 0, "#b4cadd", "#fbfcfa"),
+    pattern("Window panes", "grid", 90, 0.08, 0, "#ffffff", "#b9cfc4"),
+  ]],
+  ["Paper and fabric", [
+    pattern("Natural linen", "linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"),
+    pattern("Blue linen", "linen", 18, 0.75, 0, "#46607f", "#8099b3"),
+    pattern("Watercolor paper", "paper", 60, 0.55, 0, "#d9d1c0", "#fcfaf4"),
+    pattern("Kraft paper", "paper", 50, 0.7, 0, "#a37d54", "#cda97c"),
+  ]],
 ];
+export const patternChoices: readonly BackgroundChoice[] = patternGroups.flatMap(([, choices]) => choices);
 
 /** Lets an unblurred photo behind sharp ones never be the first thing a person sees. */
 export const startingBlur = 0.35;
@@ -115,10 +144,14 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
     case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";
     case "pattern":
       return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
-        ?? { dots: "Dots", lines: "Lines", checks: "Checks" }[background.shape];
+        ?? shapeNames[background.shape];
     default: return presets.find((preset) => isSameChoice(preset.background, background))?.name ?? "From your photos";
   }
 }
+
+const shapeNames: Readonly<Record<PatternShape, string>> = {
+  dots: "Dots", lines: "Lines", checks: "Checks", grid: "Grid", waves: "Waves", zigzag: "Zigzag", gingham: "Gingham", hearts: "Hearts", stars: "Stars", scales: "Scales", confetti: "Confetti", linen: "Linen", paper: "Paper",
+};
 
 /** The background with its lengths in canvas pixels, for the engine and the renderer. Its lists stay the same ones. */
 export function inCanvasPixels(background: Background, canvas: CanvasSize): Background {

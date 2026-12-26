@@ -6,6 +6,7 @@ import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
+import { hasNewVersion } from "./new-version.ts";
 import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
@@ -61,6 +62,8 @@ const DETAILS_SIZE = 0.045;
 
 /** Lines that a text gets room for where it goes, so that it doesn't have to move again for each of them. */
 const LINES_TO_COME = 2;
+/** After the file of the later stickers could not be read. */
+const ASK_AGAIN_MS = 8000;
 
 /** The collage as it is on screen. */
 export interface ShownCollage {
@@ -154,6 +157,7 @@ export function createTextPicking(
   let typesOnClick = false;
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly unknown[] = [];
+  let askingAgain: ReturnType<typeof setTimeout> | undefined;
 
   const pickedText = () => (draft ? wordless(draft) : drawnTexts().find(({ id }) => id === pickedId));
   const pickedSticker = () => (draft ? undefined : editing.choices.stickers.find(({ id }) => id === pickedId));
@@ -658,12 +662,22 @@ export function createTextPicking(
     return hasRoom(sticker) && !sticker!.words ? sticker : undefined;
   }
 
+  /** While their file can't be read, it asks again, because the connection can come back without a word. */
+  function loadLaterStickers(): void {
+    clearTimeout(askingAgain);
+    loadStickers(editing.choices.stickers).catch(async () => {
+      if (await hasNewVersion()) return; // The file is gone for good, and a message says what helps.
+      clearTimeout(askingAgain);
+      askingAgain = setTimeout(loadLaterStickers, ASK_AGAIN_MS);
+    });
+  }
+
   function loadFonts(retries = false): void {
     const { stickers } = editing.choices;
     const texts = [...textsOf(editing.choices), ...wordsOnStickers(stickers)];
     const writable = withoutWordsYet();
     fontsFor = [textsOf(editing.choices), stickers, draft, writable];
-    void loadStickers(stickers).catch(() => undefined);
+    loadLaterStickers();
     const all = [...texts, ...(draft ? [seen(draft)] : []), ...(writable ? [wordsPlaceholder] : [])];
     if (all.length === 0) return;
     void loadTextFonts(all, retries).catch(() => undefined);
