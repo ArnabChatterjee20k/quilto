@@ -1,13 +1,14 @@
 import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { markOf } from "./file-mark.ts";
 import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
+import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
-import { createFileChecks } from "./silent-files.ts";
+import { createFileChecks, isAnyUnanswered, LONGEST_MS, readableOnes } from "./silent-files.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
@@ -60,11 +61,13 @@ export interface PhotoLibrary {
    * It is the same list every time until something changes.
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
+  /** For `complete`: what tells photos apart that have the same name, size and second. Usually nothing has to be read. */
+  marksOfTwins(files: readonly File[], photoIds: readonly string[]): Promise<ReadonlyMap<File, string>>;
   /**
    * Gives photos that were brought back without their originals, or that can't be read, the files that are most likely theirs. If there are any,
    * files that these photos already have are left out too: the person added everything once more. Returns the rest.
    */
-  complete(files: readonly File[], photoIds: readonly string[]): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
+  complete(files: readonly File[], photoIds: readonly string[], marks: ReadonlyMap<File, string>): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
   has(photoId: string): boolean;
   /** Photos in the collage, or on their way to it, whose files don't answer. In collage order. */
   readonly silentIds: readonly string[];
@@ -81,6 +84,8 @@ export interface PhotoLibrary {
   /** Call it when the renderer lost all thumbnails. They come again beside everything else, those of the shown photos first. */
   bringBackThumbnails(): void;
   readonly isBringingBack: boolean;
+  /** Asks again for the thumbnails that `askForThumbnails` still owes, because who should send them began anew. */
+  askAgain(): void;
   /** Shown photos that stay grey because the graphics memory is full. */
   readonly withoutRoomCount: number;
   /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
@@ -160,6 +165,41 @@ export function createPhotoLibrary(
   /** A silent file would hold up its worker, and one of the browser's few places for reading, for good. So only those that answered are read. */
   const checks = createFileChecks(noteAnswers);
   let isNotingAnswers = false;
+  /** Of the silent ones, those whose files answered. Reading them waits for another file, and they come as soon as that goes on. */
+  const heldUp = new Set<string>();
+  let heldUpTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Called with every sign that reading goes on. */
+  function waitForHeldUp(): void {
+    clearTimeout(heldUpTimer);
+    heldUpTimer = loading.size === 0 ? undefined : setTimeout(noteHeldUp, LONGEST_MS);
+  }
+
+  function noteHeldUp(): void {
+    if (!isAnyUnanswered()) return waitForHeldUp(); // Only slow.
+    for (const id of loading) {
+      if (silent.has(id) || broughtBack.has(id) || checks.check(library.get(id)!.file) !== true) continue;
+      heldUp.add(id);
+      noteSilent(id);
+    }
+    waitForHeldUp();
+  }
+
+  function takeDecoded(decoded: DecodedPhoto): void {
+    if (heldUp.has(decoded.photoId)) bringBackSilent([...heldUp]);
+    receive(decoded);
+    waitForHeldUp();
+  }
+
+  function bringBackSilent(photoIds: readonly string[]): void {
+    for (const id of photoIds) {
+      heldUp.delete(id);
+      noLongerSilent(id);
+      library.get(id)!.unreadable = false;
+    }
+    listed = undefined;
+    onAnswered();
+  }
 
   function receive(decoded: DecodedPhoto): void {
     toDecodeAgain.delete(decoded.photoId);
@@ -176,7 +216,8 @@ export function createPhotoLibrary(
     const answers = new Map(inAskingOrder(waiting).map((id) => [id, checks.check(fileOf(id))]));
     // Known only once all were asked that can be.
     for (const id of waiting) if (answers.get(id) === "silent" || (answers.get(id) === undefined && checks.isHeldUp(fileOf(id)))) noteSilent(id);
-    decoder.makeThumbnails(waiting.filter((id) => typeof answers.get(id) === "boolean").map((photoId) => ({ photoId, file: fileOf(photoId) })), receive);
+    decoder.makeThumbnails(waiting.filter((id) => typeof answers.get(id) === "boolean").map((photoId) => ({ photoId, file: fileOf(photoId) })), takeDecoded);
+    if (heldUpTimer === undefined) waitForHeldUp();
   }
 
   /** Behind many silent files, the newest are most likely to be from another place. */
@@ -204,7 +245,7 @@ export function createPhotoLibrary(
       isNotingAnswers = false;
       // The only question that is left goes to the newest of all, not to an older silent one.
       if (checks.areManySilent) for (const id of inAskingOrder(library.keys())) if (silent.has(id) || (loading.has(id) && !broughtBack.has(id))) checks.check(library.get(id)!.file);
-      const back = inAskingOrder(silent).filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
+      const back = inAskingOrder(silent).filter((id) => !heldUp.has(id) && typeof checks.check(library.get(id)!.file) === "boolean");
       for (const id of back) {
         noLongerSilent(id);
         library.get(id)!.unreadable = false;
@@ -347,6 +388,28 @@ export function createPhotoLibrary(
     withThumbnail.delete(photoId);
   }
 
+  const isIncomplete = (id: string) => isStandIn(library.get(id)!.file) || library.get(id)!.unreadable || silent.has(id);
+
+  /**
+   * Different photos can have the same name, size and whole second. Gives the files and photos of which the bytes have to tell whose
+   * original a file is, and only if one is missing.
+   */
+  function twinsOf(files: readonly File[], photoIds: readonly string[]): readonly { ids: string[]; twins: File[] }[] {
+    const groups = new Map<string, { ids: string[]; twins: File[] }>();
+    const missing = new Set(photoIds.filter(isIncomplete).map((id) => likenessOf(traitsOf(id))));
+    if (missing.size === 0) return [];
+    for (const id of photoIds) {
+      const key = likenessOf(traitsOf(id));
+      if (!missing.has(key) || !isWholeSecond(traitsOf(id)) || traitsOf(id).lastModified === 0) continue;
+      const group = groups.get(key);
+      if (group) group.ids.push(id);
+      else groups.set(key, { ids: [id], twins: [] });
+    }
+    const names = new Set([...missing].map((key) => key.split(" ").slice(2).join(" ")));
+    for (const file of files) if (names.has(file.name)) groups.get(likenessOf(file))?.twins.push(file);
+    return [...groups.values()].filter(({ ids, twins }) => twins.length > 0 && ids.length + twins.length > 2);
+  }
+
   const traitsOf = (photoId: string) => {
     const { file, traits } = library.get(photoId)!;
     return traits ?? file;
@@ -373,8 +436,14 @@ export function createPhotoLibrary(
       }
       askForShapes();
     },
-    complete(files, photoIds) {
-      const isIncomplete = (id: string) => isStandIn(library.get(id)!.file) || library.get(id)!.unreadable || silent.has(id);
+    async marksOfTwins(files, photoIds) {
+      const marks = new Map<File, string>();
+      const wanted = twinsOf(files, photoIds).flatMap(({ ids, twins }) => [...ids.filter((id) => !isIncomplete(id)).map((id) => library.get(id)!.file), ...twins]);
+      const { readable } = await readableOnes(wanted, { hurries: true }); // A silent one would hold up everything that was chosen.
+      await Promise.all([...readable].map((file) => markOf(file).then((mark) => marks.set(file, mark), () => undefined)));
+      return marks;
+    },
+    complete(files, photoIds, marks) {
       if (!photoIds.some(isIncomplete)) return { completedIds: [], others: files };
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
@@ -385,7 +454,20 @@ export function createPhotoLibrary(
       const idOf = new Map<File, string>();
       const match = (file: File, id: string | undefined) => void (id !== undefined && idOf.set(file, id));
       // The browser reads the size and date from the disk, which adds up with 1,000 files.
-      const named = files.filter((file) => names.has(file.name));
+      const known = files.filter((file) => names.has(file.name));
+      const isTwin = new Set<File>();
+      for (const { ids, twins } of twinsOf(files, photoIds)) {
+        waiting.delete(likenessOf(twins[0]!));
+        for (const file of twins) isTwin.add(file);
+        const ofWhole = new Map(ids.filter((id) => !isIncomplete(id)).map((id) => [marks.get(library.get(id)!.file), id]));
+        const incompleteIds = ids.filter(isIncomplete);
+        const unknown = twins.filter((file) => !ofWhole.has(marks.get(file)));
+        const canTell = !ofWhole.has(undefined) && twins.every((file) => marks.has(file));
+        if (!canTell) continue;
+        for (const file of twins) match(file, ofWhole.get(marks.get(file)));
+        if (incompleteIds.length === 1 && new Set(unknown.map((file) => marks.get(file))).size === 1) match(unknown[0]!, incompleteIds[0]);
+      }
+      const named = known.filter((file) => !isTwin.has(file));
       for (const file of named) match(file, waiting.get(likenessOf(file))?.shift());
       const unmatched = () => named.filter((file) => !idOf.has(file));
       const left = [...waiting.values()].flat().map((id) => [id, traitsOf(id)] as const);
@@ -404,6 +486,7 @@ export function createPhotoLibrary(
           entry.file = file;
           entry.traits = undefined;
           entry.unreadable = entry.isAbsent = entry.isNamed = false;
+          heldUp.delete(id);
           if (silent.has(id)) noLongerSilent(id);
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
@@ -454,6 +537,7 @@ export function createPhotoLibrary(
         for (const waiting of [bringingBack, toDecodeAgain, withoutRoom]) waiting.delete(id);
         library.delete(id);
         silent.delete(id);
+        heldUp.delete(id);
         unanswered.delete(id);
         unsearched.delete(id);
       }
@@ -479,6 +563,10 @@ export function createPhotoLibrary(
     bringBackThumbnails() {
       const lost = new Set([...withThumbnail, ...withoutRoom, ...bringingBack]);
       bringBack([...[...shown].filter((id) => lost.has(id)), ...[...lost].filter((id) => !shown.has(id))]);
+    },
+    askAgain() {
+      const owed = [...broughtBack, ...[...bringingBack].filter((id) => !toDecodeAgain.has(id))];
+      if (owed.length > 0) askForThumbnails(owed);
     },
     get isBringingBack() {
       return bringingBack.size > 0;

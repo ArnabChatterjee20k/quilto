@@ -48,6 +48,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Dusk slant", "lines", 40, 0.4, 135, "#4a3d6b", "#352b50"),
     pattern("Wood", "lines", 95, 0.03, 90, "#5b3d29", "#8d6547"),
     pattern("Waves", "waves", 60, 0.42, 0, "#8fc3cf", "#e6f3f3"),
+    pattern("Soft waves", "waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"),
     pattern("Deep water", "waves", 44, 0.12, 0, "#6fa3c2", "#1f3d58"),
     pattern("Zigzag", "zigzag", 56, 0.5, 0, "#f2c56b", "#fdf5e2"),
     pattern("Rosy zigzag", "zigzag", 36, 0.3, 90, "#d98f8f", "#f8e4df"),

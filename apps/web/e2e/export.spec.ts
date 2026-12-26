@@ -1228,6 +1228,28 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
+test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
+  test.slow();
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.evaluate(() => {
+    const { slice } = Blob.prototype;
+    Blob.prototype.slice = function (start, end, type) {
+      return Object.assign(slice.call(this, start, end, type), this instanceof File && { arrayBuffer: () => new Promise(() => {}) });
+    };
+  });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
+  await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet", { timeout: 20_000 });
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export.`, { timeout: 60_000 });
+  await expect(page.locator("#unreadable-names li")).toHaveCount(photos.length);
+});
+
 for (const isKept of [true, false]) {
   const outcome = isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy";
   const problem = "Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.";
