@@ -350,7 +350,8 @@ test("the line that offers pages waits until all photos are there", async ({ pag
   await page.evaluate(() => {
     const [line, progress] = ["pages-note", "import-progress"].map((id) => document.getElementById(id)!);
     const look = () => {
-      if (line!.checkVisibility({ visibilityProperty: true })) document.body.dataset.offered ??= progress!.hidden ? "after" : "before";
+      if (line!.checkVisibility({ visibilityProperty: true })) document.body.dataset.offered ??= "after";
+      if (document.body.dataset.offered && progress!.checkVisibility()) document.body.dataset.offered = "before"; // It shows a moment after the import has begun.
       requestAnimationFrame(look);
     };
     look();
