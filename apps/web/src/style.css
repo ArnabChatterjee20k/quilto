@@ -3166,19 +3166,22 @@ body[data-keyboard] {
   }
 
   #preset-controls {
-    display: grid;
-    grid-template-columns: auto auto auto;
     justify-content: space-between;
     gap: 0 8px;
     padding: 0 12px;
     font-size: 14px;
   }
 
+  /* Their words go onto two lines before Shuffle goes below them. */
+  #preset-controls :is(label, button) {
+    flex: 1 1 min-content;
+    max-width: max-content;
+  }
+
   /* A line of its own, from edge to edge. */
   #preset-groups {
-    grid-column: 1 / -1;
-    width: 0; /* So its words don't take room from those above. */
-    min-width: calc(100% + 24px);
+    flex: none;
+    width: calc(100% + 24px);
     margin: 0 -12px;
     padding: 0 4px;
   }
