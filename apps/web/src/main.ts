@@ -197,7 +197,7 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
-/** What Undo or Redo said, until something else is said or changed. */
+/** What Undo or Redo said, or that photos were added, until something else is said or changed. */
 let stepSaid: string | undefined;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
@@ -1374,8 +1374,7 @@ function settlePicked(): void {
 
 function afterStep(text: string): void {
   keepFocus(showScreen);
-  announce(text);
-  stepSaid = text;
+  announceStep(text);
 }
 
 /** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
@@ -1991,7 +1990,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   preparation.goOn();
   setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   keepFocus(showScreen);
-  if (news.length > 0) announce(news.join(". "));
+  if (news.length > 0) announceStep(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
 }
 
@@ -2276,6 +2275,12 @@ function letSkippedGiveWay(): void {
     skippedDuring = undefined;
     skipped.removeAttribute("data-is-new");
   }
+}
+
+/** What is said about the photomosaic right after it says this again, or a screen reader could miss it. */
+function announceStep(text: string): void {
+  announce(text);
+  stepSaid = text;
 }
 
 function announce(text: string): void {
