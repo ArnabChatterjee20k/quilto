@@ -2358,10 +2358,20 @@ test("on a phone held sideways, presets are found by group without going past al
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+  const [first, last] = [collagePresets.find((preset) => preset.group === "Occasions")!, collagePresets.at(-1)!];
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
+    expect(await group.evaluate((list) => parseFloat(getComputedStyle(list).fontSize))).toBeGreaterThanOrEqual(16); // Or iPhones zoom in.
+    await preset(page, last.name).scrollIntoViewIfNeeded(); // Chosen from the far end, a group still begins with its first one.
     await group.selectOption("Occasions");
+    const free = await page.evaluate(() => {
+      const [button, line] = ["#preset-group", "#presets"].map((id) => document.querySelector(id)!.getBoundingClientRect());
+      return { left: button!.right, right: line!.right };
+    });
+    const places = await shown.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
+    expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
     await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
@@ -2619,13 +2629,31 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.11)); // Blush, which has no frame or shadow.
+  await page.evaluate(() => (Math.random = () => 0.09)); // Blush, which has no frame or shadow.
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.11);
+  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.09);
   expect(expected.spacesFrom).toBe("blush");
   await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
+});
+
+test("after Undo no preset of the group is marked when the collage has the look of another group again", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await preset(page, "Gallery").click();
+  const group = (name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
+  await group("Occasions").click();
+  await preset(page, "Travel").click();
+  await expect(preset(page, "Travel")).toBeChecked();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#preset-name")).toHaveText("Gallery");
+  await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(0);
+  await group("All").click();
+  await expect(preset(page, "Gallery")).toBeChecked();
+  await group("Occasions").click();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(preset(page, "Travel")).toBeChecked();
 });
 
 test("choosing the marked preset again gives what its preview shows now, once", async ({ page }) => {

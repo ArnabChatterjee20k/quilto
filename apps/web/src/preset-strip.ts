@@ -14,6 +14,7 @@ import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { cutToShape } from "./shape-cutting.ts";
+import { withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
@@ -21,6 +22,8 @@ import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
+import { createTitleOffer } from "./title-offer.ts";
+import type { TitleCommands } from "./title-offer.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -76,6 +79,7 @@ export function createPresetStrip(
   mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
+  titles: TitleCommands,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -109,11 +113,15 @@ export function createPresetStrip(
     groupList.value = String(event.detail.value);
     showGroup(groupList.value);
   });
+  const bringIntoSight = (presetId: string | null) => previews.find(({ preset, item }) => preset.id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   function showGroup(group: string): void {
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
+    mark();
     strip.scrollLeft = 0;
+    // On a phone held sideways, all around the strip scrolls with it.
+    previews.find(({ item }) => !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
-    previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    bringIntoSight(strip.value);
     isOutdated = true;
     showBusy();
     requestFrame();
@@ -133,6 +141,7 @@ export function createPresetStrip(
     return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
   }
 
+  const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
   let shown = editing.choices;
@@ -294,13 +303,19 @@ export function createPresetStrip(
     shown = choices;
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
-    const current = previews.find(({ preset }) => preset.id === choices.presetId);
-    if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
-    element("preset-name").textContent = current?.preset.name ?? "Your own mix";
+    mark();
+    element("preset-name").textContent = collagePresets.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
     isOutdated = true;
     showBusy();
     wait();
+  }
+
+  /** The row can't mark a preset of another group, and would leave the mark where it was. */
+  function mark(): void {
+    const id = previews.find(({ preset, item }) => preset.id === shown.presetId && !item.hidden)?.preset.id ?? null;
+    if (strip.value !== id) strip.value = id;
   }
 
   /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */
@@ -362,7 +377,7 @@ export function createPresetStrip(
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previewsInTurn()) {
-      const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      const chosen = withOwnLetters({ ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) });
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);

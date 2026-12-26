@@ -49,6 +49,8 @@ export interface CollageText {
   readonly titleAt?: TitleRoom["side"];
   /** Its color is chosen to be readable on the background, until the person chooses one. */
   readonly followsBackground?: true;
+  /** While it follows the background, a shadow comes and goes with it as well. Titles from before this was possible keep their look, and an older Quilto still follows without it. */
+  readonly withShadow?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
@@ -120,9 +122,9 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, withShadow, clearOfApps, ...always } = text;
   const kept = {
-    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
+    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }) }),
     ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);

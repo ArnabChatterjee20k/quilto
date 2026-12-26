@@ -1958,14 +1958,15 @@ details.names > div {
 #presets {
   grid-column: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 0;
   min-width: 0;
   padding: 8px 0 6px;
   border-top: 1px solid var(--line);
 }
 
 #preset-controls {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2093,7 +2094,7 @@ ui-checkbox svg {
   scrollbar-width: thin;
   scrollbar-color: #59595c transparent;
   /* The last ones fade out, so it shows that there are more. */
-  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade, 48px)), transparent);
 }
 
 #preset-strip [hidden] {
@@ -2133,6 +2134,72 @@ ui-checkbox svg {
 
 #preset-strip ui-segmented-control-item:focus-visible {
   outline-offset: 5px;
+}
+
+/* Next to the row, which only gets shorter, so nothing else moves when it comes and goes. */
+#offered-title,
+#change-letters {
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--soft);
+  font-size: 0.875rem;
+  line-height: 1.36;
+
+  & span {
+    display: block;
+    color: var(--quiet);
+  }
+
+  & b {
+    font-weight: 500;
+  }
+}
+
+#offered-title {
+  align-self: center;
+  max-width: 8.25rem;
+  margin-right: 12px;
+  padding-inline: 8px;
+  white-space: normal;
+}
+
+/* There is less room, and the chosen preset is all in sight. */
+#presets:has(#offered-title:not([hidden])) #preset-strip {
+  --fade: 20px;
+  scroll-padding-right: 20px;
+}
+
+@media (width < 360px) {
+  #offered-title {
+    max-width: 5.75rem;
+    margin-right: 8px;
+    padding-inline: 6px;
+  }
+}
+
+#own-letters:not([hidden]) {
+  display: grid;
+  align-items: center;
+  margin-right: 12px;
+}
+
+/* So the chosen one doesn't end where the row fades out. */
+#presets:has(#own-letters:not([hidden])) #preset-strip {
+  scroll-padding-right: 48px;
+}
+
+#own-letters #shape-writing {
+  grid-template-columns: minmax(0, 1fr);
+  width: 176px;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+#own-letters #shape-note {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 15px;
 }
 
 /* Settings: one section open at a time, closed ones show their value */
@@ -3190,7 +3257,11 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #presets),
+  & > :is(header, #panel-choice, #presets:not(:focus-within)),
+  & #presets > :not(#own-letters),
+  & #layout-section > summary,
+  & #layout-section .controls > :not(#shape),
+  & #shape > :not(#shape-writing),
   & :is(#photo-toolbar, #text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > p,
   & aside > details:not(:focus-within),
@@ -3211,6 +3282,19 @@ body[data-keyboard] {
 
   & .controls {
     padding: 8px;
+  }
+
+  & #presets {
+    display: block;
+    padding: 8px;
+  }
+
+  & #own-letters {
+    margin: 0;
+  }
+
+  & #own-letters #shape-writing {
+    width: auto;
   }
 
   /* The photo has a place of the same size for any shape, so that nothing moves from one to the next. */
@@ -3494,7 +3578,7 @@ body[data-keyboard] {
     gap: 12px;
     padding: 2px 16px;
     overflow-x: auto;
-    scroll-padding-left: 136px; /* So a preset that comes into sight isn't under that button. */
+    scroll-padding-left: 156px; /* So a preset that comes into sight isn't under that button. */
     scrollbar-width: none;
   }
 
@@ -3518,6 +3602,44 @@ body[data-keyboard] {
     z-index: 1;
     left: -8px; /* From inside the padding, so 8 px from the edge. */
     box-shadow: 0 0 0 8px var(--stage);
+    font-size: 1rem; /* A smaller one makes phones zoom in. */
+  }
+
+  /* It lies over the end of the line, so the presets stay where they are. */
+  #presets:has(#offered-title:not([hidden])) {
+    scroll-padding-right: 154px;
+  }
+
+  #offered-title {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    flex: none;
+    max-width: min(8.25rem, 146px);
+    margin: 0 0 0 auto;
+    padding-block: 2px;
+    font-size: min(0.875rem, 15px); /* Two presets stay in sight beside it. */
+    background: var(--stage);
+    box-shadow: 0 0 0 8px var(--stage);
+  }
+
+  /* It lies over the end of the line, so the presets stay where they are. */
+  #presets:has(#own-letters:not([hidden])) {
+    scroll-padding-right: 100px;
+  }
+
+  #own-letters {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    flex: none;
+    margin: 0 0 0 auto;
+    background: var(--stage);
+    box-shadow: 0 0 0 8px var(--stage);
+  }
+
+  #own-letters #shape-writing label {
+    display: none;
   }
 
   #preset-controls :is(h2, #preset-name),
@@ -3592,8 +3714,8 @@ body[data-keyboard] {
 
   #preset-group {
     left: -2px;
-    padding: 0 26px 0 10px;
-    background-position-x: right 8px;
+    padding: 0 24px 0 9px;
+    background-position-x: right 7px;
   }
 
   #shuffle {
