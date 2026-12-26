@@ -192,17 +192,40 @@ test("an offered title looks readable on every preset, until its color is chosen
     await expect(behind, name).toBeChecked();
   }
 
-  // What is behind it, chosen by hand, stays with the color that it was chosen for.
+  // What is behind it, chosen by hand, stays. Its color does, too, except where nobody could read it.
   await nothing.click();
-  await choosePreset("Wedding");
-  await expect(nothing).toBeChecked();
-  await expect(white).toBeChecked();
+  for (const [name, color] of [["Wedding", ink], ["Birthday", white]] as const) {
+    await choosePreset(name);
+    await expect(nothing, name).toBeChecked();
+    await expect(color, name).toBeChecked();
+  }
 
   const red = text.getByRole("radio", { name: "Red", exact: true });
   await red.click();
   await choosePreset("Holidays");
   await expect(red).toBeChecked();
   await expect(nothing).toBeChecked();
+});
+
+test("White that is tapped for an offered title stays, also where it is hard to read", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  const text = page.locator("#text-section");
+  await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const color = (name: string) => text.getByRole("radio", { name, exact: true });
+  const pickTitle = async () => {
+    const title = text.getByRole("button", { name: "Happy birthday" });
+    if (await title.isVisible()) await title.click();
+  };
+  await preset(page, "Wedding").click();
+  await pickTitle();
+  await expect(color("Ink")).toBeChecked();
+  await color("White").click();
+  await expect(color("White")).toBeChecked();
+  await preset(page, "Picnic").click();
+  await pickTitle();
+  await expect(color("White")).toBeChecked();
 });
 
 test("another offered title keeps the look that was chosen, also when its font is the one that was offered", async ({ page }) => {

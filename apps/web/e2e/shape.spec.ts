@@ -34,7 +34,7 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await page.getByRole("button", { name: "Add a heart" }).click();
   await page.keyboard.type("日");
   await expect(field).toHaveValue("MI♥");
-  await expect(page.locator("#shape-note")).toContainText("Up to 4 letters");
+  await expect(page.locator("#shape-note")).toHaveText("“日” can’t be drawn yet. Numbers, letters, Hindi, Bengali, & and ♥ can.");
   await page.keyboard.type("á9");
   await expect(field).toHaveValue("MI♥Á");
   await expect(page.locator("#shape-few")).toContainText("so 20 or more");
@@ -56,6 +56,117 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await expect(summary).toContainText("Shape", { timeout: 20_000 });
   await section(page, "Layout");
   await expect(field).toHaveValue("MI♥Á");
+});
+
+/** The address of each font for letters that was asked for. */
+function letterFontsOf(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => { if (/devanagari|bengali/.test(request.url()) && request.url().includes("woff2")) asked.push(/devanagari|bengali/.exec(request.url())![0]); });
+  return asked;
+}
+
+test("Hindi and Bengali letters are whole when they are typed, composed by a phone's keyboard or pasted, and only then their font is read", async ({ page, browserName }) => {
+  const asked = letterFontsOf(page);
+  await start(page, 30);
+  await section(page, "Layout");
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await form(page, "Number or letters").click();
+  const [field, note, change] = [page.getByLabel("Your number or letters"), page.locator("#shape-note"), page.locator("#change-letters")];
+  const canvas = page.locator("#collage");
+  await field.click();
+  await page.keyboard.type("AB");
+  await expect(change).toHaveText("Change AB");
+  expect(asked).toEqual([]);
+  await field.fill("");
+
+  // A conjunct, a mark above and one below, key by key. Each step can be drawn.
+  for (const key of ["क", "्", "ष", "ँ", "ु"]) await page.keyboard.type(key);
+  await expect(field).toHaveValue("क्षँु");
+  await expect(change).toHaveText("Change क्षँु", { timeout: 20_000 });
+  expect(asked).toEqual(["devanagari"]);
+  const hindi = await canvas.screenshot();
+
+  // Pasted, with letters that are written in two ways: they become the same.
+  await field.evaluate((input: HTMLInputElement) => {
+    input.select();
+    document.execCommand("insertText", false, "শ্রী ব\u09be\u09af\u09bc\u09c1 কু");
+  });
+  await expect(field).toHaveValue("শ্রীবায়ুকু");
+  await expect(change).toHaveText("Change শ্রীবায়ুকু", { timeout: 20_000 });
+  await expect(note).toBeHidden();
+  await expect(page.locator("#add-heart")).toBeDisabled(); // These are four.
+  expect(asked).toEqual(["devanagari", "bengali"]);
+  expect(hindi.equals(await canvas.screenshot())).toBe(false);
+  await page.keyboard.type("ক");
+  await expect(field).toHaveValue("শ্রীবায়ুকু");
+  await expect(note).toContainText("Up to 4 letters");
+
+  if (browserName === "chromium") {
+    // As a phone's keyboard writes: a word that changes until it is taken.
+    await field.fill("");
+    const keyboard = await page.context().newCDPSession(page);
+    for (const text of ["ম", "মা", "মাঁ"]) await keyboard.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await keyboard.send("Input.insertText", { text: "মাঁ" });
+    await expect(field).toHaveValue("মাঁ");
+    await expect(change).toHaveText("Change মাঁ", { timeout: 20_000 });
+    await page.keyboard.type("5");
+    await page.getByRole("button", { name: "Add a heart" }).click();
+    await expect(change).toHaveText("Change মাঁ5♥", { timeout: 20_000 });
+  }
+});
+
+test("letters from a font come back after a reload and with Undo, without their font", async ({ page }) => {
+  await start(page, 30);
+  await section(page, "Layout");
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await form(page, "Number or letters").click();
+  const [field, change, canvas] = [page.getByLabel("Your number or letters"), page.locator("#change-letters"), page.locator("#collage")];
+  const undo = page.getByRole("button", { name: "Undo" });
+  await field.fill("प्रे");
+  await expect(change).toHaveText("Change प्रे", { timeout: 20_000 });
+  await field.press("Enter");
+  await undo.click();
+  await expect(field).toHaveValue("");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(field).toHaveValue("प्रे");
+  await form(page, "Heart").click();
+  await form(page, "Number or letters").click();
+  await expect(field).toHaveValue("प्रे");
+  await field.blur();
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const before = await canvas.screenshot();
+  const asked = letterFontsOf(page);
+  await page.reload();
+  await section(page, "Layout");
+  await expect(field).toHaveValue("प्रे");
+  await expect.poll(async () => before.equals(await canvas.screenshot()), { timeout: 15_000 }).toBe(true);
+  expect(asked).toEqual([]);
+});
+
+test("without a connection the field says that the letters can't be loaded, and takes them once it is back", async ({ page }) => {
+  let isOffline = true, letIn = () => {};
+  await page.route(/devanagari.*woff2/, async (route) => {
+    if (isOffline) return route.abort();
+    await new Promise<void>((resolve) => { letIn = resolve; });
+    await route.continue();
+  });
+  await start(page, 12);
+  await section(page, "Layout");
+  await page.getByRole("radio", { name: "Shape", exact: true }).click();
+  await form(page, "Number or letters").click();
+  const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#shape-note")];
+  await field.fill("A");
+  await field.fill("माँ");
+  await expect(note).toHaveText("These letters couldn’t be loaded. Check the connection, and write them again.", { timeout: 20_000 });
+  await expect(field).toHaveValue("A");
+  isOffline = false;
+  await field.fill("माँ");
+  await expect(note).toHaveText("Getting these letters ready …");
+  await expect(field).toHaveValue("माँ");
+  letIn();
+  await expect(page.locator("#change-letters")).toHaveText("Change माँ", { timeout: 20_000 });
+  await expect(note).toBeHidden();
 });
 
 test("a shape offers a square when much stays empty, and says what it can't have", async ({ page }) => {
@@ -255,7 +366,7 @@ test.describe("on a phone", () => {
     await preset("Big letter").tap();
     await expect(field).toBeFocused();
     await expect(field).toHaveAttribute("placeholder", "A");
-    await expect(page.locator("#own-letters #shape-note")).toHaveText("Numbers, letters, & and ♥");
+    await expect(page.locator("#own-letters #shape-note")).toHaveText("Numbers, letters, Hindi, Bengali, & and ♥");
     await page.keyboard.type("mia");
     await page.keyboard.press("Enter");
     await expect(change).toHaveText("Change MIA");
@@ -329,7 +440,7 @@ test.describe("on a phone", () => {
     const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#own-letters #shape-note")];
     await page.keyboard.type("é");
     await expect(field).toHaveValue("É");
-    await expect(note).toHaveText("Numbers, letters, & and ♥");
+    await expect(note).toHaveText("Numbers, letters, Hindi, Bengali, & and ♥");
     await page.keyboard.type("ế");
     await expect(field).toHaveValue("ÉE");
     await expect(note).toHaveText("Ế becomes E: it can’t have this accent yet.");
@@ -338,7 +449,7 @@ test.describe("on a phone", () => {
     await expect(note).toContainText("this accent"); // Somebody who types fast can still read it.
     await page.keyboard.press("Enter");
     await page.locator("#change-letters").tap();
-    await expect(note).toHaveText("Numbers, letters, & and ♥");
+    await expect(note).toHaveText("Numbers, letters, Hindi, Bengali, & and ♥");
   });
 
   test("a double tap on the button writes nothing, and Enter goes back to it", async ({ page }) => {
