@@ -20,7 +20,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, withShapeOrder, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, shapeOrderInSteps, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -376,7 +376,7 @@ const editing = createEditing(startingChoices, (before) => {
   // A slider asks many times a second, and would never get to see any of it.
   const next = arrowDates.sorted(shapeLaying.begin(written, shapeOrderInSteps(written, before, photosWithFaces), isDragging() || library.isImporting));
   // Writing the same letters again gives another layout, in which nobody has moved.
-  if (next !== written || shapeLaying.isUnderway || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
+  if (next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
     laidInShape = next;
     layAgain = areFacesKnown(next.photoIds) ? undefined : () => arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
   }
