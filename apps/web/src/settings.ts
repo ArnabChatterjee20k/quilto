@@ -261,7 +261,7 @@ export function createSettings(
       showSizeButton.textContent = sizeName(choices.size);
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
       summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : choices.photoStyle));
-      photoStylePanel.show(choices, placements);
+      photoStylePanel.show(choices, placements, shape);
       backgroundPanel.show(choices);
     },
   };
