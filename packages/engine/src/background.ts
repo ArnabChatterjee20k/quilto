@@ -63,6 +63,10 @@ export interface MeshBackground {
   readonly grain: number;
 }
 
+/** The first three were there from the start: an older Quilto knows no others. */
+export const patternShapes = ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham", "hearts", "stars", "scales", "confetti", "linen", "paper"] as const;
+export type PatternShape = (typeof patternShapes)[number];
+
 /**
  * A square tiling, turned by angle around the canvas center, with the middle of tile (0, 0) there.
  * For canvas point p, with (x, y) = p - center:
@@ -76,13 +80,22 @@ export interface MeshBackground {
  *     lines:  abs(dv) <= size / 2
  *     checks: max(abs(du), abs(dv)) <= size / 2, and column + row is even
  *
+ *     grid:    abs(du) <= size / 2 or abs(dv) <= size / 2
+ *     waves:   lines, moved down by 0.16 * sin(2 * PI * u)
+ *     zigzag:  lines, moved down by 0.25 - abs(u - floor(u) - 0.5)
+ *     gingham: half of shapeColor where abs(du) <= size / 2, and half more where abs(dv) <= size / 2
+ *     hearts, stars: a heart or star that is size wide. Every second row is moved by half a tile
+ *     scales:  rims of circles with a diameter of 1, each row half a tile below the one before and in front of it
+ *     confetti: a dot or strip in each tile, up to size long, at another place, angle and strength in each
+ *     linen, paper: uneven threads, or soft clouds with a grain, size strong
+ *
  * shapeColor is drawn over color, with edges smoothed over one screen or export pixel. Where shapes
  * touch there is no edge, so no seam shows.
  */
 export interface PatternBackground {
   readonly kind: "pattern";
   /** At size 1, dots touch, lines fill everything and checks make a chessboard. */
-  readonly shape: "dots" | "lines" | "checks";
+  readonly shape: PatternShape;
   /** The side of one tile. */
   readonly spacing: number;
   /** Dot diameter, line thickness or check side, as a share of spacing from 0 to 1. */

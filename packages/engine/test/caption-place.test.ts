@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionLimits, captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, isInOutline, photoArea, usableCaption } from "@quilto/engine";
+import { frameKinds, captionLimits, captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, isInOutline, photoArea, usableCaption } from "@quilto/engine";
 import type { CanvasSize, CaptionPlace, Outline, PhotoFrame } from "@quilto/engine";
 
 const canvas: CanvasSize = { width: 2400, height: 1600 };
@@ -130,6 +130,15 @@ describe("captionPlace", () => {
     expect(size(2000, 1500)).toBe(size(2400, 1600));
     // The same collage in more pixels looks the same.
     expect(size(4000, 3000, { width: 4800, height: 3200 })).toBeCloseTo(size(2000, 1500) * 2);
+  });
+
+  it("is no smaller in the later frames than without one, and as before in the first ones", () => {
+    const sizeIn = (frame?: PhotoFrame) => captionPlaceOnPhoto(0, [0, 0, 400, 240], 0, 0, frame, "rectangle", canvas)!.size;
+    for (const kind of frameKinds) {
+      const frame = { kind, width: 20, color: [0, 0, 0, 1] } as PhotoFrame;
+      const { width, height } = photoArea(400, 240, 0, frame, "rectangle");
+      expect(sizeIn(frame), kind).toBeCloseTo(["border", "print", "paper"].includes(kind) ? Math.min(width, height) * 0.08 : sizeIn(), 6);
+    }
   });
 
   it("has no place on a tile without a size", () => {
