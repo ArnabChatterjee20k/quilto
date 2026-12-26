@@ -921,7 +921,7 @@ test.describe("on a phone", () => {
     await showSettings(page);
     const settings = page.getByRole("complementary");
     const values = () => page.locator("ui-slider, ui-color-picker").evaluateAll((controls) => controls.map((control) => `${control.id} ${(control as HTMLElement & { value: unknown }).value}`));
-    const openSection = (title: string) => settings.locator("summary", { hasText: title }).first().click();
+    const openSection = (title: string) => settings.locator("summary:visible", { hasText: title }).first().click();
     const before = await values();
     const session = await page.context().newCDPSession(page);
     const swipe = async (from: Point, dx: number, dy: number) => {
@@ -943,7 +943,7 @@ test.describe("on a phone", () => {
       }).toPass();
     };
     let checked = 0;
-    for (const section of ["Background", "Layout"]) {
+    for (const section of ["Background", "Adjust", "Layout"]) {
       await openSection(section);
       if (section === "Background") await openSection("Your own color");
       if (section === "Background") await page.locator("#background-adjustments > summary").click();
@@ -961,7 +961,7 @@ test.describe("on a phone", () => {
         checked++;
       }
     }
-    expect(checked).toBe(6);
+    expect(checked).toBe(9);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = (await adjusting(page, "Gap")).track;
@@ -1626,7 +1626,10 @@ test("one settings section is open at a time", async ({ page }) => {
   await importFinished(page, "1 photo");
   await openSection(page, "Size");
   await expect(page.locator("aside > details[open]")).toHaveCount(1);
-  await expect((await adjusting(page, "Gap")).slider).toBeHidden();
+  await expect(page.getByRole("slider", { name: "Rows" })).toBeHidden();
+  await openSection(page, "Adjust");
+  await expect(page.locator("aside > details[open]")).toHaveCount(1);
+  await expect(page.getByRole("slider", { name: "Gap" })).toBeVisible();
 });
 
 test("the rows and columns sliders show the number drawn", async ({ page }) => {
@@ -2145,7 +2148,7 @@ test("a held key is one undo step, and an interrupted slider drag ends", async (
     await page.mouse.move(x + width * 0.3, y + height / 2);
     await page.mouse.down();
     await page.mouse.move(x + width * 0.6, y + height / 2, { steps: 3 });
-    await expect(gap).not.toHaveValue("14"); // Not every browser has drawn it by now.
+    await expect(gap).toHaveValue(/^(29|30|31)$/); // Not every browser has drawn it by now.
     const dragged = (await gap.inputValue())!;
     await page.evaluate((type) => {
       dispatchEvent(type === "blur" ? new Event(type) : new PointerEvent(type, { pointerId: 1 }));
@@ -3298,7 +3301,9 @@ test("on a phone the layouts are in two rows that show there are more, also the 
     await page.setViewportSize({ width, height });
     await expect.poll(cut, `${width} x ${height}`).toBeCloseTo(width >= 480 && height > 520 ? 1 : 0.5, 1); // There all fit.
     expect(await row.evaluate((row) => [...row.children].filter((tile) => tile.scrollWidth > tile.clientWidth).map((tile) => tile.textContent!.trim())), `${width} x ${height}`).toEqual([]);
-    for (const name of ["Rows", "Photomosaic"]) await expect(tile(name)).toBeInViewport({ ratio: 1 });
+    // On a low one, Size and Adjust above it leave only the first row in sight.
+    if (height < 800) await page.locator("#layout-section > summary").evaluate((line) => line.scrollIntoView());
+    for (const name of ["Rows", "Photomosaic"]) await expect(tile(name), `${width} x ${height}`).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");

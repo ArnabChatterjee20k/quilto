@@ -86,6 +86,7 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await setAdjusted(page, "Shadow", "End", 1);
+  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
@@ -221,7 +222,6 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await setAdjusted(page, "Corners", "ArrowRight", 30);
-  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   const canvas = page.locator("#collage");
   const ring = page.locator("#picked-ring");

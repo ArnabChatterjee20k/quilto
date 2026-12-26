@@ -4234,6 +4234,18 @@ body[data-keyboard] {
     padding-inline: 9px;
   }
 
+  :is(#added-twice, #kept-note) summary {
+    gap: 4px;
+    padding-right: 5px;
+  }
+
+  /* All three stay beside each other. */
+  @media (width < 375px) {
+    #added-twice :is(button, summary) {
+      padding-inline: 5px;
+    }
+  }
+
   /* One of the two is long enough there. This one waits. */
   #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
     display: none;
