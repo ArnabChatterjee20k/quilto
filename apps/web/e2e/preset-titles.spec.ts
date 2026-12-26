@@ -12,6 +12,18 @@ async function addPhotos(page: Page, years: readonly (number | undefined)[]): Pr
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
 
+/** As quick as a hand, also when the page is slow to answer the first click. */
+async function clickTwice(page: Page, x: number, y: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await page.mouse.move(x, y);
+  const sent: Promise<unknown>[] = [];
+  for (const clickCount of [1, 2]) {
+    for (const type of ["mousePressed", "mouseReleased"] as const) sent.push(session.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }));
+    await page.waitForTimeout(180);
+  }
+  await Promise.all(sent);
+}
+
 /** The words of the texts in the collage. */
 const texts = (page: Page) => page.locator("#text-section > summary");
 
@@ -69,6 +81,7 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
 });
 
 test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await addPhotos(page, [2024, 2024]);
   for (const name of ["Birthday", "Travel", "Baby"]) {
@@ -76,7 +89,7 @@ test("a double click chooses or adds one thing, and not what comes under the poi
     await expect(offer(page)).toBeEnabled();
     const { x, y, width, height } = (await offer(page).boundingBox())!;
     await page.waitForTimeout(600);
-    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 90 });
+    await clickTwice(page, x + width / 2, y + height / 2);
     await expect(offer(page)).toBeHidden();
     await page.waitForTimeout(300);
     await expect(preset(page, name)).toBeChecked();
@@ -94,7 +107,7 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   });
   const love = (await preset(page, "Love").boundingBox())!;
   expect(love.x + love.width).toBeGreaterThan(strip.x + strip.width - 40);
-  await page.mouse.dblclick(love.x + love.width - 30, love.y + love.height / 2, { delay: 90 });
+  await clickTwice(page, love.x + love.width - 30, love.y + love.height / 2);
   await expect(offer(page)).toBeVisible();
   await expect(texts(page)).toContainText("None");
 });

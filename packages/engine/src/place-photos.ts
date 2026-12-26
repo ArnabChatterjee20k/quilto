@@ -5,6 +5,7 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
+import { placesInShape, usableOrder } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
@@ -73,6 +74,14 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
 
   const { layout, titleRoom } = collage;
   if (layout.kind === "photomosaic") return placeLayout(photos, collage);
+  if (layout.kind === "shape") {
+    const places = placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap);
+    usableOrder(layout.order, count).forEach((photo, i) => {
+      const place = places[i];
+      if (place) placements.set([place.x, place.y, place.width, place.height], photo * 4);
+    });
+    return { placements };
+  }
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
     return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
   }
@@ -142,7 +151,7 @@ function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bo
   return most;
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "feature" | "scatter" | "honeycomb" | "circles" | "photomosaic" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "feature" | "scatter" | "honeycomb" | "circles" | "photomosaic" | "shape" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);

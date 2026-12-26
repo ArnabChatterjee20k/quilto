@@ -1,13 +1,14 @@
 import { collagePresets } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
-import { presetTitles, unchangedTitle, yearOfMost } from "../src/title-offer.ts";
+import { presetTitles, unchangedTitle, yearOfMost } from "../src/preset-titles.ts";
 
 const taken = (year: number) => ({ at: new Date(year, 5, 1).getTime(), isOfFile: false });
 const ofFile = (year: number) => ({ ...taken(year), isOfFile: true });
 
 test("every preset for an occasion has a title, and no other", () => {
-  expect(Object.keys(presetTitles).sort()).toEqual(collagePresets.filter(({ group }) => group === "Occasions").map(({ id }) => id).sort());
+  const isItsOwnTitle = "big-number";
+  expect(Object.keys(presetTitles).sort()).toEqual(collagePresets.filter(({ id, group }) => group === "Occasions" && id !== isItsOwnTitle).map(({ id }) => id).sort());
 });
 
 test("the year is that in which most photos were taken, and there is none without their dates", () => {

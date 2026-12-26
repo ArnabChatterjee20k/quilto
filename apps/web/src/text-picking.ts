@@ -19,7 +19,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, isApart, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import type { OfferedTitle } from "./title-offer.ts";
+import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -712,7 +712,7 @@ export function createTextPicking(
     // Only after a change, and not for every step of a drag.
     const writable = withoutWordsYet();
     if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
-    const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
+    const { width, height } = canvas;
     const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount(), hasLaterStickers()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
