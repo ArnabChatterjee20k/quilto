@@ -29,7 +29,9 @@ export interface SavedLook {
 export const MOST_LOOKS = 50;
 export const LONGEST_LOOK_NAME = 40;
 /** No look comes close. */
-export const MOST_LOOK_BYTES = 1_000_000;
+export const MOST_LOOK_BYTES = 250_000;
+/** How many of the parts that can't be used are named. */
+const MOST_NAMED = 4;
 const KEY = "saved-looks";
 const newId = () => `mine-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
@@ -116,11 +118,11 @@ export function readLook(value: unknown): SavedLook | undefined {
   if (read.kind !== "collage") return undefined;
   const asWritten = JSON.parse(JSON.stringify(writtenDown(read.choices))) as Record<string, unknown>;
   const lost = new Set<string>();
+  let unknown = 0;
   const choices: Record<string, unknown> = {};
   for (const [part, value] of Object.entries(from)) {
     if (!isPart(part)) {
-      const name = names[part];
-      if (value !== null) lost.add(usableName(name) || "something newer");
+      if (value !== null && unknown++ <= MOST_NAMED) lost.add(usableName(names[part]) || "something newer"); // One more says that there are more.
     } else if (part === "spacesFrom" || part === "cornersFrom" || isSame(value, asWritten[part])) choices[part] = read.choices[part]; // Another Quilto can have other presets, and the lengths are there.
     else lost.add(partNames[part]);
   }
@@ -148,8 +150,6 @@ export function usableName(name: unknown): string {
 }
 const lengthOf = (text: string) => [...letters.segment(text)].length;
 
-/** How many of the parts that can't be used are named. */
-const MOST_NAMED = 4;
 /** For a sentence. A file can name any number of parts. */
 export const namedOf = (lost: readonly string[]): readonly string[] => [...lost.slice(0, MOST_NAMED).map((name) => (lengthOf(name) > 24 ? `${name.slice(0, 23)}…` : name)), ...(lost.length > MOST_NAMED ? ["more"] : [])];
 
@@ -228,7 +228,9 @@ export async function lookFrom(file: File): Promise<SavedLook | undefined> {
   if (file.size > MOST_LOOK_BYTES) return undefined;
   try {
     const { kind, id: _, name, format, parts: names, choices } = fieldsOf(JSON.parse(await file.text())) ?? {};
-    return kind === "quilto look" ? readLook({ id: newId(), name, format, parts: names, choices }) : undefined;
+    const look = kind === "quilto look" ? readLook({ id: newId(), name, format, parts: names, choices }) : undefined;
+    JSON.stringify(look?.stored); // It has to be written with the others.
+    return look;
   } catch {
     return undefined;
   }

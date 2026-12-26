@@ -156,7 +156,8 @@ describe("a shared look", () => {
     const opened = await shared(({ choices, parts }) => {
       for (let i = 0; i < 1500; i++) [choices[`part${i}`], parts[`part${i}`]] = [1, `A part with quite a long name ${i}`];
     });
-    expect(opened!.lost.length).toBeGreaterThan(1000);
+    expect(opened!.lost).toHaveLength(5); // One more than are named. Naming each would take seconds.
+    expect(Object.keys((opened!.stored as { choices: object }).choices).length).toBeGreaterThan(1500);
     expect(namedOf(opened!.lost)).toEqual([...Array<string>(4).fill("A part with quite a lon…"), "more"]);
     expect(namedOf(["filter", "confetti"])).toEqual(["filter", "confetti"]);
   });
@@ -164,6 +165,11 @@ describe("a shared look", () => {
   test("isn't read when it is far too large", async () => {
     const written = await lookFile(lookToSave(full, "Beach")).text();
     expect(await lookFrom(new File([written + " ".repeat(MOST_LOOK_BYTES)], "Beach.quilto-look.txt"))).toBeUndefined();
+  });
+
+  test("isn't taken when it could not be stored", async () => {
+    const deep = `{"kind":"quilto look","name":"Beach","choices":{"gap":9,"later":${"[".repeat(50_000)}${"]".repeat(50_000)}}}`;
+    expect(await lookFrom(new File([deep], "Beach.quilto-look.txt"))).toBeUndefined();
   });
 
   test("can be anything", async () => {
