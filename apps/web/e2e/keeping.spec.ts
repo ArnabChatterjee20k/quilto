@@ -3289,7 +3289,7 @@ test("previews don't wait until all photos of a kept collage are open", async ({
   }`);
   await page.reload();
   await expectPhotos(page, 20);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 20_000 });
   const empty = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).filter((canvas) => canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3] === 0).length);
   expect(empty).toBe(0);
   await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
