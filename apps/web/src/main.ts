@@ -24,7 +24,7 @@ import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, 
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
-import { collagePicture } from "./collage-picture.ts";
+import { collagePicture, layOverPhotos } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
@@ -92,8 +92,9 @@ import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
 import { createMarksBesideFaces, frameAsText, frameInWords, kindOf, listenForFrames } from "./collage-frame.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
-import { listenForShades } from "./later-shades.ts";
+import { listenForShades, shadeSheet } from "./later-shades.ts";
 import { createLightAndShadowLayer } from "./light-and-shadow-layer.ts";
+import { drawnLight } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { tonesOf } from "./shade-place.ts";
 import type { FaceInLight } from "./shade-place.ts";
@@ -787,6 +788,22 @@ const exporting = createExporting({
       }),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
+  },
+  drawFromScreen(context) {
+    if (allPhotos.isOpen || cropping.photoId !== undefined) return;
+    const collage = collageNow(), whole = wholeCanvas(collage), fitted = fittedView();
+    const { scale, offsetX, offsetY } = ofWhole(fitted), { width, height } = context.canvas;
+    // Zoomed in, a part of it is on the screen.
+    if (!viewIsFitted) renderer.setView(fitted);
+    renderer.draw(); // What the canvas shows can only be read right after.
+    context.imageSmoothingQuality = "high";
+    context.drawImage(canvas, offsetX * devicePixelRatio, offsetY * devicePixelRatio, whole.width * scale * devicePixelRatio, whole.height * scale * devicePixelRatio, 0, 0, width, height);
+    if (!viewIsFitted) {
+      renderer.setView(view);
+      renderer.draw();
+    }
+    const { lightAndShadow: light, stickers } = editing.choices, sheet = light && shadeSheet(light.kind);
+    layOverPhotos(context, { ...captionsNow(), collage, placements: drawn.placements, angles: drawn.angles }, frameNow(), light && sheet ? drawnLight(light, sheet) : undefined, stickers, textsOf(editing.choices));
   },
   async drawSmall({ width, height }, still) {
     if (!still) return renderer.drawApart(width, height, collageNow(), [], new Float32Array());
