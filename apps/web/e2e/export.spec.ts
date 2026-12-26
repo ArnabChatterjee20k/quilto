@@ -277,7 +277,7 @@ test("a text whose font can't be loaded is saved as it is on screen, and that is
   await page.unroute(/fonts?.*woff2|montserrat.*woff2/);
   // Following the advice works.
   await page.getByRole("button", { name: "Export" }).click();
-  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => family.includes("montserrat") && status === "loaded"))).toBe(true);
   await page.keyboard.press("Escape");
   await expectSavedAsShown(page, 0.008);
   await expect(result).toHaveText("Your picture is now in Downloads");
@@ -1278,8 +1278,9 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
-test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context, browserName }) => {
+  const canReadClipboard = browserName === "chromium"; // Others can't be told to allow it.
+  if (canReadClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // While it decodes the photos.
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
@@ -1292,13 +1293,14 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. This device couldn’t make the picture. Close other tabs and apps, then try again.");
   await expect.poll(() => storedPictures(page)).toBe(0);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
+  if (!canReadClipboard) return;
   // For a report: each try, and never a name.
   await page.getByRole("button", { name: "Copy details" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const details = await page.evaluate(() => navigator.clipboard.readText());
   expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
-  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 /** A device that has no memory for a canvas with more pixels than this. */
@@ -1628,6 +1630,26 @@ test.describe("on a phone that can share files", () => {
     const inset = 0.056 * saved.width + 20;
     expect(await saved.wrongColors([[inset, inset, "#d02020"], [saved.width - inset, inset, "#d02020"]])).toEqual([]);
     await expect.poll(() => redOnScreen(page), { timeout: 10_000 }).toBeLessThan(60);
+  });
+
+  test("the way to a note below is in sight beside all buttons, on every width of a phone", async ({ page }) => {
+    await resizeWindow(page, { width: 1000, height: 700 });
+    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.getByRole("radio", { name: "Your own", exact: true }).tap();
+    await page.getByRole("radio", { name: "Centimeters" }).tap();
+    await typeSide(page, "Width", "120");
+    await typeSide(page, "Height", "90");
+    const dialog = page.getByRole("dialog", { name: "Export your collage" });
+    const goToNote = dialog.getByRole("button", { name: "Note below" });
+    for (const width of [320, 360, 390, 430, 479, 480]) {
+      await resizeWindow(page, { width, height: width < 480 ? 420 : 320 });
+      await page.getByRole("button", { name: "Export" }).tap();
+      for (const name of ["Note below", "Cancel", "Share", "Save image"]) await expect(dialog.getByRole("button", { name, exact: true }), `${name}, ${width}`).toBeInViewport({ ratio: 1 });
+      const place = (await goToNote.boundingBox())!;
+      await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2); // A tap by its name scrolls first.
+      await expect(dialog.locator("#print-note")).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+    }
   });
 
   test("a picture with a text in the device's font can be shared until the right font is there", async ({ page }) => {

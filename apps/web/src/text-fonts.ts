@@ -47,9 +47,12 @@ const faces = new Map<string, FontFace>();
 /** Goes up when letters that were drawn with the device's fonts can be drawn with ours, also when another file fails. */
 export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
 
-/** Whether these texts are drawn with our fonts now, as far as those have their letters. */
+/** Whether these texts are drawn with our fonts now, as far as those have their letters. The browser isn't asked, because Safari also says so when a file could not be read. */
 export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): boolean {
-  return texts.every(({ font, words }) => faces.has(`${font} latin`) && known.check(cssFont(font), words));
+  return texts.every(({ font, words }) => faces.has(`${font} latin`) && Object.entries(LETTERS).every(([letters, unicodeRange]) => {
+    const face = faces.get(`${font} ${letters}`);
+    return !face || face.status === "loaded" || !Array.from(words).some((letter) => isInRange(letter, unicodeRange));
+  }));
 }
 
 /** The files that these texts can be drawn with now, or without `texts` all that are here, for `readFontFiles`. */
