@@ -290,12 +290,12 @@ test("with less movement, the tiles stand still and show all photos", async ({ p
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openVideo(page);
   const canvas = page.locator("#video-look").getByRole("radio", { name: "Dropped" }).locator("canvas");
-  /** Of its 8 photos. */
+  /** Of its 8 photos, without the last, which is nearly black. */
   const colored = () => canvas.evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext("2d")!, scale = canvas.width / 96;
-    return [[21, 14], [49, 14], [76, 14], [24, 36], [69, 36], [14, 58], [43, 58], [77, 58]].filter(([x, y]) => Math.max(...context.getImageData(x! * scale, y! * scale, 1, 1).data.slice(0, 3)) > 60).length;
+    return [[21, 14], [49, 14], [76, 14], [24, 36], [69, 36], [14, 58], [43, 58]].filter(([x, y]) => Math.max(...context.getImageData(x! * scale, y! * scale, 1, 1).data.slice(0, 3)) > 60).length;
   });
-  await expect.poll(colored, { timeout: 20_000 }).toBe(8);
+  await expect.poll(colored, { timeout: 20_000 }).toBe(7);
   expect(await tileMoves(page, "Dropped")).toBe(false);
 });
 

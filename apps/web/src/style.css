@@ -415,7 +415,7 @@ ui-dialog-content:not([data-video]) > #video-choices {
   gap: 8px;
   margin-inline: -26px; /* As far as the edge of the dialog, so the next one is cut there. */
   padding: 4px 26px 8px;
-  overflow-x: auto;
+  overflow-x: scroll; /* Not auto: the place for the bar is there in each group, so nothing below moves. */
   overscroll-behavior-x: contain;
   scroll-padding-inline: 26px;
   scrollbar-width: thin;
@@ -434,10 +434,11 @@ ui-dialog-content:not([data-video]) > #video-choices {
   gap: 6px;
   position: relative;
   width: 6.75rem;
-  padding: 6px 4px 8px;
+  padding: 6px 2px 8px;
   font-size: 0.8125rem;
   line-height: 1.25;
   text-align: center;
+  white-space: nowrap;
 }
 
 #video-look [hidden] {
@@ -467,16 +468,17 @@ ui-dialog-content:not([data-video]) > #video-choices {
 /* Why it can't be chosen, on its picture, so all are as high. */
 #video-look .note {
   position: absolute;
-  inset: 6px 4px auto;
+  inset: 6px 2px auto;
   display: grid;
   place-content: center;
+  white-space: normal;
   height: 4.5rem;
   font-size: 0.8125rem;
   line-height: 1.25;
 }
 
 #video-length {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(4.875rem, 1fr)); /* Fewer beside each other with large letters. */
 }
 
 #video-length ui-segmented-control-item {

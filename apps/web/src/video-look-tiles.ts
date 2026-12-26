@@ -168,7 +168,10 @@ export function createVideoLookTiles(drawSamples: (canvas: CanvasSize, placement
         tile.reason.textContent = reasonsAgainst(tile.look, picture, isPhotomosaic) ?? "";
         tile.at = movement(tile.look, { canvas, placements: samplePlacements, angles: new Float32Array(COUNT), seconds: SECONDS, light, hasTexts: false, focus: { left: 60, top: 4, right: 92, bottom: 24 } });
       }
-      if (tiles.find(({ look }) => look === chosen())!.reason.textContent) strip.value = "fly-in";
+      if (tiles.find(({ look }) => look === chosen())!.reason.textContent) {
+        showGroup("arrive"); // One that is off can't be chosen.
+        strip.value = "fly-in";
+      }
       showNote();
       showGroup(groupOf(chosen()));
       shown?.abort();
