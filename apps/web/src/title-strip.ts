@@ -1,7 +1,7 @@
 import type { Background, CanvasSize, CollageText, TitleRoom, TitleStrip } from "@quilto/engine";
 import { isSame, textLimits } from "@quilto/engine";
-import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
-import { isWordCutOff, textFit, textFrame, wordFrames } from "./text-drawing.ts";
+import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
 import { isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
@@ -217,17 +217,30 @@ export const heightOfStrip = (room: TitleRoom, side: TitleRoom["side"]): number 
 /** At both edges together. */
 export const heightOf = ({ height, other }: TitleRoom): number => height + (other?.height ?? 0);
 
+/** White on what is dark enough for it, with a shadow that calms patterns and pictures. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
+function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
+  let isWhite = clearestOn(background) === WHITE;
+  if (background.kind === "pattern") {
+    const { color, shapeColor } = background;
+    isWhite = contrast(WHITE, color) >= READABLE_CONTRAST || (coveredPart(background) >= LITTLE_COVERED && contrast(INK, shapeColor) < READABLE_CONTRAST);
+  }
+  const isCalm = !["pattern", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
+  return isWhite ? { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow } : { color: INK, backing: { kind: "none" } };
+}
+
+const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK[1], INK[2], SHADOW_OPACITY] };
+
 const colored = new WeakMap<CollageText, CollageText>();
 
 /**
- * A text beside the photos, in a color that is readable on the background, unless the person chose one, or in its look as that is on the background. The same text while neither changes.
+ * A text beside the photos, looking readable on the background, unless the person chose its colors, or in its look as that is on the background. The same text while neither changes.
  * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
  */
 export function coloredText(text: CollageText, background: Background): CollageText {
   const look = text.followsBackground ? undefined : lookNameOf(text);
   if (!text.followsBackground && !look) return text;
   if (look && !text.titleAt && isLookForPhotos(text, look)) return text;
-  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background, text.pastSmallDots), backing: text.backing };
+  const { color, backing } = look ? lookOn(look, background) : text.followsBackground === true ? { color: clearestOn(background), backing: text.backing } : clearLook(background);
   const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
   const changed = { ...text, color, backing };
@@ -242,13 +255,13 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
   const look = lookNameOf(text);
   if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
-  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, pastSmallDots: true, backing: { kind: "none" } };
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: "with a shadow", backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
-  return { ...place, ...(!isReadable && { followsBackground: true, pastSmallDots: true }) };
+  return { ...place, ...(!isReadable && { followsBackground: "with a shadow" }) };
 }
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
-export function withoutStrip({ titleAt: _, clearOfApps: __, pastSmallDots: ___, followsBackground, ...placed }: CollageText): CollageText {
+export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
   const look = lookNameOf(text);
   if (look) return { ...text, ...lookOn(look, undefined) };

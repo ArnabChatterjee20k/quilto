@@ -30,7 +30,8 @@ export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
   show(): void;
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
-  startTyping(): void;
+  /** With the words selected if what is typed comes `instead` of them. */
+  startTyping(instead: boolean): void;
   stopTyping(): void;
   /**
    * Makes room for another undo step while someone types: what was typed so far becomes its own, and the field stays in use.
@@ -98,12 +99,12 @@ export function createTextPanel(
   addEventListener("online", () => loadForButtons(true));
   showFontsIn(font);
 
-  function startTyping(): void {
+  function startTyping(instead = false): void {
     showPanel("text");
     section.open = true;
     show();
     words.focus({ preventScroll: true });
-    words.setSelectionRange(words.value.length, words.value.length);
+    words.setSelectionRange(instead ? 0 : words.value.length, words.value.length);
   }
 
   /**
@@ -253,7 +254,7 @@ export function createTextPanel(
       const next = again();
       const placed = texts.apart(next, text);
       const { words: _, ...changes } = changesOf(placed);
-      if (look) texts.change("Text look", { ...changes, ...lookOn(look, texts.backgroundBehind(placed)), followsBackground: undefined, pastSmallDots: undefined }, id);
+      if (look) texts.change("Text look", { ...changes, ...lookOn(look, texts.backgroundBehind(placed)), followsBackground: undefined }, id);
       else texts.change("Font", changesOf(placed), id);
       noteEarlyFit(text, textWith(id)!, again, hasGone(next, placed));
     }
@@ -267,7 +268,7 @@ export function createTextPanel(
     return [...awaitedFonts].findLast(([id, chosen]) => isLastStep(chosen) && textWith(id))?.[0];
   }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
-  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
+  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { ...keptColor(texts.picked!), backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
   colorPart.addEventListener("valuechange", () => queueMicrotask(showColors));
   joinSlider(size, "Text size", (text, value) => withSize(text, value / 100, canvasSize()));
   joinSlider(angle, "Turn text", (text, value) => ({ ...text, angle: value }));
@@ -294,7 +295,7 @@ export function createTextPanel(
     } else {
       const { kind } = text.backing;
       const behind: TextBacking = { ...text.backing, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
-      texts.change("Color behind the text", { backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
+      texts.change("Color behind the text", { ...keptColor(text), backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
     }
   }
 
@@ -429,7 +430,7 @@ function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "capti
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words"].includes(label);
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words", "Edit letters"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
@@ -438,6 +439,11 @@ const hasGone = (from: CollageText, to: CollageText) => from.x !== to.x || from.
 
 function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> {
   return changes;
+}
+
+/** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
+function keptColor({ color, followsBackground }: CollageText): Partial<CollageText> {
+  return followsBackground === "with a shadow" ? { color, followsBackground: undefined } : {};
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {

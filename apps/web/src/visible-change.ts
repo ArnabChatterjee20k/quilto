@@ -1,4 +1,4 @@
-import { cornerRadiusOf, isInOutline, isSame, outlineOf, photoArea, photoShadow, stackLevels, tileCornerRadiusOf } from "@quilto/engine";
+import { cornerRadiusOf, figuresOf, isInOutline, isSame, outlineOf, photoArea, photoShadow, stackLevels, tileCornerRadiusOf } from "@quilto/engine";
 import type { Background, Collage, Color, TilePlacements } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
 import { seenColorOf } from "./photo-style-choices.ts";
@@ -30,6 +30,7 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeTh
   const { canvas, background } = one.collage;
   const outline = outlineOf(one.collage);
   if (canvas.width !== other.collage.canvas.width || canvas.height !== other.collage.canvas.height || outline !== outlineOf(other.collage)) return true;
+  if (!isSame(figuresOf(one.collage), figuresOf(other.collage))) return true;
   if (photoIds.length !== other.tiles.photoIds.length || photoIds.some((id, i) => id !== other.tiles.photoIds[i])) return true;
   const isOtherBackground = !isSame(background, other.collage.background);
   if (photoIds.length === 0) return isOtherBackground;
@@ -84,6 +85,7 @@ function edgesOf(collage: Collage, side: number) {
 }
 
 function showsBackground({ collage, tiles: { placements, angles } }: PlacedCollage): boolean {
+  if (figuresOf(collage)) return true; // Around them.
   const { width, height } = collage.canvas;
   const outline = outlineOf(collage);
   const radius = outline === "rectangle" ? tileCornerRadiusOf(collage) : 0;

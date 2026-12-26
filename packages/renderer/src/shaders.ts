@@ -1,4 +1,4 @@
-import { frameRims } from "@quilto/engine";
+import { frameRims, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
@@ -12,6 +12,10 @@ export const VERTICES = { plain: 4, styled: 10 };
 
 /** Frames that are more than one even color. The others are 0. */
 export const FRAME_SHAPES = { double: 1, framed: 2, film: 3, filmWithCaption: 4, tape: 5, stamp: 6, torn: 7 } as const;
+
+/** Of all figures together. */
+export const MOST_SHAPE_PARTS = MOST_FIGURE_PARTS * MOST_LETTERS;
+export const SHAPE_PART = { quad: 1, hole: 2, beginsGroup: 4 } as const;
 
 export interface ShaderParts {
   readonly isStyled: boolean;
@@ -187,6 +191,7 @@ ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
 precision highp float;
+precision highp int; // Without this a graphics driver may keep only 16 bits of a whole number.
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
 uniform sampler2D sharperCopies;
@@ -219,6 +224,10 @@ uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
 uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+uniform int shapeFigureCount; // above 0 these figures cut all photos together
+uniform vec4 shapeFigures[${MOST_LETTERS}]; // from where to where on the canvas, and its first part and the one after its last
+uniform vec4 shapeParts[${MOST_SHAPE_PARTS * 2}];
+uniform int shapeKinds[${MOST_SHAPE_PARTS}];
 out vec4 color;
 
 /** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
@@ -226,6 +235,41 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
   point = abs(point);
   vec2 slanted = vec2(halfSize.y * 0.5, halfSize.x);
   return max(point.x - halfSize.x, (dot(point, slanted) - halfSize.x * halfSize.y) / max(length(slanted), 1e-6));
+}
+
+/** How far outside of a side a point is. */
+float outsideSide(vec2 point, vec2 from, vec2 to) {
+  vec2 along = to - from;
+  point -= from;
+  return (point.x * along.y - point.y * along.x) / max(length(along), 1e-6);
+}
+
+/** How far outside of the nearest figure a point of the canvas is, as in \`outsideFigures\`. Figures stand side by side. */
+float outsideShape(vec2 point) {
+  int figure = 0;
+  while (figure < shapeFigureCount - 1 && point.x * 2.0 > shapeFigures[figure].y + shapeFigures[figure + 1].x) figure++;
+  float least = 1e6, group = 1e6;
+  int end = int(shapeFigures[figure].w);
+  for (int i = int(shapeFigures[figure].z); i < end; i++) {
+    vec4 first = shapeParts[i * 2], second = shapeParts[i * 2 + 1];
+    int kind = shapeKinds[i];
+    float outside;
+    if ((kind & ${SHAPE_PART.quad}) != 0) {
+      outside = max(max(outsideSide(point, first.xy, first.zw), outsideSide(point, first.zw, second.xy)),
+        max(outsideSide(point, second.xy, second.zw), outsideSide(point, second.zw, first.xy)));
+    } else {
+      vec2 from = point - first.xy;
+      float radius = from.y > 0.0 ? (from.x > 0.0 ? second.z : second.w) : from.x > 0.0 ? second.y : second.x;
+      vec2 past = abs(from) - first.zw + radius;
+      outside = length(max(past, 0.0)) + min(max(past.x, past.y), 0.0) - radius;
+    }
+    if ((kind & ${SHAPE_PART.hole}) != 0) outside = -outside;
+    if ((kind & ${SHAPE_PART.beginsGroup}) != 0) {
+      least = min(least, group);
+      group = outside;
+    } else group = max(group, outside);
+  }
+  return min(least, group);
 }
 
 // A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
@@ -437,6 +481,12 @@ void main() {
     outsidePx = outsideHexagon(tilePointPx, halfSizePx);
     coverage = clamp(hexagonReach - outsidePx, 0.0, 1.0);
   }
+  float outsideShapePx = -1e6;
+  if (shapeFigureCount > 0) {
+    outsideShapePx = outsideShape((pointPx - canvasStartPx) / viewPx.x) * viewPx.x;
+    outsidePx = max(outsidePx, outsideShapePx);
+    coverage = min(coverage, clamp(0.5 - outsideShapePx, 0.0, 1.0));
+  }
 #ifdef STYLED
   if (frameShape >= ${FRAME_SHAPES.stamp}) {
     outsidePx = outsideCutPaper(tilePointPx, outsidePx, radiusPx, shadowPx.x >= 0.0 ? photoRadiusPx : halfSizePx.x - photoAreaPx.z);
@@ -455,10 +505,12 @@ void main() {
   // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
   bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
   if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
-  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : hexagonReach == 0.0 || coverage > 0.0;
+  // Where the shape cuts a photo, its frame goes along the cut.
+  if (hasFrame) outsidePhotoPx = max(outsidePhotoPx, outsideShapePx + halfSizePx.x - photoAreaPx.z);
+  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
-  bool showsPhoto = hexagonReach == 0.0 || coverage > 0.0;
+  bool showsPhoto = (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
 #endif
   vec4 photo = vec4(0);
   if (showsPhoto) photo = photoColor();

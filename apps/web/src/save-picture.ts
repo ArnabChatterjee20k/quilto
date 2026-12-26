@@ -1,10 +1,10 @@
-import { withKeptOriginals } from "./kept-originals.ts";
+import { noteSilent, withReadableFiles } from "./kept-originals.ts";
 import { needsLaterStickers } from "./later-stickers.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { adjustingWorker, encoder, fontPart, laterStickers, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
-import { pictureSize } from "./picture.ts";
+import { chosenIn, pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
 import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
@@ -86,7 +86,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
         throw new MissingSticker("The stickers can't be read", { cause });
       }) : undefined;
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, both] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, withKeptOriginals(picture), areFilesHeld]);
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -94,6 +94,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         if (stopping.signal.aborted) return;
         if ("progress" in data) onProgress((progress = data.progress));
         else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
+        else if ("silentAt" in data) noteSilent(chosenIn(picture)[data.silentAt]!);
         else if ("file" in data) {
           stopWorker();
           void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
@@ -104,7 +105,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: both, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl } satisfies PictureRequest);
+      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl } satisfies PictureRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

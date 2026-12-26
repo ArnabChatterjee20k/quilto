@@ -36,8 +36,8 @@ export interface KeepingNotes {
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
-  /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
-  showCompleted(count: number, incomplete: readonly string[]): string;
+  /** After files were added again. `absent` are names of photos of which nothing is here yet, `incomplete` of those that are still small copies. Returns what to announce. */
+  showCompleted(count: number, absent: readonly string[], incomplete: readonly string[]): string;
 }
 
 export function createKeepingNotes(keepFocus: (change: () => void) => void): KeepingNotes {
@@ -170,10 +170,10 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       goAfter(KEPT_MESSAGE_S);
       return words;
     },
-    showCompleted(count, incomplete) {
+    showCompleted(count, absent, incomplete) {
       isAboutOpening = true;
-      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}`;
-      say(text, incomplete);
+      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${absent.length > 0 ? ` ${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} still not here.` : ""}${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}`;
+      say(text, [...absent, ...incomplete]);
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),

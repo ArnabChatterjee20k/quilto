@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -13,6 +13,7 @@ import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { cutToShape } from "./shape-cutting.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
@@ -21,7 +22,7 @@ import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { createTitleOffer } from "./title-offer.ts";
-import type { OfferedTitle } from "./title-offer.ts";
+import type { TitleCommands } from "./title-offer.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -67,17 +68,17 @@ const ALL = "All";
 /** Of 255. */
 const SEE_THROUGH = 240;
 
-/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
+/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
   cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
-  mosaicsMade: () => number, onBackground: () => void,
+  mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
-  addTitle: (title: OfferedTitle) => void,
+  titles: TitleCommands,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -138,7 +139,7 @@ export function createPresetStrip(
     return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
   }
 
-  const titleOffer = createTitleOffer(library, addTitle, () => bringIntoSight(strip.value));
+  const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
   let shown = editing.choices;
@@ -176,6 +177,7 @@ export function createPresetStrip(
     }
     editing.change("Preset", { ...chosen, presetId });
     lastChosen = { presetId, at: performance.now() };
+    onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
     return true;
@@ -228,6 +230,7 @@ export function createPresetStrip(
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
     editing.change("Shuffle", next);
+    onLook();
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
@@ -484,6 +487,8 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
   const scale = width / collage.canvas.width;
+  const figures = figuresOf(collage);
+  if (figures) cutToShape(front.getContext("2d", IN_MEMORY)!, 0, 0, { figures, scale, inset: 0 });
   const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];

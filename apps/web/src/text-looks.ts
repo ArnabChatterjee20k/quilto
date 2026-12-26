@@ -1,6 +1,6 @@
 import type { Background, CollageText } from "@quilto/engine";
 import { isSame } from "@quilto/engine";
-import { clearestOn, colorOf, colorsPastSmallDots, contrast, READABLE_CONTRAST, WHITE as WHITE_COLOR } from "./background-choices.ts";
+import { clearestOnColors, colorOf, colorsPastSmallShapes, contrast, READABLE_CONTRAST, WHITE as WHITE_COLOR } from "./background-choices.ts";
 
 /** What is under a text: the collage's background, when it is in its own strip, or photos, which can have any color. */
 export type TextGround = "light" | "dark" | "photo";
@@ -74,10 +74,11 @@ export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookNa
 export function lookOn(name: TextLookName, background: Background | undefined): LookOfText {
   const onPhotos = textLooks[name].on("photo");
   if (!background || ["photo", "image", "transparent"].includes(background.kind)) return onPhotos;
-  const look = textLooks[name].on(isSame(clearestOn(background, true), WHITE_COLOR) ? "dark" : "light");
+  const behindIt = colorsPastSmallShapes(background);
+  const look = textLooks[name].on(isSame(clearestOnColors(behindIt), WHITE_COLOR) ? "dark" : "light");
   const { kind } = look.backing;
   // Between light and dark, letters can need the line or the box that they have on photos.
-  return kind === "box" || kind === "outline" || colorsPastSmallDots(background).every((behind) => contrast(look.color, behind) >= READABLE_CONTRAST) ? look : onPhotos;
+  return kind === "box" || kind === "outline" || behindIt.every((behind) => contrast(look.color, behind) >= READABLE_CONTRAST) ? look : onPhotos;
 }
 
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */
