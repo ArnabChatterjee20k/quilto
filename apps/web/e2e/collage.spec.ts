@@ -2002,6 +2002,19 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
+test("the keys remove one photo after the other, also before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectPhotoColors(page, colors.slice(0, 4));
+  await page.locator("#collage").evaluate((canvas) => {
+    for (const key of ["Enter", "Delete", "Enter", "Delete"]) canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expectPhotoColors(page, colors.slice(2, 4));
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
 test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
@@ -2241,6 +2254,29 @@ function isAlmost(seen: string, color: string): boolean {
   return channels(color).every((value, i) => Math.abs(value - channels(seen)[i]!) <= 2);
 }
 
+test("after a change of the size, the presets move at once and then stay where they are", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await previewsDrawn(page);
+  await openSection(page, "Size");
+  const places = await page.evaluateHandle(() => {
+    const seen: number[] = [];
+    const item = document.querySelector("#preset-strip")!.children[8]!;
+    const look = () => {
+      const { left } = item.getBoundingClientRect();
+      if (left !== seen.at(-1)) seen.push(left);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  for (const [size, moves] of [["Square", 1], ["Story 9:16", 2]] as const) {
+    await page.getByRole("radio", { name: size }).click();
+    await previewsDrawn(page);
+    expect(await places.jsonValue(), size).toHaveLength(1 + moves);
+  }
+});
+
 test("a preset sets everything at once, keeps the size, and is one undo step", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -2315,10 +2351,20 @@ test("on a phone held sideways, presets are found by group without going past al
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+  const [first, last] = [presetsInOrder.find((preset) => preset.group === "Occasions")!, presetsInOrder.at(-1)!];
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
+    expect(await group.evaluate((list) => parseFloat(getComputedStyle(list).fontSize))).toBeGreaterThanOrEqual(16); // Or iPhones zoom in.
+    await preset(page, last.name).scrollIntoViewIfNeeded(); // Chosen from the far end, a group still begins with its first one.
     await group.selectOption("Occasions");
+    const free = await page.evaluate(() => {
+      const [button, line] = ["#preset-group", "#presets"].map((id) => document.querySelector(id)!.getBoundingClientRect());
+      return { left: button!.right, right: line!.right };
+    });
+    const places = await shown.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
+    expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(presetsInOrder.filter((preset) => preset.group === "Occasions").length);
     await expect(preset(page, "Our day")).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
@@ -4313,6 +4359,39 @@ test("with both Keep boxes on, round corners on one photo and thin lines between
   await preset(page, "Spotlight").click();
   await expect(preset(page, "Spotlight")).toBeChecked();
   await expect(page.locator("#nothing-new-note")).toBeHidden();
+});
+
+test("two quick taps at one place, on two presets, are no double tap", async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true });
+  await page.goto("/");
+  await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
+  await importFinished(page, "3 photos");
+  await preset(page, "Backdrop").click();
+  await keepBoth(page);
+  // Picnic only differs in what stays as it is. The row brings it to where Darkroom was tapped.
+  await preset(page, "Darkroom").scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await preset(page, "Darkroom").boundingBox())!;
+  const counts = await page.evaluateHandle(() => {
+    const taps: number[] = [];
+    const strip = document.querySelector("#preset-strip")!;
+    strip.addEventListener("click", (event) => {
+      taps.push((event as MouseEvent).detail);
+      const [from, to] = ["Darkroom", "Picnic"].map((name) => [...strip.children].find((item) => item.textContent!.trim() === name)!.getBoundingClientRect().left);
+      if (taps.length === 1) strip.scrollLeft += to! - from!;
+    });
+    return taps;
+  });
+  const devtools = await page.context().newCDPSession(page);
+  const touchPoints = [{ x: Math.round(x + width / 2), y: Math.round(y + height / 2) }];
+  for (const wait of [150, 0]) {
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(wait);
+  }
+  await expect.poll(() => counts.jsonValue()).toEqual([1, 2]);
+  await expect(preset(page, "Darkroom")).toBeChecked();
+  await expect(page.locator("#nothing-new-note")).toBeVisible();
+  await page.close();
 });
 
 test("the second half of a double click never says that a preset changes nothing", async ({ page }) => {
