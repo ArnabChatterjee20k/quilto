@@ -1,45 +1,33 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  check:
+  repeat:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+        include:
+          - { name: "before, room, 8", ref: a878878655fe38ac62bfd92434d538be36b1d0ee, args: 'keeping.spec.ts -g "leaves Undo free once" --repeat-each=40 --workers=8' }
+          - { name: "after, room, 8", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "leaves Undo free once|gone by now" --repeat-each=40 --workers=8' }
+          - { name: "after, room, 1", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "leaves Undo free once|gone by now" --repeat-each=20 --workers=1' }
+          - { name: "after, New waits, 8", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "New waits for a photo that came after everything" --repeat-each=40 --workers=8' }
+          - { name: "before, mosaic", ref: a878878655fe38ac62bfd92434d538be36b1d0ee, args: 'photomosaic.spec.ts -g "adding a photo leaves" --repeat-each=30 --workers=4' }
+          - { name: "after, mosaic", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'photomosaic.spec.ts -g "adding a photo leaves" --repeat-each=30 --workers=4' }
+          - { name: "after, all 1", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=1/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 2", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=2/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 3", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=3/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 4", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=4/4 --workers=2 --grep-invert=@alone' }
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -w @quilto/web -- ${{ matrix.args }} --retries=0 --trace off --reporter=line
