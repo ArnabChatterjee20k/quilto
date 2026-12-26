@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
+  type Background, type Collage, type Point, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View, type DistanceMap,
 } from "@quilto/engine";
 import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
@@ -35,6 +35,12 @@ export interface RendererStats {
   readonly drawMs: number;
   /** The GPU name the browser reports, to tell software rendering apart. */
   readonly gpuName: string;
+}
+
+/** So many times larger, around a point of the canvas that stays where it is. */
+export interface Closer {
+  readonly zoom: number;
+  readonly fixed: Point;
 }
 
 export interface Renderer {
@@ -120,6 +126,10 @@ export interface Renderer {
   prepareEffects(): Promise<void>;
   /** The same for shadows and frames. */
   prepareStyles(): Promise<void>;
+  /** The same for photos in a shape, also with the colors and effects that were used so far. */
+  prepareShapes(): Promise<void>;
+  /** Whether that has something to do since colors or effects were used. */
+  readonly isShapeDue: boolean;
   /** The same for the tints of a photomosaic. */
   prepareTints(): Promise<void>;
   /** The same for blurred background pictures. That takes several programs, with a moment for others after each. */
@@ -135,11 +145,12 @@ export interface Renderer {
   /**
    * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
    * element nor what it shows next changes. What the graphics have to build for it is built first, on its own. The picture arrives when the GPU has got that far, so nothing waits for it.
-   * Undefined when the context is lost.
+   * Undefined when the context is lost. With `closer`, only a part of it is seen.
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
     crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array, matches?: readonly (PhotoMatch | undefined)[],
+    closer?: Closer,
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -824,6 +835,17 @@ export function createRenderer(
     return preparation;
   }
 
+  /** The programs that the next press may need because it puts photos with these colors into a shape or out of it. */
+  function missingForShapes(): PhotoProgram[] {
+    const pairs = [["adjusted", "adjusted in a shape"], ["effects", "effects in a shape"]] as const;
+    return pairs.flatMap((pair) => (pair.some((kind) => resources.has(kind)) ? pair.filter((kind) => !resources.has(kind)) : []));
+  }
+
+  async function prepareShapes(): Promise<void> {
+    await prepare("styled in a shape");
+    for (const kind of missingForShapes()) await prepare(kind);
+  }
+
   /** Until it can be used without waiting, or nobody needs it any more. */
   async function linked(program: WebGLProgram, isStillNeeded: () => boolean): Promise<void> {
     const parallel = gl!.getExtension("KHR_parallel_shader_compile");
@@ -903,11 +925,13 @@ export function createRenderer(
   function programNeeded(): PhotoProgram {
     const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
     if (levelToDraw === undefined) {
+      if (figures && effects) return "effects in a shape";
+      if (figures && (adjustments || tints)) return "adjusted in a shape";
       if (effects) return "effects";
       if (adjustments || (tints && hasStyle)) return "adjusted";
       if (tints) return "tinted";
     } // Without the photos themselves there is nothing to adjust.
-    return hasStyle ? "styled" : "plain";
+    return figures ? "styled in a shape" : hasStyle ? "styled" : "plain";
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
@@ -1058,28 +1082,28 @@ export function createRenderer(
     return uprightImage(bottomUp, width, height);
   }
 
-  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches) => {
+  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
     const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints, nextMatches);
     const program = programNeeded();
     const isGlow = background.kind === "glow";
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt) && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
-    const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
+    const image = isBuilt ? drawInto(width, height, nextCollage, closer) : undefined;
     ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints, nextMatches, closer));
   };
 
-  function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
+  function drawInto(width: number, height: number, nextCollage: Collage, { zoom, fixed }: Closer = { zoom: 1, fixed: { x: 0, y: 0 } }): Promise<ImageData | undefined> {
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
     gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
     gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, width, height);
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     const scale = width / wholeCanvas(nextCollage).width / pixelRatio;
-    view = { scale, offsetX: (nextCollage.within?.x ?? 0) * scale, offsetY: (nextCollage.within?.y ?? 0) * scale };
+    view = { scale: scale * zoom, offsetX: ((nextCollage.within?.x ?? 0) + fixed.x * (1 - zoom)) * scale, offsetY: ((nextCollage.within?.y ?? 0) + fixed.y * (1 - zoom)) * scale };
     apart = { framebuffer, width, height };
     draw();
     apart = undefined;
@@ -1279,15 +1303,20 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    prepareAdjustments: () => prepare("adjusted"),
-    prepareEffects: () => prepare("effects"),
+    prepareAdjustments: () => prepare(figures ? "adjusted in a shape" : "adjusted"),
+    prepareEffects: () => prepare(figures ? "effects in a shape" : "effects"),
     prepareStyles: () => prepare("styled"),
+    prepareShapes,
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
     prepareGlow,
     preparePattern,
     redrawPattern: () => void (isUpToDate = false),
+
+    get isShapeDue() {
+      return missingForShapes().length > 0;
+    },
 
     get isUpToDate() {
       return isUpToDate;
@@ -1472,15 +1501,19 @@ type StartedProgram = ReturnType<typeof startProgram>;
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
  * and tints, which makes it slower than one without them would be. That with effects can do the same, and is only built for them. The one for a photomosaic's tiles has nothing but tints.
+ * Finding where a shape cuts a photo made each frame take up to half as long again. So only collages in a shape have it, in three more programs that can do the same.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects";
+type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted" | "effects" | "styled in a shape" | "adjusted in a shape" | "effects in a shape";
 
 const partsOf: Record<PhotoProgram, ShaderParts> = {
-  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false },
-  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false },
-  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false },
-  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false },
-  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true },
+  plain: { isStyled: false, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: false },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true, hasEffects: false, isShaped: false },
+  effects: { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: false },
+  "styled in a shape": { isStyled: true, isAdjusted: false, isTinted: false, hasEffects: false, isShaped: true },
+  "adjusted in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: false, isShaped: true },
+  "effects in a shape": { isStyled: true, isAdjusted: true, isTinted: true, hasEffects: true, isShaped: true },
 };
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>

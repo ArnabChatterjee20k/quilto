@@ -64,9 +64,9 @@ describe("a photo that goes over to the next page", () => {
       const isThrough = (at: number) => faces.some(({ x, width }) => at > x + 1e-6 && at < x + width - 1e-6);
       if (!next) {
         impossible++;
-        // No place at all: looked for in small steps, with a little more room than a face.
+        // No place at all: looked for in small steps, with as much room beside a face as the cut leaves.
         const half = coverCrop(photo.width, photo.height, frame.width, frame.height, crop, "rectangle")[2] / 2 / photo.width;
-        for (let at = half; at <= 1 - half; at += 0.002) if (!faces.some(({ x, width }) => at > x - width * 0.16 && at < x + width * 1.16)) expect.fail(`${at} was free`);
+        for (let at = half; at <= 1 - half; at += 0.002) if (!faces.some(({ x, width }) => at > x - width * 0.26 && at < x + width * 1.26)) expect.fail(`${at} was free`);
         continue;
       }
       expect(isThrough(cutOf(next))).toBe(false);

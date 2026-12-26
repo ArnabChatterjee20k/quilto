@@ -90,11 +90,38 @@ export function spreadByDate(choices: CollageChoices, count: number, takenAt: (p
   const spread = spreadOverPages(photoIds.map(takenAt), count).pages.map((places) => places.map((place) => photoIds[place]!));
   const { corners } = withSpacesFor(choices, spread[0]!); // They were for all photos on one page.
   return withPages({ ...choices, corners }, spread.map((ids, i) => {
-    const largePhotoIds = ids.filter((id) => large.includes(id));
-    const page = pageWith(choices, [...largePhotoIds, ...ids.filter((id) => !largePhotoIds.includes(id))]);
     const beside = i === spread.length - 1 ? all.slice(i) : all.slice(i, i + 1);
-    return { ...page, ...belongingsOf(own, ids), largePhotoIds, texts: beside.flatMap(({ texts }) => texts), stickers: beside.flatMap(({ stickers }) => stickers) };
+    return { ...filledPage(choices, ids, own, large), texts: beside.flatMap(({ texts }) => texts), stickers: beside.flatMap(({ stickers }) => stickers) };
   }), 0);
+}
+
+function filledPage(choices: CollageChoices, ids: readonly string[], own: Belongings, large: readonly string[]): Page {
+  const largePhotoIds = ids.filter((id) => large.includes(id));
+  const page = pageWith(choices, [...largePhotoIds, ...ids.filter((id) => !largePhotoIds.includes(id))]);
+  return { ...page, ...belongingsOf(own, ids), largePhotoIds };
+}
+
+/** Somebody has given its photos their places. Swaps don't count, because faces can swap photos too. */
+const isPlacedByHand = ({ photoIds, isFreeform, lockedPhotoIds, goesOver }: Page) => photoIds.length > 0 && (isFreeform || lockedPhotoIds.length > 0 || goesOver !== null);
+
+/** How many pages `withPagesFilled` would spread photos over, or 0 when it can't fill the open one, which has to be empty. */
+export function pagesToFill(choices: CollageChoices): number {
+  const { photoIds, texts, stickers } = choices;
+  if (photoIds.length + texts.length + stickers.length > 0) return 0;
+  const loose = pagesOf(choices).filter((page) => !isPlacedByHand(page));
+  return loose.flatMap(({ photoIds }) => photoIds).length < loose.length ? 0 : loose.length;
+}
+
+/** Fills the open page, which is empty: the photos are spread anew by date, but pages that were placed by hand stay as they are. Texts and stickers stay on their page, and the open one stays open. */
+export function withPagesFilled(choices: CollageChoices, takenAt: (photoId: string) => number | undefined): CollageChoices {
+  if (pagesToFill(choices) === 0) return choices;
+  const all = pagesOf(choices);
+  const loose = all.filter((page) => !isPlacedByHand(page));
+  const photoIds = loose.flatMap((page) => page.photoIds);
+  const own = joined(loose);
+  const large = loose.flatMap((page) => largeInFront(page.photoIds, page.largePhotoIds));
+  const spread = spreadOverPages(photoIds.map(takenAt), loose.length).pages.map((places) => places.map((place) => photoIds[place]!));
+  return withPages(choices, all.map((page) => (loose.includes(page) ? { ...filledPage(choices, spread[loose.indexOf(page)]!, own, large), texts: page.texts, stickers: page.stickers } : page)), openPageIndex(choices));
 }
 
 /** What goes along with a photo to another page. A swapped place or the shape of a replaced photo only means something on its old one. */

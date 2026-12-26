@@ -58,6 +58,7 @@ describe("a PDF with pictures", () => {
 describe("a folder for several files", () => {
   const inFolder = new Map<string, string>();
   const broken = { name: "" };
+  const noZip = () => Promise.reject(new Error("There is a folder"));
   beforeEach(() => {
     inFolder.clear();
     broken.name = "";
@@ -88,7 +89,7 @@ describe("a folder for several files", () => {
     inFolder.set("Lake 1.png", "earlier").set("Lake 1 (2).png", "earlier too");
     const folder = await chooseFolder();
     if (!folder || folder === "canceled") throw new Error("no folder");
-    expect(await saveFiles([new File(["one"], "Lake 1.png"), new File(["two"], "Lake 2.png")], folder, "Lake", signal, () => {})).toEqual({ kind: "saved", folder: "Trip", isZip: false });
+    expect(await saveFiles([new File(["one"], "Lake 1.png"), new File(["two"], "Lake 2.png")], folder, noZip, signal, () => {})).toEqual({ kind: "saved", folder: "Trip", isZip: false });
     expect(Object.fromEntries(inFolder)).toEqual({ "Lake 1.png": "earlier", "Lake 1 (2).png": "earlier too", "Lake 1 (3).png": "one", "Lake 2.png": "two" });
   });
 
@@ -96,7 +97,7 @@ describe("a folder for several files", () => {
     broken.name = "Lake 2.png";
     const folder = await chooseFolder();
     if (!folder || folder === "canceled") throw new Error("no folder");
-    expect(await saveFiles([new File(["one"], "Lake 1.png"), new File(["two"], "Lake 2.png")], folder, "Lake", signal, () => {})).toEqual({ kind: "no room" });
+    expect(await saveFiles([new File(["one"], "Lake 1.png"), new File(["two"], "Lake 2.png")], folder, noZip, signal, () => {})).toEqual({ kind: "partly saved", folder: "Trip", count: 1, problem: { kind: "no room" } });
     expect([...inFolder.keys()]).toEqual(["Lake 1.png"]);
   });
 

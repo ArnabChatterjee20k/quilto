@@ -9,7 +9,7 @@ import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
 import type { CollageFrame } from "./collage-frame.ts";
-import { isCorner, isShadeKind, lightLimits } from "./light-and-shadow.ts";
+import { isCorner, isLaterShade, isShadeKind, lightLimits } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import { patternSizes } from "./pattern-choices.ts";
@@ -67,13 +67,15 @@ export const EFFECT_COLORS_FORMAT = 23;
 export const CALM_ROWS_FORMAT = 26;
 /** Has letters whose rows of photos end where the strokes do. Older versions would move its photos. */
 export const NEAT_LETTERS_FORMAT = 27;
+/** Has a kind, a color or a brightness of light that older versions don't know. They would leave light and shadow out. */
+export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
 /** Has a photo that goes over from one page to the next. An older version would have it on its own page only. */
 export const OVER_CUT_FORMAT = 33;
 export const NEWEST_FORMAT = OVER_CUT_FORMAT;
 /** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 29, 31, 32];
+const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 31, 32];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -103,8 +105,10 @@ const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as Col
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages" | "goesOver">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
-  if (pages && [choices!, ...pages.before, ...pages.after].some(({ goesOver }) => goesOver)) return OVER_CUT_FORMAT;
-  const layouts = [layout, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some.map((page: Partial<Page> | null) => page?.layout) : []))];
+  const everyPage: readonly (Partial<Page> | null | undefined)[] = [choices, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some : []))];
+  if (pages && everyPage.some((page) => page?.goesOver)) return OVER_CUT_FORMAT;
+  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
+  const layouts = everyPage.map((page) => page?.layout);
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
@@ -149,6 +153,8 @@ function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" 
 export interface KeptCollage {
   readonly format: typeof KEPT_FORMAT;
   readonly changedAt: number;
+  /** An earlier `changedAt`: since then, only another page was opened. */
+  readonly sameSince?: number | undefined;
   readonly choices: CollageChoices;
   /** File names in the order of `photoIdsOfAllPages`, to name the photos that were not kept in time. */
   readonly photoNames: readonly string[];
@@ -156,7 +162,7 @@ export interface KeptCollage {
   readonly places?: KeptPlaces | undefined;
   /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
   readonly copiedWords?: string | undefined;
-  /** Which `changedAt` the last collage file has. Missing when there is none. */
+  /** Which `changedAt`, or `sameSince`, the last collage file has. Missing when there is none. */
   readonly inFileAt?: number | undefined;
   /** See `numbersUsedBy`. Also of photos that are gone: what is left of one must never pass for another (#940). */
   readonly numbersUsed?: number;
@@ -206,6 +212,7 @@ export type ReadCollage =
     readonly places?: KeptPlaces | undefined;
     readonly copiedWords?: string | undefined;
     readonly inFileAt?: number | undefined;
+    readonly sameSince?: number | undefined;
     /** 0 when that isn't known. */
     readonly numbersUsed: number;
     readonly changedAt: number;
@@ -460,6 +467,7 @@ function readPage(value: unknown, pictureIds: ReadonlySet<string>, onAnyPage?: R
     places,
     copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
     inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
+    sameSince: typeof from?.sameSince === "number" ? from.sameSince : undefined,
     numbersUsed: Number.isSafeInteger(from?.numbersUsed) && (from!.numbersUsed as number) < MOST_NUMBERS ? Math.max(0, from!.numbersUsed as number) : 0,
     choices: {
       ...opened,
@@ -508,10 +516,17 @@ function collageFrame(value: unknown): CollageFrame {
 }
 
 function lightAndShadow(value: unknown): LightAndShadow {
-  const { kind, strength, softness, size, from, turn } = fieldsOf(value) ?? {};
+  const { kind, strength, softness, size, from, turn, brightness, lightColor, shadowColor } = fieldsOf(value) ?? {};
   if (!isShadeKind(kind) || !isCorner(from)) throw new Unreadable();
+  const color = (from: unknown): Color => {
+    if (!Array.isArray(from) || from.length !== 4) throw new Unreadable();
+    return Array.from(from, (part) => number(part, 0, 1)) as unknown as Color;
+  };
   const within = (part: unknown, name: keyof typeof lightLimits) => number(part, lightLimits[name].min, lightLimits[name].max);
-  return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
+  return {
+    kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn"),
+    ...(brightness !== undefined && { brightness: within(brightness, "brightness") }), ...(lightColor !== undefined && { lightColor: color(lightColor) }), ...(shadowColor !== undefined && { shadowColor: color(shadowColor) }),
+  };
 }
 
 /** Another version can have other fonts, places and sizes. */

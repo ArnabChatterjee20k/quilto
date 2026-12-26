@@ -321,4 +321,20 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     await stage.renderer.prepareAdjustments();
     expectSame(show(stage, { adjustments: STRONG }, placements), changed);
   },
+
+  async "photos with changed colors go into a shape and out of it without building anything, once that is prepared"() {
+    const placements = grid(4, 2, 30, 26, 4), heart = { layout: { kind: "shape", form: "heart" } } as const;
+    const stage = openStage(70, 60);
+    for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+    expectEqual(stage.renderer.isShapeDue, false, "due before");
+    show(stage, { adjustments: STRONG }, placements);
+    expectEqual(stage.renderer.isShapeDue, true, "due with colors");
+    await stage.renderer.prepareShapes();
+    expectEqual(stage.renderer.isShapeDue, false, "due once prepared");
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    show(stage, heart, placements);
+    show(stage, { ...heart, adjustments: STRONG }, placements);
+    show(stage, { adjustments: STRONG }, placements);
+    expectEqual(calls.linkProgram, 0, "programs built by the presses");
+  },
 };

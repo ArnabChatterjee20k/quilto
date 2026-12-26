@@ -955,7 +955,7 @@ test("the note after saving names the page that was saved, also when another one
   await pages.nth(1).click();
   await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
   letDraw();
-  expect((await download).suggestedFilename()).toMatch(/ 1\.png$/);
+  expect((await download).suggestedFilename()).toMatch(/^1 .+\.png$/);
   await expect(page.locator("#saving-result-text")).toContainText(`The picture of page 1 of ${count} is now in`);
 });
 

@@ -1,7 +1,6 @@
 import type { PictureProblem } from "./picture-problem.ts";
 import { problemOf } from "./picture-problem.ts";
 import { saveFile } from "./save-file.ts";
-import { zipOf } from "./zip-file.ts";
 
 /** A folder that the person picked for several files. */
 export interface ChosenFolder {
@@ -68,20 +67,34 @@ async function freeName(folder: FileSystemDirectoryHandle, name: string): Promis
   }
 }
 
-/** Saves all into the folder, or without one as a ZIP with this name. */
-export async function saveFiles(files: readonly File[], folder: ChosenFolder | undefined, zipName: string, signal: AbortSignal, onProgress: (part: number) => void): Promise<{ readonly kind: "saved"; readonly folder: string; readonly isZip: boolean } | PictureProblem> {
+export type FilesSaved =
+  | { readonly kind: "saved"; readonly folder: string; readonly isZip: boolean }
+  /** The first `count` are there. */
+  | PartlySaved;
+export interface PartlySaved {
+  readonly kind: "partly saved";
+  readonly folder: string;
+  readonly count: number;
+  readonly problem: PictureProblem;
+}
+
+/** Saves all into the folder, or without one as a ZIP. */
+export async function saveFiles(files: readonly File[], folder: ChosenFolder | undefined, asZip: (signal: AbortSignal, onProgress: (part: number) => void) => Promise<File>, signal: AbortSignal, onProgress: (part: number) => void): Promise<FilesSaved | PictureProblem> {
+  let count = 0;
   try {
     if (!folder) {
-      const zip = await zipOf(files, `${zipName}.zip`, signal, onProgress);
+      const file = await asZip(signal, onProgress);
       signal.throwIfAborted();
-      return { kind: "saved", folder: (await saveFile(zip, zip.name, signal))!, isZip: true };
+      return { kind: "saved", folder: (await saveFile(file, file.name, signal))!, isZip: true };
     }
-    for (const [i, file] of files.entries()) {
+    for (const file of files) {
       signal.throwIfAborted();
-      await folder.write(file, signal, (part) => onProgress((i + part) / files.length));
+      await folder.write(file, signal, (part) => onProgress((count + part) / files.length));
+      count++;
     }
     return { kind: "saved", folder: folder.name, isZip: false };
   } catch (error) {
-    return error instanceof DOMException && error.name === "NotAllowedError" ? { kind: "folder not writable" } : problemOf(error);
+    const problem: PictureProblem = error instanceof DOMException && error.name === "NotAllowedError" ? { kind: "folder not writable" } : problemOf(error);
+    return folder && count > 0 ? { kind: "partly saved", folder: folder.name, count, problem } : problem;
   }
 }
