@@ -412,6 +412,24 @@ test("a look opened on the start page waits for photos, goes with the next prese
   await page.close();
 });
 
+test("the picture of an own look has its light and shadow", async ({ page }) => {
+  test.setTimeout(90_000);
+  await addPhotos(page, ["#d02020", "#20a040", "#2050d0"]);
+  await save(page, "Plain");
+  await page.locator("#light-section > summary").click();
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Water" }).click();
+  await expect(page.locator("#light-summary")).toHaveText("Water", { timeout: 20_000 });
+  await page.locator("#shadow-color").getByRole("radio", { name: "Cool" }).check({ force: true });
+  await page.getByRole("slider", { name: "Strength of the shadow", exact: true }).press("End");
+  await save(page, "Sea");
+  const redOf = (name: string) => look(page, name).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return data.reduce((sum, value, i) => (i % 4 === 0 ? sum + value : sum), 0) / (data.length / 4);
+  });
+  await expect.poll(async () => (await redOf("Plain")) - (await redOf("Sea")), { timeout: 30_000 }).toBeGreaterThan(25);
+});
+
 test("with photos, the button for collage files still only opens collages", async ({ page }) => {
   await page.locator("#choose-collage-file").setInputFiles(await nightFile());
   await expect(page.locator("#open-file-title")).toHaveText("Night.quilto-look.txt can’t be opened");
