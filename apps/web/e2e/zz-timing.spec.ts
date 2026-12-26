@@ -1,10 +1,12 @@
+import { writeFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 test.use({ actionTimeout: 60_000 });
 test("timing", async ({ page }) => {
   test.setTimeout(2_000_000);
   await page.goto("/");
-  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 4000, height: 3000, noisy: true, color: ["#7a7060", "#a0a0a0", "#e4e0d8", "#405060", "#c08050"][i % 5]!, topColor: ["#a0b0c0", "#706050", "#f0f0f0"][i % 3]! }))));
+  const photos = await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 4000, height: 3000, noisy: true, color: ["#7a7060", "#a0a0a0", "#e4e0d8", "#405060", "#c08050"][i % 5]!, topColor: ["#a0b0c0", "#706050", "#f0f0f0"][i % 3]! })));
+  await page.locator("#choose-photos").setInputFiles(await Promise.all(photos.map(async ({ name, buffer }) => (await writeFile(`/tmp/${name}`, buffer), `/tmp/${name}`))));
   await expect(page.locator("#status")).toContainText("Added 30 photo", { timeout: 300_000 });
   await page.waitForTimeout(20_000);
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
