@@ -52,17 +52,27 @@ interface Piece {
   to: number;
 }
 
-/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. */
-export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): ShapePlace[] {
+/** One change asks for the same places several times, often only for photos in another order. With many photos, finding them takes as long as a frame or two. */
+let last: { readonly key: string; readonly places: readonly ShapePlace[] } | undefined;
+
+/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. The order of the photos doesn't count. */
+export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): readonly ShapePlace[] {
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
+  const key = JSON.stringify([photos.length, usual, form.form, form.words, area.x, area.y, area.width, area.height, gap]);
+  if (last?.key !== key) last = { key, places: findPlaces(photos.length, usual, form, area, gap) };
+  return last.places;
+}
+
+/** `usual` is the average shape of the photos, width over height. */
+function findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): ShapePlace[] {
   const figures = figuresIn(form, area);
   const sizes = figures.map((figure) => {
     const { area, lines, columns } = rasterOf(figure, FEWEST_LINES);
     return (area * figure.box.width * figure.box.height) / (lines * columns);
   });
-  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / photos.length / usual);
+  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches = figures.map((figure) => {
     const lines = Math.round((figure.box.height / rowHeight) * LINES_PER_ROW);
     return createSearch(rasterOf(figure, Math.min(MOST_LINES, Math.max(FEWEST_LINES, lines))), usual);
@@ -71,7 +81,7 @@ export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: A
   const fewest = figures.map(() => 1);
   let runs = figures.map((): Run[] => []);
   for (let round = 0; round <= figures.length; round++) {
-    const counts = shared(photos.length, sizes, fewest);
+    const counts = shared(count, sizes, fewest);
     runs = searches.map((search, i) => runsFor(search, counts[i]!));
     const short = runs.findIndex(({ length }, i) => length > counts[i]!);
     if (short < 0) break;
