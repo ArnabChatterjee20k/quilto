@@ -1,10 +1,12 @@
 import { frameRims, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
+import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
-// STYLED adds shadows and frames, ADJUSTED changes the colors of photos, and TINTED brings them closer to a photomosaic's.
+// STYLED adds shadows and frames, ADJUSTED changes the colors of photos, TINTED brings them closer to a photomosaic's,
+// and EFFECTS lays light, dust or paper over them.
 // Without them nothing of that is in the shader, so plain photos cost what they always did.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
@@ -21,13 +23,18 @@ export interface ShaderParts {
   readonly isStyled: boolean;
   readonly isAdjusted: boolean;
   readonly isTinted: boolean;
+  /** Only together with the three others. */
+  readonly hasEffects: boolean;
 }
 
-export function vertexShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
+const chunkCases = (lookUp: (chunk: number) => string) => Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: ${lookUp(i)}`).join("\n");
+
+export function vertexShader({ isStyled, isAdjusted, isTinted, hasEffects }: ShaderParts): string {
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
+${hasEffects ? "#define EFFECTS" : ""}
 layout(location = 0) in vec4 cell;
 layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
@@ -66,6 +73,10 @@ layout(location = 10) in vec3 multiplyOfTile;
 layout(location = 11) in vec3 screenOfTile;
 flat out vec3 multiplyBy;
 flat out vec3 screenWith;
+#endif
+#ifdef EFFECTS
+layout(location = 14) in vec3 effectOfPhoto;
+flat out vec3 packedEffect;
 #endif
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
@@ -156,6 +167,9 @@ void main() {
   deepBluesAndMore = deepBluesAndMoreOfPhoto;
   if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBluesAndMore.xyz == vec3(0)) fadeAndMore.x = -1.0;
 #endif
+#ifdef EFFECTS
+  packedEffect = effectOfPhoto;
+#endif
 #ifdef TINTED
   multiplyBy = multiplyOfTile;
   screenWith = screenOfTile;
@@ -185,11 +199,12 @@ void main() {
 }`;
 }
 
-export function fragmentShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
+export function fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects }: ShaderParts): string {
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
+${hasEffects ? "#define EFFECTS" : ""}
 precision highp float;
 precision highp int; // Without this a graphics driver may keep only 16 bits of a whole number.
 precision highp sampler2DArray;
@@ -237,6 +252,9 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
   return max(point.x - halfSize.x, (dot(point, slanted) - halfSize.x * halfSize.y) / max(length(slanted), 1e-6));
 }
 
+${hasEffects ? `${EFFECT_OF_PHOTO}${SOFT_PLACE}
+vec3 nearColor; // around this place in the photo, blurred. Only for the glow` : ""}
+
 /** How far outside of a side a point is. */
 float outsideSide(vec2 point, vec2 from, vec2 to) {
   vec2 along = to - from;
@@ -274,16 +292,36 @@ float outsideShape(vec2 point) {
 
 // A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
 // this one and photoColor are only called in one place.
-vec4 thumbnailColor() {
+vec4 thumbnailColor(bool isSeen) {
+  const vec4 PLACEHOLDER = vec4(0.14, 0.14, 0.15, 0.28); // premultiplied see-through grey
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
   float inset = 0.5 * exp2(ceil(mipLevel));
   vec2 slotOrigin = vec2(placeInAtlas & 7, placeInAtlas >> 3 & 7) * ${SLOT_SIZE}.0;
   vec2 inSlot = clamp(atlasPoint, slotOrigin + inset, slotOrigin + ${SLOT_SIZE}.0 - inset);
   vec3 point = vec3(inSlot / ${LAYER_SIZE}.0, placeInAtlas >> 6 & 4095);
-  switch (placeInAtlas >> 18) {
-${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod(chunks[${i}], point, mipLevel);`).join("\n")}
+${hasEffects ? `  // The glow looks up four more places, in the same call.
+  vec4 seen = PLACEHOLDER, found = PLACEHOLDER;
+  nearColor = vec3(0);
+  int from = isSeen ? 0 : 1, end = hasGlow() ? 5 : 1, chunk = placeInAtlas >> 18, softPhoto = int(packedEffect.z);
+  float level = mipLevel, weight = 0.0;
+  for (int i = from; i < end; i++) {
+    if (i > 0) {
+      vec3 place = softPlace(i - 1, atlasPoint - slotOrigin);
+      point = vec3((vec2(softPhoto & 7, softPhoto >> 3 & 7) * ${SLOT_SIZE}.0 + place.xy) / ${LAYER_SIZE}.0, softPhoto >> 6 & 4095);
+      chunk = softPhoto >> 18;
+      level = 0.0;
+      weight = place.z;
+    }
+    switch (chunk) {
+${chunkCases((chunk) => `found = textureLod(chunks[${chunk}], point, level); break;`)}
+    }
+    if (i == 0) seen = found;
+    else nearColor += found.rgb * weight;
   }
-  return vec4(0.14, 0.14, 0.15, 0.28); // placeholder: premultiplied see-through grey
+  return seen;` : `  switch (placeInAtlas >> 18) {
+${chunkCases((chunk) => `return textureLod(chunks[${chunk}], point, mipLevel);`)}
+  }
+  return PLACEHOLDER;`}
 }
 
 vec4 photoColor() {
@@ -299,10 +337,12 @@ vec4 photoColor() {
     vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
     if (copyStrength > 0.0) copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
   }
-  return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
+${hasEffects ? "  if (copyStrength == 1.0 && !hasGlow()) return copyColor;\n  return mix(thumbnailColor(copyStrength < 1.0), copyColor, copyStrength);"
+  : "  return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(true), copyColor, copyStrength);"}
 }
 ${isAdjusted ? `${ADJUSTING}
 uniform vec4 tileInWhole; // While a photo is shown beyond its tile: that tile's middle from the photo's, and half its size.` : ""}
+${hasEffects ? EFFECTS : ""}
 #ifdef TINTED
 flat in vec3 multiplyBy;
 flat in vec3 screenWith;
@@ -513,14 +553,23 @@ void main() {
   bool showsPhoto = (hexagonReach == 0.0 && shapeFigureCount == 0) || coverage > 0.0;
 #endif
   vec4 photo = vec4(0);
+#ifdef EFFECTS
+  readEffect();
+#endif
   if (showsPhoto) photo = photoColor();
 #ifdef TINTED
   if (showsPhoto) photo = tinted(photo);
+#endif
+#ifdef EFFECTS
+  if (showsPhoto && hasGlow() && placeInAtlas >= 0) photo = glowing(photo, nearColor);
 #endif
 #ifdef ADJUSTED
   if (showsPhoto) {
     vec4 area = tileInWhole.z > 0.0 ? tileInWhole : photoAreaPx;
     photo = adjusted(photo, (tilePointPx - area.xy) / max(area.zw, 1e-6), 2.0 * min(area.z, area.w));
+#ifdef EFFECTS
+    photo = effected(photo, (tilePointPx - area.xy) / max(area.zw, 1e-6), area.zw);
+#endif
   }
 #endif
 #ifdef STYLED

@@ -5,7 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -34,6 +34,7 @@ import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
+import { createFilterParts } from "./filter-parts.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -460,8 +461,9 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
 }, changesInDrags)), () => textPicking.letStickersFollow());
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) });
-const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
-  () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
+const filterParts = createFilterParts();
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
+  () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
     cropsChanged = true;
     requestFrame();
@@ -610,7 +612,7 @@ const captionField = createCaptionField(editing, {
   const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];
   if (!photo || index === undefined) return undefined;
   const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
-  return { file: library.fileOf(photoId), width: photo.width, height: photo.height, crop: cropOf(photoId), frameWidth, frameHeight, adjustments: ownAdjustmentsOf(photoId) ?? collageNow().adjustments };
+  return { file: library.fileOf(photoId), width: photo.width, height: photo.height, crop: cropOf(photoId), frameWidth, frameHeight, adjustments: ownAdjustmentsOf(photoId) ?? collageNow().adjustments, sample: library.pictureOf(photoId)?.sample };
 }), textPanel.stopTyping, () => showPanel("text"));
 const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId });
 
@@ -664,6 +666,10 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
+      effects: drawn.ids.map((id) => {
+        const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
+        return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
+      }),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
@@ -1714,7 +1720,7 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
-/** The open settings before the texts or stickers, which have a panel of their own on a narrow screen. */
+/** The open one of the settings before another panel. */
 let sectionBefore: HTMLDetailsElement | undefined;
 
 /** Only narrow screens have this choice. There, presets and settings together would leave no room for the collage. */
@@ -1723,11 +1729,12 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-  const isAlone = open?.id === "text-section" || open?.id === "sticker-section";
+  const isAlone = ["text-section", "sticker-section", "photo-colors-section", "photo-style-section"].includes(open?.id ?? ""); // These have a panel of their own.
   if (!isAlone) sectionBefore = open;
-  if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
+  if (name === "filters") filterParts.section.open = true;
+  else if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
   else if (name === "stickers") element<HTMLDetailsElement>("sticker-section").open = true;
-  else if (name === "settings" && isAlone && sectionBefore) sectionBefore.open = true;
+  else if (name === "settings" && isAlone) (sectionBefore ?? document.querySelector<HTMLDetailsElement>("aside > details")!).open = true;
   requestFrame(); // Previews are only drawn while they show.
 }
 

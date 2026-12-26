@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoFilters, speckSize } from "@quilto/engine";
-import type { FilterGroup, PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
+import { adjustmentAmounts, addEffect, adjustPixels, coverCrop, effectOf, isSame, noAdjustments, photoEffects, photoFilters, softCopyOf, speckSize } from "@quilto/engine";
+import type { FilterGroup, PhotoAdjustments, PhotoCrop, Surroundings, Thumbnail } from "@quilto/engine";
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -43,6 +43,7 @@ export function createPhotoColorsPanel(
   const colorsFor = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#colors-for")!;
   const groups = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#filter-groups")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
+  const effects = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-effects")!;
   const sameButton = section.querySelector<HTMLButtonElement>("#same-colors")!;
   const seeOriginal = section.querySelector<HTMLButtonElement>("#see-original")!;
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
@@ -55,6 +56,14 @@ export function createPhotoColorsPanel(
     return { look, item, picture };
   });
   looks.append(...tiles.map(({ item }) => item));
+  const effectTiles = [{ id: "none", name: "None" } as const, ...photoEffects].map(({ id, name }) => {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = id;
+    const picture = document.createElement("canvas");
+    item.append(picture, name);
+    return { id, item, picture };
+  });
+  effects.append(...effectTiles.map(({ item }) => item));
   let group: FilterGroup = "natural";
   let lastGroup: FilterGroup | undefined;
   let picked: string | undefined;
@@ -66,6 +75,7 @@ export function createPhotoColorsPanel(
   let marked: string | undefined;
   /** Whether the marked filter has to come into sight in its row. */
   let isRowDue = true;
+  let markedEffect: string | undefined;
   let shownAsTheyWere: "all" | string | undefined;
   /** What the controls were last set for. Most frames change nothing of it, and each write to the page would cost them time. */
   let last: readonly unknown[] = [];
@@ -96,11 +106,17 @@ export function createPhotoColorsPanel(
     show();
   });
   joinDrags(looks, "Photo colors");
-  looks.addEventListener("valuechange", (event) => editing.change("Photo colors", changedTo(tiles.find(({ item }) => item.value === event.detail.value)!.look.adjustments)));
+  /** A filter or slider leaves the effect as it is. */
+  const withEffectNow = (adjustments: PhotoAdjustments) => ({ ...adjustments, effect: shownNow().effect, effectStrength: shownNow().effectStrength });
+  looks.addEventListener("valuechange", (event) => editing.change("Photo colors", changedTo(withEffectNow(tiles.find(({ item }) => item.value === event.detail.value)!.look.adjustments))));
+  joinDrags(effects, "Photo effect");
+  effects.addEventListener("valuechange", (event) => editing.change("Photo effect", changedTo({ ...shownNow(), effect: effectTiles.find(({ id }) => id === event.detail.value)!.id })));
+  const effectStrength = slider("effect-strength");
+  changesInDrags(effectStrength, "Effect strength", (value) => changedTo({ ...shownNow(), effectStrength: value }));
   const strength = slider("filter-strength");
   changesInDrags(strength, "Strength", (value) => changedTo({ ...shownNow(), strength: value }));
   // At strength 0 the photos are as they were, so a slider goes on from there.
-  const goingOn = () => (shownNow().strength === 0 ? noAdjustments : shownNow());
+  const goingOn = () => (shownNow().strength === 0 ? withEffectNow(noAdjustments) : shownNow());
   const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
     const control = slider(name === "grain" ? "photo-grain" : name);
     changesInDrags(control, sliders[name], (value) => changedTo({ ...goingOn(), [name]: value }));
@@ -144,7 +160,7 @@ export function createPhotoColorsPanel(
     note.textContent = ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`;
 
     const shown = shownNow();
-    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100 }))?.look;
+    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100, effect: "none", effectStrength: noAdjustments.effectStrength }))?.look;
     const current = nameOf(shown);
     // The group follows the filter, but not while somebody looks through the others.
     if (current?.id !== marked && current?.group) group = current.group;
@@ -161,10 +177,9 @@ export function createPhotoColorsPanel(
       if (current) scrollInRow(looks, tiles.find(({ look }) => look === current)!.item);
       isRowDue = false;
     }
-    strength.disabled = false; // A disabled slider ignores a new value.
     showWithin(strength, shown.strength, 100);
-    strength.disabled = current === original && shown.strength === 100;
-    const isUnchanged = (colors: PhotoAdjustments) => nameOf(colors) === original || colors.strength === 0;
+    strength.hidden = current === original && shown.strength === 100; // So the effects are in sight on a phone.
+    const isUnchanged = (colors: PhotoAdjustments) => (nameOf(colors) === original || colors.strength === 0) && (colors.effect === "none" || colors.effectStrength === 0);
     seeOriginal.disabled = isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
@@ -176,18 +191,24 @@ export function createPhotoColorsPanel(
     }
     // A look that is marked says it all.
     sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
-    summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
-    const { sample, crop } = sampleNow();
-    if (sample) drawLooks(sample, showPart(sample, crop));
+    if (effects.value !== shown.effect) effects.value = shown.effect;
+    if (section.open && markedEffect !== shown.effect) scrollInRow(effects, effectTiles.find(({ id }) => id === shown.effect)!.item);
+    markedEffect = shown.effect;
+    effectStrength.hidden = shown.effect === "none";
+    showWithin(effectStrength, shown.effectStrength, 100);
+    const [filterName, effectName] = [nameOf(adjustments)?.name ?? "Your own", photoEffects.find(({ id }) => id === adjustments.effect)?.name];
+    summarize("photo-colors", !effectName ? filterName : filterName === original.name ? effectName : `${filterName}, ${effectName}`);
+    const { sample, crop, photoId = "" } = sampleNow();
+    if (sample) drawLooks(sample, showPart(sample, crop), photoId);
     last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
   }
 
-  function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop } {
+  function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop; readonly photoId?: string } {
     if (!section.open) return {};
     const id = isForOne && picked !== undefined ? picked : editing.choices.photoIds.find(sampleOf);
     if (id === undefined) return {};
     if (sharper?.id !== id) sharpen(id);
-    return { sample: sharper?.copy ?? sampleOf(id), crop: cropOf(id) };
+    return { sample: sharper?.copy ?? sampleOf(id), crop: cropOf(id), photoId: id };
   }
 
   /** The sample is too small for a sharp tile, so the photo is read once more, one at a time. Without it, the tiles keep the sample. */
@@ -207,13 +228,18 @@ export function createPhotoColorsPanel(
     const [{ clientWidth, clientHeight }] = [tiles[0]!.picture];
     const [x, y, partWidth, partHeight] = coverCrop(width, height, clientWidth || 1, clientHeight || 1, crop && { ...crop, zoom: 1 }, "rectangle");
     const part = (start: number, lost: number) => `${lost > 0 ? (start / lost) * 100 : 50}%`;
-    looks.style.setProperty("--part", `${part(x, width - partWidth)} ${part(y, height - partHeight)}`);
+    section.style.setProperty("--part", `${part(x, width - partWidth)} ${part(y, height - partHeight)}`);
     return [x + partWidth / 2, y + partHeight / 2, partWidth / 2, partHeight / 2];
   }
 
-  function drawLooks(sample: Thumbnail, [middleX, middleY, halfWidth, halfHeight]: readonly [number, number, number, number]): void {
+  function drawLooks(sample: Thumbnail, [middleX, middleY, halfWidth, halfHeight]: readonly [number, number, number, number], photoId: string): void {
     const place = { middleX, middleY, halfWidth, halfHeight, turn: [1, 0] as const, speckPx: speckSize(sample) };
     const { width, height, pixels } = sample;
+    const put = (picture: HTMLCanvasElement, colors: Uint8ClampedArray<ArrayBuffer>) => {
+      [picture.width, picture.height] = [width, height];
+      // Not on the graphics card, which can lose it.
+      picture.getContext("2d", { willReadFrequently: true })!.putImageData(new ImageData(colors, width, height), 0, 0);
+    };
     for (const { look, item, picture } of tiles) {
       const from = [sample, look.adjustments.vignette > 0 && `${middleX} ${middleY} ${halfWidth}`];
       if (item.hidden || drawnFrom.get(picture)?.every((value, i) => value === from[i])) continue;
@@ -221,10 +247,18 @@ export function createPhotoColorsPanel(
       const colors = new Uint8ClampedArray(pixels);
       const amounts = adjustmentAmounts(look.adjustments);
       if (amounts) adjustPixels(colors, width, 0, 0, amounts, place);
-      picture.width = width;
-      picture.height = height;
-      // Not on the graphics card, which can lose it.
-      picture.getContext("2d", { willReadFrequently: true })!.putImageData(new ImageData(colors, width, height), 0, 0);
+      put(picture, colors);
+    }
+    const from = [sample, `${middleX} ${middleY} ${halfWidth} ${photoId}`], half = Math.min(halfWidth, halfHeight);
+    let around: Surroundings | undefined;
+    for (const { id, picture } of effectTiles) {
+      if (drawnFrom.get(picture)?.every((value, i) => value === from[i])) continue;
+      drawnFrom.set(picture, from);
+      const colors = new Uint8ClampedArray(pixels), effect = effectOf({ ...noAdjustments, effect: id }, undefined, photoId);
+      if (id === "glow") around = { soft: softCopyOf(sample), part: [(middleX - halfWidth) / width, (middleY - halfHeight) / height, (2 * halfWidth) / width, (2 * halfHeight) / height] };
+      // Dots as large as on a small photo, or nobody would see them in a tile.
+      if (effect) addEffect(colors, width, 0, 0, effect, id === "dots" ? { ...place, speckPx: half / 100 } : place, around);
+      put(picture, colors);
     }
   }
 

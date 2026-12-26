@@ -496,9 +496,17 @@
 
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
+      <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
       <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
       <ui-segmented-control-item value="text">Text</ui-segmented-control-item>
       <ui-segmented-control-item value="stickers">Stickers</ui-segmented-control-item>
+    </ui-segmented-control>
+
+    <ui-segmented-control id="filter-parts" class="tabs" aria-label="Kind of change" default-value="filters">
+      <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
+      <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
+      <ui-segmented-control-item value="frames">Frames</ui-segmented-control-item>
+      <ui-segmented-control-item value="adjust">Adjust</ui-segmented-control-item>
     </ui-segmented-control>
 
     <section id="presets" aria-labelledby="presets-title">
@@ -913,7 +921,7 @@
         </div>
       </details>
 
-      <details name="settings">
+      <details name="settings" id="photo-style-section">
         <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
           <p id="no-shadows-or-frames" hidden>Shadows and frames would hide the picture that these photos form, so they are left out here.</p>
@@ -980,8 +988,8 @@
         </div>
       </details>
 
-      <details name="settings" id="photo-colors-section">
-        <summary><span>Photo colors</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
+      <details name="settings" id="photo-colors-section" data-part="filters">
+        <summary><span>Filters and effects</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
         <div class="controls">
           <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
             <ui-segmented-control-item value="all">All photos</ui-segmented-control-item>
@@ -996,13 +1004,24 @@
             <ui-segmented-control-item value="bold">Bold</ui-segmented-control-item>
             <ui-segmented-control-item value="black and white">Black and white</ui-segmented-control-item>
           </ui-segmented-control>
-          <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
-          <ui-slider id="filter-strength" min="0" max="100" default-value="100">
+          <ui-segmented-control id="photo-looks" class="tiles" aria-label="Filters" default-value="original"></ui-segmented-control>
+          <ui-slider id="filter-strength" min="0" max="100" default-value="100" hidden>
             <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>
               <ui-slider-track>
                 <ui-slider-indicator></ui-slider-indicator>
                 <ui-slider-thumb aria-label="Strength"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <h2 id="photo-effects-label">Effects</h2>
+          <ui-segmented-control id="photo-effects" class="tiles" aria-labelledby="photo-effects-label" default-value="none"></ui-segmented-control>
+          <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>
+            <div class="row"><span>Effect strength</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Effect strength"></ui-slider-thumb>
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
