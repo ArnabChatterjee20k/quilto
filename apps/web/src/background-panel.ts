@@ -3,7 +3,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
+  colorOf, glowChoices, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -53,6 +53,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
   const fit = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-fit");
   const part = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-part");
+  const glowPart = element<HTMLElementTagNameMap["ui-segmented-control"]>("glow-part");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("background-color");
   const choicesArea = element("background-choices");
   const file = element<HTMLInputElement>("background-file");
@@ -135,6 +136,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function groupsNow(): readonly (readonly [title: string, choices: readonly BackgroundChoice[]])[] {
     switch (tab) {
       case "gradient": return gradientChoices;
+      case "glow": return [["", glowChoices]];
       case "pattern": return patternGroups;
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
@@ -237,6 +239,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     fit.hidden = !(tab === "image" && background.kind === "image");
     if (background.kind === "image" && fit.value !== background.fit) fit.value = background.fit;
     part.hidden = !(tab === "pattern" && background.kind === "pattern");
+    glowPart.hidden = !(tab === "glow" && background.kind === "glow");
     showColor(background);
     showNote();
     showSliders(background);
@@ -261,9 +264,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function showColor(background: Background): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
-    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || showsColorBehind(background))));
+    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || tab === "glow" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
     const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
+      : background.kind === "glow" && tab === "glow" ? hexOf(background[glowPart.value as "color" | "first" | "second"])
       : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
@@ -344,6 +348,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function changeColor(hex: string): void {
     const background = current();
     if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) });
+    else if (tab === "glow" && background.kind === "glow") change({ ...background, [glowPart.value as string]: colorOf(hex) });
     else if (tab === "image" && background.kind === "image") change({ ...background, color: colorOf(hex) });
     else choose(solid(hex), "color");
   }
@@ -363,7 +368,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     choose({ kind: "transparent" }, "none");
   }
 
-  part.addEventListener("valuechange", () => showColor(current()));
+  for (const control of [part, glowPart]) control.addEventListener("valuechange", () => showColor(current()));
   fit.addEventListener("valuechange", (event) => {
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });

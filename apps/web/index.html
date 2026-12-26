@@ -884,6 +884,7 @@
           <ui-segmented-control id="background-tab" class="tabs" aria-label="Kind of background" default-value="color">
             <ui-segmented-control-item value="color">Color</ui-segmented-control-item>
             <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
+            <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
             <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
             <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
@@ -903,6 +904,11 @@
           </ui-segmented-control>
           <ui-segmented-control id="pattern-part" class="tabs" aria-label="Which color to change" default-value="shapeColor">
             <ui-segmented-control-item value="shapeColor">Pattern color</ui-segmented-control-item>
+            <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="glow-part" class="tabs" aria-label="Which color to change" default-value="first">
+            <ui-segmented-control-item value="first">First color</ui-segmented-control-item>
+            <ui-segmented-control-item value="second">Second color</ui-segmented-control-item>
             <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
           </ui-segmented-control>
           <ui-color-picker id="background-color" aria-label="Background color" default-value="#ffffff">

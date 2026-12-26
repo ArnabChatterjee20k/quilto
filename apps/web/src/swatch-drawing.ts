@@ -53,7 +53,7 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   }
   return {
     async prepareFor({ background, picture }) {
-      await renderer.prepareBackgrounds();
+      await (background.kind === "glow" ? renderer.prepareGlow() : renderer.prepareBackgrounds());
       if (picture && (background.kind === "image" || background.kind === "photo") && background.blur > 0) await renderer.prepareBlur();
     },
     draw,

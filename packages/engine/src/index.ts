@@ -2,7 +2,7 @@ export type * from "./collage.ts";
 export { areaForPhotos, largeSizesFor, placeLayout, placeLayoutInSteps, placePhotos } from "./place-photos.ts";
 export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
-export { backgroundLimits, patternShapes } from "./background.ts";
+export { backgroundLimits, glowForms, patternShapes } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
@@ -21,7 +21,7 @@ export type { Area, CellTint, PhotomosaicGrid, PhotomosaicMatch } from "./photom
 export { stackLevels } from "./stack-levels.ts";
 export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms } from "./background-colors.ts";
 export type { GradientExtent } from "./background-colors.ts";
-export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
+export { glowPresets, gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
 export { collagePresets, lookOf, presetGroups, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";

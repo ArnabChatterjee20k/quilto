@@ -114,8 +114,10 @@ export interface Renderer {
   prepareTints(): Promise<void>;
   /** The same for blurred background pictures. That takes several programs, with a moment for others after each. */
   prepareBlur(): Promise<void>;
-  /** The same for a background that is more than one color. */
+  /** The same for a background that is more than one color, but not for a glow. */
   prepareBackgrounds(): Promise<void>;
+  /** The same for a background with two colors that glow out of a calm area. */
+  prepareGlow(): Promise<void>;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
   readonly isUpToDate: boolean;
   /** Draws now. The caller decides when, once per animation frame at most. */
@@ -284,6 +286,7 @@ export function createRenderer(
   const started = new Map<PhotoProgram, StartedProgram>();
   const preparations = new Map<PhotoProgram, Promise<void>>();
   let blurPreparation: Promise<void> | undefined;
+  let glowPreparation: Promise<void> | undefined;
   let backgroundPreparation: Promise<void> | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   const uploadBitmap = createBitmapUpload(gl);
@@ -820,6 +823,11 @@ export function createRenderer(
     return (backgroundPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.warmUps()));
   }
 
+  function prepareGlow(): Promise<void> {
+    if (disposed || gl!.isContextLost()) return Promise.resolve();
+    return (glowPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.glowWarmUps()));
+  }
+
   function prepareBlur(): Promise<void> {
     if (disposed || gl!.isContextLost()) return Promise.resolve();
     return (blurPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.blurWarmUps()));
@@ -979,12 +987,13 @@ export function createRenderer(
     const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
+    const isGlow = background.kind === "glow";
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!isGlow || backgroundDrawing.isGlowBuilt);
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
     ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+    return image ?? prepareBackgrounds().then(() => (isGlow ? prepareGlow() : undefined)).then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
   };
 
   function drawInto(width: number, height: number, { canvas }: Collage): Promise<ImageData | undefined> {
@@ -1012,7 +1021,7 @@ export function createRenderer(
     resources = new Map(options.startsWithoutPhotos ? [] : [["plain", createResources(gl!, "plain")]]);
     started.clear();
     preparations.clear();
-    blurPreparation = backgroundPreparation = undefined;
+    blurPreparation = glowPreparation = backgroundPreparation = undefined;
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
     isFull = false;
@@ -1194,6 +1203,7 @@ export function createRenderer(
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
+    prepareGlow,
 
     get isUpToDate() {
       return isUpToDate;
