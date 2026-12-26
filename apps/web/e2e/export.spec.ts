@@ -34,7 +34,8 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 test.afterEach(dropLateAnswers);
-test.afterEach(() => expect(pageErrors).toEqual([]));
+// Firefox and WebKit tell the page's errors of its workers, too.
+test.afterEach(() => expect(pageErrors.filter(({ message }) => !message.includes("on purpose"))).toEqual([]));
 
 for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
   test(`the saved ${type} in ${scaleName} is the collage, drawn from the original photos`, async ({ page }) => {
@@ -1072,7 +1073,7 @@ test.describe("on a touch screen", () => {
 
 test("a message that nothing was saved stays until the photos are gone", async ({ page }) => {
   await withClock(page);
-  await beforePictureWorker(page, "throw new Error('no worker');");
+  await beforePictureWorker(page, "throw new Error('no worker, on purpose');");
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Quick share");
   const message = page.locator("#saving-result");
@@ -1081,7 +1082,6 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeVisible();
   await page.locator("#undo").click();
   await expect(message).toBeHidden();
-  pageErrors = pageErrors.filter(({ message }) => message !== "no worker"); // WebKit tells errors of workers too.
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
@@ -1129,7 +1129,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await exportPicture(page, "JPEG", "Large print");
 });
 
-for (const [when, script] of [["at its start", `throw new Error("planned");`], ["with its first rows", `onmessage = () => { throw new Error("planned"); };`]] as const)
+for (const [when, script] of [["at its start", `throw new Error("on purpose");`], ["with its first rows", `onmessage = () => { throw new Error("on purpose"); };`]] as const)
   test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
     await beforePictureWorker(page, `{
       const { Worker } = self;
@@ -1274,7 +1274,7 @@ test("running out of room says so and leaves nothing behind", async ({ page }) =
 });
 
 test("a worker that fails says so", async ({ page }) => {
-  await beforePictureWorker(page, "throw new Error('no worker');");
+  await beforePictureWorker(page, "throw new Error('no worker, on purpose');");
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
@@ -1302,14 +1302,12 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
-test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context, browserName }) => {
-  const canReadClipboard = browserName === "chromium"; // Others can't be told to allow it.
-  if (canReadClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
   // While it decodes the photos.
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
-      queueMicrotask(() => { throw new Error("crash"); });
+      queueMicrotask(() => { throw new Error("crash on purpose"); });
       return open.call(this);
     };
   }`);
@@ -1317,15 +1315,19 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. This device couldn’t make the picture. Close other tabs and apps, then try again.");
   await expect.poll(() => storedPictures(page)).toBe(0);
-  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
-  if (!canReadClipboard) return;
   // For a report: each try, and never a name.
-  await page.getByRole("button", { name: "Copy details" }).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  const details = await page.evaluate(() => navigator.clipboard.readText());
-  expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
+  const details = await copyDetails(page);
+  expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash on purpose\n2400 × 1600 png, \d+ photos, least memory, .*crash on purpose\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
 });
+
+/** What it gives to the clipboard, which only Chromium lets a test read. */
+async function copyDetails(page: Page): Promise<string> {
+  await page.evaluate(() => Object.defineProperty(navigator.clipboard, "writeText", { value: async (text: string) => void Object.assign(window, { copied: text }) }));
+  await page.getByRole("button", { name: "Copy details" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  return page.evaluate(() => (window as unknown as { copied: string }).copied);
+}
 
 /** A device that has no memory for a canvas with more pixels than this. */
 const withoutRoomFor = (pixels: number) => `{
@@ -1410,12 +1412,9 @@ test("a save that was cut off is told once at the next visit, and the next one t
   await page.reload();
   await expect(message).toHaveText(said);
   await page.unrouteAll();
-  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory');" }));
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory, on purpose');" }));
   await startExport(page, "PNG", "Quick share");
-  await page.getByRole("button", { name: "Copy details" }).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  const details = await page.evaluate(() => navigator.clipboard.readText());
+  const details = await copyDetails(page);
   expect(details).toContain("least memory");
   expect(details).not.toContain("usual memory");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
