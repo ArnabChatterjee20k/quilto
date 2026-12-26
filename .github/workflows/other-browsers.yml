@@ -23,7 +23,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts e2e/stickers.spec.ts e2e/export.spec.ts e2e/photo-style.spec.ts e2e/collage-file.spec.ts e2e/presets.spec.ts e2e/collage.spec.ts --shard=${{ matrix.part }}
+      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts e2e/stickers.spec.ts e2e/export.spec.ts e2e/captions.spec.ts e2e/photo-style.spec.ts e2e/collage-file.spec.ts e2e/presets.spec.ts e2e/collage.spec.ts --shard=${{ matrix.part }}
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
