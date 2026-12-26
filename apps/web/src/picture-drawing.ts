@@ -10,7 +10,7 @@ import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
-import { readableOnes } from "./silent-files.ts";
+import { readableOnes, unlessSilent } from "./silent-files.ts";
 import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -404,9 +404,21 @@ async function inOrder(photos: readonly PhotoToDecode[], mostPixels: number, mos
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }
 
-/** From the kept file when the chosen one went away since the picture was begun. */
+/** Files that answered when the picture was begun, and then no more. A photo can be decoded again for the next band. */
+const silent = new WeakSet<File>();
+
+/** From the kept file when the chosen one went away or fell silent since the picture was begun. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
-  return (await decodeFile({ photo, by })) ?? (photo.kept && decodeFile({ photo: { ...photo, file: photo.kept }, by }));
+  for (const file of new Set([photo.file, photo.kept])) {
+    if (!file || silent.has(file)) continue;
+    const decoding = decodeFile({ photo: { ...photo, file }, by });
+    const bitmap = await unlessSilent(file, decoding, photo.kept !== undefined);
+    if (bitmap === "silent") {
+      silent.add(file);
+      void decoding.then((late) => late?.close(), () => {});
+    } else if (bitmap) return bitmap;
+  }
+  return undefined;
 }
 
 /** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
