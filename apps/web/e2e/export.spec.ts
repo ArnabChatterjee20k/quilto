@@ -949,7 +949,8 @@ test("the note after saving names the page that was saved, also when another one
   await expect(pages.nth(1)).toBeVisible();
   const count = await pages.count();
   const download = page.waitForEvent("download", { timeout: 20_000 });
-  await startExport(page, "PNG", "Quick share");
+  await choosePicture(page, "PNG", "Quick share");
+  await page.locator("#save-picture").click();
   await pages.nth(1).click();
   await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
   letDraw();
