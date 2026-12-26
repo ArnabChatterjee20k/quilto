@@ -267,7 +267,7 @@ p:has(+ #before-start:not(:empty)) {
   margin: 0;
   color: #b9b7b3;
   font-size: 1.0625rem;
-  animation: appear 0.3s; /* So one that goes again at once is no flash. */
+  animation: appear 0.3s 0.5s backwards; /* So one that goes again at once is no flash. A timer would wait for a busy page. */
 }
 
 @keyframes appear {
@@ -490,7 +490,7 @@ canvas[data-is-lost] {
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
-#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+#stage:has(:is(#graphics-stopped, #no-graphics, #not-loaded, #too-old):not([hidden])) :is(#empty, #opening, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
 }
 
@@ -668,16 +668,16 @@ button.kept-collage:hover {
 
 /* Try again is in sight without scrolling, also above the presets of a small phone. */
 @media (height < 660px) {
-  #graphics-stopped:not([hidden]) {
+  :is(#graphics-stopped, #not-loaded):not([hidden]) {
     gap: 10px;
     padding: 10px 20px;
   }
 
-  #graphics-stopped h1 {
+  :is(#graphics-stopped, #not-loaded) h1 {
     font-size: 1.5rem;
   }
 
-  #graphics-stopped p {
+  :is(#graphics-stopped, #not-loaded) p {
     font-size: 0.9375rem;
   }
 }
@@ -1747,7 +1747,7 @@ ui-progress-indicator {
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
-#skipped[data-is-long] #skipped-summary {
+#skipped[data-is-long]:not([data-has-reason]) #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
@@ -3582,7 +3582,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3602,8 +3602,19 @@ body[data-keyboard] {
   }
 
   #photo-looks,
-  #frame {
+  #frame,
+  #background-choices .swatch-group > .swatches {
     display: flex;
+  }
+
+  /* Each group is one row, with room around it for the ring of the chosen one. */
+  #background-choices .swatch-group > .swatches {
+    margin-block: -5px;
+    padding-block: 5px;
+  }
+
+  #background-choices .swatch-group label {
+    flex: 0 0 44px;
   }
 
   #frame ui-segmented-control-item {

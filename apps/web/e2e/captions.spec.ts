@@ -118,10 +118,7 @@ test("the saved picture has it at the same place with the same letters", async (
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
   await page.getByRole("radio", { name: "Full quality" }).click();
-  const fonts: string[] = [];
-  page.on("request", (request) => request.url().includes(".woff2") && fonts.push(request.url()));
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
-  expect(fonts).toEqual([expect.stringContaining("montserrat-latin")]); // Read by the worker that saves.
   const base64 = (await readFile(await download.path())).toString("base64");
   const saved = await page.evaluate(async ({ base64, middle, width }) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());

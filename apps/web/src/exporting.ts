@@ -45,6 +45,8 @@ export interface ExportedCollage {
   readonly fileSize: number;
   /** How many photos a collage file would only have as small copies. */
   readonly smallCopyCount: number;
+  /** Photos that never arrived. Only their places are in the file. */
+  readonly absentCount: number;
   /** How often the device's graphics have stopped since the start. */
   readonly graphicsStops: number;
   /** One undo step. Only for a picture as the background. */
@@ -250,7 +252,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const showFileSize = async () => {
     const bytes = collage.fileSize;
     const count = collage.smallCopyCount;
-    const size = `The file has about ${sizeText(bytes)}.${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
+    const absent = collage.absentCount;
+    const size = `The file has about ${sizeText(bytes)}.${absent > 0 ? ` ${absent === 1 ? "1 photo" : `${absent} photos`} won’t be in it, because ${absent === 1 ? "it hasn’t" : "they haven’t"} arrived yet.` : ""}${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
     element("collage-file-size").textContent = size;
     if (copiesFirst() && !(await hasRoomToCopy(bytes))) element("collage-file-size").textContent = `${size} This device hasn’t enough room for it now.`;
   };

@@ -84,6 +84,8 @@ const PAPER_LOWER_EDGE = 3.5;
 const FILM_BETWEEN = 0.2;
 /** In a circle or hexagon, as a part of its width. */
 const FILM_WITHOUT_HOLES = 0.4;
+/** What a frame has at its outer edge that isn't paper: a line, a bar, or what is cut or torn off. As parts of its width. */
+export const frameRims = { double: 0.28, framed: 0.32, stamp: 0.27, torn: 0.6 } as const;
 const WHITE_PAPER: Color = [1, 1, 1, 1];
 const WARM_PAPER: Color = [0.985, 0.975, 0.95, 1];
 const BLACK_FILM: Color = [0.085, 0.08, 0.078, 1];
@@ -149,6 +151,13 @@ export function photoArea(
   const lowerEdge = Math.max(strip, frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : isFilm ? upperEdge : edge);
   const width = tileWidth - side * 2, height = tileHeight - upperEdge - lowerEdge;
   return { x: side, y: upperEdge, width, height, cornerRadius: Math.max(0, Math.min(hasSharpCorners(frame) ? radius : radius - edge, width / 2, height / 2)) };
+}
+
+/** How much at the upper and the lower end of a photo's strip isn't paper, so nothing can be written there. */
+export function rimsOfStrip(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined): readonly [above: number, below: number] {
+  if (!frame || !(frame.kind in frameRims)) return [0, 0];
+  const rim = edgeOf(tileWidth, tileHeight, frame, "rectangle") * frameRims[frame.kind as keyof typeof frameRims];
+  return [frame.kind === "double" ? rim : 0, rim]; // Its second line is around the photo.
 }
 
 /** What casts the shadow of a tile, from its top left corner, and how deep the frame's edge can be cut into. */
