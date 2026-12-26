@@ -186,6 +186,28 @@ it("hardly ever gives nothing when one photo was moved and another one put over 
   expect(asFarOver / total).toBeGreaterThan(0.95);
 });
 
+it("hardly ever gives nothing with two large photos over an edge, because they go further onto the canvas or off it where they hide others", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const from = { width: 1620, height: 1080 };
+  let [nothing, total] = [0, 0];
+  for (const layout of [undefined, { kind: "grid", columns: "auto" }, { kind: "scatter" }] as const) {
+    const [before, after] = [laidOut(20, from, layout), laidOut(20, story, layout)];
+    for (let i = 0; i < 60; i++) {
+      const ids = new Set<string>();
+      while (ids.size < 5) ids.add(`${Math.floor(random() * 20)}`);
+      const [large, larger, ...moved] = ids;
+      let byHand = before;
+      for (const [id, side] of [[large!, 1], [larger!, -1]] as const)
+        byHand = changed(byHand, id, ({ width, height }) => ({ width: width * 1.6, height: height * 1.6, angle: 0, y: side * (from.height / 2 - height * 0.24) }));
+      for (const id of moved) byHand = changed(byHand, id, ({ x, y, width, height }) => ({ x: x + (random() - 0.5) * width, y: y + (random() - 0.5) * height }));
+      total++;
+      if (!arrangedAnew(byHand, before, after)) nothing++;
+    }
+  }
+  expect(nothing / total).toBeLessThan(0.06);
+});
+
 it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
   for (const layout of [undefined, { kind: "scatter" }, { kind: "mosaic", seed: 3 }] as const)
     for (const count of [4, 8, 20])

@@ -13,7 +13,10 @@ const ON_PURPOSE = 0.15;
 const SHIFTS = [1, 2, 3].flatMap((far) => [[far, 0], [-far, 0], [0, far], [0, -far], [far, far], [-far, far], [far, -far], [-far, -far]] as const);
 /** Each photo is tried again after the others got their places. */
 const MOST_TURNS = 2;
-/** No further place is tried after so many photos were looked at. */
+/**
+ * No further place is tried after so many photos were looked at. This is counted, not timed, so that every device finds the same. With so
+ * many photos that one look at all takes most of it, the changed ones get the places of the first try, or nothing.
+ */
 const MOST_LOOKED_AT = 1000;
 /** Finding out which ones changed takes so much of looking at each. */
 const WITHOUT_LOOKING = 0.05;
@@ -86,7 +89,7 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
     const { across, down } = reachOf(tile);
     return !isUntouched(tile) && (partOver(tile.x, across, arrangement.width).isOnPurpose || partOver(tile.y, down, arrangement.height).isOnPurpose);
   });
-  for (const isLoose of isOver ? [false, true] : [false]) {
+  for (const isLoose of isOver && tiles.length * 2 < MOST_LOOKED_AT ? [false, true] : [false]) {
     const anew = withPlacesFor(changed, { ...after, tiles: tiles.map((tile) => placed(tile, [0, 0], isLoose)) }, (id, shift) => placed(tileOf.get(id)!, shift, isLoose), partsBefore);
     if (anew) return anew;
   }
@@ -123,7 +126,7 @@ function withMostInSight(arrangement: Arrangement, partsBefore: ReadonlyMap<stri
     const parts = partsInSight(anew, looks);
     const missingOf = ({ photoId }: Tile) => Math.max(0, partsBefore.get(photoId)! * STILL_IN_SIGHT - parts.get(photoId)!);
     const lost = anew.tiles.filter((tile) => missingOf(tile) > 0);
-    if (lost.length === 0 || round === MOST_ROUNDS) return { arrangement: anew, lost, missing: lost.reduce((sum, tile) => sum + missingOf(tile), 0) };
+    if (lost.length === 0 || round === MOST_ROUNDS || looks.count >= MOST_LOOKED_AT) return { arrangement: anew, lost, missing: lost.reduce((sum, tile) => sum + missingOf(tile), 0) };
     anew = { ...anew, tiles: [...anew.tiles.filter((tile) => missingOf(tile) === 0), ...lost] };
   }
 }
