@@ -555,6 +555,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
+  inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
@@ -1180,6 +1181,7 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  textPicking.letStickersFollowAdded();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -1762,6 +1764,7 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
+    textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;

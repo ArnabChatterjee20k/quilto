@@ -1,4 +1,4 @@
-import { changeSticker, changeText } from "@quilto/engine";
+import { changeSticker, changeText, isSame } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
 import { canvasOf, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -43,6 +43,10 @@ interface Origin extends Place {
 export interface OtherCanvas {
   /** The texts, the stickers and what was placed by hand, for a collage in another size. */
   move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement">;
+  /** Whether this size gave it back the place that it once had here. */
+  isBack(sticker: CollageSticker, canvas: CanvasSize): boolean;
+  /** It went on to another place in this size, but the other sizes still go by where it was in the first one. */
+  noteFound(before: CollageSticker, after: CollageSticker, canvas: CanvasSize): void;
 }
 
 interface Known {
@@ -65,6 +69,11 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
     JSON.stringify([thing.id, thing.x, thing.y, thing.size, "width" in thing && thing.width, thing.angle, width, height]);
 
   return {
+    isBack: (sticker, canvas) => knownThings.get(keyOf(sticker, canvas))?.places.some((one) => isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker))) ?? false,
+    noteFound(before, after, canvas) {
+      const known = knownThings.get(keyOf(before, canvas));
+      if (known) knownThings.set(keyOf(after, canvas), known);
+    },
     move(before, size) {
       const [from, canvas] = [canvasOf(before.size), canvasOf(size)];
       let { texts, stickers } = before;
