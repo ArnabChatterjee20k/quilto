@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PatternOnTop } from "./pattern-on-top.ts";
 import type { PhotoAdjustments } from "./photo-adjustments.ts";
 import type { PhotoStyle } from "./photo-style.ts";
 
@@ -199,6 +200,8 @@ export interface Collage {
   readonly adjustments?: PhotoAdjustments;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
+  /** Over the background and under everything else. */
+  readonly patternOnTop?: PatternOnTop;
 }
 
 /**

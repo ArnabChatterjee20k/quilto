@@ -1,11 +1,12 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { patternFrom } from "./pattern-choices.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
@@ -77,6 +78,8 @@ export interface CollageChoices {
   readonly captionLook: CaptionLook | null;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
+  /** On the background and under the photos. */
+  readonly patternOnTop: ChosenPattern | null;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
   readonly texts: readonly CollageText[];
   /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
@@ -190,6 +193,7 @@ export const startingChoices: CollageChoices = {
   captions: {},
   captionLook: {},
   background: solid("#ffffff"),
+  patternOnTop: null,
   texts: [],
   stickers: [],
   presetId: "gallery",
@@ -200,7 +204,7 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 }
 
 /** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background];
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
@@ -389,6 +393,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(shapeIn(choices) ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle, pixels),
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
+    ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvas) }),
   };
 }
 

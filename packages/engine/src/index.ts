@@ -60,4 +60,5 @@ export { stickerDrawings, stickerGroups } from "./sticker-drawing.ts";
 export type { StickerDrawing, StickerDrawingId, StickerPart, StickerTone } from "./sticker-drawing.ts";
 export { parseStickers } from "./parse-stickers.ts";
 export type { ParsedStickers } from "./parse-stickers.ts";
-export { MEASURED_SIDE, measure, patternDrawings } from "./pattern-drawings.ts";
+export { colorCountOf, drawnPatterns, patternLimits, topPatterns } from "./pattern-on-top.ts";
+export type { ChosenPattern, DrawnPattern, PatternDrawings, PatternOnTop, PatternPart, TopPattern } from "./pattern-on-top.ts";

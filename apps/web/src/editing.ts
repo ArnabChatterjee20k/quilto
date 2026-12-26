@@ -161,7 +161,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
+    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
 }
 
@@ -191,9 +191,9 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 
-/** Such a change needs no new layout, so it can follow a slider with any number of photos. */
+/** Or in the pattern on it. Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
-  return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
+  return (one.background !== other.background || one.patternOnTop !== other.patternOnTop) && isSameChoices({ ...one, background: other.background, patternOnTop: other.patternOnTop }, other);
 }
 
 /** Texts, stickers and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
