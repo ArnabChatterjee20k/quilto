@@ -3,10 +3,11 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { untilFilesCanBeRead } from "./file-reading.ts";
+import { waitForTurn } from "./large-photos.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { drawShrunk, SHRINKING } from "./picture-shrinking.ts";
-import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
+import { decodeSmaller, smallerBy, tryReadingSmaller } from "./smaller-decoding.ts";
 import { readPhotoShape } from "./photo-shape.ts";
 import type { PhotoShape } from "./photo-shape.ts";
 import { hasWebGL } from "./picture-tiles.ts";
@@ -22,6 +23,8 @@ export interface PhotoRequest {
   readonly kept?: KeptCopy;
   /** Never decodes the photo in full when a smaller one is enough. A few pixels come out a little different. */
   readonly isLean?: boolean;
+  /** The page that asks, for its turns with large photos. */
+  readonly page?: string;
 }
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
@@ -42,6 +45,9 @@ export interface SmallCopy extends Omit<KeptCopy, "small"> {
 }
 
 const ENCODE_TRIES = 3;
+
+/** Smaller ones are decoded beside any others on a phone. */
+const MOST_PIXELS_BESIDE_OTHERS = 4_000_000;
 
 /**
  * WebKit on Linux sends a whole decoded photo to the graphics card and back to shrink it, so there it is shrunk while it is
@@ -87,12 +93,15 @@ async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Pr
 }
 
 /** Along with a thumbnail comes the larger copy that it was made from. */
-async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
+async function decode({ photoId, file, copy, isLean, page = "" }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
   let decoded: ImageBitmap | undefined;
+  let endTurn = () => {};
   try {
+    if (isLean) await tryReadingSmaller();
     const shape = isLean || (shrinksWhileDecoding && !copy) ? await readPhotoShape(file) : undefined;
     const by = isLean && shape ? smallerBy({ file, ...shape }, copy ? Math.min(copy.width / copy.copyWidth, copy.height / copy.copyHeight) : Math.max(shape.width, shape.height) / FACE_PICTURE_SIZE) : 1;
     const smaller = shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined;
+    if (isLean && !smaller && !(shape && shape.width * shape.height <= MOST_PIXELS_BESIDE_OTHERS)) endTurn = await waitForTurn(page);
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     decoded = smaller ?? await createImageBitmap(file, shrinksWhileDecoding && !copy && shape ? resizedTo(shape, FACE_PICTURE_SIZE) : undefined);
     const { width, height } = shape ?? decoded;
@@ -110,6 +119,7 @@ async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[D
     return [{ photoId, bitmap: null }];
   } finally {
     decoded?.close();
+    endTurn();
   }
 }
 

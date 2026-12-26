@@ -10,7 +10,7 @@ import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
-import { hasLittleMemory } from "./saving-memory.ts";
+import { hasLittleMemory, noteShortage } from "./saving-memory.ts";
 import type { savingMemory } from "./saving-memory.ts";
 import { captionsAsText } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
@@ -37,6 +37,7 @@ let memory: keyof typeof savingMemory = hasLittleMemory() ? "little" : "usual";
 /** For a device that closed the page during a save. */
 export function saveWithLeastMemory(): void {
   memory = "least";
+  noteShortage();
 }
 
 /**
@@ -47,7 +48,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
   let saving = drawInWorker(picture, choices, dpi, name, onProgress);
   const result = saving.result.then(async (first) => {
     if (first.kind !== "unknown" || !first.hasStarted || memory === "least") return first;
-    memory = "least";
+    saveWithLeastMemory();
     onTryAgain();
     saving = drawInWorker(picture, choices, dpi, name, onProgress);
     const second = await saving.result;
@@ -68,7 +69,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   const unknown = (reason: string): PictureProblem => ({
     kind: "unknown", hasStarted: progress !== undefined, reason: `${what}, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
   });
-  const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? unknown(problem.reason) : problem);
+  const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? { ...problem, ...unknown(problem.reason) } : problem);
   const stopWorker = () => {
     worker?.terminate();
     stopTiles();

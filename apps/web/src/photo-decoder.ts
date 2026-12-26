@@ -1,13 +1,15 @@
 import type { SharperCopy } from "@quilto/renderer";
 import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 import { whenReadable } from "./kept-originals.ts";
+import { mostPhotosAtOnce } from "./saving-memory.ts";
+import { page } from "./picture-file.ts";
+import { tryReadingSmaller } from "./smaller-decoding.ts";
 import { noteFailures } from "./new-version.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
-const MOST_WITH_LITTLE_MEMORY = 2;
 
 export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
@@ -40,9 +42,10 @@ interface Waiting<Request> {
  * no larger than needed where the browser can.
  */
 export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>, isLean = false): PhotoDecoder {
-  const workerCount = Math.min(isLean ? MOST_WITH_LITTLE_MEMORY : MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
+  let readsSmaller = false;
+  const mostWorkers = () => Math.min(isLean ? mostPhotosAtOnce(readsSmaller) : MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
-  const mostCopiesAtOnce = Math.max(1, workerCount - 1);
+  const mostCopiesAtOnce = () => Math.max(1, mostWorkers() - 1);
   let waitingThumbnails: Waiting<PhotoRequest>[] = [];
   let waitingCopies: Waiting<CopyRequest>[] = [];
   /** Photo ids. */
@@ -51,7 +54,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
   /** Fewer when no more can be loaded. */
-  let mostAtOnce = workerCount;
+  let mostAtOnce = Infinity;
   let runningCount = 0;
   /** By photo id. */
   const smallCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -89,9 +92,9 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   addEventListener("pageshow", () => isPaused && void goOnWhenReadable());
 
   function decodeWaiting(): void {
-    while (!isPaused && thumbnailsUnderway.size + copiesUnderway.size < mostAtOnce) {
+    while (!isPaused && thumbnailsUnderway.size + copiesUnderway.size < Math.min(mostAtOnce, mostWorkers())) {
       const thumbnail = waitingThumbnails.shift();
-      const copy = thumbnail || copiesUnderway.size === mostCopiesAtOnce ? undefined : waitingCopies.shift();
+      const copy = thumbnail || copiesUnderway.size >= mostCopiesAtOnce() ? undefined : waitingCopies.shift();
       if (thumbnail) {
         const { photoId } = thumbnail.request;
         thumbnailsUnderway.add(photoId);
@@ -171,14 +174,19 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
     };
     // Browsers only say what went wrong in a worker that was loaded.
     worker.onerror = (event) => void finish({ photoId: request.photoId, bitmap: null, ...(event instanceof ErrorEvent ? {} : { isUntried: true }) });
-    if (request.copy) whenReadable(request.file, (file) => worker.postMessage({ ...request, file, isLean } satisfies PhotoRequest));
-    else if (!readKept) worker.postMessage({ ...request, isLean } satisfies PhotoRequest);
-    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept, isLean } satisfies PhotoRequest));
+    if (request.copy) whenReadable(request.file, (file) => worker.postMessage({ ...request, file, isLean, page } satisfies PhotoRequest));
+    else if (!readKept) worker.postMessage({ ...request, isLean, page } satisfies PhotoRequest);
+    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept, isLean, page } satisfies PhotoRequest));
   }
+
+  if (isLean) void tryReadingSmaller().then((isAble) => {
+    readsSmaller = isAble;
+    decodeWaiting();
+  });
 
   return {
     makeThumbnails(requests, onDecoded) {
-      mostAtOnce = workerCount; // The connection can be back.
+      mostAtOnce = Infinity; // The connection can be back.
       waitingThumbnails = requests.filter(({ photoId }) => !thumbnailsUnderway.has(photoId)).map((request) => ({ request, onDecoded }));
       decodeWaiting();
     },
