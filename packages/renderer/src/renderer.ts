@@ -246,7 +246,10 @@ const CHECK_SIZE = 8;
  */
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
-    onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
+    onRestored(): void; onPatternReady?(): void;
+    /** With it, the picture from before stays when photos go into a shape before the program for that is built, and this is called once it is. Without it, that drawing waits. */
+    onShapeReady?(): void;
+    readonly showsCheckerboard?: boolean;
     /**
      * Called when drawing again would show a surface behind the photos better. With it, a surface is there within a moment and gets
      * good over the next ones. Without it, as for a file, each drawing waits until it is as good as it can be, after `prepareSurface`.
@@ -323,6 +326,9 @@ export function createRenderer(
   /** What is drawn to, when it isn't the element. */
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
+  /** Whether the element still shows photos, so that they can stay while something is built. */
+  let showsPhotos = false;
+  let waitingFor: PhotoProgram | undefined;
 
   /** Each is built when it is first drawn. */
   let resources = new Map<PhotoProgram, Resources>();
@@ -746,7 +752,7 @@ export function createRenderer(
 
   function draw(): void {
     askedCount++;
-    if (disposed) return;
+    if (disposed || isWaitingForShape()) return;
     const startedAt = performance.now();
     drawCalls = 0;
     const { width: widthPx, height: heightPx } = apart ?? element;
@@ -881,7 +887,26 @@ export function createRenderer(
       }
     }
     drawMs = performance.now() - startedAt;
-    isUpToDate ||= apart === undefined && levelToDraw === undefined && !gl!.isContextLost();
+    if (apart || levelToDraw !== undefined) return;
+    isUpToDate ||= !gl!.isContextLost();
+    showsPhotos = photoIds.length > 0;
+  }
+
+  /** Has what is missing built beside the page. Whoever draws light on a clear background reads it from the element at once, so that one waits. */
+  function isWaitingForShape(): boolean {
+    if (!options.onShapeReady || apart || levelToDraw !== undefined || !figures || !showsPhotos || !isOpaque(background) || gl!.isContextLost()) return false;
+    const kind = programNeeded();
+    if (resources.has(kind)) return false;
+    if (waitingFor === kind) return true;
+    waitingFor = kind;
+    void prepare(kind).catch(() => {}).then(() => {
+      if (waitingFor !== kind) return;
+      waitingFor = undefined;
+      if (!resources.has(kind)) showsPhotos = false; // The next drawing builds it, or says why it can't.
+      isUpToDate = false;
+      options.onShapeReady!();
+    });
+    return true;
   }
 
   function resourcesFor(kind: PhotoProgram): Resources {
@@ -1210,7 +1235,7 @@ export function createRenderer(
     hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
-    isUpToDate = false;
+    isUpToDate = showsPhotos = false;
     options.onRestored();
   }
 
@@ -1373,6 +1398,7 @@ export function createRenderer(
       const widthPx = Math.max(1, Math.round(width * pixelRatio));
       const heightPx = Math.max(1, Math.round(height * pixelRatio));
       // Setting either one clears the element, even to the same value.
+      if (element.width !== widthPx || element.height !== heightPx) showsPhotos = false;
       if (element.width !== widthPx) element.width = widthPx;
       if (element.height !== heightPx) element.height = heightPx;
     },

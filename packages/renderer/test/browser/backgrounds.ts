@@ -1187,7 +1187,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   async "while the view moves, a costly background is moved with it, and drawn sharp once it rests"() {
     givePatternDrawings(patternDrawings);
     let improvedCount = 0;
-    const stage = openStage(200, 150, 1, undefined, false, () => void improvedCount++);
+    const stage = openStage(200, 150, 1, undefined, false, { onImproved: () => void improvedCount++ });
     const hearts: PatternOnTop = { pattern: "hearts", strength: 0.7, spacing: 40, angle: 10, colors: [[1, 1, 1, 1]] };
     await stage.renderer.preparePattern(hearts);
     const looks: Record<string, readonly [Background, PatternOnTop?]> = {

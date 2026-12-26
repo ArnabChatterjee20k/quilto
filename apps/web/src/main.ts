@@ -351,9 +351,9 @@ const preparation = createGraphicsPreparation([
     void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
     return renderer.prepareStyles();
   },
+  () => renderer.prepareShapes(),
   () => renderer.prepareBackgrounds(),
   () => renderer.prepareGlow(),
-  () => renderer.prepareShapes(),
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
@@ -1529,6 +1529,7 @@ function startRenderer(): Renderer {
       onImproved: () => requestFrame(),
       drawSheet,
       onPatternReady: () => requestFrame(),
+      onShapeReady: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
