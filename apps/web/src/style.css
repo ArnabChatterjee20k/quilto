@@ -2724,6 +2724,79 @@ ui-slider,
   text-underline-offset: 4px;
 }
 
+/* Name, slider and number in one line, so that all of them are in sight beside the collage. */
+.adjusted {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 10px;
+}
+
+#adjust-section > .controls {
+  gap: 2px;
+}
+
+#adjust-section :is(#frame-color, p) {
+  margin: 4px 0 8px;
+}
+
+.adjusted .back {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+/* A tap brings back what the look had. */
+.adjusted .back[aria-disabled="false"] {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
+.adjusted .back[aria-disabled="true"] {
+  opacity: 1;
+  cursor: default;
+}
+
+/* Below each other, also where a color is in between. */
+.adjusted ui-number-input {
+  grid-column: 4;
+}
+
+.adjusted ui-slider-control {
+  height: 44px;
+}
+
+#show-frame-color {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 44px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#show-frame-color[hidden] {
+  display: none;
+}
+
+#show-frame-color i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #8d8b88;
+}
+
+#show-frame-color[aria-expanded="true"] i {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.adjusted ui-number-input input,
 #size-sides input,
 .typed-slider input {
   width: 84px;
@@ -2737,6 +2810,10 @@ ui-slider,
   font-size: 1rem; /* A smaller one makes phones zoom in. */
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.adjusted ui-number-input input {
+  width: 3.5rem;
 }
 
 #size-sides input {

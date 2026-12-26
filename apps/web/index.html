@@ -671,24 +671,6 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
-          <ui-slider id="gap" min="0" max="50" default-value="14">
-            <div class="row"><span>Space between photos</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Space between photos"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <ui-slider id="margin" min="0" max="140" default-value="56">
-            <div class="row"><span>Space around the edge</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Space around the edge"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
           <div id="freeform-settings" hidden>
             <div id="freeform-hints">
               <p></p>
@@ -796,6 +778,91 @@
             <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
+        </div>
+      </details>
+
+      <details name="settings" id="adjust-section">
+        <summary><span>Adjust</span><span class="summary"><span id="adjust-summary"></span></span></summary>
+        <div class="controls">
+          <div class="adjusted" id="margin-row">
+            <button type="button" class="back">Padding</button>
+            <ui-slider id="margin" min="0" max="140" default-value="56">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Padding"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="140"><ui-number-input-control><input aria-label="Padding as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <div class="adjusted" id="gap-row">
+            <button type="button" class="back">Gap</button>
+            <ui-slider id="gap" min="0" max="50" default-value="14">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Gap"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="50"><ui-number-input-control><input aria-label="Gap as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <div class="adjusted" id="frame-width-row">
+            <button type="button" class="back">Border</button>
+            <ui-slider id="frame-width" min="0" max="40" step="0.5" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Border"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <button type="button" id="show-frame-color" aria-expanded="false" aria-controls="frame-color" hidden><i></i></button>
+            <ui-number-input min="0" max="40"><ui-number-input-control><input aria-label="Border as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <ui-color-picker id="frame-color" aria-label="Border color" default-value="#ffffff" hidden>
+            <ui-color-picker-swatches aria-label="Border colors">
+              <ui-color-picker-swatch-item id="frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+            </ui-color-picker-swatches>
+            <details>
+              <summary>Your own color</summary>
+              <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+              <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+              <ui-color-picker-input><input aria-label="Border color code" spellcheck="false" /></ui-color-picker-input>
+            </details>
+          </ui-color-picker>
+          <div class="adjusted" id="corners-row">
+            <button type="button" class="back">Corners</button>
+            <ui-slider id="corners" min="0" max="80" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Corners"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="80"><ui-number-input-control><input aria-label="Corners as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <p id="no-corners" hidden></p>
+          <div class="adjusted" id="shadow-row">
+            <button type="button" class="back">Shadow</button>
+            <ui-slider id="shadow" min="0" max="100" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="100"><ui-number-input-control><input aria-label="Shadow as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <p id="shadow-note" hidden></p>
         </div>
       </details>
 
@@ -916,12 +983,11 @@
       </details>
 
       <details name="settings" id="photo-style-section">
-        <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
+        <summary><span>Photo frame</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
-          <p id="no-shadows-or-frames" hidden>Shadows and frames would hide the picture that these photos form, so they are left out here.</p>
+          <p id="no-shadows-or-frames" hidden>Frames would hide the picture that these photos form, so they are left out here.</p>
           <div class="style-group">
-            <h2>Frame</h2>
-            <ui-segmented-control id="frame" class="tiles styles" aria-label="Frame" default-value="none">
+            <ui-segmented-control id="frame" class="tiles styles" aria-label="Photo frame" default-value="none">
               <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
               <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
               <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
@@ -934,51 +1000,7 @@
               <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="frame-note" hidden></p>
-            <ui-slider id="frame-width" min="0.5" max="40" step="0.5" default-value="5" hidden>
-              <div class="row"><span>Frame width</span><ui-slider-value></ui-slider-value></div>
-              <ui-slider-control>
-                <ui-slider-track>
-                  <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Frame width"></ui-slider-thumb>
-                </ui-slider-track>
-              </ui-slider-control>
-            </ui-slider>
-            <ui-color-picker id="frame-color" aria-label="Frame color" default-value="#ffffff" hidden>
-              <ui-color-picker-swatches aria-label="Frame colors">
-                <ui-color-picker-swatch-item id="frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
-                <ui-color-picker-swatch-item id="frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
-              </ui-color-picker-swatches>
-              <details>
-                <summary>Your own color</summary>
-                <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
-                <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
-                <ui-color-picker-input><input aria-label="Frame color code" spellcheck="false" /></ui-color-picker-input>
-              </details>
-            </ui-color-picker>
           </div>
-          <div class="style-group">
-            <h2>Shadow</h2>
-            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
-              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
-              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
-              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
-            </ui-segmented-control>
-            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
-          </div>
-          <ui-slider id="corners" min="0" max="80" default-value="0">
-            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <p id="no-corners" hidden></p>
         </div>
       </details>
 

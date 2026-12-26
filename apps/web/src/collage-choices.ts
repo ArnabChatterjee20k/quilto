@@ -65,6 +65,8 @@ export interface CollageChoices {
   readonly spacesFrom: string | null;
   /** The same for the corners. */
   readonly cornersFrom: string | null;
+  /** The looks that the spaces, and the corners, the shadow and the frame came with last, also after the person changed them. So each can go back. */
+  readonly usuals: { readonly spaces: string; readonly style: string };
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
@@ -184,6 +186,7 @@ export const startingChoices: CollageChoices = {
   corners: 0,
   spacesFrom: "gallery",
   cornersFrom: "gallery",
+  usuals: { spaces: "gallery", style: "gallery" },
   photoStyle: {},
   adjustments: noAdjustments,
   ownAdjustments: {},

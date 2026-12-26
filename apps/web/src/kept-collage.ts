@@ -154,6 +154,10 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
   spacesFrom: knownLook,
   cornersFrom: knownLook,
+  usuals: (value) => {
+    const { spaces, style } = fieldsOf(value) ?? {};
+    return { spaces: knownLook(spaces) ?? startingChoices.usuals.spaces, style: knownLook(style) ?? startingChoices.usuals.style };
+  },
   photoStyle: (value) => {
     const parsed = parsePhotoStyle(value);
     if (!parsed.ok) throw new Unreadable();

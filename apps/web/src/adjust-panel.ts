@@ -1,0 +1,170 @@
+import "@ui-sdk/web/color-picker";
+import "@ui-sdk/web/slider";
+import { arrangementOf, isSame, spacesOf } from "@quilto/engine";
+import type { PhotoFrame, PhotoStyle, Placements } from "@quilto/engine";
+import { colorOf, hexOf } from "./background-choices.ts";
+import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, shapeIn } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
+import { hidesShadows, shadowStrength, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
+import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
+import type { JoinDrags, SliderChanges } from "./settings.ts";
+import { createTypedNumber } from "./typed-number.ts";
+
+export interface AdjustPanel {
+  /** Puts the spaces, the border, the corners and the shadow in the controls. Hexagons and circles, `shape`, have no corners. */
+  show(choices: CollageChoices, photoCount: number, placements: Placements, shape: "Circles" | "Hexagons" | undefined): void;
+}
+
+interface Adjustment {
+  readonly name: string;
+  readonly row: HTMLElement;
+  show(value: number, max: number, usual: number, isUsual: boolean): void;
+}
+
+/** What is around and between the photos, in numbers: the Adjust section. A tap on a name brings back what the look had that the collage got last. */
+export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): AdjustPanel {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("frame-color");
+  const showColor = element<HTMLButtonElement>("show-frame-color");
+  const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
+  const choices = () => editing.choices;
+  let photoCount = 0;
+  /** The last border, whose color a new one has. */
+  let lastBorder: PhotoFrame | undefined;
+
+  const inPhotomosaic = (changed: { readonly gap: number } | { readonly corners: number }): Partial<CollageChoices> | undefined => {
+    const mosaic = photomosaicIn(choices());
+    return mosaic && { layout: { ...mosaic, ...changed } };
+  };
+
+  const usual = () => usualOf(choices(), photoCount);
+  // A photomosaic has its own, so the other layouts keep theirs.
+  const padding = adjustment("margin", "Padding", (margin) => ({ margin }), () => spacesAgain({ margin: usual().margin }));
+  const gap = adjustment("gap", "Gap", (gap) => inPhotomosaic({ gap }) ?? { gap }, () => inPhotomosaic({ gap: 0 }) ?? spacesAgain({ gap: usual().gap }));
+  const border = adjustment("frame-width", "Border", (width) => ({ photoStyle: withBorder(width) }), () => {
+    const { frame } = usual().photoStyle;
+    return { photoStyle: { ...withoutFrame(choices().photoStyle), ...(frame && { frame }) } };
+  });
+  const corners = adjustment("corners", "Corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, photoCount) },
+    () => inPhotomosaic({ corners: 0 }) ?? { corners: usual().corners, cornersFrom: choices().usuals.style });
+  const shadow = adjustment("shadow", "Shadow", (percent) => {
+    const { photoStyle } = choices(), before = editing.history.gesture?.state.photoStyle.shadow; // One of a preset can go to nothing and back within a drag.
+    return { photoStyle: withStrength(photoStyle.shadow || !before ? photoStyle : { ...photoStyle, shadow: before }, percent / 100) };
+  }, () => {
+    const [{ shadow }, { frame }] = [usual().photoStyle, choices().photoStyle];
+    return { photoStyle: { ...(shadow && { shadow }), ...(frame && { frame }) } };
+  });
+
+  joinDrags(picker, "Border color");
+  picker.addEventListener("valuechange", (event) => {
+    const { photoStyle } = choices();
+    const { frame } = photoStyle;
+    const hex = event.detail.value.slice(0, 7).toLowerCase();
+    if (frame && "color" in frame && hexOf(frame.color) !== hex) editing.change("Border color", { photoStyle: { ...photoStyle, frame: { ...frame, color: colorOf(hex) } } });
+  });
+  // The library has names of its own for these colors.
+  for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
+  showColor.addEventListener("click", () => {
+    picker.hidden = !picker.hidden;
+    showColor.ariaExpanded = `${!picker.hidden}`;
+  });
+
+  /** The slider, the field beside it and the name before it change the same number. */
+  function adjustment(id: string, name: string, changed: (value: number) => Partial<CollageChoices>, back: () => Partial<CollageChoices>): Adjustment {
+    const control = slider(id), field = fieldOf(control), row = element(`${id}-row`);
+    const button = row.querySelector<HTMLButtonElement>(".back")!;
+    let isUsual = true;
+    changesInDrags(control, name, changed);
+    joinDrags(field, name);
+    field.step = control.step;
+    createTypedNumber(field, { maximumFractionDigits: 1, useGrouping: false }, () => ({}), (value) => {
+      const { step = 1, max = value } = control;
+      const chosen = Math.max(0, Math.min(max, Math.round(value / step) * step));
+      if (chosen !== control.value) editing.change(name, changed(chosen));
+      field.value = chosen; // Between two steps, or more than there is room for.
+    });
+    button.addEventListener("click", () => !isUsual && editing.change(name, back()));
+    return {
+      name, row,
+      show(value, max, usual, isUsualNow) {
+        showWithin(control, value, max);
+        if (field.max !== max) field.max = max;
+        if (field.value !== control.value) field.value = control.value as number;
+        isUsual = isUsualNow;
+        button.ariaDisabled = `${isUsual}`;
+        button.title = isUsual ? "" : `Back to ${usual}`;
+        button.ariaLabel = isUsual ? name : `${name}: back to ${usual}`;
+      },
+    };
+  }
+
+  /** With both spaces as the look had them, they follow the number of photos again. */
+  function spacesAgain(changed: Partial<Record<"gap" | "margin", number>>): Partial<CollageChoices> {
+    const { margin, gap } = { margin: choices().margin, gap: gapFor(choices(), photoCount), ...changed };
+    const isBack = margin === usual().margin && gap === usual().gap;
+    return { ...changed, ...(isBack && { spacesFrom: choices().usuals.spaces }) };
+  }
+
+  /** At 0 there is none. Within one drag the same frame comes back, also a wide one of paper. */
+  function withBorder(width: number): PhotoStyle {
+    const { photoStyle, background } = choices();
+    if (width === 0) return withoutFrame(photoStyle);
+    const from = photoStyle.frame ? photoStyle : editing.history.gesture?.state.photoStyle;
+    const style = from?.frame ? from : withFrame(photoStyle, "border", background, lastBorder);
+    return { ...style, frame: { ...style.frame!, width } };
+  }
+
+  return {
+    show(shown, count, placements, shape) {
+      photoCount = count;
+      const { photoStyle, background, isFreeform } = shown;
+      const { frame, shadow: falling } = photoStyle;
+      if (frame?.kind === "border") lastBorder = frame;
+      const [mosaic, isCut] = [photomosaicIn(shown), shapeIn(shown) !== undefined];
+      const [most, usual] = [mostSpacing(shown, count), usualOf(shown, count)];
+      const [drawnGap, drawnCorners] = [gapFor(shown, count), cornersFor(shown, count)];
+      const strength = shadowStrength(photoStyle);
+      const usualGap = mosaic ? 0 : Math.min(usual.gap, most.gap), usualMargin = Math.min(usual.margin, most.margin);
+      const usualCorners = mosaic ? 0 : cornersFor({ ...shown, corners: usual.corners }, count);
+      padding.row.hidden = isFreeform;
+      // Photos in Scatter overlap, so there is no space between them.
+      gap.row.hidden = isFreeform || shown.layout.kind === "scatter";
+      border.row.hidden = mosaic !== undefined;
+      corners.row.hidden = shape !== undefined;
+      shadow.row.hidden = mosaic !== undefined || isCut;
+      const drawnMargin = marginFor(shown);
+      padding.show(drawnMargin, most.margin, usualMargin, drawnMargin === usualMargin);
+      gap.show(drawnGap, most.gap, usualGap, drawnGap === usualGap);
+      const { canvas } = collageFrom(shown, count);
+      border.show(frame?.width ?? 0, widestUsefulFrame(frame?.kind ?? "border", placements, canvas.width), usual.photoStyle.frame?.width ?? 0, isSame(frame, usual.photoStyle.frame));
+      corners.show(drawnCorners, most.corners, usualCorners, drawnCorners === usualCorners);
+      shadow.show(strength, 100, shadowStrength(usual.photoStyle), isSame(falling, usual.photoStyle.shadow));
+
+      const color = !mosaic && frame && "color" in frame ? hexOf(frame.color) : undefined;
+      showColor.hidden = color === undefined;
+      if (color === undefined) picker.hidden = true;
+      showColor.ariaExpanded = `${!picker.hidden}`;
+      showColor.ariaLabel = showColor.title = frame?.kind === "tape" ? "Color of the tape" : "Border color";
+      if (color !== undefined) {
+        showColor.querySelector("i")!.style.background = color;
+        if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
+      }
+      noCorners.hidden = shape === undefined;
+      if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
+      shadowNote.hidden = !mosaic && !isCut && (!falling || frame !== undefined || !hidesShadows(background));
+      shadowNote.textContent = mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
+        : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.";
+
+      const values = [[padding, drawnMargin], [gap, drawnGap], [border, frame?.width ?? 0], [corners, drawnCorners], [shadow, strength]] as const;
+      summarize("adjust", values.filter(([{ row }, value]) => !row.hidden && value !== 0).map(([{ name }, value]) => `${name} ${value}`).join(" · ") || "Nothing");
+    },
+  };
+}
+
+/** What the look had that the collage got last, for this many photos. */
+function usualOf({ usuals, spacesFrom, cornersFrom }: CollageChoices, photoCount: number): { readonly margin: number; readonly gap: number; readonly corners: number; readonly photoStyle: PhotoStyle } {
+  const spaces = arrangementOf(spacesFrom ?? usuals.spaces)!, style = arrangementOf(cornersFrom ?? usuals.style)!;
+  const { margin, gap } = spacesOf(spaces, photoCount);
+  return { margin, gap, corners: spacesOf(style, photoCount).corners, photoStyle: style.photoStyle };
+}
