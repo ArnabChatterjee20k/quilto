@@ -11,6 +11,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { kept } from "./kept.ts";
 
 /** For a worker. */
 const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
@@ -4755,16 +4756,6 @@ async function nextFrame(page: Page): Promise<void> {
 async function expectPhotos(page: Page, count: number): Promise<void> {
   // Opening a large collage again can take a while on a busy computer.
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
-}
-
-async function kept(page: Page, settledMs = 600): Promise<void> {
-  await page.waitForTimeout(settledMs); // A change is written half a second later.
-  // On a slow machine that comes later, and until it is written, leaving asks.
-  await expect.poll(() => page.evaluate(async () => {
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    return dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  }), { timeout: 10_000 }).toBe(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 }
 
 async function section(page: Page, name: string): Promise<void> {

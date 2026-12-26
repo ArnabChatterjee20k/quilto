@@ -5,6 +5,7 @@ import type { FaceBox } from "@quilto/engine";
 import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -661,8 +662,7 @@ async function pickFirst(page: Page): Promise<void> {
 
 /** Writes it into the kept collage. */
 async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.evaluate(async ({ index, words, face }) => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));
