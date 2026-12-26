@@ -11,7 +11,7 @@ jobs:
   colors:
     strategy:
       fail-fast: false
-      matrix: { build: [new, before] }
+      matrix: { machine: [1, 2] }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -22,7 +22,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          if [ ${{ matrix.build }} = before ]; then git checkout -q d84aa32c -- packages/renderer/src apps/web/src; fi
-          npx playwright test -c playwright.config.ts video.spec -g "own color has that color" --repeat-each 24 --workers 2 2>&1 | grep -v "^$" | sed 's/^/OUT /' || true
-          if [ ${{ matrix.build }} = new ]; then npx playwright test collage.spec photo-colors.spec -g "gets ready for shadows|prepares nothing while|gets the graphics ready" --repeat-each 4 --workers 2 2>&1 | sed 's/^/OUT /' || true; fi
+          for v in new before new before; do
+            if [ $v = before ]; then git checkout -q d84aa32c -- ../../packages/renderer/src src; else git checkout -q HEAD -- ../../packages/renderer/src src; fi
+            npx playwright test video.spec -g "own color has that color" --repeat-each 6 --workers 2 2>&1 | grep "✓\|✘\|passed\|failed" | sed "s/^/OUT $v /" || true
+          done
         working-directory: apps/web
