@@ -11,7 +11,7 @@ jobs:
   bench:
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2, 3] }
+      matrix: { machine: [1, 2, 3, 4, 5] }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -22,12 +22,5 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          for v in new before new; do
-            if [ $v = before ]; then git checkout -q d84aa32c -- packages/renderer/src apps/web/src; else git checkout -q HEAD -- packages/renderer/src apps/web/src; fi
-            npm run bench -w @quilto/web > $RUNNER_TEMP/$v.txt 2>&1 || echo "OUT $v exit $?"
-            cd apps/web; V=$v node -e '
-              const r = JSON.parse(require("fs").readFileSync("bench-results/latest.json", "utf8"));
-              console.log("OUT", process.env.V, r.machine, JSON.stringify({ fps: r.framesPerSecond, gpu: r.graphicsMsPerFrame, layout: r.usualLayoutChangesMs, ref: r.reference, cost: r.cost, import: r.import.processorSeconds, graffiti: r.withGraffitiOnTop, drag: r.photoDragMs }));'
-            cd ../..
-            grep "^not met" $RUNNER_TEMP/$v.txt | sed "s/^/OUT $v /" || true
-          done
+          cd apps/web && npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/new --emptyOutDir
+          FR=$RUNNER_TEMP/fr NAMES="new" GEN=./e2e/generated-photos.ts node refs-now.ts
