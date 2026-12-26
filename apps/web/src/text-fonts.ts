@@ -25,6 +25,12 @@ export const fontShapes: Readonly<Record<TextFont, FontShape>> = {
   caveat: { name: "Caveat", weight: 700, fallback: "sans-serif", size: 1.25, lineHeight: 1.18, baseline: 0.32, bolder: 0.03 },
   pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29, bolder: 0.03 },
   "courier-prime": { name: "Courier Prime", weight: 700, fallback: "monospace", size: 1.08, lineHeight: 1.16, baseline: 0.29, bolder: 0 },
+  "dancing-script": { name: "Dancing Script", weight: 700, fallback: "sans-serif", size: 1.2, lineHeight: 1.2, baseline: 0.32, bolder: 0.03 },
+  kalam: { name: "Kalam", weight: 700, fallback: "sans-serif", size: 0.94, lineHeight: 1.2, baseline: 0.32, bolder: 0 },
+  anton: { name: "Anton", weight: 400, fallback: "sans-serif", size: 0.82, lineHeight: 1.14, baseline: 0.34, bolder: 0 },
+  "bebas-neue": { name: "Bebas Neue", weight: 400, fallback: "sans-serif", size: 1.05, lineHeight: 1.08, baseline: 0.37, bolder: 0 },
+  "abril-fatface": { name: "Abril Fatface", weight: 400, fallback: "sans-serif", size: 1.04, lineHeight: 1.2, baseline: 0.33, bolder: 0 },
+  righteous: { name: "Righteous", weight: 400, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32, bolder: 0 },
 };
 
 /** Which letters are in each file of a font, so only the files that a text needs are read. */
