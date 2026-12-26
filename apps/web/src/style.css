@@ -47,7 +47,7 @@ header,
 #panel-choice,
 #all-photos-bar,
 #ticked-actions,
-#own-look-buttons,
+#look-buttons,
 :is(#crop-toolbar, #text-toolbar) {
   font-size: var(--in-one-line);
 }
@@ -1064,7 +1064,7 @@ button.kept-collage:hover {
 }
 
 #look-head,
-#own-look-buttons {
+#look-buttons {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1080,7 +1080,7 @@ button.kept-collage:hover {
   white-space: nowrap;
 }
 
-#own-look-buttons {
+#look-buttons {
   justify-content: center;
 }
 
@@ -2281,7 +2281,7 @@ ui-checkbox svg {
     flex: 1;
     box-sizing: border-box;
     min-width: 0;
-    min-height: 44px;
+    height: max(44px, 2.75rem);
     padding: 0 12px;
     border: 1px solid var(--edge);
     border-radius: 10px;
@@ -2314,7 +2314,7 @@ ui-checkbox svg {
     }
   }
 
-  & #own-look-buttons button {
+  & #own-look-actions button {
     min-height: 40px;
     padding: 0 16px;
     font-size: 0.875rem;
@@ -4199,7 +4199,7 @@ body[data-keyboard] {
     }
 
     & > #own-look-form > canvas,
-    & > #own-look-form > #own-look-buttons {
+    & > #own-look-form > #own-look-actions {
       flex: none;
     }
 

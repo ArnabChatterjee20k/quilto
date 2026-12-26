@@ -1,0 +1,174 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { generatePhotos } from "./generated-photos.ts";
+
+const looks = (page: Page) => page.locator("#preset-strip ui-segmented-control-item[value^=mine-]");
+const look = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
+const undo = (page: Page) => page.locator("#undo");
+/** What must not move while somebody saves or changes a look. */
+const places = (page: Page) => page.evaluate(() => ["#stage", "#presets"].map((id) => {
+  const { x, y, width, height } = document.querySelector(id)!.getBoundingClientRect();
+  return [x, y, width, height];
+}));
+
+async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${color.slice(1)}-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+async function save(page: Page, name: string): Promise<void> {
+  await group(page, "Mine").click();
+  await page.getByRole("button", { name: "Save this look" }).click();
+  await expect(page.locator("#own-look-name")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(name);
+  await page.keyboard.press("Enter");
+  await expect(look(page, name)).toBeChecked();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await addPhotos(page, ["#c03030", "#30a050", "#3060d0", "#d0a030"]);
+});
+
+test("a saved look is there on the next visit, and gives a collage with other photos and words the same look in one step", async ({ page }) => {
+  test.slow();
+  await look(page, "Postage").click();
+  await page.locator("#text-section > summary").click();
+  await page.getByRole("button", { name: "Add text", exact: true }).click();
+  await page.keyboard.type("Grandma");
+  await page.locator("#text-looks").getByRole("radio", { name: "Label" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Text look");
+  await page.locator("details:has(#background-tab) > summary").click();
+  await page.locator("#background-tab [value=color]").click();
+  await page.locator("#background-choices input").nth(3).check();
+  const background = await page.locator("#background-summary").textContent();
+  await save(page, "Our week");
+  await expect(page.locator("#preset-name")).toHaveText("Our week");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Background"); // Saving changes nothing about the collage.
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.locator("#new-collage").click();
+  await addPhotos(page, ["#208080", "#802080"]);
+  await page.locator("#text-section > summary").click();
+  await page.getByRole("button", { name: "Add text", exact: true }).click();
+  await page.keyboard.type("Hello");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await group(page, "Mine").click();
+  await expect(looks(page)).toHaveCount(1);
+  await expect(look(page, "Our week")).not.toBeChecked();
+  await look(page, "Our week").click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await expect(page.locator("#background-summary")).toHaveText(background!);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await page.locator("#text-section > summary").click();
+  await expect(page.locator("#text-list button")).toHaveText("Hello");
+  await page.locator("#text-list button").click();
+  await expect(page.locator("#text-looks").getByRole("radio", { name: "Label" })).toBeChecked();
+  await undo(page).click();
+  await expect(page.locator("#background-summary")).toHaveText("White");
+  await expect(look(page, "Our week")).not.toBeChecked();
+});
+
+test("a look is renamed, deleted and brought back, and the collage stays as it is", async ({ page }) => {
+  test.slow();
+  await group(page, "Mine").click();
+  await expect(page.getByText("Keep a look you like and use it with other photos.")).toBeVisible();
+  await save(page, "First");
+  await expect(page.getByText("Keep a look you like and use it with other photos.")).toBeHidden();
+  await group(page, "All").click();
+  await look(page, "Darkroom").click();
+  await save(page, "Evening");
+  await expect(looks(page)).toHaveText(["Evening", "First"]);
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator("#own-look-name")).toHaveValue("Evening");
+  await page.keyboard.press("Backspace"); // All of it is selected.
+  await page.keyboard.type("Night 0+-"); // Outside of a field, these zoom.
+  await page.keyboard.press("Enter");
+  await expect(looks(page)).toHaveText(["Night 0+-", "First"]);
+  await expect(page.locator("#own-look-form")).toBeHidden();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.keyboard.type("Nothing");
+  await page.keyboard.press("Escape");
+  await expect(looks(page)).toHaveText(["Night 0+-", "First"]);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(looks(page)).toHaveText(["First"]);
+  await expect(page.locator("#own-look-message")).toContainText("Deleted “Night 0+-”");
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.locator("#undo-look").click();
+  await expect(looks(page)).toHaveText(["Night 0+-", "First"]);
+  await expect(look(page, "Night 0+-")).toBeChecked();
+  await page.reload();
+  await group(page, "Mine").click();
+  await expect(looks(page)).toHaveText(["Night 0+-", "First"]);
+  await expect(look(page, "Night 0+-")).toBeChecked();
+});
+
+test("a look goes to another device as a small file, and what can't be used there is named", async ({ page, browser }) => {
+  test.slow();
+  await look(page, "Postage").click();
+  await save(page, "Letters");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Share", exact: true }).click()]);
+  expect(download.suggestedFilename()).toBe("Letters.quilto-look.txt");
+  const written = await readFile((await download.path())!, "utf8");
+  expect(written.length).toBeLessThan(5000);
+
+  const other = await browser.newPage();
+  await other.goto(page.url());
+  await addPhotos(other, ["#208080", "#802080"]);
+  const open = (name: string, content: string) => other.locator("#choose-look").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
+  const message = other.locator("#own-look-message");
+  await open("Letters.quilto-look.txt", written);
+  await expect(message).toHaveText(/^\s*Added “Letters” to your looks\. Choose it to use it\./);
+  await look(other, "Letters").click();
+  await expect(undo(other)).toHaveAttribute("title", "Undo: Preset");
+
+  const newer = JSON.parse(written);
+  newer.name = "Tomorrow";
+  newer.choices.patternOnTop = { kind: "stars" };
+  newer.parts.patternOnTop = "pattern on top";
+  await open("Tomorrow.quilto-look.txt", JSON.stringify(newer));
+  await expect(message).toContainText("This Quilto can’t use its pattern on top");
+  await open("shopping.txt", "milk");
+  await expect(message).toContainText("“shopping.txt” is no look");
+  await expect(looks(other)).toHaveText(["Tomorrow", "Letters"]);
+  // Dropped or chosen with the photos, it is a look, too.
+  await other.locator("#choose-photos").setInputFiles({ name: "Again.quilto-look.txt", mimeType: "text/plain", buffer: Buffer.from(written) });
+  await expect(looks(other)).toHaveText(["Letters", "Tomorrow", "Letters"]);
+  await other.close();
+});
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { width: 844, height: 390 }, { width: 320, height: 568 }])
+  test(`at ${size.width}x${size.height}, nothing moves while a look is saved, edited and deleted`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize(size);
+    if (size.height < 500) await page.locator("#preset-group").selectOption("Mine");
+    else await group(page, "Mine").click();
+    const before = await places(page);
+    const isWhole = async (...ids: string[]) => {
+      for (const id of ids) await expect(page.locator(id), id).toBeInViewport({ ratio: 0.99 });
+      expect(await places(page)).toEqual(before);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+    };
+    await isWhole("#save-look");
+    await page.locator("#save-look").click();
+    await expect.poll(() => page.locator("#own-look-form canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width), { timeout: 15_000 }).toBeGreaterThan(20);
+    await isWhole("#own-look-name", "#own-look-form [type=submit]", "#cancel-look", "#own-look-note");
+    await page.keyboard.press("Enter");
+    await expect(look(page, "My look 1")).toBeChecked();
+    await isWhole("#edit-look");
+    await page.locator("#edit-look").click();
+    await isWhole("#own-look-name", "#own-look-form [type=submit]", "#cancel-look", "#share-look", "#delete-look");
+    await page.locator("#delete-look").click();
+    await isWhole("#save-look", "#undo-look");
+  });

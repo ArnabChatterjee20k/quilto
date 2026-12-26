@@ -168,11 +168,11 @@ export function createPresetStrip(
   function previewsInTurn(): readonly Preview[] {
     const shown = previews.filter((preview) => (preview === unsaved ? myLooks.isSaving : !preview.item.hidden));
     const { left, right } = strip.getBoundingClientRect();
-    const isInSight = ({ item }: Preview) => {
+    const isBetween = ({ item }: Preview) => {
       const box = item.getBoundingClientRect();
       return box.right > left && box.left < right;
     };
-    return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
+    return [...shown.filter(isBetween), ...shown.filter((preview) => !isBetween(preview))];
   }
 
   const myLooks = createMyLooks(editing, announce, showOwn, (id) => {
@@ -181,7 +181,7 @@ export function createPresetStrip(
       showGroup(MINE);
     }
     show(editing.choices);
-    if (id) previews.find((preview) => preview.id === id)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    previews.find((preview) => preview.id === id)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   }, (id) => previews.find((preview) => preview.id === id)?.picture);
   /** The collage as it is, beside the name that it gets. In Freeform, the look is that of the layout it started from. */
   const unsaved: Preview = { id: "", name: "", group: MINE, item: myLooks.picture, picture: myLooks.picture, drawnFor: "", changes: () => ({ isFreeform: false }) };
@@ -431,12 +431,15 @@ export function createPresetStrip(
     }, PAUSE_MS);
   }
 
+  /** On a phone held sideways, the name of a look takes the place of the row. */
+  const isInSight = () => isShown(strip) || myLooks.isSaving;
+
   function drawNext(): void {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
     const { gesture } = editing.history;
     if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (!isShown(strip)) {
+    if (!isInSight()) {
       findColorsForTexts();
       return;
     }
@@ -570,7 +573,7 @@ export function createPresetStrip(
     },
     drawNext,
     get isDrawing() {
-      return (isOutdated || underway > 0) && isShown(strip);
+      return (isOutdated || underway > 0) && isInSight();
     },
     wait,
     get photoColors() {

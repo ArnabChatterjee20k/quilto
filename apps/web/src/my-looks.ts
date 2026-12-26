@@ -25,9 +25,9 @@ export interface MyLooks {
 }
 
 /** The person's own looks: saving, naming, sharing and deleting them, beside the presets. `onChange` runs when there are others, `showMine` brings them into sight, `pictureOf` gives the preview of one. */
-export function createMyLooks(editing: Editing, announce: (text: string) => void, onChange: () => void, showMine: (id?: string) => void, pictureOf: (id: string) => HTMLCanvasElement | undefined): MyLooks {
+export function createMyLooks(editing: Editing, announce: (text: string) => void, onChange: () => void, showMine: (id: string) => void, pictureOf: (id: string) => HTMLCanvasElement | undefined): MyLooks {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
-  const [strip, edit, form, note, buttons, message, undo] = [element("preset-strip"), element("edit-look"), element<HTMLFormElement>("own-look-form"), element("own-look-note"), element("own-look-buttons"), element("own-look-message"), element("undo-look")];
+  const [strip, edit, form, note, buttons, message, undo] = [element("preset-strip"), element("edit-look"), element<HTMLFormElement>("own-look-form"), element("own-look-note"), element("own-look-actions"), element("own-look-message"), element("undo-look")];
   const input = element<HTMLInputElement>("own-look-name");
   const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!;
   const picture = form.querySelector("canvas")!;
@@ -66,7 +66,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     message.hidden = false;
     clearTimeout(messageTimer);
     messageTimer = window.setTimeout(() => {
-      if (message.contains(document.activeElement)) strip.focus();
+      if (message.contains(document.activeElement)) save.focus();
       message.hidden = true;
       deleted = undefined;
     }, MESSAGE_MS);
@@ -125,7 +125,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
       if (savedLooks().length >= MOST_LOOKS) return sayInForm(`There is room for ${numbers.format(MOST_LOOKS)} looks. Delete one, then save this.`);
       const look = lookToSave(editing.choices, name || newName());
       if (!change((all) => [look, ...all])) return sayInForm("This browser doesn’t let Quilto keep looks now.");
-      closeForm(strip);
+      closeForm();
       // As in Freeform, a collage can look otherwise than the look that was made from it.
       const { isFreeform, presetId } = editing.choices;
       if (!isFreeform && presetId !== look.id) editing.correct((choices) => ({ ...choices, presetId: look.id }));
