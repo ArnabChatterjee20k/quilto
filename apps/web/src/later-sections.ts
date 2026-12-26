@@ -10,9 +10,6 @@ const NEXT_TRY_AFTER_MS = 5000;
 const importSections = createLaterCode(() => import("./sections.ts"));
 const waiting: ((sections: Sections) => void)[] = [];
 let loading: Promise<void> | undefined;
-let areHere = false;
-
-export const areSectionsHere = () => areHere;
 
 /** Asks until they are there. They come at once when they came before. */
 export function loadSections(): Promise<void> {
@@ -28,8 +25,8 @@ export function loadSections(): Promise<void> {
       addEventListener("online", goOn);
     }));
     for (const make of waiting.splice(0)) make(sections);
-    areHere = true;
-    repeatPress();
+    document.querySelector("aside")!.inert = false; // Until now, nobody would have answered a press.
+    tellOpened();
   })();
 }
 
@@ -37,7 +34,7 @@ export function loadSections(): Promise<void> {
  * Stands in for a section until its code is there, so that what the page starts with is small. Until then, `meanwhile` answers, and of every
  * other call the last one is repeated later. The section is made in the same turn as all others, in the order of the calls to this.
  */
-export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: Meanwhile<Section>): Section {
+export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: Meanwhile<NoInfer<Section>>): Section {
   type Call = (...values: unknown[]) => unknown;
   let section: Section | undefined;
   const calls = new Map<PropertyKey, readonly unknown[]>();
@@ -54,22 +51,15 @@ export function later<Section extends object>(make: (sections: Sections) => Sect
       // Somebody can keep this and call it when the section is there.
       return (...values: unknown[]) => {
         if (section) return (Reflect.get(section, name) as Call)(...values);
-        if (value) return (value as Call)(...values);
         calls.delete(name);
         calls.set(name, values);
+        return (value as Call | undefined)?.(...values);
       };
     },
   });
 }
 
-/** A press on something that isn't ready yet isn't lost. */
-let pressed: HTMLElement | undefined;
-export function keepPress({ target }: Event): void {
-  if (!areHere) pressed = target as HTMLElement;
-}
-function repeatPress(): void {
-  // Their code listens for this, and they can have been opened before.
+/** Their code listens for this, and they can have been opened before. */
+function tellOpened(): void {
   for (const section of document.querySelectorAll("details[open]")) section.dispatchEvent(new Event("toggle"));
-  pressed?.click();
-  pressed = undefined;
 }

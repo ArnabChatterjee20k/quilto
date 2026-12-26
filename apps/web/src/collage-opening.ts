@@ -1,4 +1,3 @@
-import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import { isClosing } from "./closing.ts";
 import { sizeText } from "./collage-file.ts";

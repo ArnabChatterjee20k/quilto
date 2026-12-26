@@ -7,14 +7,11 @@ import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { setText } from "./set-text.ts";
+import { noteForFew, wordsToStart } from "./shape-to-start.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { isTyping } from "./text-panel.ts";
 import { drawingNow, drawingOf, forgetAsked } from "./word-drawings.ts";
 
-/** With fewer photos for each heart, star or letter, it is hard to tell what they form. */
-const PHOTOS_FOR_EACH = 5;
-/** A star or letters have narrow parts, where fewer photos become strips of faces. */
-const LEAST_WHERE_NARROW = 10;
 /** From this part of the space for photos on that stays empty, another size is offered. */
 const MUCH_EMPTY = 1 / 3;
 /** That much more of it must be filled then. */
@@ -25,44 +22,11 @@ const LONG_WAIT_MS = 400;
 const NOT_LOADED = "These letters couldn’t be loaded. Check the connection, and write them again.";
 const ALL_THAT_WORK = "Numbers, letters, Hindi, Bengali, & and ♥";
 
-/** From how many photos on a shape looks good. */
-export function photosFor(shape: ShapeLayout): number {
-  const figures = shape.form === "letters" ? splitLetters(lettersOf(shape)).length : 1;
-  return Math.max(shape.form === "letters" || shape.form === "star" ? LEAST_WHERE_NARROW : 0, figures * PHOTOS_FOR_EACH);
-}
-
-/** What to say when there are fewer. */
-export function noteForFew({ layout }: Pick<CollageChoices, "layout">, photoCount: number): string | undefined {
-  if (layout.kind !== "shape" || photoCount === 0 || photoCount >= photosFor(layout)) return undefined;
-  return `${layout.form === "letters" ? `“${lettersOf(layout)}”` : `A${layout.form === "arrow" ? "n" : ""} ${layout.form}`} looks best with ${photosFor(layout)} photos or more.`;
-}
-
 /** What photos form together, in the Layout section. */
 export interface ShapePanel {
   show(choices: CollageChoices, photoCount: number): void;
   /** Opens the field for a number or letters, while photos form some. */
   write(): void;
-}
-
-/** The controls can't tell, see `noteShape`. */
-let last: ShapeLayout = { kind: "shape", form: "heart", isTall: true };
-let lastWords: Pick<ShapeLayout, "words" | "drawn"> = {};
-
-/** Call it with every change. */
-export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
-  if (layout.kind !== "shape") return;
-  const { order, ...shape } = layout;
-  last = shape;
-  if (layout.words !== undefined) lastWords = { words: layout.words, drawn: layout.drawn };
-}
-
-/** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => ({ ...last, ...newestShape(last.form) });
-
-/** Letters that come with a preset say what the person wrote before, if anything. */
-export function withOwnLetters(choices: CollageChoices): CollageChoices {
-  const { layout } = choices;
-  return layout.kind === "shape" && layout.form === "letters" && layout.words === undefined && lastWords.words ? { ...choices, layout: { ...layout, ...lastWords } } : choices;
 }
 
 /** How much of the space for photos lies in the box around all figures. */
@@ -95,7 +59,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, isTall: undefined, isNeat: undefined, ...newestShape(chosen), words: undefined, drawn: undefined, ...(chosen === "letters" && lastWords) });
+    change("Shape", { form: chosen, isTall: undefined, isNeat: undefined, ...newestShape(chosen), words: undefined, drawn: undefined, ...(chosen === "letters" && wordsToStart()) });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));

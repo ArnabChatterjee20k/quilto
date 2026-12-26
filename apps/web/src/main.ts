@@ -2,7 +2,6 @@ import "./own-start.ts";
 import "./focus-of-clicks.ts";
 // All controls at once would hold up the page for a while. Each of these modules gives it a turn.
 import "./controls/segmented-controls.ts";
-import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
@@ -48,9 +47,8 @@ import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
 import { laterStickers, loadPartsAhead, noteConnection, patternDrawings } from "./parts.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
-import { PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
-import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
+import { createPhotomosaics, formedPhotoId, photoToForm, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED, startingPhotomosaic } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
 import { createPageStrip } from "./page-strip.ts";
@@ -73,7 +71,7 @@ import { canMakeVideo } from "./save-video.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
-import { noteShape, withOwnLetters } from "./shape-panel.ts";
+import { noteShape, withOwnLetters } from "./shape-to-start.ts";
 import { isLookFile } from "./saved-looks.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
@@ -569,7 +567,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-}, askBeforeLosing), {})), (changesInDrags) => (photomosaicPanel = later(({ createPhotomosaicPanel }) => createPhotomosaicPanel(editing, renderer, {
+}, askBeforeLosing), { isOpening: false, openingName: undefined })), (changesInDrags) => (photomosaicPanel = later(({ createPhotomosaicPanel }) => createPhotomosaicPanel(editing, renderer, {
   get isImporting() {
     return library.isImporting || library.isBringingBack;
   },
@@ -581,7 +579,10 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
-}, changesInDrags), {})), () => textPicking.letStickersFollow(), {
+}, changesInDrags), {
+  layoutToStart: () => ({ ...startingPhotomosaic, photoId: editing.choices.photoIds[0] ?? "" }),
+  show: () => undefined,
+})), () => textPicking.letStickersFollow(), {
   get canvas() {
     return wholeCanvas(collageNow());
   },
@@ -628,7 +629,7 @@ const photoColorsPanel = later(({ createPhotoColorsPanel }) => createPhotoColors
   () => {
     cropsChanged = true;
     requestFrame();
-  }), {});
+  }), { shownAsTheyWere: undefined });
 const freeformSettings = later(({ createFreeformSettings }) => createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags), {});
 const cropping = createPhotoCropping(editing, {
   photoOf: photoWith,
@@ -844,7 +845,7 @@ const allPhotos = later(({ createAllPhotos }) => createAllPhotos(renderer, {
   if (pickedId) canvas.focus({ preventScroll: true });
   else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
   requestFrame();
-}, announce, requestFrame), {});
+}, announce, requestFrame), { isOpen: false, isLooking: false, prepare: () => false });
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
 const exporting = later(({ createExporting }) => createExporting({
@@ -967,7 +968,7 @@ const exporting = later(({ createExporting }) => createExporting({
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();
-}), {});
+}), { isSaving: false, hasPicture: false, tellCutOff: async () => {} });
 
 const photoRounds = createPhotoRounds((id) => {
   textPicking.pick(undefined);
@@ -1267,6 +1268,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
 readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
+void comeBack.then(loadSections);
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {

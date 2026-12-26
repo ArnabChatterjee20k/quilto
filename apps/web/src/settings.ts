@@ -1,5 +1,4 @@
 import "@ui-sdk/web/segmented-control";
-import "@ui-sdk/web/slider";
 import { isSame, largeSizeLimits } from "@quilto/engine";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
@@ -17,7 +16,7 @@ import { onOpenOrClose } from "./section-opening.ts";
 import { later } from "./later-sections.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
-import { shapeToStart } from "./shape-panel.ts";
+import { shapeToStart } from "./shape-to-start.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
 

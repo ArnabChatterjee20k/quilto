@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { cutByShape, formedPhotoId } from "./photomosaics.ts";
+import { cutByShape, formedPhotoId, PHOTOMOSAIC_NOT_LOADED, startingPhotomosaic } from "./photomosaics.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
@@ -15,13 +15,8 @@ const FEW_PHOTOS = 60;
 /** In CSS pixels. */
 const OFFERED_SIZE = 44;
 const PREVIEW = { width: 44, height: 34 };
-const STARTING_LIKENESS = 0.25;
 /** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
 const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
-
-/** For screen readers. Its photo is near what they just used. */
-export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more";
-export const PHOTOMOSAIC_NOT_LOADED = "A part of Quilto couldn’t be loaded. Check your connection";
 
 export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
@@ -156,7 +151,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       const { photoIds } = editing.choices;
       const former = last && photoIds.includes(last.photoId) ? last.photoId : undefined;
       return chosenNow({
-        likeness: STARTING_LIKENESS, gap: 0, corners: 0, seed: 1, lockedAt: {}, ...last, kind: "photomosaic",
+        ...startingPhotomosaic, ...last, kind: "photomosaic",
         photoId: pickedId ?? former ?? photos.propose() ?? "",
       });
     },

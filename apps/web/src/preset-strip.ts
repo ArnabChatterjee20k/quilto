@@ -25,7 +25,7 @@ import { changesFrom } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
 import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
-import { noteForFew, withOwnLetters } from "./shape-panel.ts";
+import { noteForFew, withOwnLetters } from "./shape-to-start.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
