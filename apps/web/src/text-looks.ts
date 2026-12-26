@@ -65,6 +65,11 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
   return known.get(text);
 }
 
+export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookName) => {
+  const onPhotos = textLooks[name].on("photo");
+  return isSame(onPhotos.color, color) && isSame(onPhotos.backing, backing);
+};
+
 /** The look as it can be read on this background, or without one on photos. A background that can show anything counts as one. */
 export function lookOn(name: TextLookName, background: Background | undefined): LookOfText {
   const onPhotos = textLooks[name].on("photo");

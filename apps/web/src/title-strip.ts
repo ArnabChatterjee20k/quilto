@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from ".
 import { isWordCutOff, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { lookNameOf, lookOn } from "./text-looks.ts";
+import { isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -219,16 +219,20 @@ export const heightOf = ({ height, other }: TitleRoom): number => height + (othe
 
 const colored = new WeakMap<CollageText, CollageText>();
 
-/** A text in a strip, in a color that is readable on the background, unless the person chose one, or in its look as that is on the background. The same text while neither changes. */
-export function coloredTitle(title: CollageText, background: Background): CollageText {
-  const look = title.followsBackground ? undefined : lookNameOf(title);
-  if (!title.followsBackground && !look) return title;
-  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background, title.pastSmallDots), backing: title.backing };
-  const last = colored.get(title);
+/**
+ * A text beside the photos, in a color that is readable on the background, unless the person chose one, or in its look as that is on the background. The same text while neither changes.
+ * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
+ */
+export function coloredText(text: CollageText, background: Background): CollageText {
+  const look = text.followsBackground ? undefined : lookNameOf(text);
+  if (!text.followsBackground && !look) return text;
+  if (look && !text.titleAt && isLookForPhotos(text, look)) return text;
+  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background, text.pastSmallDots), backing: text.backing };
+  const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
-  const text = { ...title, color, backing };
-  colored.set(title, text);
-  return text;
+  const changed = { ...text, color, backing };
+  colored.set(text, changed);
+  return changed;
 }
 
 /** What changes when a text goes into a strip. On the background it needs no box, unless the person chose its colors. */

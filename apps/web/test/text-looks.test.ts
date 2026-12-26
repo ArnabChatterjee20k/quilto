@@ -2,15 +2,16 @@ import { changeText, fontForOlder, parseTexts } from "@quilto/engine";
 import type { Background, CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
 import { colorOf, colorsOf, contrast, READABLE_CONTRAST } from "../src/background-choices.ts";
+import { startingChoices, textsOf } from "../src/collage-choices.ts";
 import { firstWords, lookNameOf, lookOn, textLooks } from "../src/text-looks.ts";
 import type { TextLookName } from "../src/text-looks.ts";
-import { asTitle, coloredTitle, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coloredText, withoutStrip } from "../src/title-strip.ts";
 import { lookWhereItLands } from "../src/unreadable-texts.ts";
 
 const names = Object.keys(textLooks) as TextLookName[];
 const solid = (hex: string): Background => ({ kind: "solid", color: colorOf(hex), grain: 0 });
 const text: CollageText = { id: "a", words: "Our summer", x: 0.5, y: 0.3, width: 0.8, size: 0.1, angle: 0, font: "montserrat", color: [1, 1, 1, 1], align: "center", backing: { kind: "none" } };
-const backgrounds = [undefined, solid("#ffffff"), solid("#f4ecd8"), solid("#1b1b1c"), solid("#4aa3d9"), solid("#8c8c8c"), solid("#d2402f"), { kind: "transparent" }] as const;
+const backgrounds = [undefined, solid("#ffffff"), solid("#f4ecd8"), solid("#1b1b1c"), solid("#4aa3d9"), solid("#8c8c8c"), solid("#d2402f"), solid("#808080"), { kind: "transparent" }] as const;
 
 test("a text in a look has it on every background, also after it was kept", () => {
   for (const name of names)
@@ -38,14 +39,28 @@ test("the letters of a look can be told from what is right behind them", () => {
 
 test("a title in a look follows the background, and gets what it needs on the photos", () => {
   const title = { ...text, ...lookOn("magazine", solid("#ffffff")), titleAt: "top" } as const;
-  expect(coloredTitle(title, solid("#ffffff"))).toMatchObject(lookOn("magazine", solid("#ffffff")));
-  const dark = coloredTitle(title, solid("#101018"));
+  expect(coloredText(title, solid("#ffffff"))).toMatchObject(lookOn("magazine", solid("#ffffff")));
+  const dark = coloredText(title, solid("#101018"));
   expect(dark).toMatchObject({ color: [1, 1, 1, 1], backing: { kind: "none" } });
-  expect(coloredTitle(title, solid("#101018"))).toBe(dark);
+  expect(coloredText(title, solid("#101018"))).toBe(dark);
   expect(withoutStrip(dark)).toMatchObject(textLooks.magazine.on("photo"));
   expect(asTitle({ ...text, ...textLooks.magazine.on("photo") }, "bottom", solid("#101018"))).toEqual({ titleAt: "bottom", clearOfApps: true, ...textLooks.magazine.on("dark") });
   const own = { ...title, color: colorOf("#d2402f") };
-  expect(coloredTitle(own, solid("#101018"))).toBe(own);
+  expect(coloredText(own, solid("#101018"))).toBe(own);
+});
+
+test("a text in a look beside the photos follows the background without a strip, and on photos it stays as it is", () => {
+  for (const name of names)
+    for (const [i, from] of backgrounds.entries()) for (const to of backgrounds.slice(1) as Background[]) {
+      const beside = { ...text, ...lookOn(name, from) };
+      const isForPhotos = lookNameOf(beside) === name && JSON.stringify(lookOn(name, undefined)) === JSON.stringify(lookOn(name, from));
+      expect([name, i, coloredText(beside, to)]).toEqual([name, i, isForPhotos ? beside : { ...beside, ...lookOn(name, to) }]);
+    }
+  const magazine = { ...text, ...lookOn("magazine", solid("#ffffff")) };
+  const drawnOn = (background: Background) => textsOf({ ...startingChoices, texts: [magazine], background })[0];
+  expect(drawnOn(solid("#101018"))).toMatchObject({ color: [1, 1, 1, 1], backing: { kind: "none" } });
+  expect(drawnOn({ kind: "transparent" })).toMatchObject(textLooks.magazine.on("photo"));
+  expect(drawnOn(solid("#ffffff"))).toMatchObject(textLooks.magazine.on("light"));
 });
 
 test("the next text has the same look, for where it lands", () => {

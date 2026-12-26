@@ -4,7 +4,7 @@ import type { CanvasSize, CollageText } from "@quilto/engine";
 import { INK, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coloredText, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -90,7 +90,7 @@ it("counts as new when a text becomes the title, until it is a text again", () =
 it("is white on dark green with snow, but keeps the color that it had when it is older", () => {
   const { background } = collagePresets.find(({ id }) => id === "holidays")!;
   if (typeof background === "string" || background.kind !== "pattern") throw new Error("Holidays has no snow any more");
-  const colorOn = (text: CollageText, size = background.size) => coloredTitle({ ...text, followsBackground: true }, { ...background, size }).color;
+  const colorOn = (text: CollageText, size = background.size) => coloredText({ ...text, followsBackground: true }, { ...background, size }).color;
   expect(colorOn(older)).toEqual(INK);
   expect(colorOn({ ...title, pastSmallDots: true })).toEqual(WHITE);
   expect(colorOn({ ...title, pastSmallDots: true }, 0.9)).toEqual(INK); // Large dots are behind most letters.
