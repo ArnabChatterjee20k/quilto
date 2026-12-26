@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -13,7 +13,7 @@ export const KEPT_FORMAT = 1;
 export const KEPT_AS_BYTES_FORMAT = 2;
 /** Has filters or changes of colors that older versions don't know, stored either way. They would show other colors without a word. */
 export const NEW_COLORS_FORMAT = 3;
-/** Also has a vignette or grain. */
+/** Also has a vignette, grain, or colors in the shade and the light that skin takes like everything else. */
 export const VIGNETTE_FORMAT = 4;
 /** Has a frame that older versions don't know. They would leave it out, and keep the collage without it. */
 export const NEW_FRAMES_FORMAT = 5;
@@ -28,7 +28,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
-  if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0)) return VIGNETTE_FORMAT;
+  if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
   const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
   return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
 }

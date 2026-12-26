@@ -87,6 +87,17 @@ export async function canRead(file: Blob): Promise<boolean> {
   return true;
 }
 
+/** Those of the files that can be read now. With `hurries`, none gets the full time. */
+export async function readableOnes(files: readonly File[], hurries = false): Promise<ReadonlySet<File>> {
+  let onNews = () => {};
+  const checks = createFileChecks(() => onNews(), hurries);
+  for (;;) {
+    const answers = files.map((file) => checks.check(file));
+    if (!answers.includes(undefined)) return new Set(files.filter((_, i) => answers[i] === true));
+    await new Promise<void>((resolve) => (onNews = resolve));
+  }
+}
+
 /** The same, but false when it takes long. */
 export function canReadSoon(file: Blob): Promise<boolean> {
   return Promise.race([canRead(file), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHORT_MS))]);

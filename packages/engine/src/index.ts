@@ -10,7 +10,7 @@ export { drawnPhotoStyle, frameKinds, frameMaterial, paperArea, photoArea, photo
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
-export { adjustmentAmounts, adjustmentLimits, adjustPixels, grainLevels, noAdjustments, photoFilters, speckSize } from "./photo-adjustments.ts";
+export { adjustmentAmounts, adjustmentLimits, adjustPixels, grainLevels, hasTones, noAdjustments, photoFilters, speckSize } from "./photo-adjustments.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";
 export { averageColor, cellColors, cellTint, FLOATS_PER_TINT, matchPhotomosaic, photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 export { oklabFromSrgb } from "./oklab.ts";
@@ -21,8 +21,8 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf, spacesOf } from "./collage-presets.ts";
-export type { CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
+export { collagePresets, lookOf, presetGroups, spacesOf } from "./collage-presets.ts";
+export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { arrangementOf, shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";
 export { alikePhotos } from "./alike-photos.ts";

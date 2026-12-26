@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -61,6 +61,7 @@ const MOST_BETTERING_MS = 50;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
+const ALL = "All";
 /** Of 255. */
 const SEE_THROUGH = 240;
 
@@ -89,6 +90,42 @@ export function createPresetStrip(
     return { preset, item, picture, drawnFor: "" };
   });
   strip.append(...previews.map(({ item }) => item));
+
+  const groups = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-groups");
+  groups.append(...[ALL, ...presetGroups].map((group) => {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = item.textContent = group;
+    return item;
+  }));
+  groups.addEventListener("valuechange", (event) => {
+    const group = String(event.detail.value);
+    for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
+    strip.scrollLeft = 0;
+    [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
+    previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    isOutdated = true;
+    showBusy();
+    requestFrame();
+  });
+  // In the page as they are seen, so keys go the same way.
+  const isLow = matchMedia("(height <= 520px)"); // Like in style.css.
+  const placeGroups = () => (isLow.matches ? strip : element("shuffle")).after(groups);
+  isLow.addEventListener("change", placeGroups);
+  placeGroups();
+  // The end fades only while more of them follow.
+  const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
+  groups.addEventListener("scroll", noteMore, { passive: true });
+  new ResizeObserver(noteMore).observe(groups);
+  /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
+  function previewsInTurn(): typeof previews {
+    const shown = previews.filter(({ item }) => !item.hidden);
+    const { left, right } = strip.getBoundingClientRect();
+    const isInSight = ({ item }: (typeof previews)[number]) => {
+      const box = item.getBoundingClientRect();
+      return box.right > left && box.left < right;
+    };
+    return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
+  }
 
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
@@ -150,12 +187,13 @@ export function createPresetStrip(
   element("shuffle").addEventListener("click", () => {
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
-    const keep = { layout: choices.keepLayout, background: choices.keepBackground };
+    const large = largeInFront(choices.photoIds, choices.largePhotoIds);
+    const keep = { layout: choices.keepLayout, background: choices.keepBackground, large: large.length > 0 };
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const mosaic = choices.keepLayout ? photomosaicIn(choices) : undefined;
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
-    const staying = [...choices.lockedPhotoIds, ...largeInFront(choices.photoIds, choices.largePhotoIds)];
+    const staying = [...choices.lockedPhotoIds, ...large];
     const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
     // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
     const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background }) } : ({
@@ -239,8 +277,8 @@ export function createPresetStrip(
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
   keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
   // A mouse wheel only turns up and down.
-  strip.addEventListener("wheel", (event) => {
-    if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
+  for (const line of [strip, groups]) line.addEventListener("wheel", (event) => {
+    if (event.deltaX === 0 && !event.ctrlKey) line.scrollLeft += event.deltaY;
   }, { passive: true });
 
   function show(choices: CollageChoices): void {
@@ -302,7 +340,7 @@ export function createPresetStrip(
     if (pause !== undefined) return;
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
-    for (const preview of previews) {
+    for (const preview of previewsInTurn()) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
