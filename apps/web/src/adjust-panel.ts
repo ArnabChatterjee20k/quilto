@@ -34,6 +34,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
   const choices = () => editing.choices;
   let photoCount = 0;
+  let shownChoices: CollageChoices | undefined;
   let scaleFor = (kind: PhotoFrame["kind"]) => frameScaleFor(kind, new Float32Array(), 1000, "rectangle");
   /** The last border, whose color a new one has. */
   let lastBorder: PhotoFrame | undefined;
@@ -112,10 +113,8 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     createTypedNumber(field, { maximumFractionDigits: 1, useGrouping: false }, () => ({}), (value) => {
       const { step = 1, max = value } = control;
       const chosen = Math.max(0, Math.min(max, Math.round(value / step) * step));
-      if (chosen !== control.value) {
-        editing.change(name, changed(chosen));
-        control.value = chosen; // The next number can be typed before the next frame.
-      }
+      // The slider gets the last change with the next frame, so until then it says nothing about this number.
+      if (chosen !== control.value || editing.choices !== shownChoices) editing.change(name, changed(chosen));
       field.value = chosen; // Between two steps, or more than there is room for.
     });
     button.addEventListener("click", () => !isUsual && editing.change(name, back()));
@@ -160,6 +159,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   return {
     show(shown, count, placements, shape) {
       photoCount = count;
+      shownChoices = shown;
       const { photoStyle, background, isFreeform } = shown;
       const { frame, shadow: falling } = photoStyle;
       if (frame?.kind === "border") lastBorder = frame;
