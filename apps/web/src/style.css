@@ -839,11 +839,13 @@ button.kept-collage:hover {
 
 #stage {
   position: relative;
+  isolation: isolate; /* The shadow only darkens what is in here. */
   container-type: size;
   overflow: clip;
 }
 
 #collage {
+  position: relative; /* Over the checkerboard. */
   display: block;
   width: var(--drawn-width, 100%);
   height: var(--drawn-height, 100%);
@@ -1246,6 +1248,15 @@ button.kept-collage:hover {
   display: none;
 }
 
+/* Like the one on the canvas, but under it. */
+#checkerboard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: repeating-conic-gradient(#e0e0e0 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  pointer-events: none;
+}
+
 /* Only on screen, and only when the background is nearly as dark as the page. */
 #collage-edge {
   position: absolute;
@@ -1430,6 +1441,7 @@ button.kept-collage:hover {
 #captions,
 #upper-captions,
 #texts,
+#light-and-shadow,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -2723,6 +2735,39 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+#light-and-shadow {
+  mix-blend-mode: hard-light;
+}
+
+#light-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#light-controls[hidden] {
+  display: none;
+}
+
+#light-kind canvas {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#light-kind ui-segmented-control-item {
+  justify-content: flex-start;
+  padding: 4px 4px 8px;
+}
+
+#light-from-row {
+  align-items: center;
+}
+
+#light-reset {
+  justify-self: end;
 }
 
 #collage-frame[data-faded] {
