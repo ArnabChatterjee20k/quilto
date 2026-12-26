@@ -5894,10 +5894,45 @@ test.describe("on a phone", () => {
     // A mouse is steadier.
     await done.tap();
     await page.mouse.click(second.x, second.y);
-    const other = await boxOf(page, "#picked-ring");
+    let other = await boxOf(page, "#picked-ring");
+    await expect.poll(async () => { // The collage moves a little when the photo's buttons come.
+      const last = other;
+      await page.waitForTimeout(100);
+      other = await boxOf(page, "#picked-ring");
+      return other.y === last.y;
+    }).toBe(true);
     await drag(page, second, { x: second.x, y: second.y + 6 });
     await nextFrame(page);
     expect((await boxOf(page, "#picked-ring")).y - other.y).toBeCloseTo(6, 0);
+  });
+
+  test("a finger that rests and then slips a little only picks the photo in Freeform, and one that goes on moves it without a jump", async ({ page }) => {
+    const [first] = await startFreeform(page, 4);
+    const [undo, ring] = [page.locator("#undo"), page.locator("#picked-ring")];
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at?: Point) => session.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+    const restAndGo = async (...by: readonly (readonly [number, number])[]) => {
+      await touch("touchStart", first);
+      await page.waitForTimeout(450);
+      for (const [dx, dy] of by) await touch("touchMove", { x: first.x + dx, y: first.y + dy });
+      await touch("touchEnd");
+      await expect(ring).toBeVisible();
+      return boxOf(page, "#picked-ring");
+    };
+    await page.getByText("Snap to edges and other photos").click();
+    await page.touchscreen.tap(first.x, first.y);
+    const start = await boxOf(page, "#picked-ring");
+    for (const by of [[[4, 0], [10, 0]], [[0, -10]], [[7, 7], [2, 1]]] as const) {
+      await page.locator("#photo-toolbar [data-photo=done]").tap();
+      await expect(ring).toBeHidden();
+      expect(await restAndGo(...by), JSON.stringify(by)).toEqual(start);
+      await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+    }
+    await page.locator("#photo-toolbar [data-photo=done]").tap();
+    const moved = await restAndGo([0, 8], [0, 20], [0, 31], [0, 36]);
+    await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+    expect(moved.y - start.y).toBeCloseTo(25, 0);
+    expect(moved.x).toBeCloseTo(start.x, 0);
   });
 
   test("a tap on another photo applies the number that was being typed to the first one", async ({ page }) => {
