@@ -833,8 +833,8 @@ button.kept-collage:hover {
 
 #collage {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: var(--drawn-width, 100%);
+  height: var(--drawn-height, 100%);
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -1420,8 +1420,8 @@ button.kept-collage:hover {
 #lock-marks {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: var(--drawn-width, 100%);
+  height: var(--drawn-height, 100%);
   pointer-events: none;
 }
 
@@ -1578,7 +1578,12 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 #crop-note {
   top: 10px;
   left: 50%;
+  width: max-content;
+  max-width: calc(100% - 16px);
   translate: -50%;
+  text-align: center;
+  text-wrap: balance;
+  white-space: normal;
 }
 
 /* In the middle of what the buttons leave free, where people look for the picture. Most changes are quicker than its delay. */
@@ -1748,7 +1753,8 @@ ui-progress-indicator {
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round, #removed) {
-  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  --lifted-by: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  bottom: var(--lifted-by);
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
@@ -1758,6 +1764,10 @@ ui-progress-indicator {
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+#skipped[data-covers-nothing][data-is-long]:not([data-has-reason]) #skipped-summary {
+  -webkit-line-clamp: 14;
 }
 
 #saving {
@@ -1792,6 +1802,11 @@ ui-progress-indicator {
   padding: 4px 4px 4px 16px;
 }
 
+/* It can name a file. */
+#kept-note-text {
+  overflow-wrap: anywhere;
+}
+
 #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1817,12 +1832,12 @@ details.names summary {
 }
 
 /* Opens upward, over the collage, only when asked for. */
-details.names ul {
+details.names > :is(ul, div) {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
   left: 0;
-  max-height: 220px;
+  max-height: min(220px, 100cqh - 100% - var(--lifted-by, 14px) - 16px); /* Below the header. */
   margin: 0;
   padding: 12px 16px;
   overflow: auto;
@@ -1832,6 +1847,25 @@ details.names ul {
   list-style: none;
   color: var(--soft);
   overflow-wrap: anywhere;
+}
+
+/* What is wrong with the files below it. */
+details.names > div {
+  & p {
+    margin: 0 0 2px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & ul + p {
+    margin-top: 12px;
+  }
 }
 
 #stage {
@@ -2171,12 +2205,14 @@ aside > details > summary:focus-visible {
   padding: 4px 20px 22px;
 }
 
-#large-photo {
+#large-photo,
+#shape-writing {
   display: grid;
   gap: 8px;
 }
 
-#photomosaic {
+#photomosaic,
+#shape {
   display: grid;
   gap: 14px;
 }
@@ -2197,6 +2233,7 @@ aside > details > summary:focus-visible {
 
 #large-photo p,
 #photomosaic p,
+#shape p,
 #no-shadows-or-frames,
 #freeform-settings p {
   margin: 0;
@@ -2204,12 +2241,14 @@ aside > details > summary:focus-visible {
 }
 
 /* One line, and still as high as a finger needs. */
+#shape-offer:not([hidden]),
 #cut-by-shape:not([hidden]) {
   display: flex;
   align-items: center;
   margin: -10px 0;
 }
 
+#shape-offer button,
 #cut-by-shape button {
   padding: 0 8px;
 }
@@ -2333,7 +2372,7 @@ ui-checkbox svg {
     --between: 1px;
     display: grid;
     font-size: 0.75rem;
-    grid-template-columns: repeat(5, max-content);
+    grid-template-columns: repeat(6, max-content);
     gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3022,6 +3061,7 @@ ui-color-picker-input input {
 
 #text-typing,
 #caption-typing,
+#shape-typing,
 #sticker-typing {
   display: flex;
   align-items: stretch;
@@ -3030,6 +3070,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#shape-words,
 #sticker-words {
   flex: 1;
   min-width: 0;
@@ -3041,6 +3082,15 @@ ui-color-picker-input input {
   font: inherit;
   font-size: 1rem; /* A smaller one makes phones zoom in. */
   resize: none;
+}
+
+#shape-words {
+  letter-spacing: 0.06em;
+}
+
+#add-heart {
+  min-width: 48px;
+  font-size: 1.125rem;
 }
 
 #next-caption {
@@ -3901,6 +3951,19 @@ body[data-keyboard] {
   :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
+  }
+
+  /* What is wrong, and most of the name. */
+  #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    @container (width < 22.5rem) {
+      -webkit-line-clamp: 3;
+    }
   }
 
   #photo-round {

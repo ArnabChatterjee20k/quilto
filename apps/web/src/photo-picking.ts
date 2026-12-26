@@ -43,6 +43,8 @@ export interface ShownPhotos {
   /** Of photos, not of tiles. */
   readonly count: number;
   idAt(point: Point): string | undefined;
+  /** Whether a shape leaves the photos there. Without one it leaves them everywhere. */
+  readonly isInShape: (at: Point) => boolean;
   /** In a photomosaic, of the copy that was picked. */
   boxOf(photoId: string): ScreenBox | undefined;
   /** Of the tile of `ids[index]`. */
@@ -720,7 +722,7 @@ export function createPhotoPicking(
       const locked = new Set(lockedPhotoIds);
       const canOverlap = freeform.isOn || editing.choices.layout.kind === "scatter";
       const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: locked.has(id) ? shown.lockedBoxOf(id) : shown.boxOf(id), isLocked: locked.has(id) }));
-      drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
+      drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage, shown.isInShape);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       photoNote.hidden = noted === undefined;
       if (!noted) return;

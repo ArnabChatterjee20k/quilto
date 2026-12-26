@@ -45,6 +45,8 @@ export interface ExportedCollage {
   readonly fileSize: number;
   /** How many photos a collage file would only have as small copies. */
   readonly smallCopyCount: number;
+  /** Whether the next visit has all of it. */
+  readonly isKept: boolean;
   /** Photos that never arrived. Only their places are in the file. */
   readonly absentCount: number;
   /** How often the device's graphics have stopped since the start. */
@@ -700,7 +702,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function failureOf(problem: Parameters<typeof explanationOf>[0]): string {
     if (isOfEarlierCollage) return `${whatFailed()} To try again, bring it back with Undo or Redo.`;
-    return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
+    return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined, collage.isKept)}`;
   }
 
   function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize }: PictureReady): string {
@@ -834,7 +836,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 /** Asks the website, so only after a problem that can come from a missing file. */
 const needsNewVersion = async ({ kind }: { readonly kind: string }) => ["unknown", "no font", "no sticker", "missing part"].includes(kind) && await hasNewVersion();
 
-function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
+function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined, isKept: boolean): string {
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
     case "unreadable photos": {
@@ -842,6 +844,10 @@ function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | Picture
       return names.length === 1
         ? `The file ${names[0]} can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.`
         : `The files of ${names.length} photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again.`;
+    }
+    case "held up photos": {
+      const { names } = problem;
+      return `${names.length === 1 ? `The file ${names[0]} doesn’t` : `The files of ${names.length} photos don’t`} answer. Quilto may not be able to read ${names.length === 1 ? "it" : "them"} before the photos that haven’t arrived yet are here. If those don’t come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, then export.${isKept ? ` Your collage is kept on this device${window.saveFile ? "" : ", unless this is a private window"}.` : ""}`;
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;

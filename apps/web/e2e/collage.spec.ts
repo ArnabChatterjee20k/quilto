@@ -10,6 +10,7 @@ import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choi
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { unitsFor } from "../src/own-size.ts";
 import { writtenNumber } from "../src/written-number.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
@@ -234,8 +235,50 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Couldn’t be opened" })).toHaveText(brokenName);
+  await expect(page.locator("#skipped").getByRole("list", { name: "Not photos" })).toHaveText("clip.mp4");
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
 });
+
+test("a JPEG that ends too early is named, also where the browser opens it with an empty part", async ({ page }) => {
+  const [first, second, cut] = await solidPhotos(page, [[300, 200], [200, 300], [300, 300]]);
+  await beforeWorker(page, "photo-worker", `{
+    const open = createImageBitmap;
+    const upperHalf = new OffscreenCanvas(300, 200);
+    upperHalf.getContext("2d").fillRect(0, 0, 300, 100);
+    self.createImageBitmap = (from, ...rest) => open(from.name === "cut.jpg" || from.name === "drawing.png" ? upperHalf : from, ...rest);
+  }`);
+  await choose(page, [first!, { ...cut!, name: "cut.jpg" }, second!]);
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: cut.jpg");
+  // Others can be transparent.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await page.locator("#choose-photos").setInputFiles([{ name: "drawing.png", mimeType: "image/png", buffer: png }]);
+  await importFinished(page, "3 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const)
+  test(`at ${width}x${height}, what is wrong with chosen files can be read in full, and so can all names`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const broken = (name: string) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+    await choose(page, [...await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]), broken("first.jpg"), broken("last.jpg"), ...Array.from({ length: 12 }, (_, i) => ({ name: `notes-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("no photo") }))]);
+    await expect(page.locator("#import-progress")).toBeHidden();
+    const summary = page.locator("#skipped-summary");
+    await expect(summary).toHaveText("2 photos couldn’t be opened, and 12 files aren’t photos");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
+    await page.locator("#skipped-list summary").click();
+    const [list, stage] = await Promise.all([page.locator("#skipped-list > div").boundingBox(), page.locator("#stage").boundingBox()]);
+    expect(list!.y).toBeGreaterThanOrEqual(stage!.y);
+    expect(list!.height).toBeGreaterThan(80);
+    await expect(page.getByText("first.jpg")).toBeInViewport({ ratio: 1 });
+    await page.getByText("notes-11.txt").scrollIntoViewIfNeeded();
+    await expect(page.getByText("notes-11.txt")).toBeInViewport({ ratio: 1 });
+
+    await page.locator("#choose-photos").setInputFiles([broken("IMG_20261219_1905.jpg")]);
+    await expect(summary).toHaveText("1 photo couldn’t be opened: IMG_20261219_1905.jpg");
+    expect(await summary.evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight)).toBe(true);
+  });
 
 test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {
   const photos = await solidPhotos(page, Array.from({ length: 5 }, () => [60, 60] as [number, number]));
@@ -522,8 +565,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     const files = Array.from({ length: 40 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
     await choose(page, [...files, { ...photo!, name: `${"long name ".repeat(30)}.jpg`, buffer: Buffer.from("no") }]);
     await importFinished(page, "40 photos");
-    const { width, height } = (await page.locator("#stage").boundingBox())!;
-    expect([width % 1, height % 1], "whole pixels, or the canvas is stretched and gets blurry").toEqual([0, 0]);
     await showSettings(page);
     await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
@@ -1278,7 +1319,7 @@ test("with many photos, the corners slider stays where it is put and shows what 
 test("undoing an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
-  const progress = page.getByText(/^\d+ of 150$/);
+  const progress = page.getByText(/^\d+ of\s150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
   await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
@@ -1287,7 +1328,7 @@ test("undoing an import cancels it", async ({ page }) => {
   // Redo brings it back, and it carries on by itself.
   await page.locator("#redo").click();
   await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of\s\d+$/); // Fewer than 150: the first ones were done.
   await page.locator("#undo").click();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));
@@ -3264,7 +3305,7 @@ test("on a phone the layouts are in two rows that show there are more, also the 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Freeform"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Shape", "Freeform"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });
@@ -4642,6 +4683,34 @@ test("in Freeform, presets and Shuffle leave the photos where they are until Kee
   await expectColors(page, [[inCorner, colors[0]!]]);
 });
 
+test("what was arranged by hand fills a story in one undo step, and is as it was when the first size comes back", async ({ page }) => {
+  const [first] = await startFreeform(page, 9);
+  await drag(page, first, { x: first.x + 25, y: first.y + 15 });
+  await page.getByRole("button", { name: "Done" }).click();
+  /** What is drawn, as a picture without what is around the canvas. */
+  const drawn = async (size: string) => {
+    await nextFrame(page);
+    const { x, y, width, height } = await wholeCanvas(page, { size });
+    return { x, y, width, height, picture: (await page.screenshot({ clip: { x, y, width, height } })).toString("base64") };
+  };
+  const before = await drawn("Photo 3:2");
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "Story 9:16" }).click();
+  const { x, y, width, height } = await drawn("Story 9:16");
+  // Before, everything stayed in a band across the middle, with nothing in the upper and lower third.
+  const isPhotoAt = async (part: number) => {
+    const points = Array.from({ length: 12 }, (_, i) => ({ x: x + (width * (i + 0.5)) / 12, y: y + height * part }));
+    return (await colorsAt(page, points)).some((color) => color !== "#ffffff");
+  };
+  for (const part of [0.15, 0.5, 0.85]) expect(await isPhotoAt(part), `${part}`).toBe(true);
+  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await isPhotoAt(0.15)).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+});
+
 test("a locked photo stays put in Freeform", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);
@@ -4654,6 +4723,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.locator("#collage").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("#photo-note")).toBeHidden(); // Until then it covers the middle of the photo.
   await expectPhotoColors(page, colors.slice(0, 4));
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Lock photo");
 });
@@ -4686,7 +4756,7 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
 });
 
-test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+test("a photo low in an upright collage is there again after it was nudged sideways in a wide one", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   const turn = async (name: string) => {
     await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
@@ -4706,9 +4776,7 @@ test("a photo low in an upright collage is there again after it was nudged along
 
   await turn("Photo 3:2");
   await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowDown"); // It is at the edge already.
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); // Not down: the photos fill this shape too, so it isn't at the edge here.
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
   await turn("Photo 2:3");
   const after = await middle();

@@ -103,12 +103,22 @@ async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[D
     const larger = shrink(decoded, FACE_PICTURE_SIZE);
     // The default quality skips pixels when shrinking this much, which makes fine detail shimmer.
     const bitmap = await createImageBitmap(larger, resizedTo(larger, THUMBNAIL_SIZE));
-    return [{ photoId, bitmap, width, height, sample: sampleOf(bitmap) }, larger];
+    const sample = sampleOf(bitmap);
+    if (hasEmptyPart(sample) && (await isJpeg(file))) throw new Error("A part of the file is missing");
+    return [{ photoId, bitmap, width, height, sample }, larger];
   } catch {
     return [{ photoId, bitmap: null }];
   } finally {
     decoded?.close();
   }
+}
+
+const hasEmptyPart = ({ pixels }: Thumbnail) => pixels.some((value, i) => i % 4 === 3 && value === 0);
+
+/** These have no transparent pixels. WebKit leaves them where the file ends too early. Other browsers don't open such a file. */
+async function isJpeg(file: Blob): Promise<boolean> {
+  const [first, second] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  return first === 0xff && second === 0xd8;
 }
 
 /** Never larger than it is. */

@@ -103,6 +103,7 @@ test("after Back to a page of an earlier version, the collage is only one press 
   const message = page.locator("#new-version");
   await expect(message).toBeVisible();
   await expect(page.locator("#kept-note")).toBeHidden();
+  await expect(page.locator("#not-loaded")).toBeHidden(); // Nor is it the connection.
   await page.screenshot({ path: test.info().outputPath("new-version.png") });
   await page.context().unroute(/keeping-worker/);
   await message.getByRole("button", { name: "Load again" }).click();

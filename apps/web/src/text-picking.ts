@@ -696,7 +696,7 @@ export function createTextPicking(
     // Only after a change, and not for every step of a drag.
     const writable = withoutWordsYet();
     if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
-    const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
+    const { width, height } = canvas;
     const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount(), hasLaterStickers()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
@@ -780,9 +780,10 @@ export function createTextPicking(
         [pickedId, draft] = [idBefore, draftBefore];
         requestFrame();
       };
-      const reach = reachOf(source);
-      const handle = handleOfPicked(at, reach);
-      const id = handle ? pickedId : photos.needsPress || photos.hasHandleAt(at, source) ? undefined : idAt(at);
+      const under = photos.needsPress ? undefined : idAt(at);
+      // Around a handle there is room for a finger, but not where another sticker or text is.
+      const handle = handleOfPicked(at, under === undefined || under === pickedId ? reachOf(source) : HANDLE_REACH);
+      const id = handle ? pickedId : photos.hasHandleAt(at, source) ? undefined : under;
       // Like a tap, a rest elsewhere can only end typing. That is known when the finger is lifted.
       if (source === "rested finger" && wasTyping && pickedId !== undefined && id !== pickedId) return "moves view";
       if (id === undefined) {
@@ -790,7 +791,6 @@ export function createTextPicking(
         if (use !== "moves view") pick(undefined);
         return use;
       }
-      if (source === "finger" && id !== pickedId) return "moves view";
       pick(id);
       startDrag(at, handle);
       requestFrame();

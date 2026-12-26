@@ -106,6 +106,22 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
+for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
+  test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
+    // What is behind a picture's end makes each file another one.
+    await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
+    const shape = page.getByRole("radio", { name: "Shape", exact: true });
+    if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+    await shape.click({ timeout: 20_000 });
+    await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
+    await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+    await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01); // The edges between so many photos. In rows they are more.
+  });
+
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
   test.setTimeout(90_000); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));
@@ -1202,6 +1218,28 @@ test("photos whose files are gone are saved from the kept copies, also when they
   } finally {
     await context?.close();
   }
+});
+
+test("when no file can be read before a photo that hasn't arrived, a save says so, and what helps", async ({ page }) => {
+  test.slow();
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.evaluate(() => {
+    const { slice } = Blob.prototype;
+    Blob.prototype.slice = function (start, end, type) {
+      return Object.assign(slice.call(this, start, end, type), this instanceof File && { arrayBuffer: () => new Promise(() => {}) });
+    };
+  });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
+  await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet", { timeout: 20_000 });
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving-result-text")).toHaveText(`Nothing was saved. The files of ${photos.length} photos don’t answer. Quilto may not be able to read them before the photos that haven’t arrived yet are here. If those don’t come, close the browser, open Quilto again, then export. Your collage is kept on this device, unless this is a private window.`, { timeout: 60_000 });
+  await expect(page.locator("#unreadable-names li")).toHaveCount(photos.length);
 });
 
 for (const isKept of [true, false]) {

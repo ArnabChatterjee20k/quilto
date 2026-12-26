@@ -213,6 +213,168 @@ test("photos that wait for a storage that doesn't answer are still there after B
   await kept(page, 2);
 });
 
+/** Leaves the page and comes back to it as it was, which only WebKit's own page cache does for real. */
+async function goAndBack(page: Page, meanwhile?: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    Object.assign(window, { isSamePage: true });
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  await meanwhile?.();
+  await page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))));
+}
+
+const isSamePage = (page: Page) => page.evaluate(() => "isSamePage" in window);
+
+test("photos that aren't kept yet stay in the page after Back, and are kept then", async ({ page }) => {
+  await choose(page, 3);
+  await expectPhotos(page, 3);
+  expect(await asks(page)).toBe(true); // The originals wait a second before they are stored.
+  await goAndBack(page);
+  await kept(page, 3);
+  expect(await isSamePage(page)).toBe(true);
+  await expectPhotos(page, 3);
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await goAndBack(page); // Nothing would be lost, so it is the simple way.
+  await expect.poll(() => isSamePage(page).catch(() => true)).toBe(false);
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
+});
+
+test("after Back, a collage file still names photos that haven't arrived, and they are kept once they do", async ({ page }) => {
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const isSilent = (file: Blob) => file instanceof File && file.name === "photo-3-0.jpg" && !("isDriveBack" in parent);
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      return !isSilent(this) ? part : Object.assign(part, { arrayBuffer: async () => {
+        while (isSilent(this)) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+    Reflect.deleteProperty(window, "showSaveFilePicker");
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, 3);
+  await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet");
+  await kept(page, 2);
+  await goAndBack(page);
+  await kept(page, 2);
+  expect(await isSamePage(page)).toBe(true);
+
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toContainText("photo-3-0.jpg is not in this file, because it hasn’t arrived yet");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+});
+
+test("after Back, photos of an earlier visit are still there for Undo, and everything is kept in the same collage", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await pickFirst(page);
+  await page.keyboard.press("Delete");
+  await expectPhotos(page, 2);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 2));
+  await expectPhotos(page, 4);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  expect(await isSamePage(page)).toBe(true);
+  await page.locator("#undo").click(); // The photos that were added.
+  await page.locator("#undo").click(); // The one that was removed.
+  await expectPhotos(page, 3);
+  await page.locator("#redo").click();
+  await page.locator("#redo").click();
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect(page.locator("#kept-note")).not.toContainText(/couldn’t|small cop/);
+  await expect(page.locator("#kept-collages li")).toHaveCount(0);
+});
+
+test("photos that were still coming back come after Back, also with others that were just added", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await page.addInitScript(() => { // The frame that keeps the collage goes before it has sent them.
+    const { get, set } = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!;
+    Object.assign(window, { isWithout: true });
+    Object.defineProperty(MessagePort.prototype, "onmessage", { get, set(this: MessagePort, take: (event: MessageEvent) => void) {
+      set!.call(this, (event: MessageEvent) => (event.data?.thumbnails && "isWithout" in window) || take.call(this, event));
+    } });
+  });
+  await page.reload();
+  await expectPhotos(page, 3);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 2));
+  await expectPhotos(page, 5);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page, () => page.evaluate(() => void delete (window as { isWithout?: true }).isWithout));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await kept(page, 5);
+  expect(await isSamePage(page)).toBe(true);
+});
+
+test("after Back, what another page did to the collage meanwhile counts", async ({ page, context }) => {
+  await choose(page, 2);
+  await kept(page, 2);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 1));
+  await expectPhotos(page, 3);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page, async () => {
+    const next = await context.newPage();
+    await next.goto("/");
+    await expect(next.locator("#collage")).toBeVisible();
+    await layout(next, "Patchwork").click();
+    await expect(next.locator("#keeping")).toHaveText(/Kept on this device|Not all kept/ /* When only the small copy of the last photo was stored. */, { timeout: 15_000 });
+    await next.close();
+  });
+  await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+  await expect(page.locator("#collage")).toBeVisible();
+  await expect(layout(page, "Patchwork")).toBeChecked();
+});
+
+for (const staysOpen of [false, true])
+  test(`photos that weren't kept before another tab changed the collage are named after Back, when that tab ${staysOpen ? "is still open" : "was closed"}`, async ({ page, context }) => {
+    await choose(page, 2);
+    await kept(page, 2);
+    // Neither these photos nor the change of the collage are stored before the page goes.
+    await page.evaluate(() => (IDBObjectStore.prototype.put = () => { throw new DOMException("no", "AbortError"); }));
+    await page.locator("iframe").first().evaluate((frame: HTMLIFrameElement) => ((frame.contentWindow as Window & typeof globalThis).IDBObjectStore.prototype.put = () => { throw new DOMException("no", "AbortError"); }));
+    await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(2));
+    await expectPhotos(page, 5);
+    await goAndBack(page, async () => {
+      const next = await context.newPage();
+      await next.goto("/");
+      await expectPhotos(next, 2);
+      await layout(next, "Patchwork").click();
+      await expect(next.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+      if (!staysOpen) await next.close();
+    });
+    await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+    const note = page.locator("#kept-note");
+    await expect(note).toContainText("3 photos that you added here weren’t kept, because the collage was changed in another tab. Add them again.");
+    await expect(note.locator("li")).toHaveText(["photo-5-2.jpg", "photo-5-3.jpg", "photo-5-4.jpg"]);
+    await page.reload();
+    await expect(page.locator("#keeping, #kept-collages li").first()).toBeAttached();
+    await expect(note).not.toContainText("weren’t kept");
+  });
+
 const asks = (page: Page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
 test("leaving asks while chosen photos are still being read, and not any more once they are kept", async ({ page }) => {
@@ -276,6 +438,70 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await expect.poll(() => asks(page)).toBe(false);
 });
 
+/** The image behind the collage can be opened slowly, from the next visit on. */
+async function holdImages(page: Page): Promise<(what: "hold" | "go on") => Promise<void>> {
+  await page.route(/background-worker/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: `{
+      const { createImageBitmap } = self;
+      const goes = new BroadcastChannel("open images");
+      let isHeld = false, goOn = () => {};
+      goes.onmessage = ({ data }) => { isHeld = data === "hold"; if (!isHeld) goOn(); };
+      self.createImageBitmap = async (...input) => { if (isHeld) await new Promise((resolve) => (goOn = resolve)); return createImageBitmap(...input); };
+    }\n${await answer.text()}` });
+  });
+  return (what) => page.evaluate((what) => new BroadcastChannel("open images").postMessage(what), what);
+}
+
+test("leaving asks while an image of one's own is opened for the background, until it is kept", async ({ page }) => {
+  const images = await holdImages(page);
+  await page.reload();
+  await choose(page, 2);
+  await kept(page, 2);
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await images("hold");
+  await putImageBehind(page, "#204060");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  expect(await asks(page)).toBe(true);
+  await page.evaluate(() => { // From then on, each time that something could be let go of.
+    const wasAsked: string[] = [];
+    Object.assign(window, { wasAsked });
+    const look = () => {
+      const isKept = document.getElementById("keeping")!.textContent === "Kept on this device";
+      const isOpened = document.getElementById("background-problem")!.textContent === "";
+      const seen = `${isOpened ? "opened" : "opening"}, ${isKept ? "kept" : "not kept"}: ${dispatchEvent(new Event("beforeunload", { cancelable: true })) ? "doesn't ask" : "asks"}`;
+      if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
+      setTimeout(look);
+    };
+    look();
+  });
+  await images("go on");
+  await kept(page, 3);
+  await expect.poll(() => asks(page)).toBe(false);
+  const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: string[] }).wasAsked);
+  expect(wasAsked).toContain("opened, not kept: asks");
+  expect(wasAsked.filter((seen) => seen.endsWith("doesn't ask"))).toEqual(["opened, kept: doesn't ask"]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+
+  await images("hold");
+  await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no picture") });
+  await expect.poll(() => asks(page)).toBe(true);
+  await images("go on");
+  await expect(page.locator("#background-problem")).toContainText("couldn’t be opened");
+  expect(await asks(page)).toBe(false);
+
+  await images("hold");
+  await putImageBehind(page, "#806040");
+  await expect.poll(() => asks(page)).toBe(true);
+  await layout(page, "Grid").click();
+  expect(await asks(page)).toBe(true);
+  await page.locator("#undo").click(); // The person went on with something else.
+  await expect.poll(() => asks(page)).toBe(false);
+});
+
 test("a file that can't be opened while the storage doesn't answer never costs the last collage", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);
@@ -292,6 +518,64 @@ test("a file that can't be opened while the storage doesn't answer never costs t
   await page.reload();
   await expectPhotos(page, 3);
   await kept(page, 3);
+});
+
+test("an image of one's own that wasn't kept before the page went is named at the next start, once, and never one that is there", async ({ page }) => {
+  const images = await holdImages(page);
+  const note = page.locator("#kept-note");
+  const lost = "The background image “#204060.jpg” couldn’t be brought back. Choose it again.";
+  await page.reload();
+  await choose(page, 2);
+  await kept(page, 2);
+  await images("hold");
+  await putImageBehind(page, "#204060");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toContainText(lost);
+  await expect(page.locator("#background-summary")).toHaveText("White");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(note).toBeHidden();
+
+  await putImageBehind(page, "#204060");
+  await kept(page, 3);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await expect(note).toBeHidden();
+
+  // The message goes once another image is chosen, and a long name doesn't push it out of sight.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await images("hold");
+  const [long] = await generatePhotos(page, [{ name: `${"long".repeat(28)}.jpg`, width: 900, height: 600, color: "#208040" }]);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toContainText("couldn’t be brought back");
+  expect(await page.locator("#kept-note-text").evaluate((text) => {
+    const words = document.createRange();
+    words.selectNodeContents(text);
+    const [inner, outer] = [words.getBoundingClientRect(), text.closest(".message")!.getBoundingClientRect()];
+    return inner.left >= outer.left && inner.right <= outer.right;
+  })).toBe(true);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(note).toBeHidden();
+  await kept(page, 4);
+  await page.setViewportSize({ width: 1200, height: 800 });
+
+  // The image was given up for something else.
+  await images("hold");
+  await putImageBehind(page, "#806040");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await layout(page, "Grid").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#background-problem")).toHaveText("");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toBeHidden();
 });
 
 async function putImageBehind(page: Page, color: string): Promise<void> {
