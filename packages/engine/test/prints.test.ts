@@ -125,6 +125,16 @@ test("a thing beside the photos stays, and one that holds a photo goes along wit
   expect(pencil).toEqual(things[1]);
 });
 
+test("places are found quickly, also among 1,000 photos, since they are looked for while photos arrive and after each change", () => {
+  const cpuMs = (run: () => unknown) => { const before = process.cpuUsage(); run(); const { user, system } = process.cpuUsage(before); return (user + system) / 1000; };
+  for (const { id, layout, margin, things: preset = [] } of collagePresets) for (const count of preset.length > 0 ? [1, 24, 1000] : []) {
+    const { placements, angles } = placeLayout(photos(count), { ...collage(2400, 1600), layout, gap: 12, margin: margin * 2.4 });
+    const run = () => placeThings(preset.map(({ drawing }) => thing(drawing, drawing)), { canvas: { width: 2400, height: 1600 }, placements, angles, taken: [] });
+    // The best of some, and far more than it needs, about 20 ms: looking at every photo for every place took 500 and more.
+    expect(Math.min(...[1, 2, 3, 4].map(() => cpuMs(run))), `${id}, ${count} photos`).toBeLessThan(150);
+  }
+});
+
 test("without room there is no thing, and without photos they stay", () => {
   const whole = { canvas: { width: 1000, height: 1000 }, placements: Float32Array.of(0, 0, 1000, 1000), angles: undefined, taken: [{ left: 0, right: 1000, top: 0, bottom: 1000 }] };
   expect(placeThings([thing("a", "paper-tape"), thing("b", "pencil")], whole)).toEqual([]);

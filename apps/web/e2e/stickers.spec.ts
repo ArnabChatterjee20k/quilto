@@ -63,9 +63,9 @@ test("the stickers that fit the preset come first, also after its look was chang
   const groups = page.locator("#sticker-group ui-segmented-control-item");
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
   await page.locator("#sticker-section > summary").click();
-  await expect(groups).toHaveText(["Hearts", "Party", "Holidays", "Travel", "Seasons", "Everyday", "Words"]);
+  await expect(groups).toHaveText(["Hearts", "Party", "Holidays", "Travel", "Seasons", "Everyday", "On a table", "Words"]);
   await preset("Travel").click();
-  await expect(groups).toHaveText(["Travel", "Hearts", "Party", "Holidays", "Seasons", "Everyday", "Words"]);
+  await expect(groups).toHaveText(["Travel", "Hearts", "Party", "Holidays", "Seasons", "Everyday", "On a table", "Words"]);
   await expect(page.locator("#sticker-group").getByRole("radio", { name: "Travel" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Add plane" })).toBeVisible();
   // The person's own choice stays while the preset does.

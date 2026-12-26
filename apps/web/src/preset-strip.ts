@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, CollagePreset, CollageSticker, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -75,6 +75,8 @@ export interface PresetStrip {
 
 /** Previews this far beside those in sight are drawn as soon as they, so that a little scrolling finds them there. In CSS pixels. */
 const NEAR = 240;
+/** How long one frame looks for the places of small things. It has more to do than this. */
+const PLACE_FOR_MS = 5;
 /** Width over height from which a canvas is clearly wide. */
 const WIDE = 1.2;
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
@@ -343,8 +345,11 @@ export function createPresetStrip(
   /** Beside the photos. Off faces and texts they go once the collage is shown. */
   const withPlaces = (stickers: readonly CollageSticker[], { collage, tiles }: PlacedCollage) => {
     const things = stickers.filter(({ fromPreset }) => fromPreset);
-    return things.length === 0 ? stickers : [...withoutThings(stickers), ...placeThings(things, { canvas: collage.canvas, ...tiles, taken: [] })];
+    return things.length === 0 ? stickers : [...withoutThings(stickers), ...placeThings(things, around({ collage, tiles }))];
   };
+  const around = ({ collage, tiles }: PlacedCollage) => ({ canvas: collage.canvas, ...tiles, taken: [] });
+  /** The small things of the preview that is drawn next. Finding their places takes several frames, so that the page doesn't stop. */
+  let lying: { readonly drawnFor: string; readonly steps: ReturnType<typeof placeThingsInSteps> } | undefined;
 
   /** The same, with room left around few photos where that keeps faces and hair whole. */
   const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
@@ -663,12 +668,20 @@ export function createPresetStrip(
         continue;
       }
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
+      if (stickers.some(({ fromPreset }) => fromPreset)) {
+        if (lying?.drawnFor !== drawnFor) lying = { drawnFor, steps: placeThingsInSteps(stickers.filter(({ fromPreset }) => fromPreset), around({ collage, tiles: isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices) })) };
+        const until = performance.now() + PLACE_FOR_MS;
+        let step = lying.steps.next();
+        while (!step.done && performance.now() < until) step = lying.steps.next();
+        if (!step.done) return requestFrame();
+        lying = undefined;
+        stickers = [...withoutThings(stickers), ...step.value];
+      }
       preview.drawnFor = drawnFor;
       preview.hasPicture = true;
       preview.isOnSurface = background.kind === "surface";
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
-      stickers = withPlaces(stickers, { collage, tiles: placed });
       drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {

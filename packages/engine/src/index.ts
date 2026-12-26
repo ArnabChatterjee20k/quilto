@@ -62,7 +62,7 @@ export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
 export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";
-export { placeThings } from "./lying-things.ts";
+export { placeThings, placeThingsInSteps } from "./lying-things.ts";
 export type { AroundThings } from "./lying-things.ts";
 export { moveInPile } from "./pile.ts";
 export { addSticker, changeSticker, isStickerDrawing, stickerLimits, stickerSides, stickerTones } from "./sticker.ts";

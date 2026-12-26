@@ -40,7 +40,7 @@ const box = (x: number, y: number, width: number, height: number) => `M${x} ${y}
 
 export const deskDrawings = {
   "paper-tape": {
-    name: "Paper tape", group: "desk", color: "#e5a79b", box: [3, 9, 124, 33],
+    name: "Paper tape", group: "desk", color: "#e5a79b", box: [3, 9, 124, 32],
     parts: [
       ...shadowOf(tapeShape(), 1.1, 0.07), see("color", 0.9, tapeShape()), ...[0, 1, 2, 3, 4, 5, 6].map((i) => see("light", 0.72, tapeStripe(i))),
       white(0.16, "M6 14 H124", 3), black(0.05, "M6 36 H124", 4), white(0.12, "M20 21 H96", 0.7), black(0.05, "M34 29 H118", 0.6),

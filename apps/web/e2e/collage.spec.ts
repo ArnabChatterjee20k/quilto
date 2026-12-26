@@ -2490,7 +2490,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#preset-name")).toHaveText("Year in review");
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
-  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
   await expect(shown).toHaveText(presetsInOrder.map(({ name }) => name));
   await expect(preset(page, "Year in review")).toBeChecked();
 });
