@@ -648,12 +648,15 @@ const exporting = createExporting({
   get fileSize() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
-    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
+    return photoIds.reduce((sum, id) => sum + (library.isAbsent(id) ? 0 : library.fileOf(id).size + USUAL_PICTURE_BYTES), behind ?? 0);
+  },
+  get absentCount() {
+    return editing.choices.photoIds.filter(library.isAbsent).length;
   },
   get smallCopyCount() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
-    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
+    return photosKeptSmall().length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -1197,6 +1200,8 @@ function finishReplacing(): void {
   }
 }
 
+const photosKeptSmall = () => editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id)) && !library.isAbsent(id));
+
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
@@ -1208,9 +1213,12 @@ function finishPhotos(completedIds: readonly string[]): void {
   backgroundPictures.showAgain();
   const { photoIds } = editing.choices;
   const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
-  const incomplete = photoIds.filter((id) => visible.has(id) && isStandIn(library.fileOf(id)));
   const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
-  announce(keepingNotes.showCompleted(completedIds.length, namesOf(incomplete), namesOf(photoIds.filter((id) => !visible.has(id)))));
+  announce(keepingNotes.showCompleted(completedIds.length, {
+    absent: namesOf(photoIds.filter(library.isAbsent)),
+    incomplete: namesOf(photosKeptSmall().filter((id) => visible.has(id))),
+    hidden: namesOf(photoIds.filter((id) => !visible.has(id) && !library.isAbsent(id))),
+  }));
 }
 
 /** Nobody knows whether a silent one ever comes. */

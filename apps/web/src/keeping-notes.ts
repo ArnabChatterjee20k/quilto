@@ -41,8 +41,11 @@ export interface KeepingNotes {
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
-  /** After files were added again. `incomplete` are names of photos that are still small copies, `hidden` of those that can't be shown at all. Returns what to announce. */
-  showCompleted(count: number, incomplete: readonly string[], hidden: readonly string[]): string;
+  /**
+   * After files were added again. The names are of photos of which nothing is here yet (`absent`), that are still small copies (`incomplete`),
+   * and that can't be shown at all (`hidden`). Returns what to announce.
+   */
+  showCompleted(count: number, names: { readonly absent: readonly string[]; readonly incomplete: readonly string[]; readonly hidden: readonly string[] }): string;
 }
 
 export function createKeepingNotes(keepFocus: (change: () => void) => void): KeepingNotes {
@@ -194,10 +197,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       goAfter(KEPT_MESSAGE_S);
       return words;
     },
-    showCompleted(count, incomplete, hidden) {
+    showCompleted(count, { absent, incomplete, hidden }) {
       isAboutOpening = true;
-      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}${hidden.length > 0 ? ` ${hiddenText(hidden.length, "still ")}` : ""}`;
-      say(text, [...incomplete, ...hidden]);
+      const sentences = [`${photos(count)} ${count === 1 ? "is" : "are"} complete again.`];
+      if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} still not here.`);
+      if (incomplete.length > 0) sentences.push(`Of ${photos(incomplete.length)} there is still only a small copy.`);
+      if (hidden.length > 0) sentences.push(hiddenText(hidden.length, "still "));
+      const text = sentences.join(" ");
+      say(text, [...absent, ...incomplete, ...hidden]);
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),

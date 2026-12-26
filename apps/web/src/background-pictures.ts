@@ -165,12 +165,19 @@ export function createBackgroundPictures(
     }
   }
 
+  function isInSight(swatch: HTMLCanvasElement): boolean {
+    const { left, top, right, bottom } = swatch.getBoundingClientRect();
+    return right > left && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+  }
+
+  /** Those in sight first. */
   async function drawWaitingSwatches(): Promise<void> {
     if (isDrawingSwatches) return;
     isDrawingSwatches = true;
     try {
-      for (let next = waitingSwatches.entries().next().value; next; next = waitingSwatches.entries().next().value) {
-        const [swatch, { background, canvas }] = next;
+      while (waitingSwatches.size > 0) {
+        const swatch = [...waitingSwatches.keys()].find(isInSight) ?? waitingSwatches.keys().next().value!;
+        const { background, canvas } = waitingSwatches.get(swatch)!;
         waitingSwatches.delete(swatch);
         const call = swatchCalls.get(swatch);
         const drawn = await draw({ background, canvas, picture: pictureOf(background) });

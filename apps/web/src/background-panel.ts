@@ -1,9 +1,9 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { Background, Thumbnail } from "@quilto/engine";
+import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
+  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -15,6 +15,8 @@ import type { Editing } from "./editing.ts";
 import { sayAdjusted, scrollInRow, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, Slider } from "./settings.ts";
 
+/** As thick as their distance, these would be a plain color. */
+const FILLING_SHAPES: ReadonlySet<PatternShape> = new Set(["lines", "waves", "zigzag", "grid", "gingham"]);
 /** Photos offered as a background at once, spread over the collage. There can be 1,000. */
 const MOST_PHOTOS = 11;
 
@@ -131,7 +133,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function groupsNow(): readonly (readonly [title: string, choices: readonly BackgroundChoice[]])[] {
     switch (tab) {
       case "gradient": return gradientChoices;
-      case "pattern": return [["", patternChoices]];
+      case "pattern": return patternGroups;
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
       case "image": return [["", addedImages]];
@@ -221,9 +223,12 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
     showTab("photo", photos.ids.length > 0 || background.kind === "photo");
     if (tabs.value !== tab) tabs.value = tab;
-    if (tabInSight !== tab) scrollToTab();
+    const isOpening = tabInSight !== tab;
+    if (isOpening) scrollToTab();
     buildChoices();
     for (const swatch of [...swatches, ...suggested]) swatch.input.checked = isSameChoice(swatch.background, background);
+    const chosen = isOpening && swatches.find(({ input }) => input.checked)?.input.parentElement;
+    if (chosen) scrollInRow(chosen.parentElement!, chosen); // On a small screen each group is one row.
 
     element("background-image").hidden = tab !== "image";
     element("choose-background").textContent = addedImages.length > 0 ? "Choose another image" : "Choose an image";
@@ -282,8 +287,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       [angle, "angle" in background ? background.angle : undefined, background.kind === "pattern" ? 180 : 360],
       [spread, "radius" in background ? background.radius * 100 : undefined],
       [spacing, "spacing" in background ? background.spacing : undefined],
-      // Lines as thick as their distance would be a plain color.
-      [shapeSize, "size" in background ? background.size * 100 : undefined, background.kind === "pattern" && background.shape === "lines" ? 90 : 100],
+      [shapeSize, "size" in background ? background.size * 100 : undefined, background.kind === "pattern" && FILLING_SHAPES.has(background.shape) ? 90 : 100],
       [blur, "blur" in background ? background.blur * 100 : undefined],
       [grain, "grain" in background ? background.grain * 100 : undefined],
     ];
@@ -296,6 +300,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       control.hidden = value === undefined;
       if (value !== undefined) showWithin(control, value, max ?? control.max ?? 100);
     }
+    const sizeLabel = background.kind === "pattern" && (background.shape === "linen" || background.shape === "paper") ? "Strength" : "Size";
+    shapeSize.querySelector("span")!.textContent = shapeSize.querySelector("ui-slider-thumb")!.ariaLabel = sizeLabel;
     adjustments.hidden = background.kind === "transparent";
     const usual = valuesOf(unadjusted(background));
     sayAdjusted(adjustments, values.flatMap(([control, value], i) => (value === undefined || value === usual[i]![1] ? [] : [control])));

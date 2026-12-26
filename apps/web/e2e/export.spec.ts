@@ -897,7 +897,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Swap photos");
 });
 
-test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page }) => {
+test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page, browserName }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
@@ -919,7 +919,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await page.mouse.move(x + 20, y + 20);
   await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
-  await expect(message).toBeHidden({ timeout: 3000 });
+  if (browserName !== "webkit") await expect(message).toBeHidden({ timeout: 3000 }); // There it goes only when the button is up again.
   await page.waitForTimeout(200);
   await expect(zoom).toHaveText(smaller!);
   await page.mouse.up();
@@ -1204,27 +1204,73 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
-for (const isKept of [true, false])
-  test(`a photo whose file never answers is ${isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy"}`, async ({ page }, testInfo) => {
+for (const isKept of [true, false]) {
+  const outcome = isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy";
+  const problem = "Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.";
+
+  test(`a photo whose file never answers is ${outcome}`, async ({ page }, testInfo) => {
+    test.slow();
+    if (!isKept) await leaveNoRoomForOriginals(page);
+    await addFromDisk(page, testInfo.outputPath(), isKept);
+    await page.evaluate(() => {
+      const { slice } = Blob.prototype;
+      const asked = Object.assign(window, { timesAsked: 0 });
+      let silent: Blob | undefined;
+      Blob.prototype.slice = function (start, end, type) {
+        const part = slice.call(this, start, end, type);
+        if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
+        if (this === silent) part.arrayBuffer = () => (asked.timesAsked++, new Promise(() => {}));
+        return part;
+      };
+    });
+    if (isKept) {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      await expectPhotosIn(page, await exportPicture(page, "JPEG", "Full quality"));
+      expect(await page.evaluate(() => (window as unknown as { timesAsked: number }).timesAsked)).toBe(1); // Each question takes a place of the browser for good.
+      return;
+    }
+    await startExport(page, "PNG", "Quick share");
+    await expect(page.locator("#saving-result-text")).toHaveText(problem, { timeout: 45_000 });
+  });
+
+  test(`a photo whose file falls silent while it is decoded is ${outcome}`, async ({ page }, testInfo) => {
     test.slow();
     if (!isKept) await leaveNoRoomForOriginals(page);
     await beforePictureWorker(page, `{
-      const { slice } = Blob.prototype;
-      let silent;
+      const { slice, stream } = Blob.prototype;
+      let silent, slow;
+      addEventListener("message", ({ data }) => ({ file: silent, kept: slow } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && ${isKept ? "kept" : "!kept"}) ?? {}));
+      // There is nothing else to read instead of the kept copy, so it may take longer.
+      let readyAt;
+      const later = async (read) => (await new Promise((resolve) => setTimeout(resolve, (readyAt ??= Date.now() + 7500) - Date.now())), read());
+      const never = () => (console.log("Asked b.jpg"), new Promise(() => {}));
       Blob.prototype.slice = function (start, end) {
         const part = slice.call(this, start, end);
-        if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
-        if (this === silent) part.arrayBuffer = () => new Promise(() => {});
+        if (this === silent) part.arrayBuffer = never;
+        if (this === slow) part.arrayBuffer = () => later(() => Blob.prototype.arrayBuffer.call(part));
         return part;
       };
       const create = createImageBitmap;
-      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? new Promise(() => {}) : create(file, ...rest));
+      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? never() : file === slow ? later(() => create(file, ...rest)) : create(file, ...rest));
+      Blob.prototype.stream = function () {
+        return this === silent ? new ReadableStream({ pull: never }) : stream.call(this);
+      };
     }`);
+    let timesAsked = 0;
+    page.on("console", (message) => (timesAsked += Number(message.text() === "Asked b.jpg")));
     await addFromDisk(page, testInfo.outputPath(), isKept);
-    if (isKept) return expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+    if (isKept) {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      const before = timesAsked;
+      expect(before).toBeGreaterThan(0);
+      await expectPhotosIn(page, await exportPicture(page, "JPEG", "Full quality"));
+      expect(timesAsked).toBe(before); // Each question takes a place of the browser for good.
+      return;
+    }
     await startExport(page, "PNG", "Quick share");
-    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.", { timeout: 45_000 });
+    await expect(page.locator("#saving-result-text")).toHaveText(problem, { timeout: 50_000 });
   });
+}
 
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   await leaveNoRoomForOriginals(page);

@@ -118,6 +118,10 @@ try {
   });
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
+  // Sharper copies can hide thumbnails that are black (#1140). The presets are drawn with thumbnails alone.
+  const seenInPresets = await colorsOf(await inPage(() => document.querySelector<HTMLCanvasElement>("#preset-strip canvas")!.toDataURL().split(",")[1]!));
+  for (const color of COLORS) expect(seenInPresets.has(String(nearest(color))), `the photo in rgb(${color}) is not shown in the first preset`);
+
   // In the list they are larger than their thumbnails, also in a small window.
   const pressInPage = (label: string) => inPage((label) => [...document.querySelectorAll("button")].find((button) => button.textContent!.trim() === label && button.checkVisibility())!.click(), label);
   await pressInPage("All photos");

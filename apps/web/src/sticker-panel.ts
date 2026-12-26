@@ -6,6 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
+import { fittingStickers } from "./fitting-stickers.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
@@ -45,6 +46,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   const font = element<HTMLElementTagNameMap["ui-segmented-control"]>("sticker-font");
   const edge = element<HTMLElementTagNameMap["ui-checkbox"]>("sticker-edge");
   const swatches = createColorSwatches(element("sticker-colors"), plainColors, photoColors, editing, () => "Sticker color", (hex) => picking.changeSticker("Sticker color", { color: colorOf(hex) }));
+  let shownPreset: string | undefined;
   let shownSticker: CollageSticker | undefined;
   let shownStickers: readonly CollageSticker[] | undefined;
   /** What was looked at to know whether a text covers the picked sticker. */
@@ -60,7 +62,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   group.addEventListener("valuechange", ({ detail }) => {
     const name = detail.value as (typeof stickerGroups)[number];
     showGroup(name);
-    group.children[stickerGroups.indexOf(name)]!.scrollIntoView({ block: "nearest", inline: "center" }); // On a phone the row can hide a part of it.
+    group.querySelector(`[value=${name}]`)!.scrollIntoView({ block: "nearest", inline: "center" }); // On a phone the row can hide a part of it.
   });
   section.addEventListener("toggle", () => {
     if (section.open && (drawings.childElementCount === 0 || !hasLaterStickers())) showGroup(group.value as (typeof stickerGroups)[number]);
@@ -164,8 +166,23 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     element("sticker-under-text").hidden = !picking.isStickerUnderText;
   }
 
+  /** The stickers that fit a preset come first, and stay there when the person changes its look afterwards. */
+  function showFitting(): void {
+    const { presetId } = editing.choices;
+    if (presetId === null || presetId === shownPreset) return;
+    shownPreset = presetId;
+    const fitting = fittingStickers[presetId];
+    const items = stickerGroups.map((name) => group.querySelector(`[value=${name}]`)!);
+    group.append(...items.sort((one, other) => Number(other.getAttribute("value") === fitting) - Number(one.getAttribute("value") === fitting)));
+    if (!fitting || group.value === fitting) return;
+    group.value = fitting;
+    if (section.open) showGroup(fitting);
+    else drawings.replaceChildren(); // Opening the section shows them.
+  }
+
   function show(): void {
     showWhetherUnderText();
+    showFitting();
     const { stickers } = editing.choices;
     const sticker = picking.pickedSticker;
     const hasNewColors = sticker !== undefined && section.open && swatches.isOutdated;
