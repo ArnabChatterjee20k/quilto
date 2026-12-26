@@ -248,7 +248,7 @@ p:has(+ #before-start:not(:empty)) {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
-  animation: appear 0.3s; /* So one that goes again at once is no flash. */
+  animation: appear 0.3s 0.5s backwards; /* So one that goes again at once is no flash. A timer would wait for a busy page. */
 }
 
 @keyframes appear {
@@ -470,7 +470,7 @@ canvas[data-is-lost] {
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
-#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+#stage:has(:is(#graphics-stopped, #no-graphics, #not-loaded, #too-old):not([hidden])) :is(#empty, #opening, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
 }
 
@@ -647,16 +647,16 @@ button.kept-collage:hover {
 
 /* Try again is in sight without scrolling, also above the presets of a small phone. */
 @media (height < 660px) {
-  #graphics-stopped:not([hidden]) {
+  :is(#graphics-stopped, #not-loaded):not([hidden]) {
     gap: 10px;
     padding: 10px 20px;
   }
 
-  #graphics-stopped h1 {
+  :is(#graphics-stopped, #not-loaded) h1 {
     font-size: 24px;
   }
 
-  #graphics-stopped p {
+  :is(#graphics-stopped, #not-loaded) p {
     font-size: 15px;
   }
 }
@@ -1725,7 +1725,7 @@ ui-progress-indicator {
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
-#skipped[data-is-long] #skipped-summary {
+#skipped[data-is-long]:not([data-has-reason]) #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
