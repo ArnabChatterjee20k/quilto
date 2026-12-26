@@ -169,7 +169,7 @@ function chosen(presetId: string, size: string, shown: readonly Portrait[], chan
     return peopleCutIn(placed);
   };
   const layout = fitted(choices);
-  return { before: lostIn(choices.layout), after: lostIn(layout), layout, choices, few };
+  return { before: lostIn(choices.layout), after: lostIn(layout), lostIn, layout, choices, few };
 }
 const nobody = { missing: 0, cut: 0, withoutHair: 0 };
 /** Its size, and the faces in it. */
@@ -230,6 +230,20 @@ it("never leaves so much room that a collage looks unfinished, also when somebod
   }
 });
 
+it("takes no more room than it needs: with less, somebody would lose more", () => {
+  const weight = ({ missing, cut, withoutHair }: typeof nobody) => (missing * 1000 + cut) * 1000 + withoutHair;
+  let fitted = 0;
+  for (const { id } of collagePresets) for (const size of ["Photo 3:2", "Square", "Story 9:16"]) for (const shown of [closer.slice(0, 1), closer, sideBySide(4)]) {
+    const { lostIn, layout } = chosen(id, size, shown);
+    const { fit } = layout as { fit?: { width: number; height: number } };
+    if (!fit) continue;
+    fitted++;
+    for (const part of [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65].filter((part) => part > fit.width * fit.height)) for (const [width, height] of [[part, 1], [1, part]])
+      expect(weight(lostIn({ ...layout, fit: { ...fit, width, height } } as never)), `${id} ${size}`).toBeGreaterThan(weight(lostIn(layout)));
+  }
+  expect(fitted).toBeGreaterThan(20);
+});
+
 it("leaves the layout alone when nobody is cut, with many photos, without a margin, in Freeform, and with places of a fixed form", () => {
   const same = (...input: Parameters<typeof chosen>) => {
     const { layout, choices } = chosen(...input);
@@ -240,4 +254,23 @@ it("leaves the layout alone when nobody is cut, with many photos, without a marg
   same("sunday-lunch", "Square", sideBySide(10));
   for (const id of ["classic", "party", "baby", "sweetheart"]) same(id, "Square", sideBySide(4));
   same("our-day", "Photo 3:2", portraits, { isFreeform: true });
+});
+
+it("works out each fit once, though the previews ask for all of theirs in every frame, and none where nobody is", () => {
+  const few: Photo[] = portraits.map(([width, height], i) => ({ id: `${i}`, width, height })), ids = few.map(({ id }) => id);
+  const places = createLayoutPlaces(), place = vi.spyOn(places, "place");
+  let isAnybody = true;
+  const { fitted } = createShowEverybody(places, undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, (id) => (isAnybody ? { zoom: 1, faces: portraits[Number(id)]!.slice(2) as FaceBox[] } : undefined));
+  const all = ["our-day", "taped-up", "sunday-lunch"].map((id): CollageChoices => ({ ...startingChoices, ...lookOf(collagePresets.find((preset) => preset.id === id)!, { ids, colors: [] }), photoIds: ids }));
+  const first = all.map((choices) => fitted(choices));
+  expect(place).toHaveBeenCalled();
+  place.mockClear();
+  expect(all.map((choices) => fitted({ ...choices }))).toEqual(first);
+  expect(place).not.toHaveBeenCalled(); // It would undo what `prepare` has done so far of a layout that takes several frames.
+  isAnybody = false;
+  expect(all.map((choices) => fitted(choices))).toEqual(all.map(({ layout }) => layout));
+  expect(place).not.toHaveBeenCalled();
+  isAnybody = true;
+  fitted({ ...all[0]!, margin: all[0]!.margin + 20 });
+  expect(place).toHaveBeenCalled();
 });

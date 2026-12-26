@@ -421,10 +421,17 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   const large = largeInFront(photoIds, choices.largePhotoIds);
   const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
   return {
-    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), layout: withoutFit(choices.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
   };
+}
+
+/** The room that was left around photos goes once fewer than those `left` are there: others may not need it. */
+function withoutFit(layout: Layout, left: number): Layout {
+  if (!("fit" in layout) || !layout.fit || left >= layout.fit.photos) return layout;
+  const { fit: _, ...rest } = layout;
+  return rest;
 }
 
 /** The same object if it has none of them. */
@@ -451,7 +458,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     largePhotoIds: choices.largePhotoIds.map(after),
-    layout: layout.kind !== "photomosaic" ? layout : {
+    layout: layout.kind !== "photomosaic" ? withoutFit(layout, choices.photoIds.length === 1 ? 0 : Infinity) : {
       ...layout, photoId: after(layout.photoId), lockedAt: Object.fromEntries(Object.entries(layout.lockedAt).map(([id, at]) => [after(id), at])),
     },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,

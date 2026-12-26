@@ -76,8 +76,8 @@ export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Gene
 /** The space can change this much, up or down, before a fit means nothing. So a slider for the margin doesn't end it at once. */
 const MOST_OTHER_SHAPE = 1.2;
 
-function fitted(area: Area, layout: Layout, count: number): Area {
-  if (!("fit" in layout) || !layout.fit) return area;
+function fitted(area: Area, { layout, margin }: Collage, count: number): Area {
+  if (!("fit" in layout) || !layout.fit || !(margin > 0)) return area; // Without a margin, the photos are meant to reach the edges.
   const { photos, shape, width, height } = layout.fit;
   if (photos !== count || !(width > 0 && width <= 1 && height > 0 && height <= 1) || !(Math.abs(Math.log(area.width / area.height / shape)) <= Math.log(MOST_OTHER_SHAPE))) return area;
   return { x: area.x + (area.width * (1 - width)) / 2, y: area.y + (area.height * (1 - height)) / 2, width: area.width * width, height: area.height * height };
@@ -87,8 +87,8 @@ function fitted(area: Area, layout: Layout, count: number): Area {
 function roomFor(collage: Collage, count: number) {
   const shapeOf = ({ width, height }: Area) => arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
   const untitled = areaForPhotos({ ...collage, titleRoom: undefined });
-  const area = fitted(areaForPhotos(collage), collage.layout, count);
-  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage.layout, count)) : shapeOf(area) };
+  const area = fitted(areaForPhotos(collage), collage, count);
+  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage, count)) : shapeOf(area) };
 }
 
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {

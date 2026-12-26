@@ -36,6 +36,8 @@ const FITS = [0.95, 0.9, 0.85, 0.8];
 /** A photo alone looks like a framed picture, also with much more room beside it. */
 const FITS_ALONE = [...FITS, 0.75, 0.7, 0.65, 0.6];
 
+/** More than there are presets. */
+const MOST_FITS = 200;
 /** More than there are in so few photos. */
 const MOST_PEOPLE = 10_000;
 
@@ -51,6 +53,9 @@ export interface ShowingEverybody {
 }
 
 export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, library: PhotoLibrary, cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined): ShowingEverybody {
+  /** Those that were worked out. The previews ask for each of theirs in every frame, and placing photos anew would undo what `places.prepare` has done so far. */
+  const fits = new Map<string, Layout>();
+
   function placedIn(choices: CollageChoices, arrangement: Arrangement | undefined): PhotosInPlaces {
     const readable = library.photosOf(choices.photoIds);
     const collage = collageFrom(choices, readable.length);
@@ -64,6 +69,24 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       collage: { ...collage, outline, ...(strips && { captionStrips: strips }) }, ids, placements, angles,
       photos: ids.map((id) => byId.get(id)!), crops: ids.map((id) => cropOf(id, choices.crops)),
     };
+  }
+
+  function bestFit(choices: CollageChoices, count: number): Layout {
+    const { layout } = choices;
+    const lostWith = (layout: Layout) => {
+      const { missing, cut, withoutHair } = peopleCutIn(placedIn({ ...choices, layout }, undefined));
+      return (missing * MOST_PEOPLE + cut) * MOST_PEOPLE + withoutHair; // Any whole face counts more than all hair.
+    };
+    let [best, least] = [layout, lostWith(layout)];
+    if (least === 0) return layout;
+    const area = areaForPhotos(collageFrom(choices, count));
+    for (const part of count === 1 ? FITS_ALONE : FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
+      const next = { ...layout, fit: { photos: count, shape: area.width / area.height, width, height } } as Layout;
+      const lost = lostWith(next);
+      if (lost < least) [best, least] = [next, lost];
+      if (least === 0) return best;
+    }
+    return best;
   }
 
   function* searchSwaps(choices: CollageChoices, hasTime: () => boolean): Generator<void, CollageChoices> {
@@ -99,19 +122,15 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       const count = library.photosOf(choices.photoIds).length;
       // Without a margin, the photos are meant to reach the edges.
       if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind)) return layout;
-      const lostWith = (layout: Layout) => {
-        const { missing, cut, withoutHair } = peopleCutIn(placedIn({ ...choices, layout }, undefined));
-        return (missing * MOST_PEOPLE + cut) * MOST_PEOPLE + withoutHair; // Any whole face counts more than all hair.
-      };
-      let [best, least] = [layout, lostWith(layout)];
-      if (least === 0) return layout;
-      const area = areaForPhotos(collageFrom(choices, count));
-      for (const part of count === 1 ? FITS_ALONE : FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
-        const next = { ...layout, fit: { photos: count, shape: area.width / area.height, width, height } } as Layout;
-        const lost = lostWith(next);
-        if (lost < least) [best, least] = [next, lost];
-        if (least === 0) return best;
-      }
+      const { photoIds, largePhotoIds, texts, captions, captionLook, crops } = choices;
+      const cropsNow = photoIds.map((id) => cropOf(id, crops));
+      if (!cropsNow.some((crop) => crop?.faces?.length)) return layout;
+      const key = JSON.stringify([collageFrom(choices, count), largePhotoIds, texts, captions, captionLook, photosInPlaces(library.photosOf(photoIds), choices), cropsNow]);
+      const known = fits.get(key);
+      if (known) return known;
+      const best = bestFit(choices, count);
+      if (fits.size >= MOST_FITS) fits.clear();
+      fits.set(key, best);
       return best;
     },
     showEverybody(choices, mostMs = USUAL_MS) {

@@ -408,6 +408,8 @@ describe("a layout with a fit", () => {
     expect(placed({ fit: { ...fit, width: 1, height: 0.8 } })[1]).toBeCloseTo(60 + 680 * 0.1, 3);
     expect(placed({ fit }, 4, 70)[0]).toBeGreaterThan(150); // While the margin is moved a little.
     expect(placed({ fit }, 3)).toEqual(placed({}, 3));
+    expect(placed({ fit }, 4, 1)[0]).toBeGreaterThan(100);
+    expect(placed({ fit }, 4, 0)).toEqual(placed({}, 4, 0));
     expect(placed({ fit: { ...fit, shape: 1 } })).toEqual(plain);
   });
 
