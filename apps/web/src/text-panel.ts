@@ -9,7 +9,7 @@ import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
-import { textFit } from "./text-drawing.ts";
+import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
 import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
@@ -21,8 +21,6 @@ const numbers = new Intl.NumberFormat("en");
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
-/** Below this contrast ratio, letters and what is behind them are too alike to read. */
-export const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */

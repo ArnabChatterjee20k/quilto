@@ -4,7 +4,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { PhotoDate } from "./date-worker.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
-import { SHADOW_OPACITY } from "./text-panel.ts";
+import { SHADOW_OPACITY } from "./text-drawing.ts";
 
 /** With colors only where those that suit the background by themselves are hard to read. */
 export type OfferedTitle = Pick<CollageText, "words" | "font"> & Partial<Pick<CollageText, "color" | "backing">>;
