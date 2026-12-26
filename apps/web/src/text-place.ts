@@ -28,6 +28,10 @@ const STICKER_STEPS = 8;
 const CLEARLY_LARGER = 2;
 /** A sticker's corners are mostly empty. */
 const COVERED_FACE = 0.2;
+const MOSTLY_DRAWN = 0.8;
+const CLEARLY_BETTER = 1.5;
+/** At least this part of the smaller one is on the other. */
+const PUT_ON = 0.05;
 
 /** How far down a new text goes, as a share of the canvas's height, and as near to `usualPlace` as it can be. It is in the middle from left to right. */
 export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: Omit<TakenAreas, "captions">, edge: number, usualPlace = USUAL_PLACE): number {
@@ -61,11 +65,16 @@ export function placeForSticker(width: number, height: number, seen: Area, { tex
     const sticker = areaOf(x, y, width + edge * 2, height + edge * 2, 0);
     const covered = (area: Area) => Math.ceil((sharedArea(sticker, area) / (width * height)) * 20 - 1e-6);
     const allCovered = (areas: readonly Area[]) => areas.reduce((sum, area) => sum + covered(area), 0);
-    // Where each place touches a face, one that is hidden is worse than a few whose edges are.
-    const hidden = (face: Area) => Math.ceil((sharedArea(sticker, face) / ((face.right - face.left) * (face.bottom - face.top))) * 5 - 1e-6);
-    return [allCovered(texts), faces.reduce((sum, face) => sum + hidden(face), 0), allCovered(captions), Math.hypot(x - middle.x, y - middle.y)];
+    // Where each place touches a face, one that is hidden is worse than several whose edges are.
+    const hidden = (by: Area) => Math.ceil(faces.reduce((sum, face) => sum + (sharedArea(by, face) / ((face.right - face.left) * (face.bottom - face.top))) ** 2, 0) * 20 - 1e-6);
+    const onFaces = hidden(areaOf(x, y, width * MOSTLY_DRAWN, height * MOSTLY_DRAWN, 0)) * 10 + hidden(sticker);
+    return [allCovered(texts), onFaces, allCovered(captions), Math.hypot(x - middle.x, y - middle.y)] as const;
   });
-  return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
+  const best = scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0);
+  const [here, there] = [scores[0]!, scores[best]!];
+  // It doesn't go far for what nobody would see as better.
+  const canStay = near && here[0] <= there[0] && here[1] <= there[1] * CLEARLY_BETTER && here[2] <= there[2];
+  return places[canStay ? 0 : best]!;
 }
 
 /** Whether a sticker, or one of its lines or corners, is on something that it should keep off. */
@@ -100,6 +109,20 @@ export function areaOf(middleX: number, middleY: number, width: number, height: 
 /** By more than anyone sees. */
 export function isApart(one: Area, others: readonly Area[]): boolean {
   return others.every((other) => Math.min(one.right, other.right) - Math.max(one.left, other.left) < 0.5 || Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) < 0.5);
+}
+
+/** One was put on the other. Two that only touch at the edges weren't. */
+export function liesOn(one: Area, other: Area): boolean {
+  const size = (area: Area) => (area.right - area.left) * (area.bottom - area.top);
+  return sharedArea(one, other) > Math.min(size(one), size(other)) * PUT_ON;
+}
+
+/** The smallest that holds them all. */
+export function around(areas: readonly Area[]): Area {
+  return {
+    left: Math.min(...areas.map(({ left }) => left)), right: Math.max(...areas.map(({ right }) => right)),
+    top: Math.min(...areas.map(({ top }) => top)), bottom: Math.max(...areas.map(({ bottom }) => bottom)),
+  };
 }
 
 function sharedArea(a: Area, b: Area): number {

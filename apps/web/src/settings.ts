@@ -66,7 +66,7 @@ export interface DrawnLayout {
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
 
-/** The settings panel. `onLayout` runs when another layout was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
+/** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
   createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
@@ -112,7 +112,7 @@ export function createSettings(
     editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
     onLayout();
   });
-  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
+  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas, onLayout);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
