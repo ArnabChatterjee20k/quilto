@@ -145,7 +145,7 @@ const without = (from: Groups, ...holes: Groups[]): Groups => {
 /** Two circles, and between them and the point below two wide arcs that go on from the circles without a corner. */
 function heart(width: number, height: number): Groups {
   const taller = Math.max(0, height / width - 1 / SHAPES.heart); // Then the arcs begin higher up, or its sides would be straight.
-  const half = width / 2, radius = half * 0.51, across = half - radius, turn = ((28 - 40 * taller) * Math.PI) / 180;
+  const half = width / 2, radius = half * 0.51, across = half - radius, turn = ((28 - 75 * taller) * Math.PI) / 180;
   const down = height - radius;
   const wider = (across ** 2 + down ** 2 - radius ** 2) / (2 * (radius + across * Math.cos(turn) - down * Math.sin(turn)));
   const [arcX, arcY] = [across - wider * Math.cos(turn), radius - wider * Math.sin(turn)];

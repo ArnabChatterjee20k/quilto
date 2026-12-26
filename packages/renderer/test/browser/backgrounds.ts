@@ -1,8 +1,9 @@
 import {
-  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
+  glowPresets, gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
   topPatterns, type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type PatternOnTop,
 } from "@quilto/engine";
 import { patternDrawings } from "../../../engine/drawings/patterns.ts";
+import { createBackgroundDrawing } from "../../src/background-drawing.ts";
 import { createRenderer, givePatternDrawings } from "../../src/index.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, turnsOf, WHITE,
@@ -109,6 +110,128 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
       const uniforms = meshUniforms(background.points);
       expectColors(stage, show(stage, background, 300, 200, 0.5), JSON.stringify(background), 0.5, 2, (x, y) => premultiplied(meshColorAt(uniforms, x / 300, y / 200)));
     }
+  },
+
+  async "glows show their three colors, and mix them as premultiplied colors"() {
+    const stage = openStage(120, 150);
+    for (const { name, background } of glowPresets) {
+      const pixels = show(stage, background, 240, 300, 0.5);
+      const isCalm = (_: number, i: number) => [0, 1, 2].every((channel) => Math.abs(pixels[i * 4 + channel]! - background.color[channel]! * 255) < 20);
+      if (Array.from({ length: pixels.length / 4 }, isCalm).filter(Boolean).length < pixels.length / 4 / 8) throw new Error(`${name}: hardly any calm area`);
+      for (const part of ["color", "first", "second"] as const) {
+        const changed = show(stage, { ...background, [part]: [0, 0.5, 0, 1] }, 240, 300, 0.5);
+        if (Math.max(...changed.map((value, i) => Math.abs(value - pixels[i]!))) < 60) throw new Error(`${name}: another ${part} is hardly seen`);
+      }
+      for (const same of [[0.2, 0.6, 0.9, 1], [1, 0.5, 0, 0.5], [0.3, 0.2, 0.9, 0]] as const) {
+        const alike = { ...background, color: same, first: same, second: same };
+        expectColors(stage, show(stage, alike, 240, 300, 0.5), `${name} in one color`, 0.5, 1.5, () => premultiplied(same));
+      }
+    }
+  },
+
+  async "a glow that is turned by 90 degrees is the one on a canvas lying down, turned"() {
+    const standing = openStage(80, 120);
+    const all = glowPresets.map(({ background }) => show(standing, { ...background, angle: 90 }, 160, 240, 0.5));
+    const lying = openStage(120, 80); // Closes the other one.
+    for (const [index, { name, background }] of glowPresets.entries()) {
+      const turned = all[index]!;
+      const usual = show(lying, background, 240, 160, 0.5);
+      for (let y = 0; y < 80; y += 3) for (let x = 0; x < 120; x += 3) {
+        const [from, to] = [(y * 120 + x) * 4, (x * 80 + 79 - y) * 4];
+        for (let i = 0; i < 4; i++) expectNear(turned[to + i]!, usual[from + i]!, 1.01, `${name}: ${x},${y}`);
+      }
+    }
+  },
+
+  async "glows look the same at any size and have no bands in the dark"() {
+    const small = openStage(64, 80);
+    const all = glowPresets.map(({ background }) => show(small, background, 400, 500, 0.16));
+    const large = openStage(512, 640); // Closes the other one.
+    for (const [index, { name, background }] of glowPresets.entries()) {
+      const [few, many] = [all[index]!, show(large, background, 400, 500, 1.28)];
+      for (let y = 0; y < 80; y++) for (let x = 0; x < 64; x++) for (let channel = 0; channel < 3; channel++) {
+        let sum = 0;
+        for (let i = 0; i < 64; i++) sum += many[((y * 8 + (i >> 3)) * 512 + x * 8 + i % 8) * 4 + channel]!;
+        expectNear(few[(y * 64 + x) * 4 + channel]!, sum / 64, 12, `${name}: ${x},${y}`);
+      }
+      // Without dithering, a quiet row has the same color for long, and then a step.
+      let mixed = 0, count = 0;
+      for (let y = 0; y < 640; y += 8) for (let x = 0; x < 512; x += 64) {
+        const values = Array.from({ length: 64 }, (_, i) => many[(y * 512 + x + i) * 4 + 2]!);
+        const range = Math.max(...values) - Math.min(...values);
+        if (range === 0 || range > 2 || values[0]! > 80) continue;
+        count++;
+        if (values.filter((value, i) => i > 0 && value !== values[i - 1]).length > 4) mixed++;
+      }
+      if (count > 20 && mixed / count < 0.6) throw new Error(`${name}: only ${mixed} of ${count} quiet rows are dithered`);
+    }
+  },
+
+  async "a light is as thick on a canvas lying down as on a standing one"() {
+    const stage = openStage(300, 300);
+    const tide = glowPresets.find(({ background }) => background.form === "tide")!.background;
+    const inWhite = { ...tide, angle: 0, color: [0, 0, 0, 1], first: [1, 1, 1, 1], second: [1, 1, 1, 1], grain: 0 } as const;
+    /** Rows from the brightest one up to where half of it is left, in the middle. */
+    const thickness = (width: number, height: number) => {
+      const pixels = show(stage, inWhite, width, height);
+      const column = Array.from({ length: height }, (_, y) => pixels[(y * 300 + width / 2) * 4]!);
+      const brightest = column.indexOf(Math.max(...column));
+      return brightest - column.findIndex((value) => value > column[brightest]! / 2);
+    };
+    const standing = thickness(150, 300);
+    if (standing < 5) throw new Error(`no light to be measured: ${standing}`);
+    expectNear(thickness(300, 150), standing, 1.5, "rows of light lying down");
+  },
+
+  async "drawApart gives a glow as on the screen, also with a pattern on top and when neither is built yet"() {
+    givePatternDrawings(patternDrawings);
+    // Told apart from the others. If not, drawApart would go round without end, and without a pause in which this check could fail.
+    const drawing = createBackgroundDrawing(openStage(60, 60).gl, 0);
+    for (const { draw } of drawing.glowWarmUps()) draw();
+    expectEqual(drawing.isGlowBuilt && !drawing.isBuilt, true, "only the glow is built");
+    drawing.dispose();
+    const { background } = glowPresets[0]!;
+    const hearts: PatternOnTop = { pattern: "hearts", strength: 1, spacing: 30, angle: 0, colors: [[0, 1, 0, 1]] };
+    let plain: Uint8Array | undefined;
+    for (const patternOnTop of [undefined, hearts]) {
+      const stage = openStage(60, 60);
+      const collage = collageOf(60, 60, { background, ...(patternOnTop && { patternOnTop }) });
+      const calls = countCalls(stage.gl, ["linkProgram"]);
+      const pictures: Uint8ClampedArray[] = [];
+      for (let i = 0; i < 2; i++) pictures.push((await Promise.race([
+        stage.renderer.drawApart(60, 60, collage, [], new Float32Array()),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("it never comes")), 30_000)),
+      ]))!.data);
+      expectEqual((calls.linkProgram ?? 0) > 0, true, "built for it");
+      stage.renderer.setCollage(collage, [], new Float32Array());
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const screen = stage.pixels();
+      for (const picture of pictures) for (let i = 0; i < screen.length; i++) expectNear(picture[i]!, screen[i]!, 1, `value ${i}`);
+      if (!plain) plain = screen;
+      else {
+        const [before, green] = [plain, screen.filter((value, i) => i % 4 === 1 && value > 250).length];
+        if (green < 60 || green > 2400) throw new Error(`the hearts cover ${green} pixels`);
+        // Between them the glow is as before.
+        for (let i = 0; i < screen.length; i += 4) if (screen[i + 1]! < before[i + 1]! + 2) expectNear(screen[i]!, before[i]!, 2, `the glow at ${i}`);
+      }
+    }
+  },
+
+  async "a glow is built only when it is prepared or drawn, once"() {
+    const stage = openStage(60, 60);
+    const glow = glowPresets[0]!.background;
+    show(stage, { kind: "solid", color: [0, 0, 1, 1], grain: 0 }, 60, 60);
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    await stage.renderer.prepareBackgrounds();
+    expectEqual(calls.linkProgram, 0, "programs for the others");
+    for (let i = 0; i < 2; i++) await stage.renderer.prepareGlow();
+    expectEqual(calls.linkProgram, 1, "programs for a glow");
+    const before = show(stage, glow, 60, 60);
+    expectEqual(calls.linkProgram, 1, "programs once it is drawn");
+    await loseAndRestore(stage, async () => {
+      await stage.renderer.prepareGlow();
+    });
+    expectSame(show(stage, glow, 60, 60), before);
   },
 
   async "quiet gradients have no bands"() {
@@ -682,7 +805,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
   async "a background drawn in tiles is the same as in one piece"() {
     const kinds: readonly Background[] = [
       ...["sundown", "ember", meshPresets[0]!.id].map(presetNamed), { ...DOTS, angle: 25 }, { ...DOTS, shape: "checks", size: 1 }, ...patternShapes.slice(3).map((shape) => ({ ...DOTS, shape, angle: 25 })),
-      { ...IMAGE, fit: "tile" }, { ...IMAGE, blur: 0.5 }, { ...IMAGE, fit: "contain" }, ...CLEAR_ENDS,
+      { ...IMAGE, fit: "tile" }, { ...IMAGE, blur: 0.5 }, { ...IMAGE, fit: "contain" }, ...CLEAR_ENDS, ...glowPresets.map((preset) => ({ ...preset.background, angle: 25 })),
     ].map((background) => ({ ...background, grain: 0.3 }) as Background);
     for (const scale of [1, 1.5]) {
       const [width, height] = [240 * scale, 160 * scale];

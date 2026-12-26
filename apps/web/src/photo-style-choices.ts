@@ -165,6 +165,7 @@ function colorsOf(background: Background): readonly Color[] {
     case "linear-gradient":
     case "radial-gradient": return background.stops.map(({ color }) => color);
     case "mesh": return background.points.map(({ color }) => color);
+    case "glow": return [background.color, background.first, background.second];
     case "transparent": return [WHITE]; // Most often it ends up on a white page.
     default: return [];
   }
