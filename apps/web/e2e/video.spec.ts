@@ -23,8 +23,23 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const look of ["Fly in", "One by one", "Slow zoom"]) test(`${look} begins with some photos, ends as the saved picture, and nothing of it is loaded before`, async ({ page }) => {
+for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of look === "Slow zoom" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with a frame, a shadow, a title and a sticker" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
+  if (isRich) {
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type("SUMMER");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.locator("#sticker-section > summary").click();
+    await page.getByRole("button", { name: "Add heart", exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
+    await page.locator(`#${section}-section > summary`).click();
+    await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
+    await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
+  }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -42,7 +57,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) test(`${look} begins w
   await expect(page.locator("#saving")).toContainText("Making your video");
   await expect(page.locator("#saving")).toContainText("Keep Quilto open.");
   const video = await saving;
-  expect(video.suggestedFilename()).toMatch(/^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
+  expect(video.suggestedFilename()).toMatch(isRich ? /^SUMMER\.mp4$/ : /^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
   await expect(page.locator("#saving-result")).toContainText("Your video is now in");
 
   const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
@@ -61,7 +76,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) test(`${look} begins w
     /** The part of the pixels that differ clearly, and how much the others differ on average. */
     const differenceAt = async (second: number) => {
       await new Promise((resolve) => {
-        video.onseeked = resolve;
+        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
         video.currentTime = second;
       });
       const now = pixels(video);
@@ -73,14 +88,14 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) test(`${look} begins w
       }
       return { different: different / (width * height), others: sum / same };
     };
-    return { width, height, seconds: video.duration, first: await differenceAt(0.01), middle: await differenceAt(2), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+    return { width, height, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
   }, [still, moving] as [string, string]);
   expect(seen).toMatchObject({ width: 1080, height: 270 });
   expect(seen.seconds).toBeCloseTo(5, 1);
-  expect(seen.first.different).toBeGreaterThan(0.15);
-  expect(seen.first.different).toBeLessThan(0.9);
-  if (look !== "Slow zoom") expect(seen.middle.different).toBeLessThan(seen.first.different);
-  for (const { different, others } of [seen.last, seen.end]) {
+  expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2); // Photos are missing, or not all of them are in sight.
+  expect(seen.start.different).toBeLessThan(0.9);
+  if (look !== "Slow zoom") expect(seen.middle.different).toBeLessThan(seen.start.different);
+  for (const { different, others } of [seen.first, seen.last, seen.end]) {
     expect(different).toBeLessThan(0.02);
     expect(others).toBeLessThan(3);
   }

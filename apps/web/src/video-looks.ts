@@ -2,6 +2,15 @@ import type { CanvasSize, Placements, Point } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
 import type { Area } from "./text-place.ts";
 
+/** Each video begins with the finished collage, because galleries and chats show the first picture. In a loop, the end goes on into it. */
+export const WHOLE_SECONDS = 0.4;
+/** Then that fades softly, and the photos begin to move. */
+export const CHANGE_SECONDS = 0.3;
+/** Slow zoom goes close instead: faded, each photo would be seen twice, in two sizes. */
+export const GO_CLOSE_SECONDS = 0.8;
+/** When that look is closest. */
+export const CLOSEST_AT = WHOLE_SECONDS + GO_CLOSE_SECONDS;
+
 /** At the end nothing moves for so long, so that people can look at the finished collage. */
 export const STILL_SECONDS = 1;
 const FADE_SECONDS = 0.6;
@@ -10,9 +19,9 @@ const START_SECONDS = -0.2;
 /** Before Slow zoom begins to move. */
 const HOLD_SECONDS = 0.25;
 const FLIGHT_SECONDS = 0.7;
-/** How much larger the photos are at the start. */
+/** How much larger the photos are halfway. */
 const ZOOM = 0.05;
-/** In the first picture, because apps show it as the cover. */
+/** Of the photos, before the others come. */
 const MOST_AT_START = 3;
 const MOST_TURN = 28;
 /** Of its full size. Less than that would not be seen. */
@@ -39,6 +48,8 @@ export interface VideoStill {
   sizes?: Float32Array;
   /** From 0 to 1. */
   textOpacity: number;
+  /** How much of the finished collage lies above all that, from 0 to 1. */
+  whole: number;
 }
 
 export interface MovingCollage {
@@ -54,15 +65,15 @@ export interface MovingCollage {
 
 type Look = (collage: MovingCollage) => (second: number) => VideoStill;
 
-/** What each does at a second of the video. It gives the same object each time. All end as the collage is. */
-export const videoLooks = {
+/** What each does at a second of its movement. All end as the collage is. */
+const videoLooks = {
   /** The photos come in from below, one after the other in reading order. */
   "fly-in": (collage) => {
     const { canvas, placements, angles } = collage;
     const { still, order, setRest } = start(collage);
     return (second) => {
       setRest(second);
-      still.zoom = 1 + ZOOM * (1 - smooth(second / (collage.seconds - STILL_SECONDS)));
+      still.zoom = 1 + ZOOM * Math.sin(Math.PI * between(second / (collage.seconds - STILL_SECONDS))) ** 2; // None at either end, so nothing jumps.
       order.forEach(({ photo, side, from }) => {
         const left = 1 - settled((second - from) / FLIGHT_SECONDS);
         still.placements[photo * 4] = placements[photo * 4]! + left * side * 0.25 * canvas.width;
@@ -112,10 +123,28 @@ export const videoLooks = {
 
 export type VideoLook = keyof typeof videoLooks;
 
+/** What a video shows at each second. It gives the same object each time. */
+export function movement(look: VideoLook, collage: MovingCollage): (second: number) => VideoStill {
+  const goesClose = look === "slow-zoom";
+  const begins = WHOLE_SECONDS + (goesClose ? GO_CLOSE_SECONDS : CHANGE_SECONDS);
+  const at = videoLooks[look]({ ...collage, seconds: collage.seconds - begins });
+  return (second) => {
+    const still = at(Math.max(0, second - begins));
+    if (goesClose) {
+      const part = smooth((second - WHOLE_SECONDS) / GO_CLOSE_SECONDS);
+      if (part < 1) [still.zoom, still.textOpacity] = [still.zoom ** part, 1 - part];
+      still.whole = second <= WHOLE_SECONDS ? 1 : 0;
+      return still;
+    }
+    still.whole = 1 - smooth((second - WHOLE_SECONDS) / CHANGE_SECONDS);
+    return still;
+  };
+}
+
 function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage) {
   const count = placements.length / 4;
   const still: VideoStill = {
-    placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, fixed: { x: canvas.width / 2, y: canvas.height / 2 }, textOpacity: 1,
+    placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, fixed: { x: canvas.width / 2, y: canvas.height / 2 }, textOpacity: 1, whole: 0,
   };
   const atStart = Math.min(MOST_AT_START, Math.ceil(count / 2));
   const textsFrom = seconds - STILL_SECONDS - (hasTexts ? FADE_SECONDS : 0);

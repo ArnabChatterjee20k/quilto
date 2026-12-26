@@ -184,7 +184,7 @@ test.describe("on a phone, once faces are found", () => {
     };
     const put = await both();
     const asks = page.locator("#covering-note");
-    const presets = page.locator("#preset-strip ui-segmented-control-item");
+    const presets = page.locator("#preset-strip ui-segmented-control-item").filter({ hasNotText: /number|letter|initials|Monogram|name|Year|way|star|heart/i }); // A shape leaves room beside it, where a star covers nobody.
     for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
       await (i % 2 ? shuffle(page) : presets.nth(i / 2 + 1).evaluate((item: HTMLElement) => item.click()));
       await page.waitForTimeout(400);
@@ -637,6 +637,71 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
   await expect(note(page)).toContainText("3 photos", FACE_WAIT); // The same ones are cut as before.
   await expect(undo(page)).toBeDisabled();
 });
+
+test("in a number, faces that are found while it is written bring their photos to better places, and what is still cut is said", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Big number");
+  await page.locator("#change-letters").click();
+  await page.keyboard.type("2026");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("6"); // The same number again.
+  await page.locator("#shape-words").fill("2026 "); // And with something that isn't drawn.
+  await page.waitForTimeout(2_000);
+  await expect(note(page)).toBeHidden();
+  bringFaceFinder();
+  await expect(note(page)).toContainText(/\b[1-7] photos don’t show everybody\./, FACE_WAIT); // Without moving any, 9.
+  await expect(page.locator("#shape-words")).toBeFocused(); // The person can go on writing.
+  await expect(undo(page)).toHaveAttribute("title", /^Undo: (Edit letters|Preset)$/);
+});
+
+for (const [what, doIt] of [
+  ["a photo was locked", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Lock place" }).click();
+    await page.locator("[data-photo=done]").click();
+  }],
+  ["two photos were swapped", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-photo=swap]").press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(undo(page)).toHaveAttribute("title", "Undo: Swap photos");
+    await page.locator("[data-photo=done]").click();
+  }],
+  ["a kept collage was opened", async (page: Page) => {
+    await placesKept(page);
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  }],
+] as const) test(`in a number, all photos stay where they are when faces are found after ${what}`, async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Big number");
+  await page.locator("#change-letters").click();
+  await page.keyboard.type("2026");
+  await page.keyboard.press("Enter");
+  await doIt(page);
+  const before = await placesKept(page);
+  bringFaceFinder();
+  await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
+  await page.waitForTimeout(1_000);
+  expect(await placesKept(page)).toEqual(before);
+});
+
+/** What says which photo is where. */
+async function placesKept(page: Page) {
+  await page.waitForTimeout(1_000); // For the last change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  return page.evaluate(async () => {
+    const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
+    const database = await ask(indexedDB.open("quilto"));
+    const [collage] = await ask(database.transaction("collages").objectStore("collages").getAll()) as [{ data: Blob }];
+    database.close();
+    const { photoIds, layout, placesTaken, lockedPhotoIds } = JSON.parse(await collage.data.text()).choices;
+    return { photoIds, layout, placesTaken, lockedPhotoIds };
+  });
+}
 
 test("Shuffle leaves nobody out who could be shown", async ({ page }) => {
   await start(page, "Snapshots");

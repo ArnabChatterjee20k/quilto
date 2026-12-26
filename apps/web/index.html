@@ -109,13 +109,16 @@
     </header>
 
     <main id="stage" aria-label="Canvas">
+      <div id="checkerboard" hidden></div>
       <canvas id="collage" tabindex="0" role="application" aria-label="Collage" hidden></canvas>
       <div id="collage-edge" hidden></div>
+      <canvas id="collage-frame" aria-hidden="true" hidden></canvas>
       <canvas id="captions" aria-hidden="true" hidden></canvas>
       <canvas id="dragged-caption" aria-hidden="true" hidden></canvas>
       <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
       <div id="covered-by-apps" aria-hidden="true"><span>Apps cover this</span><span>Apps cover this</span></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
+      <canvas id="light-and-shadow" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
       <section id="all-photos" aria-labelledby="all-photos-title" hidden>
@@ -373,7 +376,7 @@
         <span id="skipped-summary"></span>
         <details id="skipped-list" class="names">
           <summary>Show names</summary>
-          <ul></ul>
+          <div></div>
         </details>
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
       </div>
@@ -658,6 +661,7 @@
               <ui-segmented-control-item value="heart">Heart</ui-segmented-control-item>
               <ui-segmented-control-item value="star">Star</ui-segmented-control-item>
               <ui-segmented-control-item value="circle">Circle</ui-segmented-control-item>
+              <ui-segmented-control-item value="arrow">Arrow</ui-segmented-control-item>
               <ui-segmented-control-item value="letters">Number or letters</ui-segmented-control-item>
             </ui-segmented-control>
             <div id="shape-writing" hidden>
@@ -668,6 +672,8 @@
               </div>
               <p id="shape-note" role="status" hidden></p>
             </div>
+            <label id="by-date-row" hidden><ui-checkbox id="by-date"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>By date</label>
+            <p id="no-dates" hidden>These photos don’t say when they were taken, so they keep their order.</p>
             <p id="shape-few" hidden></p>
             <p id="shape-offer" hidden>Much of this size stays empty. <button type="button" class="quiet accent">Use a square</button></p>
           </div>
@@ -892,6 +898,126 @@
           </div>
           <p id="shadow-note" hidden></p>
           <button type="button" class="quiet accent" id="reset-adjust" hidden>Reset</button>
+          </div>
+        </details>
+
+      <details name="settings" id="collage-frame-section">
+        <summary><span>Frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="collage-frame-kind" aria-label="Frame around the collage" default-value="none"></ui-segmented-control>
+          <div id="collage-frame-controls" hidden>
+            <div id="collage-frame-words-part" hidden></div>
+            <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark frame" default-value="light" hidden>
+              <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
+              <ui-segmented-control-item value="dark">Dark</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-slider id="collage-frame-width" min="0" max="100" default-value="0">
+              <div class="row"><span>Width</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Width of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-color-picker id="collage-frame-color" aria-label="Color of the frame around the collage" default-value="#ffffff">
+              <ui-color-picker-swatches aria-label="Colors of the frame around the collage">
+                <ui-color-picker-swatch-item id="collage-frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+              </ui-color-picker-swatches>
+              <details>
+                <summary>Your own color</summary>
+                <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                <ui-color-picker-input><input aria-label="Color code of the frame around the collage" spellcheck="false" /></ui-color-picker-input>
+              </details>
+            </ui-color-picker>
+            <ui-slider id="collage-frame-corners" min="0" max="100" default-value="0">
+              <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Rounded corners of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="collage-frame-shadow" min="0" max="100" default-value="0">
+              <div class="row"><span>Shadow</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Shadow of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="collage-frame-space" min="0" max="100" default-value="0">
+              <div class="row"><span>Space outside</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Space outside the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="light-section">
+        <summary><span>Light and shadow</span><span class="summary"><span id="light-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="light-kind" class="tiles" aria-label="Shadow over the collage" default-value="none"></ui-segmented-control>
+          <p id="light-problem" role="status" hidden>This shadow couldn’t be loaded. Check your connection and choose it again.</p>
+          <div id="light-controls" hidden>
+            <ui-slider id="light-strength" min="0" max="100" default-value="0">
+              <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Strength of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-softness" min="0" max="100" default-value="0">
+              <div class="row"><span>Softness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Softness of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-size" min="0" max="100" default-value="0">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <div class="row" id="light-from-row"><span id="light-from-name">From</span>
+            <ui-segmented-control id="light-from" class="tabs" aria-labelledby="light-from-name" default-value="top-right">
+              <ui-segmented-control-item value="top-left" aria-label="Top left" title="Top left">↖</ui-segmented-control-item>
+              <ui-segmented-control-item value="top-right" aria-label="Top right" title="Top right">↗</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-left" aria-label="Bottom left" title="Bottom left">↙</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-right" aria-label="Bottom right" title="Bottom right">↘</ui-segmented-control-item>
+            </ui-segmented-control></div>
+            <ui-slider id="light-turn" min="0" max="100" default-value="0">
+              <div class="row"><span>Turn</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Turn the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <button type="button" class="quiet accent" id="light-reset" hidden>Reset</button>
+          </div>
         </div>
       </details>
 

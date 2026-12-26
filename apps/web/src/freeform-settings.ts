@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import type { CanvasSize } from "@quilto/engine";
-import { canvasOf, drawnLayout, sheetOf } from "./collage-choices.ts";
-import type { ChosenSize } from "./collage-choices.ts";
+import { canvasOf, drawnLayout, insideOf, sheetOf } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
@@ -86,12 +86,12 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     const percent = whole[side] / 100;
     const { sheet } = whole;
     const lengths = whole.unit !== "%" ? unitsFor(whole.unit) : sheet && Object.fromEntries(Object.entries(unitsFor("cm")).map(([name, cm]) => [name, (cm / sheet[side]) * 100]));
-    return { ...lengths, "%": percent, percent, px: whole[side] / canvasOf(editing.choices.size)[side] };
+    return { ...lengths, "%": percent, percent, px: whole[side] / insideOf(editing.choices)[side] };
   }
 
   /** The sides count in cm or inches when the collage's size does, until another unit is chosen. */
   function showUnit(): void {
-    const next = wholeOf(editing.choices.size, chosenUnit);
+    const next = wholeOf(editing.choices, chosenUnit);
     if (next.unit === whole.unit && next.width === whole.width && next.height === whole.height && !next.sheet === !whole.sheet) return;
     whole = next;
     const { unit, steps, sheet } = whole;
@@ -155,12 +155,20 @@ interface Whole {
 }
 
 /** The collage's sides in the unit that a photo's are shown in. Without a real size that is percent. */
-function wholeOf(size: ChosenSize | undefined, chosen: PhotoUnit | undefined): Whole {
-  const sheet = size === undefined ? undefined : sheetOf(size);
+function wholeOf(choices: CollageChoices | undefined, chosen: PhotoUnit | undefined): Whole {
+  const size = choices?.size;
+  const paper = size === undefined ? undefined : sheetOf(size);
+  const sheet = paper && insideOnPaper(choices!, paper);
   const unit = !sheet ? "%" : chosen ?? (typeof size === "object" && size.unit === "in" ? "in" : "cm");
   if (!sheet || unit === "%") return { width: 100, height: 100, steps: 10, unit, sheet };
   const cm = unit === "cm" ? 1 : CM_PER_INCH;
   return { width: sheet.width / cm, height: sheet.height / cm, steps: unit === "cm" ? 10 : 100, unit, sheet };
+}
+
+/** A frame takes some of the paper. */
+function insideOnPaper(choices: CollageChoices, paper: CanvasSize): CanvasSize {
+  const [canvas, inside] = [canvasOf(choices.size), insideOf(choices)];
+  return { width: (paper.width * inside.width) / canvas.width, height: (paper.height * inside.height) / canvas.height };
 }
 
 /** A drag can make a photo larger than the slider would. */

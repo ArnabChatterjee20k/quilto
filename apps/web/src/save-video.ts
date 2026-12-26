@@ -1,7 +1,11 @@
+import { wholeCanvas } from "@quilto/engine";
 import type { CanvasSize } from "@quilto/engine";
 import { captionsAsText } from "./captions.ts";
+import { frameAsText } from "./collage-frame.ts";
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
+import { loadShade } from "./later-shades.ts";
 import { needsLaterStickers } from "./later-stickers.ts";
+import { drawnLight } from "./light-and-shadow.ts";
 import { fontPart, laterStickers, videoWorker } from "./parts.ts";
 import { chosenIn } from "./picture.ts";
 import type { Picture } from "./picture.ts";
@@ -43,7 +47,7 @@ export interface VideoProgress {
 let workersDraw: Promise<boolean> | undefined;
 const answers = new Map<string, Promise<boolean>>();
 
-/** Whether this browser can make a video of this shape. Loads nothing. */
+/** Whether this browser can make a video of this shape. Loads only a very small file. */
 export function canMakeVideo(canvas: CanvasSize): Promise<boolean> {
   const [kind] = videoKinds(canvas);
   const key = `${kind.width} ${kind.height}`;
@@ -54,26 +58,25 @@ export function canMakeVideo(canvas: CanvasSize): Promise<boolean> {
 
 /** Some browsers have it only on the page. */
 async function hasWebGLInWorkers(): Promise<boolean> {
-  const address = URL.createObjectURL(new Blob(['const gl = new OffscreenCanvas(1, 1).getContext("webgl2"); gl?.getExtension("WEBGL_lose_context")?.loseContext(); postMessage(gl !== null);'], { type: "text/javascript" }));
-  let worker: Worker | undefined;
+  const worker = new Worker(new URL("./graphics-check-worker.ts", import.meta.url), { type: "module" });
   try {
-    worker = new Worker(address, { name: "video-check" });
     return await new Promise<boolean>((resolve) => {
-      worker!.onmessage = ({ data }) => resolve(data === true);
-      worker!.onerror = () => resolve(false);
+      worker.onmessage = ({ data }) => resolve(data === true);
+      worker.onerror = () => {
+        workersDraw = undefined; // Its file can be there the next time.
+        answers.clear();
+        resolve(false);
+      };
     });
-  } catch {
-    return false;
   } finally {
-    worker?.terminate();
-    URL.revokeObjectURL(address);
+    worker.terminate();
   }
 }
 
 /** Makes the video in a worker of its own. `name` is without the ending. */
 export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, name: string, onProgress: (progress: VideoProgress) => void): PictureSaving {
   const stopping = new AbortController();
-  const kinds = videoKinds(picture.collage.canvas);
+  const kinds = videoKinds(wholeCanvas(picture.collage));
   let worker: Worker | undefined;
   let progress: number | undefined;
   const unknown = (reason: string): PictureProblem => ({
@@ -100,14 +103,16 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
       resolve(outcome);
     };
     const start = async () => {
-      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
       const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
         throw new MissingFont("A font can't be read", { cause });
       });
       const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
         throw new MissingSticker("The stickers can't be read", { cause });
       }) : undefined;
-      const [url, fontFiles, stickersUrl, readable] = await Promise.all([videoWorker.load(), readingFonts, readingStickers, withReadableFiles(picture)]);
+      const { light } = picture;
+      const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
+      const [url, fontFiles, stickersUrl, shade, readable] = await Promise.all([videoWorker.load(), readingFonts, readingStickers, drawingShade, withReadableFiles(picture)]);
       if (stopping.signal.aborted) return;
       worker = new Worker(url, { type: "module", name: "video-worker" });
       worker.onmessage = ({ data }: MessageEvent<VideoNews>) => {
@@ -118,7 +123,7 @@ export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, nam
         else finish(problemHere(data.problem));
       };
       worker.onerror = ({ message }) => finish(unknown(message || "The worker stopped"));
-      worker.postMessage({ picture: readable, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", fontFiles: new Map(fontFiles), stickersUrl } satisfies VideoRequest);
+      worker.postMessage({ picture: readable, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", fontFiles: new Map(fontFiles), stickersUrl, shade } satisfies VideoRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
