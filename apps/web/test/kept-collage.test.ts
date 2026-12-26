@@ -12,7 +12,7 @@ import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -194,6 +194,28 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, adjustments: olds as never })).toBe(NEW_COLORS_FORMAT);
   });
 
+  it("keeps the colors of an effect, and tells an older Quilto that it is too old for them", async () => {
+    const blue = { ...noAdjustments, effect: "pink-light" as const, effectColors: [[0.2, 0.5, 1, 1]] as const };
+    const inTwo = { ...noAdjustments, effect: "two-colors" as const, effectColors: [[0, 0, 0.3, 1], [1, 0.8, 0.6, 1]] as const };
+    for (const changed of [{ ...choices, adjustments: blue }, { ...choices, ownAdjustments: { "photo-12": inTwo } }] as CollageChoices[]) for (const isWebKit of [false, true]) {
+      const packed = packCollage({ ...stored, choices: changed }, isWebKit);
+      expect(packed.format).toBe(EFFECT_COLORS_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { adjustments: changed.adjustments, ownAdjustments: changed.ownAdjustments } });
+    }
+    // Whoever knows these colors knows everything else.
+    expect(formatFor({ ...choices, adjustments: blue, background: glowPresets[0]!.background, collageFrame: startingFrame("card", photoBackground), matching: { strength: 1, photoId: null } })).toBe(EFFECT_COLORS_FORMAT);
+    // Without a chosen color, nothing is different.
+    const { effectColors: _, ...plain } = blue;
+    expect(formatFor({ ...choices, adjustments: plain })).toBe(KEPT_FORMAT);
+    expect(Object.keys(read({ ...stored, choices: { ...choices, adjustments: plain } }).choices.adjustments)).not.toContain("effectColors");
+    for (const effectColors of ["blue", [], [[2, 0, 0, 1]], [[1, 0]], [[0, 0, null, 1]]]) expect(formatFor({ ...choices, adjustments: { ...blue, effectColors } as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("doesn't open what only another newer version has", () => {
+    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([18, 21, 25]);
+    expect(readCollage({ ...stored, format: 18 }, pictures)).toEqual({ kind: "newer" });
+  });
+
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
     for (const kind of frameKinds) for (const isWebKit of [false, true]) {
       const framed = { ...choices, photoStyle: { frame: { kind, width: 9, ...(["border", "double", "framed", "tape"].includes(kind) && { color: [1, 0, 0, 1] }) } } } as CollageChoices;
@@ -274,7 +296,7 @@ describe("readCollage", () => {
     expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
     expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
     // Lower numbers can also be from a newer version.
-    for (const format of [18, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
@@ -408,7 +430,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [18, 19, 21, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 19, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
