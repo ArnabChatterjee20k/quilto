@@ -520,7 +520,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   /** Once nobody can share or save it any more. */
   function releaseUnused(picture: ReturnType<typeof shareableOf>): void {
-    if (picture && picture !== finished?.outcome.picture && picture !== shareableOf(shownOutcome) && ![...beingSaved].some((other) => other === picture)) picture.release();
+    const canBeTaken = picture === shareableOf(shownOutcome) && !(shareButton.hidden && saveInsteadButton.hidden);
+    if (picture && picture !== finished?.outcome.picture && !canBeTaken && ![...beingSaved].some((other) => other === picture)) picture.release();
   }
 
   function begin(cancel: () => void): void {

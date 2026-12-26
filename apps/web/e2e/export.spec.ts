@@ -1421,7 +1421,7 @@ test("on a phone, the message about many files that are gone can be read in full
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Full quality");
   letGo();
-  await expect(page.locator("#saving-result-text")).toContainText("photos were moved, deleted or changed. Put them back or remove the photos, then export again.");
+  await expect(page.locator("#saving-result-text")).toContainText("photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again.");
   for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
     await expectReadable(page);
@@ -1536,8 +1536,9 @@ test("several exports keep no worker, and their files go after a minute", async 
   }
   expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
-  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be shared.
-  await page.clock.runFor(60_000);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
+  await page.clock.runFor(61_000);
   await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
