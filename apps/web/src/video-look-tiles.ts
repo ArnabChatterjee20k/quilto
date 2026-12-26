@@ -3,6 +3,7 @@ import type { ShadeKind } from "./light-and-shadow.ts";
 import type { Picture } from "./picture.ts";
 import { movement, notInPhotomosaics, notInShapes } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
+import { turnWheelSideways } from "./wheel-sideways.ts";
 
 const groups = {
   arrive: ["fly-in", "one-by-one", "dealt-out", "dropped", "from-the-middle", "from-both-sides", "turn-over"],
@@ -77,6 +78,12 @@ export function createVideoLookTiles(drawSamples: (canvas: CanvasSize, placement
   }, { root: strip });
   for (const { item } of tiles) seen.observe(item);
 
+  // The end fades only while more of them follow.
+  const noteMore = () => strip.toggleAttribute("data-more", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+  strip.addEventListener("scroll", noteMore, { passive: true });
+  new ResizeObserver(noteMore).observe(strip);
+  turnWheelSideways(strip);
+
   /** With its name, because another group can be open. */
   const showNote = () => (note.textContent = `${names[chosen()]}: ${notes[chosen()]}`);
 
@@ -87,6 +94,7 @@ export function createVideoLookTiles(drawSamples: (canvas: CanvasSize, placement
       tile.item.toggleAttribute("disabled", tile.item.hidden || tile.reason.textContent !== ""); // So the arrow keys skip it.
     }
     strip.scrollLeft = 0;
+    noteMore();
     if (groupOf(chosen()) === group) tiles.find(({ look }) => look === chosen())!.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   }
 

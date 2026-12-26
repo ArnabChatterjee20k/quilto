@@ -259,6 +259,12 @@ test("the looks are tiles in three groups that move only while they are in sight
   await expect(tile("Tour")).toBeHidden();
   await expect.poll(() => tileMoves(page, "Fly in"), { timeout: 20_000 }).toBe(true);
   expect(await tileMoves(page, "Turn over")).toBe(false);
+  const strip = page.locator("#video-look");
+  await expect(strip).toHaveAttribute("data-more");
+  await strip.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(tile("Turn over")).toBeInViewport({ ratio: 1 });
+  await expect(strip).not.toHaveAttribute("data-more");
   const height = () => page.locator("#video-look").evaluate((strip) => strip.clientHeight);
   const before = await height();
   await tile("Fly in").click();

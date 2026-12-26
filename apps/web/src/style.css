@@ -399,10 +399,11 @@ ui-dialog-content:not([data-video]) > #video-choices {
 
 #video-look-group.tabs {
   display: flex;
+  flex-wrap: wrap; /* With large letters on a narrow phone. */
 }
 
 #video-look-group.tabs ui-segmented-control-item {
-  flex: 1;
+  flex: 1 0 auto;
   justify-content: center;
   min-height: 44px;
   padding: 0 6px;
@@ -421,13 +422,18 @@ ui-dialog-content:not([data-video]) > #video-choices {
   scrollbar-color: #59595c transparent;
 }
 
+/* Wider than the space between two tiles, so it always reaches one. */
+#video-look[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
 #video-look ui-segmented-control-item {
   flex: none;
   flex-direction: column;
   justify-content: flex-start;
   gap: 6px;
   position: relative;
-  width: 108px;
+  width: 6.75rem;
   padding: 6px 4px 8px;
   font-size: 0.8125rem;
   line-height: 1.25;
@@ -439,8 +445,8 @@ ui-dialog-content:not([data-video]) > #video-choices {
 }
 
 #video-look canvas {
-  width: 96px;
-  height: 72px;
+  width: 6rem;
+  height: 4.5rem;
   border-radius: 6px;
   background: var(--stage);
 }
@@ -464,7 +470,7 @@ ui-dialog-content:not([data-video]) > #video-choices {
   inset: 6px 4px auto;
   display: grid;
   place-content: center;
-  height: 72px;
+  height: 4.5rem;
   font-size: 0.8125rem;
   line-height: 1.25;
 }
