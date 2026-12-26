@@ -12,8 +12,8 @@ test("the photo's textures are looked up in one place of each shader, because ev
 });
 
 test("whole numbers have 32 bits in every shader, or a photo's place among the thumbnails is lost and it stays black", () => {
-  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true])
-    expect(fragmentShader({ isStyled, isAdjusted, isTinted })).toMatch(/^precision highp int;/m);
+  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true])
+    expect(fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects })).toMatch(/^precision highp int;/m);
 });
 
 /** How many rows of four these take at most: whole numbers, flat values and those between the corners each in their own, the longest first. */
