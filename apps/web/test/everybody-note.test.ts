@@ -25,7 +25,11 @@ type Layout = Awaited<ReturnType<CutPhotos["betterLayout"]>>;
 /** One photo is cut, and swapping doesn't help. */
 function start() {
   const said: string[] = [];
+<<<<<<< HEAD
   const state = { choices: { photoIds: ["a", "b"] }, steps: [] as { label: string }[], cut: ["a"], searches: 0, isPlacedAlike: false, found: (_: Layout) => {}, swap() {} };
+=======
+  const state = { choices: { photoIds: ["a", "b"] }, steps: [] as { label: string }[], cut: ["a"], searches: 0, isWaiting: false, found: (_: Layout) => {}, swap() {} };
+>>>>>>> origin/main
   const note = createEverybodyNote({
     find: () => state.cut,
     get choices() {
@@ -36,6 +40,9 @@ function start() {
     },
     arePlacedAsWith: (choices) => choices === state.choices || state.isPlacedAlike,
     isChanging: false,
+    get isWaiting() {
+      return state.isWaiting;
+    },
     showEverybody: () => state.swap(),
     betterLayout: () => (state.searches++, new Promise((resolve) => (state.found = resolve))),
     isLocked: () => false,
@@ -106,6 +113,21 @@ it("offers the layout no more once the photos are somewhere else", async () => {
 
 const isShown = () => !page.get("#everybody-note")!.hidden;
 const press = (id: string) => page.get(id)!.dispatchEvent(new Event("click"));
+
+it("waits in silence while another note counts more, and comes back after it", () => {
+  const { note, state, said } = start();
+  note.look();
+  expect(isShown()).toBe(true);
+  state.isWaiting = true;
+  note.letOtherGoFirst();
+  expect(isShown()).toBe(false);
+  note.look();
+  expect([isShown(), note.photoIds, said.length]).toEqual([false, ["a"], 1]); // Export still counts them.
+  state.isWaiting = false;
+  note.letOtherGoFirst();
+  vi.advanceTimersByTime(400);
+  expect([isShown(), said.length]).toEqual([true, 2]);
+});
 
 it("says nothing more after Dismiss until photos are added, whichever are cut", () => {
   const { note, state } = start();

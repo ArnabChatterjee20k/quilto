@@ -47,7 +47,7 @@ import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
-import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
+import { laterStickers, loadPartsAhead, noteConnection, patternDrawings } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
@@ -75,7 +75,9 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { listenForPatterns, loadPattern } from "./later-patterns.ts";
 import { listenForStickers } from "./later-stickers.ts";
+import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -310,6 +312,7 @@ const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, (
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
+  if (editing.choices.patternOnTop?.colors === "auto" && !allPhotos.isOpen) sendBackground();
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => {
   if (READS_CHANGED_FILES) noteContent(file);
@@ -392,7 +395,7 @@ function showChange(before: CollageChoices): void {
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyOverPhotos(choices, before)) {
-    if (choices.background !== before.background) showBackground();
+    if (choices.background !== before.background || choices.patternOnTop !== before.patternOnTop) showBackground();
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
@@ -505,8 +508,8 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
     return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints);
   },
 });
-const { showEverybody, layoutForEverybody, missingIn } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
+const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -640,6 +643,16 @@ listenForFrames(() => {
   requestFrame();
 });
 
+findSamplesWith((background) => backgroundPictures.sampleOf(background));
+listenForPatterns(() => {
+  if (editing.choices.patternOnTop) {
+    exporting.noteChange();
+    presetStrip.drawAllAgain();
+  }
+  renderer.redrawPattern();
+  requestFrame();
+}, () => patternDrawings.load());
+
 listenForStickers(() => {
   if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
   stickerPanel.showLaterDrawings();
@@ -703,7 +716,7 @@ const allPhotos = createAllPhotos(renderer, {
   canvas.inert = false;
   hideRemoved();
   cropsChanged = true; // Sends the collage again.
-  renderer.setBackground(collageNow().background); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
+  sendBackground(); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
   if (pickedId) picking.pick(pickedId);
@@ -822,6 +835,9 @@ const everybodyNote = createEverybodyNote({
   get isChanging() {
     return isPressed || isDragging() || library.isImporting || layoutChanged;
   },
+  get isWaiting() {
+    return coveringNote.isShown; // A hidden face is worse than one that is cut off.
+  },
   showEverybody() {
     const { choices } = editing;
     const next = showEverybody(choices);
@@ -851,7 +867,8 @@ const coveringNote = createCoveringNote({
     return editing.choices;
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
-}, keepFocus, announce);
+  makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
@@ -1257,6 +1274,7 @@ function startRenderer(): Renderer {
       get showsCheckerboard() {
         return !isClearInLight;
       },
+      onPatternReady: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
@@ -1393,7 +1411,7 @@ function keepPictureOfCollage(): Promise<void> {
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
     return collagePicture({ ...captionsNow(), collage, placements, angles }, frameIn(editing.choices), editing.choices.lightAndShadow, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
-      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints));
+      loadPattern(collage.patternOnTop).then(() => renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints), () => undefined));
   });
 }
 
@@ -1589,9 +1607,21 @@ function goBack(): void {
   viewBeforeCropping = undefined;
 }
 
+/** Also for a pattern whose colors follow a picture that is there only now. */
+function sendBackground(): void {
+  const { background, patternOnTop } = collageNow();
+  renderer.setBackground(background, patternOnTop);
+  loadPatternNow();
+}
+
+/** Without a connection it stays out until the next change, and the panel says so. */
+function loadPatternNow(): void {
+  void loadPattern(editing.choices.patternOnTop).then(() => backgroundPanel.sayPatternLoaded(true), () => backgroundPanel.sayPatternLoaded(false));
+}
+
 /** The photos stay as they are, so this can follow a slider. */
 function showBackground(): void {
-  renderer.setBackground(collageNow().background);
+  sendBackground();
   backgroundPictures.show(editing.choices.background);
   findEdge();
 }
@@ -1602,7 +1632,7 @@ function findEdge(): void {
   const colors = JSON.stringify({ ...background, angle: 0, radius: 0, spacing: 0, size: 0, blur: 0, grain: 0 });
   if (colors === edgeFoundFor) return;
   edgeFoundFor = colors;
-  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
+  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.sampleOf(background)?.pixels, pageColor);
 }
 
 /** With the title that is about to be typed, so the photos don't move at its first letter. */
@@ -2127,6 +2157,7 @@ function placeAll(): void {
   drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner, largeSizes: () => largeSizesFor(photos, collage) };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
+  loadPatternNow();
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
