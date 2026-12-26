@@ -1,9 +1,10 @@
+import { isSame } from "@quilto/engine";
 import type { Background, CollageText } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
 import { scrollInRow } from "./settings.ts";
 import { drawTexts, textFit } from "./text-drawing.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
-import { firstWords, lookNameOf, lookOn, textLooks } from "./text-looks.ts";
+import { firstWords, isBareByChoice, lookNameOf, lookOn, textLooks } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
 
 /** CSS pixels. */
@@ -58,7 +59,9 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
 
   return {
     show(text, background) {
-      const current = lookNameOf(text);
+      const name = isBareByChoice(text, background) ? undefined : lookNameOf(text);
+      const isAsHere = text.followsBackground !== false || (name && isSame(lookOn(name, background).color, text.color));
+      const current = isAsHere ? name : undefined; // So it can be chosen again.
       if (row.value !== (current ?? null)) row.value = current ?? null;
       if (!wasOpened || !isOpen()) return;
       if (current !== marked) {

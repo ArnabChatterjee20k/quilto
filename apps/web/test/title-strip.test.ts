@@ -134,7 +134,7 @@ describe("an older title, once there is another background", () => {
   it("stays as it is when the person chose its colors, or when it is no title", () => {
     const { titleAt: _, ...onPhotos } = inkTitle;
     const box = { kind: "box", color: [1, 1, 0, 1] } as const;
-    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
+    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, font: "abril-fatface", followsBackground: true }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
   });
 
   it("stays as it is without another background", () => {
@@ -149,6 +149,20 @@ describe("an older title, once there is another background", () => {
       expect(withTitlesFollowing(choices, { ...choices, background: green }), name).toBe(choices);
       expect(lookNameOf(coloredText(inLook, choices.background)), name).toBe(name);
     }
+  });
+
+  it("keeps a color that somebody chose, also when a look has it on another background", () => {
+    for (const look of Object.values(textLooks))
+      for (const ground of ["light", "dark", "photo"] as const)
+        for (const at of ["top", undefined] as const) {
+          const { titleAt: _, ...text } = { ...title, ...look.on(ground), followsBackground: false };
+          const chosen: CollageText = at ? { ...text, titleAt: at } : text;
+          for (const background of [solid("#ffffff"), solid("#101010")]) {
+            expect(coloredText(chosen, background), look.name).toBe(chosen);
+            expect({ ...chosen, ...asTitle(chosen, "top", background) }, look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+          }
+          expect(withoutStrip(chosen), look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+        }
   });
 
   it("remembers on the photos as well that its color was chosen", () => {

@@ -65,6 +65,13 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
   return known.get(text);
 }
 
+/** The look that a text gets anew for each place and background. None once somebody chose its colors: they stay, even when a look has them too. */
+export const changingLookOf = (text: LookOfText & Pick<CollageText, "followsBackground">) => (text.followsBackground === false ? undefined : lookNameOf(text));
+
+const bareFonts = new Set(names.flatMap((name) => grounds.map((ground) => textLooks[name].on(ground))).filter(({ backing }) => backing.kind === "none").map(({ font }) => font));
+/** Whether it can be a look with nothing behind it. A title that follows the background has another color by then, so only the font tells. */
+export const canBeBareLook = ({ font, backing }: LookOfText) => backing.kind === "none" && bareFonts.has(font);
+
 export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookName) => {
   const onPhotos = textLooks[name].on("photo");
   return isSame(onPhotos.color, color) && isSame(onPhotos.backing, backing);
@@ -93,6 +100,12 @@ export function lookOn(name: TextLookName, background: Background | undefined): 
   if (own < READABLE_CONTRAST) return onPhotos;
   // Thin ones that can be read take it only if the color that comes with it is no harder to read.
   return THIN.includes(look.font) && own < COMFORTABLE_CONTRAST && least(onPhotos.color) >= own ? onPhotos : look;
+}
+
+/** Somebody took away what the text's look has behind it here. */
+export function isBareByChoice(text: LookOfText, background: Background | undefined): boolean {
+  const look = text.backing.kind === "none" ? lookNameOf(text) : undefined;
+  return look !== undefined && lookOn(look, background).backing.kind !== "none";
 }
 
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */

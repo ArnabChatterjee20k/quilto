@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { adjusting } from "./adjusting.ts";
 import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -163,6 +164,51 @@ test.describe("on a phone, once faces are found", () => {
     for (const _ of moves) if ((await page.locator("#undo").getAttribute("title")) !== "Undo: Add sticker") await page.locator("#undo").tap();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
     expect(await placeOf(page)).toEqual(first);
+  });
+
+  for (const order of ["text, stickers", "stickers, text"]) test(`photos that come under a text and stickers (${order}) give the text something behind it and the stickers other places, in one step`, async ({ page }) => {
+    await tab(page, "Settings");
+    await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+    const adding = {
+      text: async () => {
+        await tab(page, "Text");
+        await page.locator("#add-text").tap();
+        await page.keyboard.type("With love");
+        await page.locator("#text-looks").getByRole("radio", { name: "Magazine" }).evaluate((item: HTMLElement) => item.click());
+        await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+        const [at, collage] = [await ring(page), await edge(page)];
+        await swipe(page, at, { x: at.x, y: collage.y + at.height / 2 - 8 }); // To the edge of the collage. The first pixels only pick it up.
+        await letGo(page);
+      },
+      stickers: async () => {
+        await tab(page, "Stickers");
+        for (const name of ["Add star", "Add rose"]) {
+          await page.getByRole("button", { name, exact: true }).tap();
+          await letGo(page);
+        }
+      },
+    };
+    for (const what of order.split(", ") as (keyof typeof adding)[]) await adding[what]();
+    const kept = async () => {
+      await page.waitForTimeout(KEPT_AFTER_MS);
+      const [text] = JSON.parse(await photoOrder(page, "texts")) as { backing: { kind: string } }[];
+      return { behindText: text!.backing.kind, stickers: await photoOrder(page, "stickers") };
+    };
+    const before = await kept();
+    expect(before.behindText).toBe("none");
+    const step = await page.locator("#undo").getAttribute("title");
+    let movedCount = 0;
+    for (const name of ["Spotlight", "Gallery", "Darkroom"]) {
+      await page.locator("#preset-strip").getByRole("radio", { name, exact: true, includeHidden: true }).evaluate((item: HTMLElement) => item.click());
+      await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+      expect(await skinCovered(page), name).toBeLessThan(FEW);
+      const now = await kept();
+      if (now.behindText !== "none" && now.stickers !== before.stickers) movedCount++;
+      await page.locator("#undo").tap();
+      await expect(page.locator("#undo")).toHaveAttribute("title", step!);
+      expect(await kept(), name).toEqual(before);
+    }
+    expect(movedCount).toBeGreaterThan(0);
   });
 
   test("a sticker that somebody moved stays there, and one line offers to move it off a face, only once", async ({ page }) => {
@@ -475,7 +521,7 @@ test("after Show everybody, no preset asks again, and each shows everybody it ca
 });
 
 /** The photos in the collage's order, or where they are in Freeform, as that is kept. */
-function photoOrder(page: Page, what: "photoIds" | "arrangement" | "stickers" = "photoIds"): Promise<string> {
+function photoOrder(page: Page, what: "photoIds" | "arrangement" | "stickers" | "texts" = "photoIds"): Promise<string> {
   return page.evaluate(async (what) => {
     const database = await new Promise<IDBDatabase>((resolve) => {
       const request = indexedDB.open("quilto");
