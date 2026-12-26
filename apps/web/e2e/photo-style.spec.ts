@@ -74,6 +74,38 @@ test("a shadow that came with a frame goes with it, and a chosen one stays", asy
   await expectShadow(page, 35);
 });
 
+test("steps noted", async ({ page }) => {
+  test.slow();
+  await start(page, 3);
+  const notes: string[] = [];
+  await page.evaluate(() => {
+    const seen = ((window as never as { seen: string[] }).seen = []) as string[];
+    for (const type of ["pointerdown", "click"] as const) window.addEventListener(type, (event) => seen.push(`${type}${event.defaultPrevented ? " stopped" : ""} ${(event.target as HTMLElement).id || (event.target as HTMLElement).tagName} ${Math.round(event.timeStamp)}`), { capture: true });
+  });
+  const note = async (step: string) => notes.push(`${step}: ${await page.evaluate(() => {
+    const field = document.querySelector<HTMLInputElement>("#shadow-row input:not([type=range])")!;
+    const seen = (window as never as { seen: string[] }).seen;
+    return `shadow ${field.value}, ${document.querySelector("#undo")!.getAttribute("title")}, ${document.querySelector("#photo-count")!.textContent}, frame ${(document.querySelector("#frame [data-checked]") as HTMLElement)?.innerText.trim()} | ${seen.splice(0).join("; ")}`;
+  })}`);
+  const undo = page.getByRole("button", { name: "Undo" });
+  for (const earlier of ["None", "Border"]) {
+    await choice(page, earlier).click(); await note(earlier);
+    await setShadow(page, 35); await note("35");
+    await setShadow(page, 0); await note("0");
+    await choice(page, "Print").click(); await note("Print");
+    await expectShadow(page, 35);
+    await undo.click(); await note("Undo 1");
+    await undo.click(); await note("Undo 2");
+    await expect(choice(page, earlier)).toBeChecked();
+    await expectShadow(page, 35).catch(async (error: Error) => { await note("later"); throw new Error(`NOTES\n${notes.join("\n")}\n${error.message}`); });
+    await choice(page, "Paper").click();
+    await choice(page, "None").click();
+    await expectShadow(page, 35);
+    await setShadow(page, 0); await note("0 again");
+  }
+  if (test.info().repeatEachIndex === 0) console.log(notes.join("\n"));
+});
+
 test("Undo and Redo keep apart which shadow came with a frame and which was chosen", async ({ page }) => {
   test.slow();
   await start(page, 3);
