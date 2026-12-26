@@ -96,9 +96,26 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
+      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Frames", "Adjust"] : []) {
+        await panel(page, "Filters");
+        await page.locator("#filter-parts").getByRole("radio", { name: part }).click();
+        expect.soft(await faults(page), part).toEqual([]);
+        await expect.soft(page.locator("#filter-parts").getByRole("radio", { name: "Adjust" }), part).toBeInViewport({ ratio: 1 });
+        await expect.soft(page.locator("#panel-choice").getByRole("radio", { name: "Stickers" }), part).toBeInViewport({ ratio: 1 });
+      }
       expect(await letterSize(page, "#preset-groups ui-segmented-control-item")).toBeCloseTo(14 * grown, 1);
       expect(await letterSize(page, "#photo-colors-section .row span")).toBeCloseTo(15 * grown, 1);
 
+      await panel(page, "Text");
+      await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+      await page.locator("#add-text").click();
+      await page.locator("#text-words").fill("Our summer");
+      expect.soft(await faults(page), "with a text picked").toEqual([]);
+      expect(await letterSize(page, "#text-looks ui-segmented-control-item")).toBeCloseTo(13 * grown, 1);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+
+      await panel(page, "Settings");
       await page.locator("#show-all-photos").click();
       await expect(page.locator("#all-photos")).toBeVisible();
       expect.soft(await faults(page), "in All photos").toEqual([]);

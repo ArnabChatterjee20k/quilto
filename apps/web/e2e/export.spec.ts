@@ -87,7 +87,7 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
   await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
   await page.locator("#collage").focus();
@@ -97,6 +97,17 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
   await page.locator("[data-photo=done]").click({ timeout: 20_000 });
   await expectSavedAsShown(page, 0.002);
+});
+
+test("effects are in the saved picture as on the screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
+  for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01);
+  });
 });
 
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
@@ -258,7 +269,7 @@ test("texts are saved as they are on screen", async ({ page }) => {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
     await page.getByRole("radio", { name: font }).click();
-    await page.getByRole("radio", { name: backing }).click();
+    await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
   // The first one is at the top, and gets a second line there.
   await page.keyboard.press("Escape");
@@ -1141,7 +1152,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
   };
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
@@ -1163,7 +1174,7 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
       new BroadcastChannel("started").onmessage = () => counted.started++;
     });
     await choose(page, await generatePhotos(page, photos));
-    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
     await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
