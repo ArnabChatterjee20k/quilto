@@ -1,18 +1,15 @@
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
-import { loadFrame } from "./collage-frame.ts";
-import { laterFrameDrawings } from "./later-frame-drawings.ts";
-import { loadStickers } from "./later-stickers.ts";
-import type { DrawnLight } from "./light-and-shadow.ts";
+import { openPictureParts } from "./opened-parts.ts";
+import type { PictureParts } from "./opened-parts.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { decode, whenSilent } from "./picture-drawing.ts";
-import { GraphicsStopped, MissingFont, MissingSticker, problemOf, UnreadablePhotos } from "./picture-problem.ts";
+import { GraphicsStopped, problemOf, UnreadablePhotos } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { chosenIn } from "./picture.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { savingMemory } from "./saving-memory.ts";
 import { smallerBy } from "./smaller-decoding.ts";
-import { readFontFiles } from "./text-fonts.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
 import { collageAt, createVideoPictures, movingCollage, viewFor } from "./video-frame.ts";
@@ -27,10 +24,7 @@ export interface VideoRequest {
   /** The best first. The next one is for when that would take too long. */
   readonly kinds: readonly VideoKind[];
   readonly memory: keyof typeof savingMemory;
-  readonly fontFiles: ReadonlyMap<string, string>;
-  readonly stickersUrl: string | undefined;
-  /** Unset without light and shadow. */
-  readonly shade: DrawnLight | undefined;
+  readonly parts: PictureParts;
 }
 
 export type VideoNews =
@@ -67,17 +61,11 @@ addEventListener("message", async ({ data }: MessageEvent<VideoRequest>) => {
   }
 }, { once: true });
 
-async function makeVideo({ picture, look, seconds, kinds, memory, fontFiles, stickersUrl, shade }: VideoRequest): Promise<Blob> {
-  await readFontFiles(fontFiles).catch((cause: unknown) => {
-    throw new MissingFont("A font can't be read", { cause });
-  });
-  await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
-    throw new MissingSticker("A sticker can't be read", { cause });
-  });
-  await loadFrame(picture.frame, async () => laterFrameDrawings);
+async function makeVideo({ picture, look, seconds, kinds, memory, parts }: VideoRequest): Promise<Blob> {
+  await openPictureParts(picture, parts);
   tell({ progress: 0 });
   const at = movement(look, movingCollage(picture, seconds));
-  const drawing = await openDrawing(picture, kinds[0]!, memory, shade, at(CLOSEST_AT).zoom);
+  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, at(CLOSEST_AT).zoom);
   try {
     for (const [i, kind] of kinds.entries()) {
       const config = await videoConfig(kind);
@@ -138,8 +126,10 @@ interface Drawing {
 }
 
 /** Draws with the screen's renderer, which has all photos on the graphics card. `size` is the largest that will be asked for. */
-async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, shade: DrawnLight | undefined, closest: number): Promise<Drawing> {
+async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, { shade, fontFiles: _fonts, stickersUrl: _stickers, patternsUrl: _patterns, ...otherParts }: PictureParts, closest: number): Promise<Drawing> {
   const { collage, photos, placements, angles, crops, adjustments, effects, tints, backgroundPhoto } = picture;
+  mustBeEmpty(otherParts);
+  mustBeEmpty(notDrawnYet(picture));
   const { background, canvas } = collage;
   const middle = { x: canvas.width / 2, y: canvas.height / 2 };
   const element = new OffscreenCanvas(size.width, size.height);
@@ -171,6 +161,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   renderer.resize(size.width, size.height, 1);
   renderer.setView(viewFor(collage, size, { zoom: 1.05, fixed: middle }));
   await giveSharperCopies((part) => tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * part }));
+  await renderer.preparePattern();
   check();
 
   const flat = new OffscreenCanvas(size.width, size.height);
@@ -243,6 +234,15 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     }
   }
 }
+
+/** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
+const notDrawnYet = ({
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _20, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, effects: _11, tints: _12, texts: _13, stickers: _14,
+  captions: _15, captionFont: _16, hasOneSize: _17, captionSides: _18, faces: _19, ...others
+}: Picture) => others;
+
+/** Checked with the types only. */
+const mustBeEmpty = (_: Record<string, never>) => {};
 
 /** Closes the original. Never larger than that. */
 function shrunk(original: ImageBitmap, scale: number): ImageBitmap {

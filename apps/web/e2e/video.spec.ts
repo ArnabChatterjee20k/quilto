@@ -23,8 +23,9 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of look === "Slow zoom" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with a frame, a shadow, a title and a sticker" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
+for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of look === "Slow zoom" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
+  if (isRich) test.setTimeout(300_000); // Software takes long for the pattern in each picture.
   if (isRich) {
     await page.locator("#text-section > summary").click();
     await page.locator("#add-title").click();
@@ -40,11 +41,23 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of l
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
   }
+  if (isRich) {
+    await page.locator("#adjust-section > summary").click();
+    // Room for the pattern, and a border that is seen in a picture this small.
+    for (const [name, value] of [["Padding", "120"], ["Border", "30"]] as const) {
+      await page.getByRole("textbox", { name: `${name} as a number` }).fill(value);
+      await page.keyboard.press("Enter");
+    }
+    await page.locator("#background-section > summary, summary:has(#background-summary)").first().click();
+    await page.locator("#pattern-on-top > summary").click();
+    await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+    await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+  }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
-  const [picture] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   await openVideo(page);
   await expect(page.locator("#video-note")).toHaveText("1080 × 270 pixels, about 6 MB, without sound.");
   await expect(page.locator("#export-scale")).toBeHidden();
@@ -52,7 +65,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of l
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   await expect(page.locator("#video-note")).toContainText("about 4 MB");
   expect(asked.filter((url) => url.includes("video"))).toEqual([]);
-  const saving = page.waitForEvent("download", { timeout: 50_000 });
+  const saving = page.waitForEvent("download", { timeout: 150_000 });
   await page.getByRole("button", { name: "Save video" }).click();
   await expect(page.locator("#saving")).toContainText("Making your video");
   await expect(page.locator("#saving")).toContainText("Keep Quilto open.");
@@ -61,11 +74,12 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of l
   await expect(page.locator("#saving-result")).toContainText("Your video is now in");
 
   const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
-  const seen = await page.evaluate(async ([still, moving]) => {
+  const seen = await page.evaluate(async ([still, moving, smaller]) => {
     const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
     const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
     await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
-    const [width, height] = [video.videoWidth, video.videoHeight];
+    // Smaller, the drops of the spray even out. A pixel of the video has their mean less exactly than the picture.
+    const [width, height] = [Math.round(video.videoWidth / smaller), Math.round(video.videoHeight / smaller)];
     const pixels = (source: CanvasImageSource) => {
       const context = new OffscreenCanvas(width, height).getContext("2d")!;
       context.imageSmoothingQuality = "high";
@@ -88,16 +102,17 @@ for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of l
       }
       return { different: different / (width * height), others: sum / same };
     };
-    return { width, height, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
-  }, [still, moving] as [string, string]);
+    return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+  }, [still, moving, isRich ? 4 : 1] as [string, string, number]);
   expect(seen).toMatchObject({ width: 1080, height: 270 });
   expect(seen.seconds).toBeCloseTo(5, 1);
   expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2); // Photos are missing, or not all of them are in sight.
   expect(seen.start.different).toBeLessThan(0.9);
-  if (look !== "Slow zoom") expect(seen.middle.different).toBeLessThan(seen.start.different);
+  if (!isRich) expect(seen.middle.different).toBeLessThan(seen.start.different); // The pattern is a little larger then, so each of its lines differs.
   for (const { different, others } of [seen.first, seen.last, seen.end]) {
-    expect(different).toBeLessThan(0.02);
-    expect(others).toBeLessThan(3);
+    // Of the spray some is left: 3 %. Without the sticker it is 7 %, without the shadow 15 %, and without the pattern half.
+    expect(different).toBeLessThan(isRich ? 0.045 : 0.02);
+    expect(others).toBeLessThan(isRich ? 5 : 3);
   }
 });
 
