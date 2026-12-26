@@ -34,8 +34,9 @@ let mostWait: number;
 /** There, the previews of the presets take longer than all else together, after each change again. A row that isn't in sight doesn't draw them. */
 let hasPreviews: boolean;
 test.beforeEach(async ({ page, browserName }) => {
-  mostWait = browserName === "firefox" ? 60_000 : 20_000;
+  mostWait = browserName === "firefox" ? 120_000 : 20_000;
   hasPreviews = true;
+  if (browserName === "firefox") page.setDefaultTimeout(mostWait); // It can stand still for a minute while the filters are drawn.
   if (browserName === "firefox") test.slow();
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -79,14 +80,14 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
-      await page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).evaluate((preset: HTMLElement) => preset.click()); // Also while the row is hidden.
+      await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#preset-name")).toHaveText(name);
       await expectSavedAsShown(page, edges);
     });
 });
 
 test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
-  test.slow();
+  test.setTimeout(6 * mostWait);
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await previewsDrawn(page); // The page can stand still until then (#409).
@@ -106,7 +107,7 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
 });
 
 test("effects are in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+  test.setTimeout(6 * mostWait);
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await previewsDrawn(page); // The page can stand still until then (#409).
@@ -118,7 +119,7 @@ test("effects are in the saved picture as on the screen", async ({ page }) => {
 });
 
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
-  test.slow();
+  test.setTimeout(6 * mostWait);
   await withoutPreviews(page);
   await choose(page, await generatePhotos(page, photos));
   await previewsDrawn(page); // The page can stand still until then (#409).
@@ -1224,6 +1225,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
 });
 
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+  test.setTimeout(6 * mostWait);
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
   const asBefore = await beforePictureWorker(page, `{
@@ -1254,6 +1256,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
 
 for (const [when, script] of [["at its start", `throw new Error("on purpose");`], ["with its first rows", `onmessage = () => { throw new Error("on purpose"); };`]] as const)
   test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+    test.setTimeout(6 * mostWait);
     await beforePictureWorker(page, `{
       const { Worker } = self;
       self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
@@ -2473,11 +2476,11 @@ test("on a phone everything fits", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
 
-/** Makes what doesn't look at the previews many times faster in Firefox on GitHub's Macs (#1334). */
+/** What doesn't look at the previews takes about half as long without them in Firefox on GitHub's Macs (#1334). All stays in its place. */
 async function withoutPreviews(page: Page): Promise<void> {
   if (page.context().browser()?.browserType().name() !== "firefox") return;
   hasPreviews = false;
-  await page.locator("#preset-strip").evaluate((strip: HTMLElement) => void (strip.style.display = "none"));
+  await page.locator("#preset-strip").evaluate((strip) => void (strip.checkVisibility = () => false));
 }
 
 async function previewsDrawn(page: Page): Promise<void> {
@@ -2594,7 +2597,7 @@ async function nextFrames(page: Page): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: mostWait });
 }
 
 async function setAdjusted(page: Page, name: Parameters<typeof adjusting>[1], key: string, times: number): Promise<void> {
