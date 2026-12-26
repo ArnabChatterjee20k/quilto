@@ -206,3 +206,21 @@ test.describe("on a phone", () => {
     await expect(looks(page)).toHaveCount(50);
   });
 });
+
+test("For you and Mine stay apart, and a saved look doesn't change what is suggested", async ({ page }) => {
+  test.slow();
+  const shown = page.locator("#preset-strip ui-segmented-control-item:not([hidden])");
+  const labels = () => shown.evaluateAll((items) => items.map((item) => item.ariaLabel));
+  await group(page, "For you").click();
+  await expect(shown).toHaveCount(6, { timeout: 20_000 });
+  const six = await labels();
+  await save(page, "Our week");
+  expect(await labels()).toEqual(["Our week"]);
+  await group(page, "For you").click();
+  await expect(shown).toHaveCount(6);
+  expect(await labels()).toEqual(six);
+  await expect(page.getByRole("button", { name: "Save this look" })).toBeHidden();
+  await group(page, "All").click();
+  await expect(shown.first()).toHaveAccessibleName("Our week");
+  await expect(shown.nth(1)).toHaveAccessibleName("Gallery");
+});
