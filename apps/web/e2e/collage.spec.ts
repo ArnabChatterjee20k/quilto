@@ -13,6 +13,7 @@ import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
@@ -53,6 +54,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
@@ -2214,7 +2216,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await preset(page, "Year in review").click();
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
-  await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await expect(page.locator("#background-summary")).toHaveText("Midnight dots");
   await page.setViewportSize({ width: 320, height: 568 }); // Not all groups have room there, so the chosen one comes into sight.
   await groups.getByRole("radio", { name: "Colorful" }).click();
   await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
@@ -2293,6 +2295,10 @@ test("three groups of presets or more are in sight in a window of any width, als
       await expect.poll(inSight, label).toBeGreaterThanOrEqual(3);
       await expect.poll(() => groups.evaluate((line) => line.hasAttribute("data-more") === line.scrollWidth > line.clientWidth + 1), label).toBe(true);
       expect(await page.locator("#shuffle").evaluate((button) => button.getBoundingClientRect().right <= document.querySelector("#presets")!.getBoundingClientRect().right), `${width}`).toBe(true);
+    }
+    for (const width of [320, 390, 500]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.locator("#shuffle"), `${width} px, ${isLarge ? "large" : "usual"} text`).toBeInViewport({ ratio: 1 });
     }
   }
 });
@@ -3473,10 +3479,13 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#layout-summary")).toContainText("Rows");
     for (let i = 0; i < 3; i++) await page.locator("#redo").click();
     await expect.poll(large).toBe(3);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Shuffle" }).click();
+    // Most looks that Shuffle has for others have no large photos.
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      await nextFrame(page);
+      await expect(page.locator("#layout-summary")).toContainText("Large photos");
+    }
     await page.locator("summary:has(#layout-summary)").click();
-    await page.getByRole("radio", { name: "Rows" }).click();
-    await page.getByRole("radio", { name: "Large photos" }).click();
     // Shuffle can choose wide spaces, which leave less than those 6% for a large one.
     for (const name of ["Space between photos", "Space around the edge"]) await page.getByRole("slider", { name }).press("Home");
     await expect.poll(large).toBe(3);

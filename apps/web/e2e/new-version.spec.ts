@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
+
+test.afterEach(dropLateAnswers);
 
 async function addPhotos(page: Page): Promise<void> {
   await page.goto("/");
@@ -223,6 +226,30 @@ for (const [width, height] of [[1280, 800], [320, 568]] as const) test(`at ${wid
   await page.locator("#mosaic-failed").getByRole("button", { name: "Try again" }).click();
   await expect(page.locator("#new-version")).toBeVisible();
   await expect(page.locator("#mosaic-failed")).toBeHidden();
+});
+
+test("on a small phone with large text, the message about the photomosaic waits while others need its room", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.context().route(/photomosaic-worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  await takeAway(page);
+  await addPhotos(page);
+  await page.locator("#panel-choice [value=settings]").click();
+  await page.locator('#layout [value="photomosaic"]').click();
+  const mosaicFailed = page.locator("#mosaic-failed");
+  await expect(mosaicFailed).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(mosaicFailed).toBeVisible();
+  await save(page);
+  await expect(page.locator("#saving-result")).toBeVisible();
+  // As with a smallest text size of 20 px in the browser.
+  await page.addStyleTag({ content: "#stage > :is(.message, #mosaic-failed) * { font-size: 20px !important; line-height: 28px !important; }" });
+  await expect(mosaicFailed).toBeHidden();
+  await expect(page.locator("#skipped")).toBeVisible();
+  await page.locator("#saving-result").getByRole("button", { name: "Dismiss" }).click();
+  await expect(mosaicFailed.getByRole("button", { name: "Try again" })).toBeVisible();
+  const [above, below] = [(await mosaicFailed.boundingBox())!, (await page.locator("#skipped").boundingBox())!];
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
 });
 
 test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 
 // What somebody did right before the page went. WebKit loses everything that begins to be written to the database then
 // (#779). Here every browser takes itself for WebKit, and the frame that keeps the collage goes at `pagehide`.
@@ -9,6 +10,7 @@ test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 const layout = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 
