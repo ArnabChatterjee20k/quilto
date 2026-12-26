@@ -107,6 +107,35 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a print that lies on something is lit from the upper left, touches it, and curls up at one lower corner"() {
+    const [side, width, height] = [300, 120, 90];
+    const shadow = { strength: 0.5, softness: 20, distance: 6, lying: true } as const;
+    for (const angle of [-5, 5]) for (const scale of [1, 2]) {
+      const stage = openStage(side, side);
+      await stage.set("photo-0", plain(RED));
+      stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
+      const [wide, tall] = [width / scale, height / scale], canvas = { width: side / scale, height: side / scale };
+      const own = { ...shadow, softness: shadow.softness / scale, distance: shadow.distance / scale };
+      const pixels = show(stage, { shadow: own, frame: { ...PRINT, width: 6 / scale } }, [(canvas.width - wide) / 2, (canvas.height - tall) / 2, wide, tall], { canvas }, [angle]);
+      const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+      /** So far right and down from the middle, along the print's sides. How dark it is, up to 255. */
+      const darkness = (right: number, down: number) => 255 - pixels[(Math.round(side / 2 + right * sin + down * cos) * side + Math.round(side / 2 + right * cos - down * sin)) * 4]!;
+      const name = `turned ${angle}, at ${scale}`;
+      const [left, up] = [-width / 2, -height / 2];
+      if (darkness(0, -up + 3) < darkness(0, up - 3) + 25) throw new Error(`${name}: below it is ${darkness(0, -up + 3)}, above ${darkness(0, up - 3)}`);
+      if (darkness(-left + 3, 0) < darkness(left - 3, 0) + 15) throw new Error(`${name}: at the right it is ${darkness(-left + 3, 0)}, at the left ${darkness(left - 3, 0)}`);
+      // Straight below, the corner that curls up throws its shadow farther than the one that lies.
+      const raised = angle > 0 ? 1 : -1, far = 16;
+      const [under, beside] = [darkness(raised * width * 0.44, -up + far), darkness(-raised * width * 0.44, -up + far)];
+      if (under < beside + 3) throw new Error(`${name}: under the raised corner it is ${under}, under the other ${beside}`);
+      const { reach } = photoShadow(wide, tall, own);
+      for (let i = 0; i < side; i++) for (const [x, y] of [[i, 0], [i, side - 1], [0, i], [side - 1, i]] as const) {
+        const past = Math.max(Math.abs((x - side / 2) * cos + (y - side / 2) * sin) - width / 2, Math.abs((y - side / 2) * cos - (x - side / 2) * sin) - height / 2);
+        if (past > reach * scale && pixels[(y * side + x) * 4] !== 255) throw new Error(`${name}: ${x},${y} is shaded, ${past} pixels away`);
+      }
+    }
+  },
+
   async "a hexagon's shadow is exactly its blurred shape, also turned, stretched or zoomed"() {
     for (const [width, height, softness, angle, scale] of [[87, 100, 16, 0, 1], [87, 100, 6, 0, 1], [60, 69, 60, 0, 1], [110, 80, 16, 25, 1], [45, 52, 9, -90, 2]] as const) {
       const stage = openStage(200, 200);

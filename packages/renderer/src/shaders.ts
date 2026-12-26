@@ -1,4 +1,4 @@
-import { frameRims, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, LYING, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -56,6 +56,7 @@ layout(location = 7) in vec3 styling; // the shadow's deviation and distance, an
 flat out vec4 photoAreaPx; // center from the tile's center, and half its size
 flat out float photoRadiusPx;
 uniform float shadowReach; // in deviations
+uniform highp int isLying;
 flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the photo
 #endif
 #ifdef ADJUSTED
@@ -186,7 +187,7 @@ void main() {
   halfSizePx = photoAreaPx.zw;
   // A ring from the shadow's last trace to inside the photo's edge. Both follow the turned tile.
   vec2 down = shadowPx.y * vec2(turn.y, turn.x);
-  float reachPx = shadowPx.x * shadowReach + 1.0;
+  float reachPx = isLying == 1 ? shadowPx.x * shadowReach * float(${LYING.softer}) + shadowPx.y * float(${LYING.farther}) + 1.0 : shadowPx.x * shadowReach + 1.0;
   int aroundIndex = (gl_VertexID >> 1) & 3;
   vec2 around = vec2(aroundIndex == 1 || aroundIndex == 2, aroundIndex >= 2) * 2.0 - 1.0;
   vec2 outer = around * (halfSizePx + reachPx) + max(around * down, 0.0) * around;
@@ -232,6 +233,7 @@ flat in vec4 photoAreaPx;
 flat in float photoRadiusPx;
 flat in vec2 shadowPx;
 uniform float shadowStrength;
+uniform highp int isLying; // as a print on a table
 uniform bool hasFrame;
 uniform vec4 frameColor; // premultiplied
 uniform vec4 secondColor; // premultiplied
@@ -484,15 +486,27 @@ vec4 tapeAt(vec2 point, float edgePx) {
   return secondColor * 0.86 * clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
 }
 
+/** How high a print is at a place, from 0 to 1. One of its lower corners curls up. */
+float raisedAt(vec2 point) {
+  vec2 part = point / max(halfSizePx, 1e-3);
+  float toCorner = max(0.0, 0.5 * (part.y + (tileTurn.y > 0.0 ? part.x : -part.x)) - 0.3) / 0.7;
+  return min(toCorner * toCorner, 1.0) * min(abs(tileTurn.y) * 12.0, 1.0);
+}
+
 /** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
-vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
+vec4 framedColor(vec4 photo, vec2 point, float outsidePx, float outsidePhotoPx) {
   float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
   vec4 frame = frameColor;
   if (isPaper) {
     // A thin, slightly darker rim, so white paper can be told from a white background.
     float rimPx = (halfSizePx.x - photoAreaPx.z) * 0.06;
     float inRim = clamp(outsidePx + rimPx + 0.5, 0.0, 1.0) - clamp(outsidePx + 0.5, 0.0, 1.0);
-    if (frameShape != ${FRAME_SHAPES.framed}) frame.rgb *= 1.0 - 0.16 * inRim;
+    if (isLying == 1) {
+      // The lamp shines on the edges at the upper left. Those on the other side are dark, and the raised corner leans away from it.
+      vec2 past = abs(point) - halfSizePx, side = past.x > past.y ? vec2(sign(point.x), 0) : vec2(0, sign(point.y));
+      float away = dot(mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x) * side, vec2(0.66, 0.75));
+      frame.rgb *= (1.0 - (away > 0.0 ? 0.3 : 0.05) * inRim) * (1.0 - 0.12 * raisedAt(point));
+    } else if (frameShape != ${FRAME_SHAPES.framed}) frame.rgb *= 1.0 - 0.16 * inRim;
   }
   float edgePx = halfSizePx.x - photoAreaPx.z;
   if (frameShape == ${FRAME_SHAPES.double}) {
@@ -549,8 +563,15 @@ void drawPhoto() {
     if (hasSoftEdges == 0 && !inCorner && outsidePx >= 0.0) coverage = 0.0;
     // Whole under the smoothed edge: the photo covers its share of that pixel, and less would leave a light line.
     if (coverage == 1.0) discard;
-    vec2 shadowPointPx = (pointPx - vec2(0, shadowPx.y)) * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
-    color = vec4(0, 0, 0, shadowStrength * shadowAt(shadowPointPx, halfSizePx, radiusPx, shadowPx.x));
+    // The soft one, and for a print the close one where it touches. A corner that curls up is farther from what it shades.
+    float raised = isLying == 1 ? raisedAt(tilePointPx) : 0.0, light = 1.0;
+    for (int part = 0; part <= isLying; part++) {
+      vec2 way = isLying == 0 ? vec2(0, shadowPx.y) : vec2(0.62, 1.0) * shadowPx.y * (part == 0 ? 1.0 + ${(LYING.farther / 1.177 - 1).toFixed(3)} * raised : 0.14);
+      float deviation = part == 0 ? shadowPx.x * (1.0 + ${(LYING.softer - 1).toFixed(2)} * raised) : length(vec2(shadowPx.x * 0.13, 0.29));
+      float strength = part == 0 ? shadowStrength : min(shadowStrength * 1.25, 1.0) * (1.0 - 0.85 * raised);
+      light *= 1.0 - strength * shadowAt((pointPx - way) * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x), halfSizePx, radiusPx, deviation);
+    }
+    color = vec4(0, 0, 0, 1.0 - light);
     return;
   }
   float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
@@ -594,7 +615,7 @@ void drawPhoto() {
     outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
-  if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
+  if (hasFrame) photo = framedColor(photo, tilePointPx, outsidePx, outsidePhotoPx);
   if (frameShape == ${FRAME_SHAPES.film} || frameShape == ${FRAME_SHAPES.filmWithCaption}) coverage *= filmAt(tilePointPx);
 #endif
   color = photo * coverage;

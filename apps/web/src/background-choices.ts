@@ -111,6 +111,13 @@ export const surfaceGroups: readonly (readonly [string, readonly BackgroundChoic
     surface("Felt", "felt"),
     surface("Tartan", "tartan"),
   ]],
+  ["Paper and outdoors", [
+    surface("Notebook page", "notebook"),
+    surface("Crumpled paper", "kraft"),
+    surface("Cutting mat", "mat"),
+    surface("Sand", "sand"),
+    surface("Grass", "grass"),
+  ]],
 ];
 export const surfaceChoices: readonly BackgroundChoice[] = surfaceGroups.flatMap(([, choices]) => choices);
 const choiceOfSurface = (name: SurfaceName): BackgroundChoice => surfaceChoices.find(({ background }) => "surface" in background && background.surface === name)!;

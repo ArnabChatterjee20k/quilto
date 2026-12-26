@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import { addSticker, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, CollagePreset, CollageSticker, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -19,7 +19,8 @@ import { withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
-import { hasLaterStickers } from "./later-stickers.ts";
+import { colorOf } from "./background-choices.ts";
+import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -170,6 +171,22 @@ export function createPresetStrip(
     return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null, patternOnTop: patternOnTop ?? null }) };
   }
 
+  /** The stickers with this preset: its own small things instead of those of the one before. They lie on what it lies on, so they only come with its layout and background. */
+  function stickersWith({ things = [] }: CollagePreset, idOf: (i: number) => string): readonly CollageSticker[] {
+    const { stickers, keepLayout, keepBackground } = editing.choices;
+    if (keepLayout && keepBackground) return stickers;
+    const others = withoutThings(stickers);
+    if (keepLayout || keepBackground) return others;
+    return things.reduce((all, { drawing, color }, i) => addSticker(all, { id: idOf(i), drawing, x: 0, y: 0, size: 0.1, angle: 0, color: color ?? colorOf(stickerDrawings[drawing].color), findsPlace: true, fromPreset: true }), others);
+  }
+  /** The same list when there are none. */
+  const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+  /** Beside the photos. Off faces and texts they go once the collage is shown. */
+  const withPlaces = (stickers: readonly CollageSticker[], { collage, tiles }: PlacedCollage) => {
+    const things = stickers.filter(({ fromPreset }) => fromPreset);
+    return things.length === 0 ? stickers : [...withoutThings(stickers), ...placeThings(things, { canvas: collage.canvas, ...tiles, taken: [] })];
+  };
+
   /** The same, with room left around few photos where that keeps faces and hair whole. */
   const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
 
@@ -196,7 +213,9 @@ export function createPresetStrip(
       if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId });
+    const next: Partial<CollageChoices> = { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId };
+    const stickers = stickersWith(preset, () => crypto.randomUUID());
+    editing.change("Preset", { ...next, stickers: stickers.some(({ fromPreset }) => fromPreset) ? withPlaces(stickers, placed({ ...choices, ...next })) : stickers });
     lastChosen = { presetId, at: performance.now() };
     onLook();
     if (!editing.choices.keepBackground) onBackground();
@@ -261,7 +280,7 @@ export function createPresetStrip(
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
-    editing.change("Shuffle", next);
+    editing.change("Shuffle", keep.layout && keep.background ? next : { ...next, stickers: withoutThings(choices.stickers) });
     const isDateOrderOff = isByDate(choices) && choices.keepLayout && !isByDate(editing.choices);
     onLook();
     if (!keep.background) onBackground();
@@ -413,7 +432,8 @@ export function createPresetStrip(
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
       const texts = textsOf(choices);
-      const { stickers } = choices;
+      let stickers = stickersWith(preview.preset, (i) => `${i}`);
+      void loadStickers(stickers).catch(() => {}); // They are asked for again with the next change.
       const frame = frameIn(choices), whole = wholeCanvas(collage);
       const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
@@ -421,6 +441,7 @@ export function createPresetStrip(
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
+      stickers = withPlaces(stickers, { collage, tiles: placed });
       drawAndRead(collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {

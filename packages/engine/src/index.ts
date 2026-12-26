@@ -7,7 +7,7 @@ export { backgroundLimits, patternShapes, surfaceColors, surfaceNames } from "./
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
-export { drawnPhotoStyle, edgeAlongShape, frameKinds, frameMaterial, frameRims, MOST_ALONG_SHAPE, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestBorder, widestFrame } from "./photo-style.ts";
+export { drawnPhotoStyle, edgeAlongShape, frameKinds, frameMaterial, frameRims, LYING, MOST_ALONG_SHAPE, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestBorder, widestFrame } from "./photo-style.ts";
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
@@ -55,6 +55,8 @@ export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
 export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";
+export { placeThings } from "./lying-things.ts";
+export type { AroundThings } from "./lying-things.ts";
 export { moveInPile } from "./pile.ts";
 export { addSticker, changeSticker, isStickerDrawing, stickerLimits, stickerSides, stickerTones } from "./sticker.ts";
 export type { CollageSticker, StickerWords } from "./sticker.ts";

@@ -249,6 +249,23 @@ describe("readCollage", () => {
     }
   });
 
+  it("keeps photos that lie as prints and the small things beside them, and tells an older Quilto that it is too old for each", async () => {
+    const thing = { id: "a", drawing: "heart", x: 0.2, y: 0.3, size: 0.2, angle: 4, color: [1, 0, 0, 1], findsPlace: true } as const;
+    for (const isWebKit of [false, true]) for (const changes of [
+      { layout: { kind: "scatter", prints: true } },
+      { photoStyle: { frame: { kind: "print", width: 13 }, shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } },
+      { stickers: [{ ...thing, fromPreset: true }] },
+      { stickers: [{ ...thing, drawing: "pencil" }] },
+    ] satisfies Partial<CollageChoices>[]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, ...changes } as CollageChoices }, isWebKit);
+      expect(packed.format).toBe(SURFACES_FORMAT);
+      const { isRepaired, choices: found } = read(await unpackCollage(packed)) as { isRepaired: boolean; choices: CollageChoices };
+      expect(isRepaired).toBe(false);
+      for (const [name, value] of Object.entries(changes)) expect(found[name as keyof CollageChoices]).toEqual(value);
+    }
+    expect(formatFor({ ...choices, layout: { kind: "scatter" }, stickers: [thing] })).not.toBe(SURFACES_FORMAT);
+  });
+
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
     for (const isWebKit of [false, true]) for (const strips of ["columns", "film"] as const) for (const columns of ["auto", 3] as const) {
       const striped: CollageChoices = { ...choices, layout: { kind: "grid", columns, strips } };

@@ -21,9 +21,9 @@ describe("the choices", () => {
     for (const { background } of suggestedChoices) expect(gradients.some((choice) => choice.background === background)).toBe(true);
   });
 
-  it("have every gradient and pattern of the presets, so that each has its name", () => {
+  it("have every gradient, pattern and surface of the presets, so that each has its name", () => {
     for (const { name, background } of collagePresets)
-      if (typeof background !== "string" && background.kind !== "solid") expect([...gradients, ...patternChoices].some((choice) => isSameChoice(choice.background, background)), name).toBe(true);
+      if (typeof background !== "string" && background.kind !== "solid") expect([...gradients, ...patternChoices, ...surfaceChoices].some((choice) => isSameChoice(choice.background, background)), name).toBe(true);
   });
 
   it("have every surface once", () => {

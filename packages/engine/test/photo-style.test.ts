@@ -165,11 +165,11 @@ describe("photoInTile", () => {
 });
 
 it("a shadow keeps its lengths on large photos and shrinks on small ones", () => {
-  expect(photoShadow(600, 400, shadow)).toEqual({ deviation: 12, distance: 8 });
+  expect(photoShadow(600, 400, shadow)).toEqual({ deviation: 12, distance: 8, reach: 56 });
   const small = photoShadow(40, 20, shadow);
   expect(small.deviation).toBeCloseTo(2.5);
   expect(small.distance).toBeCloseTo(1.6);
-  expect(photoShadow(600, 400, { strength: 1, softness: NaN, distance: -1 })).toEqual({ deviation: 0, distance: 0 });
+  expect(photoShadow(600, 400, { strength: 1, softness: NaN, distance: -1 })).toEqual({ deviation: 0, distance: 0, reach: 0 });
 });
 
 describe("stackLevels", () => {

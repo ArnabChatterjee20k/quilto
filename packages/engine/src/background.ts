@@ -127,11 +127,16 @@ export const surfaceColors = {
   linen: [0.831, 0.808, 0.769, 1],
   felt: [0.373, 0.467, 0.435, 1],
   tartan: [0.722, 0.153, 0.184, 1],
+  notebook: [0.878, 0.867, 0.843, 1],
+  kraft: [0.776, 0.624, 0.455, 1],
+  mat: [0.216, 0.427, 0.349, 1],
+  sand: [0.773, 0.682, 0.553, 1],
+  grass: [0.388, 0.490, 0.200, 1],
 } as const satisfies Readonly<Record<string, Color>>;
 export type SurfaceName = keyof typeof surfaceColors;
 export const surfaceNames = Object.keys(surfaceColors) as readonly SurfaceName[];
 
-/** Wood, stone or cloth, as if it was photographed. The surface itself is part of the program, as patterns are, and so sharp at every size. */
+/** Wood, stone, cloth, paper or ground, as if it was photographed. The surface itself is part of the program, as patterns are, and so sharp at every size. */
 export interface SurfaceBackground {
   readonly kind: "surface";
   readonly surface: SurfaceName;

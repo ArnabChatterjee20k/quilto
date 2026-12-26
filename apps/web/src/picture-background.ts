@@ -84,9 +84,9 @@ export async function createPictureBackground(
   const boxesOf: { left: number; right: number; top: number; bottom: number }[][] = [];
   levels.forEach((level, i) => {
     const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-    const { deviation, distance } = shadow ? photoShadow(width, height, shadow) : { deviation: 0, distance: 0 };
+    const reach = shadow ? photoShadow(width, height, shadow).reach : 0;
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
-    const spare = deviation * 4 + distance + 2 / scale;
+    const spare = reach + 2 / scale;
     const reachX = (width * cos + height * sin) / 2 + spare, reachY = (width * sin + height * cos) / 2 + spare;
     const middleX = (collage.within?.x ?? 0) + x + width / 2, middleY = (collage.within?.y ?? 0) + y + height / 2;
     (boxesOf[level] ??= []).push({ left: (middleX - reachX) * scale, right: (middleX + reachX) * scale, top: (middleY - reachY) * scale, bottom: (middleY + reachY) * scale });

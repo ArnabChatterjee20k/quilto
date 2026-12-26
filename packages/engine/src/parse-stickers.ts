@@ -60,6 +60,7 @@ function sticker(value: unknown, name: string): CollageSticker {
     ...(from.isMirrored === true && { isMirrored: true }),
     ...(from.hasEdge === true && { hasEdge: true }),
     ...(from.findsPlace === true && { findsPlace: true }),
+    ...(from.fromPreset === true && { fromPreset: true }),
     ...(words && { words }),
   };
 }

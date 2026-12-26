@@ -172,6 +172,50 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
   expect(await count(page, RED)).toBeGreaterThan(200);
 });
 
+test("a preset on a surface brings its small things in one step, and they go with the next one unless somebody changed them", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
+  const [summary, list] = [page.locator("#sticker-summary"), page.locator("#sticker-list button")];
+  const choose = async (name: string) => {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await expect(page.locator("#preset-name")).toHaveText(name);
+  };
+  await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "On a surface" }).click();
+  await choose("Dark walnut");
+  await expect(page.locator("#background-summary")).toHaveText("Dark walnut");
+  await expect(page.locator("#layout-summary")).toHaveText("Scatter");
+  await expect(summary).toHaveText("2 stickers");
+  await page.locator("#sticker-section > summary").click();
+  await expect(list).toHaveText(["Pressed leaves", "Paper tape"]);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  await page.locator("#undo").click();
+  await expect(summary).toHaveText("None");
+  await expect(page.locator("#undo")).not.toHaveAttribute("title", "Undo: Preset"); // It was one step.
+
+  await choose("Blue denim");
+  await expect(summary).toHaveText("Paper clip");
+  await choose("Beach sand"); // It has none.
+  await expect(summary).toHaveText("None");
+
+  await choose("Blue denim");
+  await list.first().click();
+  const before = await ring(page);
+  await drag(page, before, { x: before.x + 60, y: before.y + 70 });
+  const moved = await ring(page);
+  await choose("Cutting mat");
+  await expect(summary).toHaveText("3 stickers");
+  await list.filter({ hasText: "Paper clip" }).click();
+  expect((await ring(page)).x).toBeCloseTo(moved.x, 0);
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#background-summary")).toHaveText("Cutting mat", { timeout: 30_000 });
+  await expect(summary).toHaveText("3 stickers");
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "All" }).click();
+  await choose("Classic");
+  await expect(summary).toHaveText("Paper clip"); // The mat's own things went with its layout.
+});
+
 test("words on a ribbon are typed there, and move, grow, turn and come back with it", async ({ page }) => {
   const WHITE = [255, 255, 255];
   await add(page, "Ribbon");

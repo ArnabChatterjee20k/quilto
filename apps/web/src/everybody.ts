@@ -136,7 +136,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       const { layout, margin, isFreeform } = choices;
       const count = library.photosOf(choices.photoIds).length;
       // Without a margin, the photos are meant to reach the edges.
-      if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind) || (layout.kind === "grid" && layout.strips)) return layout; // Strips hang from the edge or run into it.
+      if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind) || (layout.kind === "grid" && layout.strips) || (layout.kind === "scatter" && layout.prints)) return layout; // Strips hang from the edge or run into it, and prints are whole anyway.
       const { photoIds, largePhotoIds, texts, captions, captionLook, crops } = choices;
       const cropsNow = photoIds.map((id) => cropOf(id, crops));
       if (!cropsNow.some((crop) => crop?.faces?.length)) return layout;

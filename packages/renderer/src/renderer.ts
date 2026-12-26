@@ -939,6 +939,7 @@ export function createRenderer(
       gl!.uniform1f(uniforms.shadowStrength, strength);
       // Further out it changes a color by less than half a step.
       gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
+      gl!.uniform1i(uniforms.isLying, shadow?.lying ? 1 : 0);
       gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
       gl!.uniform1i(uniforms.frameShape, frameShape());
       gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
@@ -1475,6 +1476,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shapeKinds: gl.getUniformLocation(program, "shapeKinds"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
+    isLying: gl.getUniformLocation(program, "isLying"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
     edgeAlongShape: gl.getUniformLocation(program, "edgeAlongShape"),
     frameColor: gl.getUniformLocation(program, "frameColor"),

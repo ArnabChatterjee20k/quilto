@@ -666,6 +666,21 @@ checks["has the pattern of the preview on a surface, and works out no pixel of i
   expect(asked === CANVAS.width * CANVAS.height, `${asked} pixels of ${CANVAS.width * CANVAS.height} were asked for`);
 };
 
+checks["has the prints on a surface of the preview, with the shadow where they touch it, however it is cut into bands"] = async () => {
+  for (const scale of [1, 2]) {
+    const picture = await pictureOf({
+      layout: { kind: "scatter", prints: true }, background: backgrounds["a surface"]!,
+      photoStyle: { frame: { kind: "print", width: 13 }, shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } },
+    });
+    const width = CANVAS.width * scale;
+    const saved = await drawn(picture, scale, { bandPixels: width * 97 });
+    const { count, most, at } = compare(saved, await preview(picture, scale), EDGE);
+    expect(count <= width / 20, `at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+    const bands = compare(saved, await drawn(picture, scale, { bandPixels: width * 1000 }), 2);
+    expect(bands.count === 0, `at ${scale}: other bands change ${bands.count} pixels, most ${bands.most} at ${bands.at % width},${Math.floor(bands.at / width)}`);
+  }
+};
+
 const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 /** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
 for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])

@@ -651,6 +651,235 @@ Mat surface(vec2 p) {
   vec2 t = see * threadTilt(w, 0.45) + 0.16 * vec2(noise(p * vec2(0.12, 0.08), 1044u), noise(p * vec2(0.08, 0.12) + 4.0, 1045u));
   return Mat(c, t, 0.0, 10.0, 1.0, mix((down.a + across.a) * 0.5, own.a, see));
 }`,
+  notebook: `${WOOD}
+Mat page(vec2 p) {
+  vec3 c = lin(250., 247., 238.);
+  c *= 1.0 + 0.045 * fbm(p, 1.1, 7, 80u) + 0.02 * noise(p * 0.12, 81u);
+  float wob = 0.006 * noise(p * vec2(0.7, 1.3), 82u);
+  float ink = 0.75 + 0.35 * noise(p * vec2(4.0, 60.0), 83u);
+  float y = (p.y - 3.4) / 0.8, line = abs(fract(y + 0.5) - 0.5) * 0.8 + wob;
+  float isBelow = step(-0.5, y);
+  c = mix(c, lin(126., 168., 208.), 0.72 * ink * isBelow * edge(line - 0.018));
+  c = mix(c, lin(226., 112., 118.), 0.78 * ink * edge(abs(p.x - 3.55 + wob) - 0.02));
+  float bend = 0.05 * noise(vec2(p.x * 0.10, p.y * 0.05), 84u);
+  vec2 t = vec2(0.10 * noise(p * vec2(0.13, 0.06), 85u) - 0.16 * exp(-(p.x - 0.9) * 0.9), 0.05 * noise(p * vec2(0.07, 0.11) + 7.0, 86u)) +
+           0.03 * vec2(fbm(p, 5.0, 4, 87u), fbm(p + 5.0, 5.0, 4, 88u));
+  return Mat(c, t, 0.0, 20.0, 1.0, 1.0);
+}
+Mat surface(vec2 p) {
+  const float left = 1.25, pitch = 0.86, hole = left + 0.62;
+  Mat under = boards(p + vec2(3.0, 0), 14.0, lin(112., 75., 50.), lin(80., 51., 34.), lin(40., 25., 18.), 1.25, 0.42, 0.2, 0.012);
+  float d = left - p.x; /* > 0: beside the page */
+  under.shade *= 1.0 - 0.75 * exp(-max(d, 0.0) / 0.10);
+  Mat m = page(p);
+  float k = floor(p.y / pitch), y = p.y - (k + 0.5) * pitch;
+  vec2 fromHole = vec2(p.x - hole, y);
+  float holed = length(max(abs(fromHole) - vec2(0.09, 0.12), 0.0)) - 0.08;
+  float isHole = edge(holed);
+  Mat below = under;
+  below.shade *= 0.28;
+  below.albedo = mix(below.albedo, lin(210., 205., 196.), 0.45);
+  float isPage = edge(d);
+  m.shade *= 1.0 - 0.35 * exp(-max(holed, 0.0) / 0.03);
+  if (isHole > 0.5) m = below;
+  Mat r = under;
+  if (isPage > 0.5) r = m;
+  r.albedo = mix(under.albedo * under.shade, m.albedo * m.shade, isPage);
+  r.shade = 1.0;
+  if (isPage > 0.5 && d > -0.05) r.albedo *= 1.12;
+  /* Two wires come out of each hole and go around the back. */
+  float shadow = 1.0;
+  for (int i = 0; i < 2; i++) {
+    float o = i == 0 ? -0.085 : 0.085;
+    float t = clamp((p.x - (left - 0.42)) / (hole - left + 0.42), 0.0, 1.0), up = sin(t * 3.14159) * 0.42;
+    float bow = 0.05 * (1.0 - t);
+    float inRange = step(left - 0.42, p.x) * step(p.x, hole + 0.02);
+    float yy = p.y - 0.26 * up - (k + 0.5) * pitch - o - bow;
+    float yy2 = yy + pitch;
+    float ds = min(abs(yy), abs(yy2));
+    shadow *= 1.0 - 0.5 * inRange * soft(ds - 0.045, 0.02 + 0.10 * up);
+  }
+  r.albedo *= shadow;
+  r.takesColor = isPage;
+  for (int i = 0; i < 2; i++) {
+    float o = i == 0 ? -0.085 : 0.085;
+    float t = clamp((p.x - (left - 0.42)) / (hole - left + 0.42), 0.0, 1.0);
+    float bow = 0.05 * (1.0 - t);
+    vec2 a = vec2(left - 0.42, o + 0.05), b = vec2(hole, o);
+    float dd = seg(vec2(p.x, y), a, b);
+    const float R = 0.052;
+    float v = (y - mix(a.y, b.y, t)) / R;
+    float cover = edge(dd - R);
+    float n = clamp(v, -1.0, 1.0);
+    float turn = (t - 0.4) * 2.2;
+    float shine = pow(max(0.0, 1.0 - abs(n + 0.42)), 5.0) * (0.45 + 0.75 * exp(-turn * turn * 3.0)) + 0.18 * pow(max(0.0, 1.0 - abs(n - 0.75)), 6.0);
+    vec3 metal = mix(lin(64., 66., 70.), lin(150., 152., 156.), 0.5 - 0.5 * n) * (0.55 + 0.6 * (1.0 - abs(turn))) + shine * 0.9;
+    if (cover > 0.0) {
+      r.albedo = mix(r.albedo, metal, cover);
+      r.takesColor *= 1.0 - cover;
+      if (cover > 0.5) {
+        r.tilt = vec2(0);
+        r.gloss = 0.0;
+      }
+    }
+  }
+  return r;
+}`,
+  kraft: `
+/* Paper that was crumpled and smoothed again: straight folds in all directions, each of which ends somewhere. Between two of them it leans its own
+ * way. */
+Mat surface(vec2 p) {
+  vec2 w = p + 0.16 * vec2(noise(p * 0.5, 150u), noise(p * 0.5 + 4.0, 152u)) + 0.03 * vec2(noise(p * 2.7, 153u), noise(p * 2.7 + 4.0, 154u));
+  vec2 t = vec2(0);
+  float ridge = 0.0, valley = 0.0;
+  for (int i = 0; i < 15; i++) {
+    vec3 o = rnd(ivec2(i, 1), 100u);
+    float turn = float(i) * 2.399963 + 0.5 * o.x;
+    vec2 n = vec2(cos(turn), sin(turn)), a = vec2(-n.y, n.x);
+    float wide = i < 5 ? 6.5 + 4.0 * o.y : i < 10 ? 3.6 + 2.0 * o.y : 1.7 + 1.2 * o.y, strong = i < 5 ? 0.115 : i < 10 ? 0.105 : 0.085;
+    float x = dot(w, n) / wide + o.z * 9.0, y = dot(w, a);
+    float c = floor(x);
+    float here = 0.0, far = 9.0, which = 0.0;
+    for (int k = -1; k <= 1; k++) {
+      float at = c + float(k) + 0.15 + 0.7 * rnd(ivec2(int(c) + k, i), 101u).x;
+      float d = (x - at) * wide;
+      if (abs(d) < abs(far)) {
+        far = d;
+        which = c + float(k);
+      }
+    }
+    /* A fold is there for a part of its line only. */
+    vec3 r = rnd(ivec2(int(which), i), 102u);
+    float there = smoothstep(0.02, 0.30, noise(vec2(y / (wide * 0.95) + r.y * 50.0, which * 3.3), 103u + uint(i)));
+    float dir = r.x < 0.55 ? 1.0 : -1.0, lean = -dir * sign(far) * exp(-abs(far) / (wide * 0.26));
+    lean *= smoothstep(0.0, 0.035, abs(far));
+    t += n * lean * strong * there * (0.5 + r.z);
+    float line = there * exp(-pow(far / (0.018 + 0.010 * r.z), 2.0)) *
+                 (i < 5     ? 1.0
+                   : i < 10 ? 0.8
+                            : 0.55) *
+                 (0.35 + 0.65 * smoothstep(-0.3, 0.3, noise(vec2(y * 1.9, which), 130u)));
+    if (dir > 0.0) ridge += line;
+    else valley += line;
+  }
+  t += 0.05 * vec2(noise(p * 0.35, 145u), noise(p * 0.35 + 5.0, 146u));
+  vec3 col = lin(201., 161., 116.);
+  col *= 1.0 + 0.05 * noise(p * 0.3, 142u);
+  float fibres = fbm(rot(0.3) * p * vec2(1.0, 0.16), 14.0, 4, 143u) + 0.8 * fbm(rot(-0.9) * p * vec2(1.0, 0.2), 10.0, 4, 147u);
+  col *= 1.0 + 0.15 * fibres;
+  for (int k = 0; k < 2; k++) {
+    vec2 g = p * (k == 0 ? 3.1 : 5.7);
+    vec3 fl = rnd(ivec2(floor(g)), 151u + uint(k));
+    float fleck =
+      step(fl.z, 0.16) * edge(seg(fract(g), vec2(0.35), vec2(0.35) + 0.3 * vec2(cos(fl.x * 6.283185307), sin(fl.x * 6.283185307))) / 5.5 - 0.006);
+    col = mix(col, fl.y < 0.6 ? lin(130., 92., 58.) : lin(232., 204., 166.), 0.45 * fleck);
+  }
+  col = mix(col, lin(240., 214., 178.), 0.62 * clamp(ridge, 0.0, 1.0));
+  col *= 1.0 - 0.34 * clamp(valley, 0.0, 1.0);
+  return Mat(col, 1.5 * t + 0.05 * vec2(fibres), 0.03, 10.0, 1.0, 1.0);
+}`,
+  sand: `
+float dunes(vec2 p) {
+  vec2 q = rot(-0.20) * p;
+  q.y += 1.5 * noise(q * vec2(0.075, 0.12), 400u) + 0.40 * noise(q * vec2(0.28, 0.33), 401u) + 0.08 * noise(q * vec2(1.1, 0.9), 402u);
+  q.x += 0.9 * noise(q * 0.09 + 8.0, 403u);
+  float t = q.y * 0.45 + 0.42 * noise(vec2(q.x * 0.15, q.y * 0.11), 404u) + 0.16 * noise(q * vec2(0.42, 0.30), 407u), f = fract(t);
+  float a = 0.72 + 0.95 * noise(vec2(q.x * 0.14, floor(t) * 1.9), 405u) * smoothstep(0.0, 0.12, f) * smoothstep(1.0, 0.88, f);
+  float rise = f < 0.66 ? smoothstep(0.0, 0.66, f) : 1.0 - smoothstep(0.66, 1.0, f);
+  return 0.38 * a * rise + 0.10 * noise(p * 0.2, 406u);
+}
+Mat surface(vec2 p) {
+  float h = dunes(p);
+  vec2 t = slope(h, p);
+  t += 0.55 * vec2(fbm(p, 6.0, 4, 410u), fbm(p + 4.0, 6.0, 4, 411u));
+  vec3 c = lin(226., 200., 160.) * (0.92 + 0.3 * h) * (1.0 + 0.06 * noise(p * 0.35, 412u));
+  for (int k = 0; k < 2; k++) {
+    float f = k == 0 ? 24.0 : 41.0, see = shown(f * 0.55);
+    vec2 g = p * f;
+    g.x += 0.5 * mod(floor(g.y), 2.0);
+    vec3 r = rnd(ivec2(floor(g)), 420u + uint(k));
+    vec2 to = fract(g) - 0.5 - 0.3 * (r.xy - 0.5);
+    float body = 1.0 - smoothstep(0.36, 0.54, length(to));
+    vec3 tint = r.z < 0.06 ? lin(120., 92., 70.) : r.z > 0.95 ? lin(255., 250., 240.) : r.z < 0.22 ? lin(214., 170., 120.) : lin(236., 212., 174.);
+    c = mix(c, tint * (0.94 + 0.3 * h), see * body * (k == 0 ? 0.40 : 0.32));
+    c *= 1.0 - see * 0.16 * (1.0 - body);
+    t += see * body * to * 0.55;
+  }
+  return Mat(c, t, 0.0, 10.0, 0.82 + 0.5 * clamp(h, 0.0, 0.4), 1.0);
+}`,
+  grass: `
+/* Blades in layers, the lower ones darker. Each one throws a shadow on what is below. */
+Mat surface(vec2 p) {
+  vec3 c = lin(30., 42., 16.) * (1.0 + 0.6 * fbm(p, 1.6, 3, 500u));
+  for (int i = 0; i < 28; i++) {
+    float z = float(i) / 27.0;
+    vec3 o = rnd(ivec2(i, 1), 501u);
+    vec2 wide = vec2(0.62 + 0.22 * o.y, 3.0 + 1.6 * o.z);
+    float turn = 2.5 * (fract(float(i) * 0.618034) - 0.5) + 0.15;
+    mat2 way = rot(turn);
+    vec2 q = way * p + vec2(o.y, o.x) * 31.0;
+    q.x += 0.07 * sin(q.y * 0.9 + 9.0 * o.x) + 0.05 * sin(q.y * 1.7 + q.x * 0.7);
+    vec2 g = q / wide;
+    float col = floor(g.x);
+    g.y += rnd(ivec2(int(col), i), 510u).x * 5.0;
+    ivec2 cell = ivec2(int(col), int(floor(g.y)));
+    vec3 r = rnd(cell, 520u + uint(i));
+    if (r.z > 0.93) continue;
+    vec2 f = fract(g);
+    float along = clamp((f.y - 0.03) / 0.94, 0.0, 1.0);
+    if (r.y < 0.5) along = 1.0 - along;
+    vec3 r2 = fract(r * 97.0 + r.zxy * 13.0);
+    float bend = (r.x - 0.5) * 0.5, middle = 0.5 + 0.34 * (r2.z - 0.5) + bend * (along * along * 1.6 - 0.6) + 0.34 * (r2.x - 0.5) * (along - 0.5),
+          wideHere = (0.085 + 0.055 * r2.x) * pow(max(0.0, 1.0 - along), 0.55) * smoothstep(0.0, 0.10, along), x = (f.x - middle) * wide.x,
+          d = abs(x) - wideHere;
+    float under = abs(x - (way * vec2(0.09, 0.11)).x) - wideHere;
+    c *= 1.0 - 0.42 * soft(under, 0.045) * smoothstep(0.02, 0.2, along) * smoothstep(1.0, 0.9, along);
+    float cover = edge(d);
+    if (cover <= 0.0) continue;
+    float v = x / max(wideHere, 1e-3);
+    vec3 green = mix(lin(62., 96., 28.), lin(134., 168., 62.), clamp(0.15 + 0.62 * r2.y + 0.30 * (z - 0.5), 0.0, 1.0));
+    if (r2.y > 0.975) green = lin(190., 176., 104.);
+    green *= (0.42 + 0.62 * z) * (0.72 + 0.42 * along);
+    green *= 1.0 + 0.20 * v * (turn > 0.0 ? -1.0 : 1.0) - 0.16 * exp(-v * v * 40.0) + 0.05 * sin(v * 14.0) * shown(16.0) +
+             0.06 * sin(q.y * 5.0 + r.x * 40.0 + x * 60.0) * shown(12.0);
+    float sheen = pow(max(0.0, 1.0 - abs(along - 0.45 - 0.3 * (r.x - 0.5)) * 2.6), 2.0) * r2.x * z;
+    c = mix(c, mix(green, lin(206., 224., 150.), 0.30 * sheen), cover);
+  }
+  c *= 1.0 + 0.22 * noise(p * 0.22, 595u) + 0.12 * noise(p * 0.6, 596u);
+  return Mat(c, vec2(0), 0.0, 10.0, 1.0, 1.0);
+}`,
+  mat: `
+Mat surface(vec2 p) {
+  vec2 q = p - vec2(1.0, 1.4);
+  vec3 c = lin(38., 104., 84.);
+  c *= 1.0 + 0.10 * noise(p * 0.10, 800u) + 0.05 * fbm(p, 1.2, 4, 801u);
+  vec2 t = 0.30 * vec2(fbm(p, 11.0, 3, 802u), fbm(p + 3.0, 11.0, 3, 803u));
+  c *= 1.0 + 0.10 * fbm(p, 11.0, 3, 804u);
+  float ink = 0.80 + 0.20 * noise(p * 6.0, 805u);
+  vec3 pale = lin(196., 216., 176.);
+  vec2 one = abs(fract(q + 0.5) - 0.5), five = abs(fract(q / 5.0 + 0.5) - 0.5) * 5.0, tenth = abs(fract(q * 10.0 + 0.5) - 0.5) / 10.0;
+  float thin = max(edge(one.x - 0.011), edge(one.y - 0.011)), thick = max(edge(five.x - 0.024), edge(five.y - 0.024));
+  c = mix(c, pale, ink * 0.42 * thin);
+  c = mix(c, pale, ink * 0.72 * thick);
+  float ticks = max(edge(tenth.x - 0.008) * edge(five.y - 0.075), edge(tenth.y - 0.008) * edge(five.x - 0.075));
+  c = mix(c, pale, ink * 0.6 * ticks);
+  float across = abs(dot(q - vec2(0, 25), vec2(0.7071, 0.7071))), other = abs(dot(q - vec2(0, 10), vec2(0.866, -0.5)));
+  c = mix(c, pale, ink * 0.5 * max(edge(across - 0.013), edge(other - 0.013)));
+  /* Cuts from earlier work. */
+  for (int k = 0; k < 9; k++) {
+    vec3 r = rnd(ivec2(k, 1), 810u), s = rnd(ivec2(k, 2), 811u);
+    vec2 a = r.xy * vec2(26, 40) - 3.0;
+    float turn = s.x < 0.65 ? floor(s.y * 4.0) * 1.5708 + 0.03 * (s.z - 0.5) : s.y * 6.283185307;
+    vec2 e = a + (3.0 + 11.0 * r.z) * vec2(cos(turn), sin(turn));
+    vec2 dir = normalize(e - a), nrm = vec2(-dir.y, dir.x);
+    if (dot(nrm, vec2(-0.6, -0.65)) < 0.0) nrm = -nrm;
+    float d = seg(p, a, e), side = dot(p - a, nrm);
+    float w = 0.010 + 0.006 * s.z;
+    c *= 1.0 - 0.45 * soft(d - w * 0.5, max(0.006, pixel * 0.5));
+    c += 0.05 * soft(abs(side + w * 1.8) + max(0.0, d - w * 3.0) * 4.0 - w * 0.6, max(0.006, pixel * 0.5));
+  }
+  return Mat(c, t, 0.05, 9.0, 1.0, 1.0);
+}`,
 };
 
 const LIGHT = `

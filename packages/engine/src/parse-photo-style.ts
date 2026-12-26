@@ -32,6 +32,7 @@ function photoShadow(value: unknown): PhotoShadow {
     strength: number(from.strength, "shadow.strength", 0, 1),
     softness: number(from.softness, "shadow.softness", 0, limits.maxShadowSoftness),
     distance: number(from.distance, "shadow.distance", 0, limits.maxShadowDistance),
+    ...(from.lying === true && { lying: true }),
   };
 }
 
