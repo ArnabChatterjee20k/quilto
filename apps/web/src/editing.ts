@@ -1,10 +1,11 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import type { CollageChoices, Page } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import { openPageIndex, pageCount, withPageOpen } from "./pages.ts";
+import { withTitlesFollowing } from "./title-strip.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
@@ -61,14 +62,14 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
         // A length without the look it came with is the person's own.
-        const next = placed(withKeepLayout({
+        const next = placed(withAllTitlesFollowing(withKeepLayout({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
           ...("corners" in changed ? { cornersFrom: null } : {}),
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
-        }, history.current), history.current);
+        }, history.current), history.current), history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
@@ -194,8 +195,20 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
+    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook) && isSamePages(first.pages, second.pages);
+}
+
+/** The background is behind all pages, so the titles on the others follow it too. */
+function withAllTitlesFollowing(choices: CollageChoices, before: CollageChoices): CollageChoices {
+  const next = withTitlesFollowing(choices, before);
+  if (!next.pages) return next;
+  const following = (some: readonly Page[]) => some.map((page) => {
+    const { texts } = withTitlesFollowing({ texts: page.texts, background: next.background }, { texts: page.texts, background: before.background });
+    return texts === page.texts ? page : { ...page, texts };
+  });
+  const pages = { before: following(next.pages.before), after: following(next.pages.after) };
+  return [...pages.before, ...pages.after].every((page, i) => page === [...next.pages!.before, ...next.pages!.after][i]) ? next : { ...next, pages };
 }
 
 /** Where photos were when their page was open last is nothing that a step did. */
@@ -230,9 +243,9 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 
-/** Such a change needs no new layout, so it can follow a slider with any number of photos. */
+/** Or in the pattern on it. Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
-  return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
+  return (one.background !== other.background || one.patternOnTop !== other.patternOnTop) && isSameChoices({ ...one, background: other.background, patternOnTop: other.patternOnTop }, other);
 }
 
 /** Texts, stickers, captions, and light and shadow are drawn on their own, so they can follow typing and drags with any number of photos. */

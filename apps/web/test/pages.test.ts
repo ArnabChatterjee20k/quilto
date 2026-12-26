@@ -37,6 +37,10 @@ describe("pages", () => {
     for (const layout of layouts(arrow)) expect(layout).toEqual({ kind: "shape", form: "arrow" });
     for (const layout of layouts({ kind: "justified", rows: 6 })) expect(layout).toEqual({ kind: "justified", rows: "auto" });
     for (const layout of layouts({ kind: "grid", columns: 6 })) expect(layout).toEqual({ kind: "grid", columns: "auto" });
+    // The room that Show everybody left around the old photos.
+    const fit = { photos: 2, shape: 1.5, width: 0.8, height: 0.8 };
+    for (const layout of layouts({ kind: "grid", columns: 6, fit })) expect(layout).toEqual({ kind: "grid", columns: "auto" });
+    expect(withPageAdded(single({ layout: { kind: "grid", columns: 6, fit } })).layout).toEqual({ kind: "grid", columns: 6 });
     // An empty page has none that it could be wrong for.
     expect(withPageAdded(single({ layout: { kind: "grid", columns: 6 } })).layout).toEqual({ kind: "grid", columns: 6 });
     expect(withPageAdded(single({ layout: arrow })).layout).toEqual({ kind: "shape", form: "arrow" });

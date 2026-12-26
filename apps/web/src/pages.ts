@@ -113,8 +113,9 @@ function layoutFor(layout: CollageChoices["layout"], hasPhotos: boolean): Collag
     const { order: _, ...shape } = layout;
     return shape;
   }
-  if (!hasPhotos) return layout;
-  return { ...layout, ...("columns" in layout && { columns: "auto" }), ...("rows" in layout && { rows: "auto" }) } as typeof layout;
+  const { fit: _, ...others } = layout as typeof layout & { readonly fit?: unknown }; // The room that was left around the old photos.
+  if (!hasPhotos) return others as typeof layout;
+  return { ...others, ...("columns" in layout && { columns: "auto" }), ...("rows" in layout && { rows: "auto" }) } as typeof layout;
 }
 
 /** A new page that looks like the open one. A photomosaic would need its picture, and many photos. */

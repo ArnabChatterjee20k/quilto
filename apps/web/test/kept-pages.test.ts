@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
+import { INK } from "../src/background-choices.ts";
 import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
@@ -159,6 +160,18 @@ describe("Undo with several pages", () => {
     editing.openPage(0);
     editing.redo();
     expect([openPageIndex(editing.choices), editing.choices.margin]).toEqual([1, 30]);
+  });
+
+  it("lets older titles on every page follow a new background, and Undo takes that back", () => {
+    const title: CollageText = { ...text("t9", "Trip"), titleAt: "top", color: INK };
+    const editing = createEditing(withPageOpen({ ...withPageOpen(three(), 0), texts: [title] }, 1), () => {});
+    const titleNow = () => choicesOfPage(editing.choices, 0).texts[0];
+    editing.change("Margin", { margin: 9 });
+    expect(titleNow()).toEqual(title);
+    editing.change("Background", { background: { kind: "solid", color: [0.05, 0.1, 0.2, 1], grain: 0 } });
+    expect(titleNow()).toMatchObject({ followsBackground: true });
+    editing.undo();
+    expect(titleNow()).toEqual(title);
   });
 
   it("ends a drag before another page opens", () => {
