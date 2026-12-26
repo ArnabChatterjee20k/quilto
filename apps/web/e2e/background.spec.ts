@@ -89,6 +89,19 @@ test("a glow takes the person's colors and angle, keeps them after a reload, and
   await expect(summary(page)).toHaveText("Two corners");
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  // A drag is one step, and names the color too.
+  await page.locator("#background-color summary").click();
+  const hue = page.locator("#background-color ui-color-picker-slider");
+  await hue.scrollIntoViewIfNeeded();
+  const hues = (await hue.boundingBox())!;
+  await page.mouse.move(hues.x + hues.width * 0.6, hues.y + hues.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hues.x + hues.width * 0.05, hues.y + hues.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(corners).toBe("other white other");
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
   await page.locator("#background-adjustments > summary").click();
   const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
   await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
