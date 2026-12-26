@@ -3,7 +3,7 @@ import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example" | "isTall">;
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
@@ -27,6 +27,8 @@ export interface FigurePart {
 export interface Figure {
   readonly box: Area;
   readonly parts: readonly FigurePart[];
+  /** Between a letter and its mark, where a row of photos has to end. */
+  readonly seam?: number;
 }
 
 /** More than any figure has. The graphics card needs to know. */
@@ -35,7 +37,12 @@ export const MOST_FIGURE_PARTS = 8;
 /** Width over height of a letter with one stroke at each side, at its narrowest and widest. */
 const NARROWEST = 0.42, WIDEST = 0.8;
 const LETTER_GAP = 0.12;
+/** The tallest heart, width over height. Any taller, it looks like a leaf. */
+const TALL_HEART = 0.8;
 const SHAPES = { heart: 1.08, star: 1.051, circle: 1 };
+
+/** As parts of a letter's height: the room for its mark, and what of that stays free between the two. */
+const ROOM_ABOVE = 0.32, ROOM_BELOW = 0.26, MARK_GAP = 0.05;
 
 /** What cuts the photos of this collage, if anything does. */
 export function figuresOf(collage: Collage): readonly Figure[] | undefined {
@@ -46,20 +53,32 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
 export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form === "arrow") return [arrow(area)];
+  if (form.form === "heart" && form.isTall) return [plainFigure("heart", area, Math.min(SHAPES.heart, Math.max(TALL_HEART, area.width / area.height)))];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
-  const letters = [...lettersOf(form)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
+  const letters = [...lettersOf(form)].map(glyphOf);
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
-  const each = Math.min(area.height * WIDEST, area.width / total);
-  const height = Math.min(area.height, each / NARROWEST);
+  // All letters are equally high and stand on one line, also when only one has a mark.
+  const [above, below] = [letters.some(({ mark }) => mark && !mark.isBelow) ? ROOM_ABOVE : 0, letters.some(({ mark }) => mark?.isBelow) ? ROOM_BELOW : 0];
+  const highest = area.height / (1 + above + below);
+  const each = Math.min(highest * WIDEST, area.width / total);
+  const height = Math.min(highest, each / NARROWEST);
   const stroke = Math.min(each * 0.38, height * 0.27);
   let { x } = centered(area, each * total, height);
-  const { y } = centered(area, each * total, height);
-  return letters.map(({ letter, wide }) => {
-    const box = { x, y, width: each * wide, height };
+  const { y } = centered(area, each * total, height * (1 + above + below));
+  return letters.map(({ letter, wide, own, mark }) => {
+    const width = each * own;
+    // With a mark, the box is higher by the room for that.
+    const over = mark && !mark.isBelow ? height * ROOM_ABOVE : 0, under = mark?.isBelow ? height * ROOM_BELOW : 0;
+    const box = { x, y: y + height * above - over, width: each * wide, height: height + over + under };
     x += each * (wide + LETTER_GAP);
-    if (letter === "♥") return plainFigure("heart", { ...box, y: y + height * 0.05, height: height * 0.9 });
+    if (letter === "♥") return plainFigure("heart", { ...box, y: box.y + height * 0.05, height: height * 0.9 });
     const draw = (isForPlaces && forPlaces[letter]) || drawings[letter]!;
-    return figureOf(box, draw(box.width, height, Math.min(stroke, box.width), Math.min(stroke * 0.92, height * 0.2)));
+    const plain = moved(draw(width, height, Math.min(stroke, width), Math.min(stroke * 0.92, height * 0.2)), (box.width - width) / 2, over);
+    if (!mark) return figureOf(box, plain);
+    const gap = height * (mark.touches ? -0.115 : MARK_GAP);
+    const [from, to] = mark.isBelow ? [height + gap, box.height] : [0, over - gap];
+    const figure = figureOf(box, any(plain, mark.draw(box.width / 2, from, to, Math.min(each, height * WIDEST), width / 2)));
+    return mark.touches ? figure : { ...figure, seam: box.y + (mark.isBelow ? from - gap / 2 : to + gap / 2) };
   });
 }
 
@@ -100,9 +119,9 @@ function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): numbe
 const ABOVE = 0.42;
 const centered = (area: Area, width: number, height: number): Area => ({ x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) * ABOVE, width, height });
 
-function plainFigure(kind: keyof typeof SHAPES, area: Area): Figure {
-  const width = Math.min(area.width, area.height * SHAPES[kind]), height = width / SHAPES[kind];
-  const draw = { heart, star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
+function plainFigure(kind: keyof typeof SHAPES, area: Area, shape = SHAPES[kind]): Figure {
+  const width = Math.min(area.width, area.height * shape), height = width / shape;
+  const draw = { heart: (width: number) => heart(width, height), star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
   return figureOf(centered(area, width, height), draw(width));
 }
 
@@ -117,6 +136,9 @@ function figureOf(box: Area, groups: Groups): Figure {
   })));
   return { box, parts };
 }
+
+const moved = (groups: Groups, right: number, down: number): Groups =>
+  groups.map((group) => group.map((part) => ({ ...part, numbers: part.numbers.map((number, at) => (part.kind === "round" && at > 1 ? number : number + (at % 2 === 0 ? right : down))) })));
 
 /** A box with round corners: top left, top right, bottom right, bottom left. */
 function rounded(left: number, top: number, right: number, bottom: number, radii: readonly [number, number, number, number]): Groups {
@@ -140,9 +162,10 @@ const without = (from: Groups, ...holes: Groups[]): Groups => {
 };
 
 /** Two circles, and between them and the point below two wide arcs that go on from the circles without a corner. */
-function heart(width: number): Groups {
-  const half = width / 2, radius = half * 0.51, across = half - radius, turn = (28 * Math.PI) / 180;
-  const down = width / SHAPES.heart - radius;
+function heart(width: number, height: number): Groups {
+  const taller = Math.max(0, height / width - 1 / SHAPES.heart); // Then the arcs begin higher up, or its sides would be straight.
+  const half = width / 2, radius = half * 0.51, across = half - radius, turn = ((28 - 75 * taller) * Math.PI) / 180;
+  const down = height - radius;
   const wider = (across ** 2 + down ** 2 - radius ** 2) / (2 * (radius + across * Math.cos(turn) - down * Math.sin(turn)));
   const [arcX, arcY] = [across - wider * Math.cos(turn), radius - wider * Math.sin(turn)];
   const [meetX, meetY] = [across + radius * Math.cos(turn), radius + radius * Math.sin(turn)];
@@ -244,7 +267,7 @@ const two: Draw = (w, h, s, t) => {
   );
 };
 
-const drawings: Readonly<Record<string, Draw>> = {
+const plainLetters: Readonly<Record<string, Draw>> = {
   A: (w, h, s, t) => any(slanted(w / 2, 0, s * 0.5, h, s), slanted(w / 2, 0, w - s * 0.5, h, s), box(w * 0.2, h * 0.64, w * 0.8, h * 0.64 + t * 0.8)),
   B: (w, h, s, t) => any(bowl(0, 0, w * 0.95, h * 0.5 + t / 2, s, t), bowl(0, h * 0.5 - t / 2, w, h, s, t)),
   C: cup,
@@ -298,14 +321,94 @@ const drawings: Readonly<Record<string, Draw>> = {
     slanted(w * 0.32, h * 0.38, w - s * 0.55, h, s * 1.1), slanted(w - s * 0.5, h * 0.56, w * 0.62, h * 0.94, s),
   ),
 };
+/** Letters of their own, and those whose mark is no other piece. */
+const further: Readonly<Record<string, Draw>> = {
+  Æ: (w, h, s, t) => any(slanted(w * 0.45, 0, s * 0.5, h, s), box(w * 0.18, h * 0.62, w * 0.5, h * 0.62 + t * 0.8), box(w * 0.45 - s / 2, 0, w, t), box(w * 0.45, 0, w * 0.45 + s, h), box(w * 0.45, (h - t) / 2, w * 0.95, (h + t) / 2), box(w * 0.45, h - t, w, h)),
+  Œ: (w, h, s, t) => any(ring(0, 0, w * 0.62, h, s, t), box(w * 0.62 - s, 0, w * 0.62, h), box(w * 0.4, 0, w, t), box(w * 0.5, (h - t) / 2, w * 0.95, (h + t) / 2), box(w * 0.4, h - t, w, h)),
+  Ø: (w, h, s, t) => any(zero(w, h, s, t), slanted(w - s * 0.35, 0, s * 0.35, h, s * 0.62)),
+  Ð: (w, h, s, t) => any(moved(bowl(0, 0, w * 0.9, h, s, t), w * 0.1, 0), box(0, (h - t) / 2, w * 0.58, (h + t) / 2)),
+  Þ: (w, h, s, t) => any(box(0, 0, s, h), bowl(0, h * 0.18, w, h * 0.8, s, t)),
+  Ł: (w, h, s, t) => any(box(w * 0.15, 0, w * 0.15 + s, h), box(w * 0.15, h - t, w, h), quad(0, h * 0.5, w * 0.75, h * 0.28, w * 0.75, h * 0.28 + t, 0, h * 0.5 + t)),
+  Ħ: (w, h, s, t) => any(box(w * 0.1, 0, w * 0.1 + s, h), box(w * 0.9 - s, 0, w * 0.9, h), box(0, h * 0.14, w, h * 0.14 + t * 0.8), box(w * 0.1, h * 0.52, w * 0.9, h * 0.52 + t)),
+  Ŧ: (w, h, s, t) => any(box(0, 0, w, t), box((w - s) / 2, 0, (w + s) / 2, h), box(w * 0.14, h * 0.45, w * 0.86, h * 0.45 + t)),
+  Ŋ: (w, h, s, t) => any(box(0, 0, s, h * 0.8), box(w - s, 0, w, h), slanted(s * 0.55, 0, w - s * 0.55, h * 0.72, s * 1.1), box(w * 0.42, h - t * 0.8, w, h)),
+  Ľ: (w, h, s, t) => any(box(0, 0, s, h), box(0, h - t, w, h), slanted(w - s * 0.42, 0, w - s * 0.62, h * 0.3, s * 0.8)),
+};
+const drawings: Readonly<Record<string, Draw>> = { ...plainLetters, ...further, Đ: further.Ð! };
+
+/**
+ * From `from` to `to` above or below a letter whose middle is at `x` and whose side is `side` away from it. `u` is the width of a usual letter.
+ */
+interface Mark {
+  readonly isBelow?: boolean;
+  /** It goes on from the letter without a gap. */
+  readonly touches?: boolean;
+  /** The least width of the letter with it, for an I. */
+  readonly wide: number;
+  readonly draw: (x: number, from: number, to: number, u: number, side: number) => Groups;
+}
+
+const dot = (x: number, from: number, to: number, u: number) => {
+  const half = u * 0.19, round = Math.min(half, (to - from) / 2);
+  return rounded(x - half, from, x + half, to, [round, round, round, round]);
+};
+/** A piece around `x` with straight sides, from one height with half its width there to another. */
+const fromTo = (x: number, top: number, half: number, bottom: number, otherHalf: number) => quad(x - half, top, x + half, top, x + otherHalf, bottom, x - otherHalf, bottom);
+/** Two slanted strokes that meet at the tip, as one piece with a hole. */
+const hat = (x: number, from: number, to: number, u: number) => without(fromTo(x, from, u * 0.17, to, u * 0.47), fromTo(x, from + (to - from) * 0.57, u * 0.001, to * 2 - from, u * 0.43));
+const caron = (x: number, from: number, to: number, u: number) => without(fromTo(x, from, u * 0.47, to, u * 0.17), fromTo(x, from * 2 - to, u * 0.43, to - (to - from) * 0.57, u * 0.001));
+const comma: Mark = { isBelow: true, wide: 0.5, draw: (x, from, to, u) => slanted(x + u * 0.06, from, x - u * 0.08, to, u * 0.36) };
+/** By the mark's own character. For another one, a line here is enough. */
+const marks: Readonly<Record<string, Mark>> = {
+  "\u0300": { wide: 0.62, draw: (x, from, to, u) => slanted(x - u * 0.12, from, x + u * 0.12, to, u * 0.42) }, // À
+  "\u0301": { wide: 0.62, draw: (x, from, to, u) => slanted(x + u * 0.12, from, x - u * 0.12, to, u * 0.42) }, // Á
+  "\u0302": { wide: 0.95, draw: hat }, // Â
+  "\u030c": { wide: 0.95, draw: caron }, // Č
+  "\u0303": { wide: 0.98, draw: (x, from, to, u) => { // Ñ, with a hollow above on the right and one below on the left.
+    const high = to - from;
+    return without(quad(x - u * 0.27, from, x + u * 0.48, from, x + u * 0.27, to, x - u * 0.48, to), fromTo(x + u * 0.2, from - high, u * 0.8, from + high * 0.36, u * 0.04), fromTo(x - u * 0.2, to - high * 0.36, u * 0.04, to + high, u * 0.8));
+  } },
+  "\u0308": { wide: 0.95, draw: (x, from, to, u) => any(dot(x - u * 0.27, from, to, u), dot(x + u * 0.27, from, to, u)) }, // Ä
+  "\u0307": { wide: 0.4, draw: dot }, // Ż
+  "\u030a": { wide: 0.7, touches: true, draw: (x, from, to, u) => ring(x - u * 0.33, from, x + u * 0.33, to, u * 0.2, (to - from) * 0.3) }, // Å
+  "\u030b": { wide: 1, draw: (x, from, to, u) => any(slanted(x - u * 0.15, from, x - u * 0.33, to, u * 0.32), slanted(x + u * 0.33, from, x + u * 0.15, to, u * 0.32)) }, // Ő
+  "\u0304": { wide: 0.85, draw: (x, from, to, u) => box(x - u * 0.42, from + (to - from) * 0.25, x + u * 0.42, to) }, // Ā
+  "\u0306": { wide: 0.9, draw: (x, from, to, u) => { // Ă
+    const high = to - from, inner = Math.min(u * 0.17, high * 0.3);
+    return without(rounded(x - u * 0.44, from, x + u * 0.44, to, [0, 0, high, high]), rounded(x - u * 0.17, from - high * 2, x + u * 0.17, to - high * 0.56, [0, 0, inner, inner]));
+  } },
+  "\u0326": comma, // Ș
+  "\u0327": { isBelow: true, touches: true, wide: 0.6, draw: (x, from, to, u) => any(box(x - u * 0.12, from, x + u * 0.16, to), box(x - u * 0.3, from + (to - from) * 0.45, x + u * 0.16, to)) }, // Ç
+  "\u0328": { isBelow: true, touches: true, wide: 0.6, draw: (x, from, to, u, side) => any(slanted(x + side - u * 0.18, from, x + side - u * 0.36, to, u * 0.3), box(x + side - u * 0.5, from + (to - from) * 0.5, x + side, to)) }, // Ą
+};
+/** What Unicode calls a cedilla looks like a comma below these. */
+const WITH_COMMA = "GKLNR";
+
 /** Of a letter with one stroke at each side and nothing between. */
-const widths: Readonly<Record<string, number>> = { I: 0.38, M: 1.35, W: 1.5, A: 1.3, V: 1.15, X: 1.2, 4: 1.2, K: 1.08, N: 1.1, Q: 1.05, 1: 0.62, "&": 1.2, "♥": 1.5, J: 0.9, E: 0.88, F: 0.88, L: 0.85 };
+const widths: Readonly<Record<string, number>> = { I: 0.38, M: 1.35, W: 1.5, A: 1.3, V: 1.15, X: 1.2, 4: 1.2, K: 1.08, N: 1.1, Q: 1.05, 1: 0.62, "&": 1.2, "♥": 1.5, J: 0.9, E: 0.88, F: 0.88, L: 0.85, Æ: 1.6, Œ: 1.75, Ø: 1.05, Ð: 1.1, Đ: 1.1, Ł: 1, Ħ: 1.12, Ľ: 0.95, Ŋ: 1.25 };
 
 /** How many characters a person can write. */
 export const MOST_LETTERS = 4;
 
-/** What is drawn of what a person writes: capitals, digits, & and ♥. Marks on letters go, and so does all else. */
+/** A letter with its mark: both have a drawing. */
+function partsOf(character: string): { readonly letter: string; readonly mark?: Mark } | undefined {
+  if (character === "♥" || Object.hasOwn(drawings, character)) return { letter: character };
+  const [letter, sign, ...more] = character.normalize("NFD");
+  if (more.length > 0 || !Object.hasOwn(drawings, letter!) || !Object.hasOwn(marks, sign!)) return undefined;
+  return { letter: letter!, mark: sign === "\u0327" && WITH_COMMA.includes(letter!) ? comma : marks[sign!]! };
+}
+
+/** `own` is the width of the letter alone, and `wide` with its mark. As parts of a usual letter's width. */
+function glyphOf(character: string): { readonly letter: string; readonly mark?: Mark; readonly own: number; readonly wide: number } {
+  const parts = partsOf(character)!, own = widths[parts.letter] ?? 1;
+  return { ...parts, own, wide: Math.max(own, parts.mark?.wide ?? 0) };
+}
+
+/** What is drawn of what a person writes: capitals with their marks, digits, & and ♥. A letter with marks that have no drawing loses them, and all else goes. */
 export function lettersIn(written: string): string {
-  const plain = written.replace(/ß/g, "ss").normalize("NFD").replace(/[\u2764\u2665\u{1f493}-\u{1f49f}\u{1f5a4}\u{1f90d}\u{1f90e}\u{1f9e1}]/gu, "♥").toUpperCase();
-  return [...plain].filter((letter) => letter === "♥" || Object.hasOwn(drawings, letter)).slice(0, MOST_LETTERS).join("");
+  const capitals = written.replace(/[ßẞ]/g, "ss").replace(/[\u2764\u2665\u{1f493}-\u{1f49f}\u{1f5a4}\u{1f90d}\u{1f90e}\u{1f9e1}]/gu, "♥").toUpperCase().normalize("NFC");
+  return [...capitals].flatMap((character) => {
+    const plain = character.normalize("NFD")[0]!;
+    return partsOf(character) ? [character] : Object.hasOwn(drawings, plain) ? [plain] : [];
+  }).slice(0, MOST_LETTERS).join("");
 }

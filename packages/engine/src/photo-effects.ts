@@ -1,5 +1,7 @@
 import { adjustPixels, roundingAt } from "./photo-adjustments.ts";
 import type { AdjustmentAmounts, PhotoAdjustments, PhotoPlace } from "./photo-adjustments.ts";
+import type { Rgb } from "./oklab.ts";
+import { effectTones } from "./effect-colors.ts";
 import type { Thumbnail } from "./photo-colors.ts";
 
 /** What lies over a photo besides its colors: light, dust, paper. All are calculated from the place in the photo. */
@@ -26,13 +28,20 @@ export interface PhotoEffect {
   readonly strength: number;
   /** A fixed whole number of the photo, so that light doesn't fall on all in the same way. */
   readonly seed: number;
+  /** Only with a color that somebody chose. Whole steps of 255, so that the shader has the same ones. */
+  readonly tones?: EffectTones;
 }
+
+/** What an effect does with its color: the deep, the middle and the soft one, or what is dark, in between and light. */
+export type EffectTones = readonly [Rgb, Rgb, Rgb];
 
 /** Undefined when there is none, so that it costs nothing. As with the colors, a photo's own values replace those of the whole collage. */
 export function effectOf(collage: PhotoAdjustments | undefined, own: PhotoAdjustments | undefined, photoId: string): PhotoEffect | undefined {
-  const { effect: kind, effectStrength } = own ?? collage ?? {};
+  const { effect: kind, effectStrength, effectColors } = own ?? collage ?? {};
   const strength = Math.min(1, (effectStrength ?? 0) / 100);
-  return kind && kind !== "none" && strength > 0 ? { kind, strength, seed: seedOf(photoId) } : undefined;
+  if (!kind || kind === "none" || !(strength > 0)) return undefined;
+  const tones = effectColors && effectTones(kind, effectColors);
+  return { kind, strength, seed: seedOf(photoId), ...(tones && { tones }) };
 }
 
 /** Ids stay with a kept collage, and so does this. Small enough for the shader's numbers. */
@@ -59,7 +68,6 @@ interface Spot {
  * to place, so saving works them out for a grid and goes evenly from point to point. The first three are what stays, the others are added.
  */
 type Veil = Float64Array;
-type Rgb = readonly [number, number, number];
 
 const clamp = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
 const mix = (from: number, to: number, part: number) => from + (to - from) * part;
@@ -129,22 +137,22 @@ const rough = (x: number, y: number, seed: number) => 0.55 * hills(x, y, seed) +
 const seenAt = (size: number, pixel: number) => smooth(0.8, 2.4, size / pixel);
 
 const ORANGE: Rgb = [1, 0.33, 0.12], AMBER: Rgb = [1, 0.72, 0.3];
-function warmLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot): void {
+function warmLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot, tones?: EffectTones): void {
   const along = y / halfHeight, inside = (x + halfWidth) / (2 * halfWidth);
   const reach = 0.3 + 0.2 * hills(along * 1.1 + 3, 0, seed) + 0.1 * along;
   const near = bell((inside / reach) * 1.265), core = bell((inside / (reach * 0.45)) * 1.265);
   const streak = bell((inside - reach * 1.5) / 0.05) * 0.22 * hills(along * 1.6, 9, seed);
-  leak(veil, ORANGE, Math.min(1, near * 0.95 + streak));
-  leak(veil, AMBER, core * 0.8);
+  leak(veil, tones ? tones[1] : ORANGE, Math.min(1, near * 0.95 + streak));
+  leak(veil, tones ? tones[2] : AMBER, core * 0.8);
 }
 
-const VIOLET: Rgb = [0.62, 0.2, 0.78], PINK: Rgb = [1, 0.3, 0.36], PEACH: Rgb = [1, 0.78, 0.5];
-function pinkLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot): void {
+const PINK_LIGHT: EffectTones = [[0.62, 0.2, 0.78], [1, 0.3, 0.36], [1, 0.78, 0.5]];
+function pinkLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot, tones: EffectTones = PINK_LIGHT): void {
   const across = (x + halfWidth) / 2, down = (y + halfHeight) / 2;
   const away = length(across * 0.9, down * 1.15) * (0.86 + 0.28 * hills(Math.atan2(down, across + 0.001) * 2.4, 4, seed));
-  leak(veil, VIOLET, bell(away / 0.702) * 0.7);
-  leak(veil, PINK, bell(away / 0.474) * 0.8);
-  leak(veil, PEACH, bell(away / 0.245) * 0.95);
+  leak(veil, tones[0], bell(away / 0.702) * 0.7);
+  leak(veil, tones[1], bell(away / 0.474) * 0.8);
+  leak(veil, tones[2], bell(away / 0.245) * 0.95);
 }
 
 const SUN: Rgb = [1, 0.8, 0.42];
@@ -174,7 +182,7 @@ function leaves(veil: Veil, mirroredX: number, mirroredY: number, { x: straightX
   light(veil, SUN, 0.1 * sun);
 }
 
-const LAMP: Rgb = [1, 0.62, 0.22], CANDLE: Rgb = [1, 0.84, 0.6];
+const LAMPS: EffectTones = [[0, 0, 0], [1, 0.62, 0.22], [1, 0.84, 0.6]];
 interface SoftLight {
   readonly x: number;
   readonly y: number;
@@ -184,7 +192,8 @@ interface SoftLight {
 }
 
 /** Those of the whole photo, the large ones first. */
-function softLightsOf({ halfWidth, halfHeight, seed }: Spot): SoftLight[] {
+function softLightsOf({ halfWidth, halfHeight, seed }: Spot, tones: EffectTones | undefined): SoftLight[] {
+  const [, lamp, candle] = tones ?? LAMPS, more = tones ? 1.45 : 1; // Without the yellow of a lamp, light is harder to see.
   const found: SoftLight[] = [];
   for (const { size, strength, layer } of [{ size: 0.62, strength: 0.5, layer: 60 }, { size: 0.36, strength: 0.44, layer: 71 }]) {
     const here = seed + layer, [lastColumn, lastLine] = [Math.floor(halfWidth / size) + 1, Math.floor(halfHeight / size) + 1];
@@ -192,8 +201,8 @@ function softLightsOf({ halfWidth, halfHeight, seed }: Spot): SoftLight[] {
       if (numberAt(column, line, here) > 0.5) continue;
       const x = (column + numberAt(column, line, here + 1)) * size, y = (line + numberAt(column, line, here + 2)) * size, warm = numberAt(column, line, here + 4);
       // Few in the middle, where the faces are.
-      const much = strength * smooth(0.35, 1.05, length(x / halfWidth, y / halfHeight)) * (0.5 + numberAt(column, line, here + 5));
-      if (much > 0) found.push({ x, y, radius: size * (0.22 + 0.24 * numberAt(column, line, here + 3)), color: [1, mix(LAMP[1], CANDLE[1], warm), mix(LAMP[2], CANDLE[2], warm)], much });
+      const much = more * strength * smooth(0.35, 1.05, length(x / halfWidth, y / halfHeight)) * (0.5 + numberAt(column, line, here + 5));
+      if (much > 0) found.push({ x, y, radius: size * (0.22 + 0.24 * numberAt(column, line, here + 3)), color: [mix(lamp[0], candle[0], warm), mix(lamp[1], candle[1], warm), mix(lamp[2], candle[2], warm)], much });
     }
   }
   return found;
@@ -241,9 +250,16 @@ function oldPaper(veil: Veil, { x, y, halfWidth, halfHeight, pixel, seed }: Spot
   light(veil, CREASE, 0.3 * Math.max(down, across));
 }
 
+/** A color mostly in that of the light. */
+const inLight = (color: Rgb, tone: Rgb): Rgb => {
+  const strongest = Math.max(...color);
+  return [mix(color[0], strongest * tone[0], 0.75), mix(color[1], strongest * tone[1], 0.75), mix(color[2], strongest * tone[2], 0.75)];
+};
+
 /** Around what is bright. `near` is the photo's color there, blurred. */
-function glow(veil: Veil, near: Rgb): void {
-  const strong = smooth(0.12, 0.8, 0.299 * near[0] + 0.587 * near[1] + 0.114 * near[2]);
+function glow(veil: Veil, own: Rgb, tones?: EffectTones): void {
+  const near = tones ? inLight(own, tones[1]) : own;
+  const strong = smooth(0.12, 0.8, 0.299 * own[0] + 0.587 * own[1] + 0.114 * own[2]);
   // What lies between the lights gets a little darker, so that a face keeps its shape.
   shade(veil, 0.88, 0.87, 0.86);
   cover(veil, near, 0.16);
@@ -330,15 +346,22 @@ function addDust(row: Float64Array, { specks, hairs, scratches }: DustOfPhoto, l
 }
 
 /** One color with its share of dots, from 0 to 1 in place. */
-function dotted(color: Float64Array, x: number, y: number, pitch: number, soft: number, stays: number): void {
+function dotted(color: Float64Array, x: number, y: number, pitch: number, soft: number, stays: number, ink?: Rgb): void {
   const red = color[0]!, green = color[1]!, blue = color[2]!, lightness = 0.299 * red + 0.587 * green + 0.114 * blue;
   const across = (x + y) * 0.70711 / pitch, down = (y - x) * 0.70711 / pitch;
   // How far from the middle of the cell, from 0 to 1.
   const u = 2 * Math.abs(across - Math.floor(across) - 0.5), v = 2 * Math.abs(down - Math.floor(down) - 0.5);
   const away = 0.5 * (u * u * (3 - 2 * u) + v * v * (3 - 2 * v));
   // The share of a cell that is ink goes by the light.
-  const ink = 1 - clamp(0.05 + lightness * 1.02);
-  const inked = (1 - smooth(ink - soft, ink + soft, away)) * smooth(0, 0.08, ink);
+  const share = 1 - clamp(0.05 + lightness * 1.02);
+  const inked = (1 - smooth(share - soft, share + soft, away)) * smooth(0, 0.08, share);
+  if (ink) {
+    // One ink on paper. What shows of the photo between small dots has its color, too.
+    color[0] = mix(mix(0.99, ink[0], 0.12), ink[0], inked);
+    color[1] = mix(mix(0.97, ink[1], 0.12), ink[1], inked);
+    color[2] = mix(mix(0.91, ink[2], 0.12), ink[2], inked);
+    return;
+  }
   const strongest = Math.max(red, green, blue, 0.001);
   // Next to black, the color is only noise.
   const vivid = smooth(0.03, 0.2, strongest);
@@ -349,10 +372,10 @@ function dotted(color: Float64Array, x: number, y: number, pitch: number, soft: 
   color[2] = mix(mix(mix(0.91, pureBlue, 0.42), pureBlue * 0.5, inked), blue, stays);
 }
 
-const INKS = [[0.13, 0.08, 0.36], [0.86, 0.29, 0.46], [1, 0.9, 0.74]] as const;
-function inTwoColors(color: Float64Array): void {
+const INKS: EffectTones = [[0.13, 0.08, 0.36], [0.86, 0.29, 0.46], [1, 0.9, 0.74]];
+function inTwoColors(color: Float64Array, [dark, middle, pale]: EffectTones = INKS): void {
   const lightness = 0.299 * color[0]! + 0.587 * color[1]! + 0.114 * color[2]!, curved = lightness + 0.5 * lightness * (1 - lightness) ** 2; // More room between dark tones, for dark skin.
-  const [from, to, part] = curved < 0.5 ? [INKS[0], INKS[1], curved * 2] : [INKS[1], INKS[2], curved * 2 - 1];
+  const [from, to, part] = curved < 0.5 ? [dark, middle, curved * 2] : [middle, pale, curved * 2 - 1];
   for (let i = 0; i < 3; i++) color[i] = mix(from[i]!, to[i]!, part);
 }
 
@@ -404,19 +427,19 @@ function nearIn({ soft, part: [left, top, width, height] }: Surroundings, across
   return near;
 }
 
-function veilAt(veil: Veil, { kind, strength, seed }: PhotoEffect, spot: Spot, lights: readonly SoftLight[], around: Surroundings | undefined): void {
+function veilAt(veil: Veil, { kind, strength, seed, tones }: PhotoEffect, spot: Spot, lights: readonly SoftLight[], around: Surroundings | undefined): void {
   veil.fill(1, 0, 3).fill(0, 3);
   // Four ways to turn or mirror what falls in from one side.
   const x = numberAt(1, 0, seed) < 0.5 ? -spot.x : spot.x, y = numberAt(2, 0, seed) < 0.5 ? -spot.y : spot.y;
   switch (kind) {
-    case "warm-light": warmLight(veil, x, y, spot); break;
-    case "pink-light": pinkLight(veil, x, y, spot); break;
+    case "warm-light": warmLight(veil, x, y, spot, tones); break;
+    case "pink-light": pinkLight(veil, x, y, spot, tones); break;
     case "leaves": leaves(veil, x, y, spot); break;
     case "rainbow": rainbow(veil, x, y, spot); break;
     case "soft-lights": softLights(veil, spot, lights); break;
     case "old-paper": oldPaper(veil, spot); break;
     case "dust": fadeForDust(veil); break;
-    case "glow": if (around) glow(veil, nearIn(around, (spot.x / spot.halfWidth + 1) / 2, (spot.y / spot.halfHeight + 1) / 2));
+    case "glow": if (around) glow(veil, nearIn(around, (spot.x / spot.halfWidth + 1) / 2, (spot.y / spot.halfHeight + 1) / 2), tones);
   }
   for (let i = 0; i < 3; i++) {
     veil[i] = mix(1, veil[i]!, strength);
@@ -448,11 +471,11 @@ const GRID: Partial<Record<PhotoEffectKind, number>> = { "old-paper": 90, "soft-
  * where they are in the picture, so it can be done in parts. The renderer has the same steps in its shader (`EFFECTS` in photo-effects.ts). A check compares them.
  */
 export function addEffect(pixels: Uint8ClampedArray, width: number, left: number, top: number, effect: PhotoEffect, place: PhotoPlace, around?: Surroundings): void {
-  const { kind, strength, seed } = effect;
+  const { kind, strength, seed, tones } = effect;
   const half = Math.min(place.halfWidth, place.halfHeight), pixel = 1 / half, speck = place.speckPx * pixel, [cos, sin] = place.turn;
   const spot: Spot = { x: 0, y: 0, halfWidth: place.halfWidth * pixel, halfHeight: place.halfHeight * pixel, pixel, seed };
   const isVeil = kind !== "dots" && kind !== "two-colors";
-  const lights = kind === "soft-lights" ? softLightsOf(spot) : [];
+  const lights = kind === "soft-lights" ? softLightsOf(spot, tones) : [];
   const dust = kind === "dust" ? dustOf(spot, roomForDust(2 / speck)) : undefined;
   const paled = kind === "old-paper" ? 0.3 * strength : 0;
   const pitch = Math.max(0.034, speck * 5), soft = clamp(1.1 * pixel / pitch) + 0.05, stays = 0.45 * smooth(0.034, 0.07, pitch);
@@ -514,8 +537,8 @@ export function addEffect(pixels: Uint8ClampedArray, width: number, left: number
         color[2] = blue / 255;
         if (kind === "dots") {
           goTo(x + 0.5, y + 0.5);
-          dotted(color, spot.x, spot.y, pitch, soft, stays);
-        } else inTwoColors(color);
+          dotted(color, spot.x, spot.y, pitch, soft, stays, tones?.[1]);
+        } else inTwoColors(color, tones);
         red += (color[0] * 255 - red) * strength;
         green += (color[1] * 255 - green) * strength;
         blue += (color[2] * 255 - blue) * strength;

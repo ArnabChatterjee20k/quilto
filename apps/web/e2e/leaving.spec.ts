@@ -256,7 +256,7 @@ test("after Back, a collage file still names photos that haven't arrived, and th
     Reflect.deleteProperty(window, "showSaveFilePicker");
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
   await page.reload();
@@ -441,7 +441,7 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
 /** The image behind the collage can be opened slowly, from the next visit on. */
 async function holdImages(page: Page): Promise<(what: "hold" | "go on") => Promise<void>> {
   await page.route(/background-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: `{
       const { createImageBitmap } = self;
       const goes = new BroadcastChannel("open images");
@@ -615,7 +615,7 @@ test("a change right before leaving is kept with an image behind the collage, an
 for (const [how, times] of [["once, when the page is about to go", 1], ["always", 1e6]] as const)
   test(`photos are kept although reading their small copies fails ${how}`, async ({ page }) => {
     await page.route(/photo-worker/, async (route) => {
-      const answer = await route.fetch();
+      const answer = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
         const { arrayBuffer } = Blob.prototype;
         let left = ${times};
@@ -652,7 +652,7 @@ for (const otherComes of ["never", "after", "before"])
     await choose(page, 2);
     await kept(page, 2);
     await context.route(/keeping-worker/, async (route) => {
-      const answer = await route.fetch();
+      const answer = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${slowPhotos}\n${await answer.text()}` });
     });
     const second = await context.newPage();
@@ -709,7 +709,7 @@ function read(page: Page, script: string): Promise<unknown> {
 /** Until `letAnswer`. */
 async function reloadWithoutAnswer(page: Page): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
       const { open } = IDBFactory.prototype;
       const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));

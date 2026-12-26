@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { kept } from "./kept.ts";
 
 test.use({ actionTimeout: 20_000 }); // The first change of colors can take seconds on software graphics (#409).
 
@@ -96,8 +97,7 @@ test("a preset and Shuffle keep the colors of the photos, and so does the next v
   await expect(look(page, "Vivid")).toBeChecked();
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(look(page, "Vivid")).toBeChecked();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
@@ -175,8 +175,7 @@ test("a photo's own colors go along when it is swapped, are there in the next vi
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
@@ -212,8 +211,7 @@ test("a photo keeps its own colors when it is made large, when another one is, a
   await page.getByRole("button", { name: "Make large" }).click();
   await expect.poll(pickedPart).toBeGreaterThan(0.4);
   await expect(look(page, "Original")).toBeChecked();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await expect.poll(seen, { timeout: 15_000 }).toEqual(["green", "grey", "red"]);
@@ -342,8 +340,7 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   await slider(page, "Highlights").press("ArrowLeft");
   for (const name of ["Vignette", "Grain"]) await slider(page, name).press("ArrowRight");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Your own");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
   await open(page);
@@ -591,8 +588,7 @@ test("one photo can have its own effect, also after the page is opened again", a
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
   for (let i = 0; i < 3; i++) await slider(page, "Effect strength").press("ArrowLeft");
   await expect(slider(page, "Effect strength")).toHaveValue("67");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect.poll(isOnlySecond, { timeout: 30_000 }).toBe(true);
   await open(page);
@@ -604,6 +600,87 @@ test("one photo can have its own effect, also after the page is opened again", a
   await expect(effect(page, "Two colors")).toBeChecked();
   await expect(slider(page, "Effect strength")).toHaveValue("67");
 });
+
+test("the light of an effect takes any color, one step back at a time, and is there again when the page is opened", async ({ page }) => {
+  test.slow();
+  const summary = page.locator("#photo-colors-summary"), undo = page.getByRole("button", { name: "Undo" }), row = page.locator("#effect-colors");
+  const effectColor = (name: string) => row.getByRole("radio", { name, exact: true });
+  await expect(row).toBeHidden();
+  await effect(page, "Leaves").click();
+  await expect(row).toBeHidden(); // Leaves keep their color.
+  await effect(page, "Pink light").click();
+  await expect(effectColor("Its own color")).toBeChecked();
+  await expect(summary).toHaveText("Pink light");
+  await effectColor("Blue").check({ force: true });
+  await expect(summary).toHaveText("Blue light");
+  await expect(effect(page, "Pink light")).toBeChecked();
+
+  // Every step in the browser's window for colors shows, and all of them are one step back.
+  const own = row.getByLabel("Your own color", { exact: true });
+  await own.evaluate((input: HTMLInputElement) => {
+    for (const value of ["#30c060", "#20c080", "#10d0a0"]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(summary).toHaveText("Light in your color");
+  await expect(own).toHaveValue("#10d0a0");
+  await undo.click();
+  await expect(summary).toHaveText("Blue light");
+  await expect(effectColor("Blue")).toBeChecked();
+  await undo.click();
+  await expect(summary).toHaveText("Pink light");
+  await page.getByRole("button", { name: "Redo" }).click();
+
+  // A filter leaves the color of the light alone, and another effect starts with its own.
+  await choose(page, "Warm");
+  await expect(summary).toHaveText("Warm, Blue light");
+  await kept(page);
+  await page.reload();
+  await open(page);
+  await expect(summary).toHaveText("Warm, Blue light", { timeout: 30_000 });
+  await expect(effectColor("Blue")).toBeChecked();
+  await effect(page, "Two colors").click();
+  await expect(effectColor("Its own color")).toBeChecked();
+  await expect(row.getByRole("radio")).toHaveCount(7);
+  await expect(row.locator("[type=color]")).toHaveCount(2);
+  await effectColor("Forest and mint").check({ force: true });
+  await expect(summary).toHaveText("Warm, Two colors");
+});
+
+test("one photo has the light of its effect in its own color", async ({ page }) => {
+  test.slow();
+  await effect(page, "Two colors").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).not.toEqual(["red", "green", "blue"]);
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await page.locator("#effect-colors").getByRole("radio", { name: "Forest and mint" }).check({ force: true });
+  await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
+  await scope(page, "All photos").click();
+  await expect(page.locator("#effect-colors").getByRole("radio", { name: "Its own color" })).toBeChecked();
+});
+
+for (const width of [320, 390])
+  test(`at ${width} px, the colors of an effect are in one row below its strength`, async ({ page }) => {
+    await resizeWindow(page, { width, height: 844 });
+    await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+    await part(page, "Effects").click();
+    for (const name of ["Pink light", "Two colors"]) {
+      await effect(page, name).click();
+      const swatches = page.locator("#effect-colors .swatches > label");
+      // The row of this effect, and no longer the one before it.
+      await expect(page.locator("#effect-colors .own-color")).toHaveCount(name === "Two colors" ? 2 : 1);
+      await swatches.last().scrollIntoViewIfNeeded();
+      await expect(swatches.last()).toBeInViewport({ ratio: 0.99 });
+      const boxes = await swatches.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
+      expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBeLessThanOrEqual(width === 390 && name === "Pink light" ? 1 : 2);
+      for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+    }
+    await part(page, "Fine-tune").click();
+    await expect(page.locator("#effect-colors")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
 
 for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 667, height: 375 }])
   test(`at ${size.width}x${size.height}, every effect can be reached and its strength is in sight`, async ({ page }) => {
@@ -635,7 +712,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   const collage = () => page.locator("#stage").boundingBox();
   await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frame/, /^Light and shadow/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Collage frame/, /^Light and shadow/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);

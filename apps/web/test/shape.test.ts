@@ -4,7 +4,7 @@ import type { Photo } from "@quilto/engine";
 import { collageFrom, hasSameLook, isByDate, isOrderDue, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
-import { ARROW_FORMAT, KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, KEPT_FORMAT, readCollage, SHAPE_FORMAT } from "../src/kept-collage.ts";
 import { looksDifferent } from "../src/visible-change.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
@@ -27,6 +27,13 @@ it("asks for the order once, and then everybody stays", () => {
   // Faces are found later than photos are added.
   const without = withShapeOrder({ ...grid, layout: { kind: "shape", form: "heart" } }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
   expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
+});
+
+it("gives the same places when the same shape is chosen again, also when nobody was known before", () => {
+  const layout = { kind: "shape", form: "heart" } as const;
+  const unknown = withShapeOrder({ ...grid, layout }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
+  expect(orderOf(unknown)).not.toEqual(orderOf(heart));
+  for (const before of [heart, unknown, inShape(grid, { layout: { kind: "shape", form: "star" } })]) expect(inShape(before, { layout: { ...layout } })).toEqual(heart);
 });
 
 it("puts the oldest photo where the arrow begins and the newest at its tip, and leaves alone what the person placed", () => {
@@ -173,7 +180,7 @@ it("reads a kept shape, and takes only what it can use", () => {
     return result;
   };
   for (const layout of [{ kind: "shape", form: "heart" }, { kind: "shape", form: "letters", words: "7♥", order: [1, 0] }, { kind: "shape", form: "letters", example: "A" }]) expect(read(layout)).toMatchObject({ isRepaired: false, choices: { layout } });
-  expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BE55" });
+  expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BÉ55" });
   for (const words of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", words }).choices.layout).toEqual({ kind: "shape", form: "letters" });
   for (const example of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", example }).choices.layout).toEqual({ kind: "shape", form: "letters" });
   for (const wrong of [{ form: "cat" }, {}, { form: "heart", order: "10" }, { form: "heart", order: [0.5] }, { form: "heart", order: [NaN] }, { form: "heart", order: { length: 1e9 } }]) {
@@ -217,6 +224,12 @@ it("can be seen when only the outline changes, and shows the background around i
   expect(looksDifferent(one, other)).toBe(true);
   // The photos fill the canvas, so only the shape lets the background be seen.
   expect(looksDifferent(one, { ...one, collage: { ...one.collage, background: [0, 0, 0, 1] } })).toBe(true);
+});
+
+it("keeps the accents of a collage, and none comes to one that was kept without", () => {
+  const opened = (words: string) => readCollage({ format: SHAPE_FORMAT, changedAt: 1, choices: { ...startingChoices, layout: { kind: "shape", form: "letters", words } } }, new Set()) as { choices: CollageChoices };
+  expect(opened("JOSÉ").choices.layout).toEqual({ kind: "shape", form: "letters", words: "JOSÉ" });
+  expect(opened("JOSE").choices.layout).toEqual({ kind: "shape", form: "letters", words: "JOSE" });
 });
 
 it("keeps whether an arrow is by date, and nothing else in its place", () => {

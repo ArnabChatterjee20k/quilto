@@ -54,6 +54,9 @@ interface AddedImage extends SwatchPicture {
   readonly file: File;
 }
 
+/** Small pictures that are asked for again sooner than this wait until nobody asks any more. */
+const REST_MS = 250;
+
 export function createBackgroundPictures(
   renderer: Renderer, photos: BackgroundPhotos, requestFrame: () => void, onUnreadable: (background: Background) => void,
   onAdded: (imageId: string, image: SwatchPicture & { readonly file: File }) => void,
@@ -73,6 +76,11 @@ export function createBackgroundPictures(
   /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
   const swatchCalls = new WeakMap<HTMLCanvasElement, SwatchCall>();
   let isDrawingSwatches = false;
+  /** Of the waiting ones. Measuring makes the browser lay out the page, so it is done once for all of them. */
+  let swatchesInSight: ReadonlySet<HTMLCanvasElement> | undefined;
+  const swatchAskedAt = new WeakMap<HTMLCanvasElement, number>();
+  /** Runs while something is still being changed. */
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
   /** Only where the worker has no WebGL2. */
   let pageSwatches: { readonly element: HTMLCanvasElement; readonly drawing: SwatchDrawing } | undefined;
 
@@ -179,8 +187,9 @@ export function createBackgroundPictures(
     if (isDrawingSwatches) return;
     isDrawingSwatches = true;
     try {
-      while (waitingSwatches.size > 0) {
-        const swatch = [...waitingSwatches.keys()].find(isInSight) ?? waitingSwatches.keys().next().value!;
+      while (waitingSwatches.size > 0 && restTimer === undefined) {
+        swatchesInSight ??= new Set([...waitingSwatches.keys()].filter(isInSight));
+        const swatch = [...waitingSwatches.keys()].find((waiting) => swatchesInSight!.has(waiting)) ?? waitingSwatches.keys().next().value!;
         const call = waitingSwatches.get(swatch)!;
         waitingSwatches.delete(swatch);
         const drawn = await draw({ ...call, picture: pictureOf(call.background) });
@@ -207,7 +216,16 @@ export function createBackgroundPictures(
     }
     if (background.kind === "glow") renderer.prepareGlow().catch(() => undefined); // Whoever sees it may choose it next. The collage would wait for the graphics then.
     waitingSwatches.set(swatch, call);
-    void drawWaitingSwatches();
+    swatchesInSight = undefined;
+    // While a key is held on a slider, each step would draw all of them again, and hold up the collage.
+    const now = performance.now(), isAgain = now - (swatchAskedAt.get(swatch) ?? -Infinity) < REST_MS;
+    swatchAskedAt.set(swatch, now);
+    if (!isAgain && restTimer === undefined) return void drawWaitingSwatches();
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      restTimer = undefined;
+      void drawWaitingSwatches();
+    }, REST_MS);
   }
 
   return {

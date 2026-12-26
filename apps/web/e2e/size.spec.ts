@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 test.slow();
 
@@ -517,8 +518,7 @@ test("a size of one's own is back after a reload", async ({ page }) => {
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await type(page, "Width", "50");
   await type(page, "Height", "70");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 15_000 });
   await expect(page.locator("#size-summary")).toHaveText("50 × 70 cm");
@@ -714,7 +714,7 @@ async function openLayout(page: Page): Promise<void> {
 async function showSizes(page: Page): Promise<void> {
   const settings = page.getByRole("radio", { name: "Settings" });
   if (await settings.isVisible()) await settings.click();
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
 }
 
 /** The other side stays as it is. */

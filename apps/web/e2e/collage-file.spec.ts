@@ -11,6 +11,7 @@ import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
+import { kept } from "./kept.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -291,7 +292,7 @@ test("the open collage is kept whole before a file opens, also right after a cha
 test("a file that is opened while another collage is copied opens, and the copy is in the list", async ({ page }) => {
   test.slow();
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     // Every original takes two seconds, which only a copy asks for.
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
       const { arrayBuffer } = Blob.prototype;
@@ -329,7 +330,7 @@ test.describe("while the storage doesn't answer", () => {
     await addPhotos(page, 3, "mine");
     await kept(page);
     await page.route(/keeping-worker/, async (route) => {
-      const answer = await route.fetch();
+      const answer = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
         const { open } = IDBFactory.prototype;
         const goes = new Promise((resolve) => (new BroadcastChannel("storage").onmessage = ({ data }) => {
@@ -1031,11 +1032,6 @@ async function addLargePhotos(page: Page, count: number): Promise<void> {
   const files = (await photos(page, count)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(3_000_000)]) }));
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 20_000 });
-}
-
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
 
 /** Gives the path of the file. */
