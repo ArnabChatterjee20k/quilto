@@ -11,7 +11,6 @@ import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 import { dropLateAnswers } from "./late-answers.ts";
-import { kept } from "./kept.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -1032,6 +1031,11 @@ async function addLargePhotos(page: Page, count: number): Promise<void> {
   const files = (await photos(page, count)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(3_000_000)]) }));
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 20_000 });
+}
+
+async function kept(page: Page): Promise<void> {
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
 
 /** Gives the path of the file. */
