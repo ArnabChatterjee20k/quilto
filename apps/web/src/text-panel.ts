@@ -9,7 +9,7 @@ import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
-import { textFit } from "./text-drawing.ts";
+import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
 import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
@@ -21,14 +21,13 @@ const numbers = new Intl.NumberFormat("en");
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
-/** Below this contrast ratio, letters and what is behind them are too alike to read. */
-const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
   show(): void;
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
-  startTyping(): void;
+  /** With the words selected if what is typed comes `instead` of them. */
+  startTyping(instead: boolean): void;
   stopTyping(): void;
   /**
    * Makes room for another undo step while someone types: what was typed so far becomes its own, and the field stays in use.
@@ -93,12 +92,12 @@ export function createTextPanel(
   addEventListener("online", () => loadForButtons(true));
   showFontsIn(font);
 
-  function startTyping(): void {
+  function startTyping(instead = false): void {
     showPanel("text");
     section.open = true;
     show();
     words.focus({ preventScroll: true });
-    words.setSelectionRange(words.value.length, words.value.length);
+    words.setSelectionRange(instead ? 0 : words.value.length, words.value.length);
   }
 
   /**
@@ -250,7 +249,7 @@ export function createTextPanel(
     return [...awaitedFonts].findLast(([id, chosen]) => isLastStep(chosen) && textWith(id))?.[0];
   }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
-  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
+  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { ...keptColor(texts.picked!), backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
   colorPart.addEventListener("valuechange", () => queueMicrotask(showColors));
   joinSlider(size, "Text size", (text, value) => withSize(text, value / 100, canvasSize()));
   joinSlider(angle, "Turn text", (text, value) => ({ ...text, angle: value }));
@@ -277,7 +276,7 @@ export function createTextPanel(
     } else {
       const { kind } = text.backing;
       const behind = { kind, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
-      texts.change("Color behind the text", { backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
+      texts.change("Color behind the text", { ...keptColor(text), backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
     }
   }
 
@@ -419,6 +418,11 @@ const hasGone = (from: CollageText, to: CollageText) => from.x !== to.x || from.
 
 function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> {
   return changes;
+}
+
+/** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
+function keptColor({ color, withShadow }: CollageText): Partial<CollageText> {
+  return withShadow ? { color, followsBackground: undefined } : {};
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {
