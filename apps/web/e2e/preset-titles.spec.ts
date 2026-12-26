@@ -37,7 +37,7 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   const before = await collage(page);
 
   // Trying presets adds nothing by itself.
-  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Year in review", "2024"]] as const) {
+  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Diwali", "Happy Diwali"], ["Year in review", "2024"]] as const) {
     await preset(page, name).click();
     await expect(offer(page)).toHaveAccessibleName(`Add title: ${words}`);
     await expect(preset(page, name)).toBeInViewport({ ratio: 0.9 });
