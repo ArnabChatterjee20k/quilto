@@ -42,7 +42,7 @@ test("a saved look is there on the next visit, and gives a collage with other ph
   await page.locator("#text-looks").getByRole("radio", { name: "Label" }).click();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Text look");
   await page.locator("details:has(#background-tab) > summary").click();
-  await page.locator("#background-tab [value=color]").click();
+  await page.locator("#background-tab [value=gradient]").click();
   await page.locator("#background-choices input").nth(3).check();
   const background = await page.locator("#background-summary").textContent();
   await save(page, "Our week");
@@ -135,10 +135,10 @@ test("a look goes to another device as a small file, and what can't be used ther
 
   const newer = JSON.parse(written);
   newer.name = "Tomorrow";
-  newer.choices.patternOnTop = { kind: "stars" };
-  newer.parts.patternOnTop = "pattern on top";
+  newer.choices.confetti = { kind: "stars" };
+  newer.parts.confetti = "confetti";
   await open("Tomorrow.quilto-look.txt", JSON.stringify(newer));
-  await expect(message).toContainText("This Quilto can’t use its pattern on top");
+  await expect(message).toContainText("This Quilto can’t use its confetti");
   await open("shopping.txt", "milk");
   await expect(message).toContainText("“shopping.txt” is no look");
   await expect(looks(other)).toHaveText(["Tomorrow", "Letters"]);
@@ -154,6 +154,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     await page.setViewportSize(size);
     if (size.height < 500) await page.locator("#preset-group").selectOption("Mine");
     else await group(page, "Mine").click();
+    await page.screenshot({ path: `/tmp/claude-0/s/914301735501/scratchpad/shade/mine-${size.width}.png` });
     const before = await places(page);
     const isWhole = async (...ids: string[]) => {
       for (const id of ids) await expect(page.locator(id), id).toBeInViewport({ ratio: 0.99 });

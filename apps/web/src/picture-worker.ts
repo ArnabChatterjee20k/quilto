@@ -1,12 +1,13 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
+import { MissingFont, MissingPart, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
+import { loadPattern } from "./later-patterns.ts";
 import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
 import { tryReadingSmaller } from "./smaller-decoding.ts";
@@ -31,6 +32,8 @@ export interface PictureRequest extends PictureChoices {
   readonly stickersUrl: string | undefined;
   /** Unset without light and shadow. */
   readonly shade: DrawnLight | undefined;
+  /** Unset without a pattern that has drawings. */
+  readonly patternsUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -73,7 +76,7 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, shade }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl, shade }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -81,6 +84,9 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   });
   await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
+  });
+  await loadPattern(picture.collage.patternOnTop, patternsUrl).catch((cause: unknown) => {
+    throw new MissingPart("The pattern can't be read", { cause });
   });
   await loadFrame(picture.frame, async () => laterFrameDrawings);
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.

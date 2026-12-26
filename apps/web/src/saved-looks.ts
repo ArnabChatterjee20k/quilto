@@ -8,7 +8,7 @@ import { withFont } from "./text-fitting.ts";
 /** What belongs to a look, in the words that a person reads when a Quilto can't use one. A file has them beside each part, for one that doesn't know the part at all. */
 const partNames = {
   layout: "layout", gap: "gap", margin: "padding", spacesFrom: "spaces", corners: "corners", cornersFrom: "corners", photoStyle: "photo frame", collageFrame: "frame", lightAndShadow: "light and shadow",
-  adjustments: "filter", captionLook: "look of captions", background: "background", texts: "look of texts",
+  adjustments: "filter", captionLook: "look of captions", background: "background", patternOnTop: "pattern on top", texts: "look of texts",
 } as const satisfies Partial<Record<keyof CollageChoices, string>>;
 type Part = keyof typeof partNames;
 const parts = Object.keys(partNames) as Part[];
@@ -55,6 +55,7 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
     captionLook: choices.captionLook ?? {},
     // A picture of the person's own is no part of a look, and a photo of the collage stands for the first one.
     background: background.kind === "photo" ? { ...background, photoId: FIRST_PHOTO } : background,
+    patternOnTop: choices.patternOnTop,
     texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow }, i): CollageText => ({
       id: `text-${i + 1}`, words: NO_WORDS, x: 0.5, y: 0.5, width: 0.5, size: 0.06, angle: 0, align: "center", font, color, backing,
       ...(titleAt && { titleAt, ...(followsBackground && { followsBackground, ...(withShadow && { withShadow }) }) }),
@@ -115,8 +116,8 @@ export function usableName(name: unknown): string {
 }
 
 /** What changes when a collage gets this look. `photoCount` is how many photos it has. */
-export function changesFor({ choices: look }: SavedLook, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
-  const { layout, background, texts, collageFrame, spacesFrom, cornersFrom } = look;
+export function changesFrom({ choices: look }: SavedLook, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
+  const { layout, background, patternOnTop, texts, collageFrame, spacesFrom, cornersFrom } = look;
   const spacesOfLook = arrangementOf(spacesFrom ?? null), cornersOfLook = arrangementOf(cornersFrom ?? null);
   const firstPhoto = current.photoIds[0];
   const spaces = { gap: look.gap ?? current.gap, margin: look.margin ?? current.margin, spacesFrom: spacesFrom ?? null };
@@ -131,7 +132,7 @@ export function changesFor({ choices: look }: SavedLook, current: CollageChoices
       ...(layout && { isFreeform: false, layout: layout.kind === "photomosaic" ? { ...layout, photoId: photoInMosaic(current) ?? firstPhoto ?? "" } : layout }),
     }),
     ...(!current.keepBackground && {
-      ...(collageFrame !== undefined && { collageFrame }),
+      ...(collageFrame !== undefined && { collageFrame }), ...(patternOnTop !== undefined && { patternOnTop }),
       ...(background && (background.kind !== "photo" || firstPhoto) && { background: background.kind === "photo" ? { ...background, photoId: firstPhoto! } : background }),
     }),
   };

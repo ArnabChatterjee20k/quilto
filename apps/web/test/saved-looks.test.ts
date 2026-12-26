@@ -5,7 +5,7 @@ import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { readCollage } from "../src/kept-collage.ts";
-import { changesFor, isLookFile, lookFile, lookFrom, lookToSave, readLook, usableName } from "../src/saved-looks.ts";
+import { changesFrom, isLookFile, lookFile, lookFrom, lookToSave, readLook, usableName } from "../src/saved-looks.ts";
 
 const text = (id: string, more: Partial<CollageText> = {}): CollageText => ({ id, words: "Grandma’s garden", x: 0.2, y: 0.7, width: 0.4, size: 0.05, angle: 8, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" }, ...more });
 const ids = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i + 3}`);
@@ -13,6 +13,7 @@ const collage = (more: Partial<CollageChoices> = {}): CollageChoices => ({ ...st
 const full = collage({
   layout: { kind: "shape", form: "letters", words: "MIA", example: "50" }, gap: 9, margin: 33, spacesFrom: null, corners: 12, cornersFrom: null,
   photoStyle: { frame: { kind: "paper", width: 14 } }, lightAndShadow: startingLight("palm"), adjustments: { ...startingChoices.adjustments, saturation: -40 },
+  patternOnTop: { pattern: "stars", colors: "auto", size: 1, strength: 1, angle: 0 },
   background: { kind: "photo", photoId: "photo-4", blur: 0.6, color: [0.4, 0.4, 0.4, 1], grain: 0 },
   texts: [text("text-1", { titleAt: "top", color: [1, 0, 0, 1] }), text("text-2", { backing: { kind: "box", color: [0, 0, 0, 1] } })],
   captions: { "photo-3": { words: "Uncle Ben" } }, frameWords: { title: "Our week" }, ownAdjustments: { "photo-3": startingChoices.adjustments }, crops: { "photo-3": { zoom: 2 } }, lockedPhotoIds: ["photo-5"],
@@ -23,8 +24,8 @@ describe("a saved look", () => {
     const look = lookToSave(full, "Beach");
     expect([look.name, look.lost]).toEqual(["Beach", []]);
     const other = collage({ photoIds: ["photo-90", "photo-91"], texts: [text("text-7", { words: "Hello" }), text("text-8", { words: "Title", titleAt: "bottom" })] });
-    const next = { ...other, ...changesFor(look, other, 2) };
-    expect(next).toMatchObject({ gap: 9, margin: 33, corners: 12, photoStyle: full.photoStyle, lightAndShadow: full.lightAndShadow, adjustments: full.adjustments, photoIds: other.photoIds, captions: {}, frameWords: {} });
+    const next = { ...other, ...changesFrom(look, other, 2) };
+    expect(next).toMatchObject({ gap: 9, margin: 33, corners: 12, photoStyle: full.photoStyle, lightAndShadow: full.lightAndShadow, patternOnTop: full.patternOnTop, adjustments: full.adjustments, photoIds: other.photoIds, captions: {}, frameWords: {} });
     expect(next.layout).toEqual({ kind: "shape", form: "letters", example: "50" });
     expect(next.background).toEqual({ ...full.background, photoId: "photo-90" });
     expect(next.texts).toEqual([
@@ -43,12 +44,12 @@ describe("a saved look", () => {
   test("leaves the background alone when that is a picture of the person's own", () => {
     const look = lookToSave(collage({ background: { kind: "image", imageId: "image-3", blur: 0, fit: "cover", zoom: 1, x: 0.5, y: 0.5, color: [1, 0, 0, 1], grain: 0 } as never }), "Mine");
     expect(look.choices.background).toBeUndefined();
-    expect(changesFor(look, full, 5)).not.toHaveProperty("background");
+    expect(changesFrom(look, full, 5)).not.toHaveProperty("background");
   });
 
   test("leaves alone what the person keeps", () => {
-    const changes = changesFor(lookToSave(full, "Beach"), collage({ keepLayout: true, keepBackground: true }), 5);
-    for (const kept of ["layout", "gap", "margin", "spacesFrom", "isFreeform", "background", "collageFrame"]) expect(changes).not.toHaveProperty(kept);
+    const changes = changesFrom(lookToSave(full, "Beach"), collage({ keepLayout: true, keepBackground: true }), 5);
+    for (const kept of ["layout", "gap", "margin", "spacesFrom", "isFreeform", "background", "patternOnTop", "collageFrame"]) expect(changes).not.toHaveProperty(kept);
     expect(changes.photoStyle).toEqual(full.photoStyle);
   });
 
@@ -59,7 +60,7 @@ describe("a saved look", () => {
       const look = lookToSave(saved, preset.name);
       expect(look.lost, preset.id).toEqual([]);
       const { gap, margin, corners } = lookOf(preset, photos(7));
-      expect(changesFor(look, collage({ photoIds: ids(7) }), 7), preset.id).toMatchObject({ gap, margin, corners, photoStyle: preset.photoStyle });
+      expect(changesFrom(look, collage({ photoIds: ids(7) }), 7), preset.id).toMatchObject({ gap, margin, corners, photoStyle: preset.photoStyle });
     }
   });
 
@@ -89,15 +90,15 @@ describe("a shared look", () => {
 
   test("names what this Quilto can't use, keeps the rest, and loses nothing when it is handed on", async () => {
     const opened = await shared(({ choices, parts }) => {
-      choices.patternOnTop = { kind: "stars" };
-      parts.patternOnTop = "pattern on top";
+      choices.confetti = { kind: "stars" };
+      parts.confetti = "confetti";
       choices.unnamed = 1;
       choices.photoStyle = { frame: { kind: "lace", width: 3 } };
       choices.background = { kind: "aquarium" };
     });
-    expect(opened!.lost.toSorted()).toEqual(["background", "pattern on top", "photo frame", "something newer"]);
+    expect(opened!.lost.toSorted()).toEqual(["background", "confetti", "photo frame", "something newer"]);
     expect(opened!.choices).toMatchObject({ gap: 9, margin: 33 });
-    for (const part of ["photoStyle", "background", "patternOnTop"]) expect(opened!.choices).not.toHaveProperty(part);
+    for (const part of ["photoStyle", "background", "confetti"]) expect(opened!.choices).not.toHaveProperty(part);
     expect(await lookFile(opened!).text()).toContain("aquarium");
   });
 
@@ -108,7 +109,7 @@ describe("a shared look", () => {
     expect(odd!.name).toBe("My look");
     expect(odd!.choices).toEqual({});
     expect(odd!.lost.toSorted()).toEqual(["background", "gap", "layout", "look of texts", "padding", "something newer"]);
-    expect(changesFor(odd!, full, 5)).not.toHaveProperty("layout");
+    expect(changesFrom(odd!, full, 5)).not.toHaveProperty("layout");
   });
 
   test("is known by its name, also when it was downloaded twice", () => {
