@@ -1,7 +1,7 @@
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
 import { needsLaterStickers } from "./later-stickers.ts";
 import { drawTilesFor } from "./page-tiles.ts";
-import { adjustingWorker, encoder, fontPart, laterStickers, pictureWorker } from "./parts.ts";
+import { adjustingWorker, encoder, encodingWorker, fontPart, laterStickers, pictureWorker } from "./parts.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
@@ -106,7 +106,8 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl } satisfies PictureRequest);
+      const encodingWorkerUrl = await encodingWorker.load();
+      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, encodingWorkerUrl, stickersUrl } satisfies PictureRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

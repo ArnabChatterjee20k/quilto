@@ -22,6 +22,7 @@ export interface PictureRequest extends PictureChoices {
   /** Addresses of what the page holds, like those of the fonts. */
   readonly encoderUrl: string;
   readonly adjustingWorkerUrl: string | undefined;
+  readonly encodingWorkerUrl: string;
   /** Unset without a sticker that needs it. */
   readonly stickersUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
@@ -67,7 +68,7 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await canDecodeSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, encodingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -81,7 +82,7 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   const settings = format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff };
   const file = await openPictureFile(fileName);
   try {
-    const worker = new Worker(new URL("./encoding-worker.ts", import.meta.url), { type: "module" });
+    const worker = new Worker(encodingWorkerUrl, { type: "module" });
     worker.postMessage({ module, settings });
     let waiting = 0, wake = () => {};
     const answered = new Promise<void>((_, reject) => (worker.onerror = (event) => reject(new Error(event.message))));

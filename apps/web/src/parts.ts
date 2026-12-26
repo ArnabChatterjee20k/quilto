@@ -1,4 +1,5 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
+import encodingWorkerUrl from "./encoding-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
@@ -30,6 +31,7 @@ export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
+export const encodingWorker = createPart(encodingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
 const fonts = new Map<string, Part>();
 /** One of `loadedFontFiles`. What the page draws with, a worker can't use. */
