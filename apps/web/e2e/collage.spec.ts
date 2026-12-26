@@ -19,6 +19,7 @@ import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { carried, edge, swipe } from "./picked-frame.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -1105,6 +1106,8 @@ test.describe("on a phone", () => {
         await nextFrame(page);
         return (await page.locator(selector).boundingBox())!;
       };
+      // Zoomed in, a finger that didn't rest also moves the collage in Freeform.
+      if (layout === "Freeform") await page.locator("[data-zoom=in]").evaluate((button: HTMLElement) => button.click());
       const before = await place("#picked-ring");
       const steps = (await undo.getAttribute("title"))!;
       const { lift } = await fingers(page);
@@ -1131,11 +1134,12 @@ test.describe("on a phone", () => {
       await expect(undo).toHaveAttribute("title", steps);
 
       await page.keyboard.press("0");
+      const fitted = await place("#picked-ring");
       await swipe(400);
       await expect(toolbar).toBeHidden();
       await lift(1, first.x + 60, first.y);
       await expect(toolbar).toBeVisible();
-      expect((await place("#picked-ring")).x).toBeLessThan(before.x - 20); // The first photo is picked now.
+      expect((await place("#picked-ring")).x).toBeLessThan(fitted.x - 20); // The first photo is picked now.
     });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
@@ -5778,6 +5782,69 @@ test("zoomed in, dragging in Freeform moves the view until a photo is picked", a
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("a pull in Freeform moves the photo under the finger, and the collage once that is zoomed in", async ({ page }) => {
+    const [first, second] = await startFreeform(page, 4);
+    const undo = page.locator("#undo");
+    await expect(page.locator("#freeform-settings p").first()).toHaveText(/^Drag a photo to move it/);
+    const to = { x: first.x + 30, y: first.y + 40 };
+    await swipe(page, first, to);
+    await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+    await nextFrame(page);
+    const ring = (await page.locator("#picked-ring").boundingBox())!;
+    expect(Math.abs(ring.x + ring.width / 2 - carried(first, to).x)).toBeLessThan(8);
+    await undo.tap();
+    await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+
+    await page.locator("#photo-toolbar [data-photo=done]").tap();
+    await page.locator("[data-zoom=in]").evaluate((button: HTMLElement) => (button.click(), button.click(), button.click()));
+    await expect(page.locator("#freeform-settings p").first()).toHaveText(/^Pick a photo first/);
+    await swipe(page, second, { x: second.x - 30, y: second.y + 40 });
+    await nextFrame(page);
+    await expect(page.locator("#picked-ring")).toBeHidden();
+    await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+  });
+
+  test("a pull on a locked photo in Freeform moves the collage", async ({ page }) => {
+    const [first] = await startFreeform(page, 4);
+    await page.touchscreen.tap(first.x, first.y);
+    await page.getByRole("button", { name: "Lock place" }).tap();
+    await page.locator("#photo-toolbar [data-photo=done]").tap();
+    const before = await edge(page);
+    await swipe(page, first, { x: first.x + 30, y: first.y + 40 });
+    await expect.poll(async () => (await edge(page)).y - before.y).toBeCloseTo(40, 0);
+    await expect(page.locator("#photo-note")).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Lock photo");
+  });
+
+  test("a finger that slips a little still taps a photo in Freeform, and one that goes on moves it without a jump", async ({ page }) => {
+    const [first, second] = await startFreeform(page, 4);
+    const [undo, ring] = [page.locator("#undo"), page.locator("#picked-ring")];
+    const done = page.locator("#photo-toolbar [data-photo=done]");
+    await page.getByText("Snap to edges and other photos").click();
+    await page.touchscreen.tap(first.x, first.y);
+    const start = await boxOf(page, "#picked-ring");
+    for (const [dx, dy] of [[5, 0], [10, 0], [0, -10], [7, 7]] as const) {
+      await done.tap();
+      await expect(ring).toBeHidden();
+      await swipe(page, first, { x: first.x + dx, y: first.y + dy });
+      expect(await boxOf(page, "#picked-ring"), `${dx}, ${dy}`).toEqual(start);
+      await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+    }
+    await done.tap(); // In between, or the browser takes the last tap and this pull for a double tap.
+    const below = { x: first.x, y: first.y + 14 };
+    await swipe(page, first, below);
+    await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+    expect((await boxOf(page, "#picked-ring")).y - start.y).toBeCloseTo(carried(first, below).y - first.y, 0);
+
+    // A mouse is steadier.
+    await done.tap();
+    await page.mouse.click(second.x, second.y);
+    const other = await boxOf(page, "#picked-ring");
+    await drag(page, second, { x: second.x, y: second.y + 6 });
+    await nextFrame(page);
+    expect((await boxOf(page, "#picked-ring")).y - other.y).toBeCloseTo(6, 0);
+  });
+
   test("a tap on another photo applies the number that was being typed to the first one", async ({ page }) => {
     const [first, second] = await startFreeform(page, 4);
     await page.touchscreen.tap(first.x, first.y);
@@ -5802,7 +5869,7 @@ test.describe("on a phone", () => {
     await expect(width).not.toBeFocused(); // So the phone's keyboard goes.
   });
 
-  test("a finger moves the picked photo and the view from anywhere else", async ({ page }) => {
+  test("in Freeform one finger moves and resizes photos, picked or not, and two move the collage", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
     await showSettings(page);
@@ -5825,9 +5892,10 @@ test.describe("on a phone", () => {
     const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
     expect(toolbar.x).toBeGreaterThanOrEqual(0);
     expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(390);
-    await swipe(photo, { x: photo.x + 50, y: photo.y });
+    const beside = { x: photo.x + 50, y: photo.y };
+    await swipe(photo, beside);
     const moved = (await ring.boundingBox())!;
-    expect(Math.abs(moved.x - start.x - 50)).toBeLessThan(8);
+    expect(Math.abs(moved.x - start.x - (carried(photo, beside).x - photo.x))).toBeLessThan(8);
     await swipe({ x: moved.x + moved.width, y: moved.y + moved.height }, { x: moved.x + moved.width + 30, y: moved.y + moved.height + 30 });
     expect((await ring.boundingBox())!.width).toBeGreaterThan(moved.width + 10);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
@@ -5844,9 +5912,19 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
 
     await page.getByRole("button", { name: "Done" }).click();
-    await swipe(photo, { x: photo.x + 40, y: photo.y + 20 });
+    // A second finger means the collage, although the first one had moved the photo.
+    const [first, second] = [{ x: photo.x + 20, y: photo.y }, { x: photo.x + 20, y: photo.y + 80 }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [photo] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: first.x + 10, y: first.y }, { x: second.x + 10, y: second.y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await nextFrame(page);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Resize photo");
     await expect(ring).toBeHidden();
+    await swipe(photo, { x: photo.x + 40, y: photo.y + 20 });
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Move photo");
+    await expect(ring).toBeVisible();
   });
 });
 
