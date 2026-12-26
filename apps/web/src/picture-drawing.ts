@@ -74,7 +74,7 @@ export async function drawPicture(
   try {
     for (const { top, bottom, indexes } of bands) {
       await background.draw(context, top, 0);
-      const view = viewIn(picture.collage, size.width, top);
+      const view = viewIn(picture.collage, size, top);
       const closeCollage = openCollage(context, picture.collage, view);
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {

@@ -29,7 +29,7 @@ function start(photoIds: readonly string[]) {
     get photos() {
       return photosOf(editing.choices.photoIds);
     },
-    photosOf: ({ photoIds }) => photosOf(photoIds),
+    photosOf: ({ photoIds }) => photosOf(photoIds), missingIn: () => [],
     get collage() {
       return collageFrom(editing.choices, editing.choices.photoIds.length);
     },
@@ -151,4 +151,37 @@ it("finds a layout, and stops once nobody wants one", async () => {
   const { look, clock } = inGrid([{ x: 0, y: 0, width: 0.2, height: 0.2 }, { x: 0.8, y: 0.8, width: 0.2, height: 0.2 }]);
   expect(await look(() => false)).toBeUndefined();
   expect(clock.now).toBeLessThan(20);
+});
+
+/** Rows of photos with someone in each, and some photos moved by hand. */
+function groupByHand(count: number, moved: readonly number[], seed: number) {
+  let last = seed;
+  const random = () => (last = (last * 48271) % 2147483647) / 2147483647;
+  const group: Photo[] = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: [1500, 1000, 1333][i % 3]!, height: [1000, 1500, 1000][i % 3]! }));
+  const photosOf = (ids: readonly string[]) => ids.map((id) => group[Number(id)]!);
+  const editing = createEditing({ ...startingChoices, photoIds: group.map(({ id }) => id) }, () => {});
+  const places = createLayoutPlaces();
+  const freeformWith = (missingIn: Parameters<typeof createFreeform>[2]["missingIn"]) => createFreeform(editing, places, {
+    photos: group, photosOf: ({ photoIds }) => photosOf(photoIds), missingIn, collage: collageFrom(editing.choices, count), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1200,
+  });
+  const usual = freeformWith(() => []);
+  const { missingIn } = createShowEverybody(places, usual, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, () => ({ zoom: 1, faces: [face(0.35), face(0.65)] }));
+  usual.start();
+  const { arrangement } = usual;
+  editing.change("Move", { arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile, i) => (moved.includes(i) ? { ...tile, x: tile.x + (random() - 0.5) * tile.width, y: tile.y + (random() - 0.5) * tile.height } : tile)) } });
+  return { choices: editing.choices, usual, careful: freeformWith(missingIn), missingIn };
+}
+
+it("covers fewer faces after a change of size in Freeform, and never more", () => {
+  let [covered, still] = [0, 0];
+  for (let seed = 1; seed <= 60; seed++) {
+    const { choices, usual, careful, missingIn } = groupByHand(12, [0, 6, 7], seed);
+    const after = { ...choices, size: ["Square", "Post 4:5", "A4 print"][seed % 3]! };
+    const known = missingIn(choices, choices.arrangement!);
+    const [without, now] = [usual, careful].map((freeform) => missingIn(after, freeform.arrangementIn(choices, after)!).filter((id) => !known.includes(id)).length) as [number, number];
+    expect(now, `${seed}`).toBeLessThanOrEqual(without);
+    [covered, still] = [covered + without, still + now];
+  }
+  expect(covered).toBeGreaterThan(10);
+  expect(still).toBeLessThan(covered / 2);
 });

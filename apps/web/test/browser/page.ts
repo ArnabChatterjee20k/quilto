@@ -235,7 +235,7 @@ async function preview({ collage, frame, photos: all, placements, angles, crops,
   const context = new OffscreenCanvas(width, height).getContext("2d")!;
   context.drawImage(element, 0, 0);
   renderer.dispose();
-  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, width)); // As the layer over the photos.
+  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, { width, height })); // As the layer over the photos.
   return context.getImageData(0, 0, width, height).data;
 }
 
@@ -658,6 +658,15 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
       expect(around.count <= 30 * scale, problem("of the frame", around));
       const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
       expect(plain > CANVAS.width * scale, "the frame hardly shows");
+    }
+    // The height is rounded for itself, and can be a pixel more than the width makes of it. The frame ends with the picture all the same.
+    if (["border", "print", "wood", "old-computer"].includes(kind)) {
+      const clear = { kind: "transparent" } as const, tall = { width: 1000, height: 2590 };
+      const atEdge = { ...startingFrame(kind, clear), corners: 0, shadow: 0, space: 0 };
+      const { inside } = placeOf(atEdge, tall);
+      const pixels = await drawn({ ...(await pictureOf({ background: clear, within: placeWithin(atEdge, tall), canvas: { width: inside.width, height: inside.height } })), frame: drawnFrame(atEdge, {}, clear) }, 0.9884);
+      const lastRow = pixels.subarray(-988 * 4);
+      expect(pixels.length === 988 * 2560 * 4 && lastRow.every((value, i) => i % 4 !== 3 || value > 250), "the last row has no frame");
     }
     // At half the size, what is inside can start within a pixel. Photos that touch still leave no line.
     const within = placeWithin(startingFrame(kind, white), CANVAS), { inside } = placeOf(startingFrame(kind, white), CANVAS);

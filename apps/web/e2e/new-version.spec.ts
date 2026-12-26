@@ -188,7 +188,10 @@ async function watchMessages(page: Page): Promise<() => Promise<string[][]>> {
     look();
     Object.assign(window, { seenMessages: seen });
   });
-  return () => page.evaluate(() => (window as unknown as { seenMessages: string[][] }).seenMessages);
+  return () => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); // What just changed shows in the next frame.
+    return (window as unknown as { seenMessages: string[][] }).seenMessages;
+  });
 }
 
 for (const fails of ["once", "each time"] as const) test(`while another version is there, a picture whose worker stops ${fails} has one message at a time`, async ({ page }) => {

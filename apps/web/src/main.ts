@@ -204,7 +204,7 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
-/** What Undo or Redo said, until something else is said or changed. */
+/** What Undo or Redo said, or that photos were added, until something else is said or changed. */
 let stepSaid: string | undefined;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
@@ -422,6 +422,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
     return photosNow();
   },
   photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
+  missingIn: (choices, arrangement) => missingIn(choices, arrangement),
   get collage() {
     return collageNow();
   },
@@ -477,7 +478,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
     return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints);
   },
 });
-const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const { showEverybody, layoutForEverybody, missingIn } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
@@ -545,7 +546,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return (at: Point) => outside(at) <= 0;
   },
   get isZoomedIn() {
-    return view.scale > fittedView(0).scale * 1.001; // Those messages don't zoom in.
+    return isZoomedIn();
   },
   reveal,
   revealWhole,
@@ -1392,8 +1393,7 @@ function settlePicked(): void {
 
 function afterStep(text: string): void {
   keepFocus(showScreen);
-  announce(text);
-  stepSaid = text;
+  announceStep(text);
 }
 
 /** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
@@ -1640,6 +1640,10 @@ function draggedPhoto(): DraggedPhoto | undefined {
 function collageNow() {
   const captionStrips = captionStripsNow();
   return { ...collageFrom(shownChoices(), drawn.photoCount), outline: drawn.outline, ...(captionStrips && { captionStrips }) };
+}
+
+function isZoomedIn(): boolean {
+  return view.scale > fittedView(0).scale * 1.001; // Messages that take room don't zoom in.
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -1956,7 +1960,7 @@ function showPicked(): void {
   keepFocus(() => {
     element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
     picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
-    freeformSettings.show(picking.pickedId);
+    freeformSettings.show(picking.pickedId, isZoomedIn());
     photoColorsPanel.show(picking.pickedId);
     collageFrameLayer.show(frameIn(shownChoices()), collageNow(), view);
     element("collage-frame").toggleAttribute("data-faded", cropping.photoId !== undefined); // The whole photo is behind it.
@@ -2036,7 +2040,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   preparation.goOn();
   setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   keepFocus(showScreen);
-  if (news.length > 0) announce(news.join(". "));
+  if (news.length > 0) announceStep(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
 }
 
@@ -2325,6 +2329,12 @@ function letSkippedGiveWay(): void {
     skippedDuring = undefined;
     skipped.removeAttribute("data-is-new");
   }
+}
+
+/** What is said about the photomosaic right after it says this again, or a screen reader could miss it. */
+function announceStep(text: string): void {
+  announce(text);
+  stepSaid = text;
 }
 
 function announce(text: string): void {

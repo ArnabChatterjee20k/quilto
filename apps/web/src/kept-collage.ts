@@ -35,10 +35,10 @@ export const CIRCLE_FORMAT = 9;
 /** Has a frame around the whole collage. Older versions would leave it out, and keep the collage without it. */
 export const COLLAGE_FRAME_FORMAT = 13;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
-export const LIGHT_AND_SHADOW_FORMAT = 14;
+export const LIGHT_AND_SHADOW_FORMAT = 16;
 export const NEWEST_FORMAT = LIGHT_AND_SHADOW_FORMAT;
-/** Given to what isn't in this version: more presets, a pattern on top, and one that was never used. Whoever brings one takes it out. */
-const OTHERS_FORMATS: readonly number[] = [10, 11, 12];
+/** Given to what isn't in this version, or never used. Whoever brings one takes it out. */
+const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 14, 15];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -546,6 +546,17 @@ function tilesFrom(value: unknown): Tile[] {
   return read;
 }
 
+/** Only for another size, so the collage opens without one that is broken. */
+function startedInFrom(value: unknown): Arrangement["startedIn"] {
+  if (value === undefined) return undefined;
+  try {
+    const { layout: chosen, gap, margin, photoIds: ids } = fieldsOf(value) ?? {};
+    return { layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}), photoIds: photoIds(ids) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Only for the way back to another size, so the collage opens without one that is broken. */
 function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
   if (value === undefined || most <= 0) return undefined;
@@ -558,13 +569,13 @@ function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
 }
 
 function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
-  const { width, height, tiles, outline, madeFrom } = fieldsOf(value) ?? {};
+  const { width, height, tiles, outline, startedIn, madeFrom } = fieldsOf(value) ?? {};
   // Names every field, so that the type check notices the next optional one without a reader.
   const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
-    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), madeFrom: madeFromIn(madeFrom, mostFirsts),
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), startedIn: startedInFrom(startedIn), madeFrom: madeFromIn(madeFrom, mostFirsts),
   };
-  const { outline: cut, madeFrom: from, ...rest } = all;
-  return { ...rest, ...(cut && { outline: cut }), ...(from && { madeFrom: from }) } as Arrangement;
+  const { outline: cut, startedIn: start, madeFrom: from, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }), ...(start && { startedIn: start }), ...(from && { madeFrom: from }) } as Arrangement;
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
