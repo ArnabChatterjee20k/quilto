@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PatternOnTop } from "./pattern-on-top.ts";
 import type { PhotoAdjustments } from "./photo-adjustments.ts";
 import type { PhotoStyle } from "./photo-style.ts";
 
@@ -46,12 +47,26 @@ export interface CanvasSize {
   readonly height: number;
 }
 
+/**
+ * With few photos, a layout can leave some of its room empty, so that its places suit them better. It is made for a number of photos in a space
+ * of about one shape, and means nothing in any other.
+ */
+export interface Fit {
+  readonly photos: number;
+  /** Width over height of the space that it was made for. */
+  readonly shape: number;
+  /** The parts of that space's width and height that the photos take. */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface GridLayout {
   readonly kind: "grid";
   /** Photos join into strips, `columns` of them, and the gap is only between those. "columns" hang from above, and "film" runs whichever way suits the photos. */
   readonly strips?: "columns" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
+  readonly fit?: Fit;
 }
 
 /** Photos in a row share a height, and widths follow each photo's shape. */
@@ -59,6 +74,7 @@ export interface JustifiedLayout {
   readonly kind: "justified";
   /** "auto" weighs little cropping against equally tall rows. */
   readonly rows: number | "auto";
+  readonly fit?: Fit;
 }
 
 /** Columns of equal width, each filled with photos of different heights. After a swap, widths can differ a little. */
@@ -66,6 +82,7 @@ export interface MasonryLayout {
   readonly kind: "masonry";
   /** "auto" picks the count that crops least. */
   readonly columns: number | "auto";
+  readonly fit?: Fit;
 }
 
 /** Large and small cells mixed. */
@@ -73,6 +90,7 @@ export interface MosaicLayout {
   readonly kind: "mosaic";
   /** A whole number. Another seed gives another arrangement; the same seed always gives the same one. */
   readonly seed: number;
+  readonly fit?: Fit;
 }
 
 /**
@@ -91,6 +109,7 @@ export interface FeatureLayout {
   readonly large?: number;
   /** How large they are, from -100 to 100. Without it, or with 0, they have the usual size. At both ends they are still clearly larger than all others. */
   readonly size?: number;
+  readonly fit?: Fit;
 }
 
 /**
@@ -99,6 +118,7 @@ export interface FeatureLayout {
  */
 export interface ScatterLayout {
   readonly kind: "scatter";
+  readonly fit?: Fit;
 }
 
 /** Whole hexagons of one size that fit together, in the middle of the canvas. Nothing is cut off at its edge. */
@@ -148,6 +168,8 @@ export interface ShapeLayout {
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
   readonly order?: readonly number[];
+  /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
+  readonly byDate?: "due" | "done";
 }
 
 export type Layout =
@@ -182,9 +204,24 @@ export interface CaptionStrips {
   readonly color: Color;
 }
 
+/** The whole picture around a collage that has a frame. The background goes on to its edges, and nothing else of the collage is outside of its own canvas. */
+export interface PlaceWithin {
+  readonly canvas: CanvasSize;
+  /** Where the collage's own canvas starts in it. */
+  readonly x: number;
+  readonly y: number;
+  /** How round the corners of the collage's own canvas are, the upper two and the lower two. */
+  readonly corners: readonly [upper: number, lower: number];
+}
+
+/** The canvas with the frame around it, if there is one. */
+export const wholeCanvas = ({ canvas, within }: Pick<Collage, "canvas" | "within">): CanvasSize => within?.canvas ?? canvas;
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
+  /** A frame goes around this canvas. */
+  readonly within?: PlaceWithin;
   readonly layout: Layout;
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
@@ -203,6 +240,8 @@ export interface Collage {
   readonly adjustments?: PhotoAdjustments;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
+  /** Over the background and under everything else. */
+  readonly patternOnTop?: PatternOnTop;
 }
 
 /**

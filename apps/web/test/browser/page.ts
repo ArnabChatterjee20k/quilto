@@ -19,6 +19,10 @@ import { tryReadingSmaller } from "../../src/smaller-decoding.ts";
 import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
+import { drawFrameAround, drawnFrame, frameAsText, loadFrame, placeOf, placeWithin, startingFrame, viewIn } from "../../src/collage-frame.ts";
+import type { CollageFrame } from "../../src/collage-frame.ts";
+import { collageFrameKinds } from "../../src/frame-kinds.ts";
+import type { FrameKind } from "../../src/frame-kinds.ts";
 import { captionStrips, placeCaptions } from "../../src/captions.ts";
 import { startingWidths } from "../../src/photo-style-choices.ts";
 import { captionChecks } from "./captions.ts";
@@ -138,7 +142,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
+  return { collage, photos: all, photoIds: all.map((_, i) => idOf(i)), placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -179,18 +183,21 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], photoIds: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
+/** Not only a number, so that a picture drawn with its places in place of ids has magnets of other colors. */
+const idOf = (i: number) => `${i} in the test`;
+
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
+type SimplePicture = Omit<Picture, "photoIds" | "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "photoIds" | "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
 async function drawn(picture: SimplePicture, scale: number, memory?: Partial<SavingMemory>, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ photoIds: picture.photos.map((_, i) => idOf(i)), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -202,7 +209,7 @@ async function drawn(picture: SimplePicture, scale: number, memory?: Partial<Sav
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints, effects }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, frame, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints, effects }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -211,9 +218,9 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: SHRINKING });
-    renderer.setThumbnail(`${i}`, small, original, effects?.[i]?.sample);
+    renderer.setThumbnail(idOf(i), small, original, effects?.[i]?.sample);
   }
-  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
+  renderer.setCollage(collage, all.map((_, i) => idOf(i)), placements, angles, crops, undefined, adjustments, tints);
   const { background } = collage;
   if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const bitmap = await create(backgroundPhoto.file);
@@ -221,9 +228,10 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
-  renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
+  const viewScale = drawnScale(collage, { width, height });
+  renderer.setView({ scale: viewScale, offsetX: (collage.within?.x ?? 0) * viewScale, offsetY: (collage.within?.y ?? 0) * viewScale });
   for (const copy of renderer.updateSharperCopies()) {
-    const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
+    const bitmap = copyForGraphicsCard(originals[parseInt(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
     while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
     bitmap.close();
   }
@@ -232,6 +240,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   const context = new OffscreenCanvas(width, height).getContext("2d")!;
   context.drawImage(element, 0, 0);
   renderer.dispose();
+  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, { width, height })); // As the layer over the photos.
   return context.getImageData(0, 0, width, height).data;
 }
 
@@ -637,6 +646,58 @@ for (const [name, background] of Object.entries(backgrounds))
     }
   };
 
+const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
+/** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
+for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
+  checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
+    const written = Object.fromEntries(((collageFrameKinds[kind] as FrameKind).words ?? []).map(({ id, example }) => [id, example]));
+    await Promise.all([loadFrame(startingFrame(kind, white)), loadTextFonts(frameAsText(drawnFrame(startingFrame(kind, white), written, white)))]);
+    const shadow = { strength: 0.6, softness: 30, distance: 12 };
+    for (const [background, scale, rows, changes, isFreeform] of [
+      [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],
+      [backgrounds.dots!, 1, 333, { photoStyle: { shadow } }, true], [backgrounds.photo!, 2, 700, {}, true],
+    ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) {
+      const chosen: CollageFrame = { ...startingFrame(kind, background), isDark: isFreeform };
+      const frame = drawnFrame(isFreeform ? chosen : { ...chosen, corners: 60 }, written, background);
+      const within = placeWithin(frame, CANVAS);
+      const { inside } = placeOf(frame, CANVAS);
+      const framed = { ...changes, background, within, canvas: { width: inside.width, height: inside.height } };
+      const picture = { ...(await (isFreeform ? freeformPicture(framed) : pictureOf(framed))), frame, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+      const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
+      const width = CANVAS.width * scale;
+      const [ours, theirs] = [premultiplied(saved), premultiplied(await preview(picture, scale))];
+      const problem = (where: string, { count, most, at }: ReturnType<typeof compare>) => `at ${scale}, ${background.kind}: ${count} pixels ${where} are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
+      // Edges of photos can end halfway in a pixel, as in the checks of the layouts.
+      const all = compare(ours, theirs, 40);
+      expect(all.count <= ("gap" in changes ? 2 * width : 60 * Math.max(1, scale)), problem("anywhere", all));
+      // The frame itself, and the seam to what it goes around.
+      const round = 60 * scale;
+      const isInside = (x: number, y: number, by: number) => x > inside.x * scale + by && x < (inside.x + inside.width) * scale - by && y > inside.y * scale + by && y < (inside.y + inside.height) * scale - by;
+      for (let y = 0; y < CANVAS.height * scale; y++) for (let x = 0; x < width; x++) {
+        const isCorner = Math.min(x - inside.x * scale, (inside.x + inside.width) * scale - x) < round && Math.min(y - inside.y * scale, (inside.y + inside.height) * scale - y) < round;
+        if (isInside(x, y, 2) && !isCorner) ours.set(theirs.subarray((y * width + x) * 4, (y * width + x + 1) * 4), (y * width + x) * 4);
+      }
+      const around = compare(ours, theirs, 40);
+      expect(around.count <= 30 * scale, problem("of the frame", around));
+      const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
+      expect(plain > CANVAS.width * scale, "the frame hardly shows");
+    }
+    // The height is rounded for itself, and can be a pixel more than the width makes of it. The frame ends with the picture all the same.
+    if (["border", "print", "wood", "old-computer"].includes(kind)) {
+      const clear = { kind: "transparent" } as const, tall = { width: 1000, height: 2590 };
+      const atEdge = { ...startingFrame(kind, clear), corners: 0, shadow: 0, space: 0 };
+      const { inside } = placeOf(atEdge, tall);
+      const pixels = await drawn({ ...(await pictureOf({ background: clear, within: placeWithin(atEdge, tall), canvas: { width: inside.width, height: inside.height } })), frame: drawnFrame(atEdge, {}, clear) }, 0.9884);
+      const lastRow = pixels.subarray(-988 * 4);
+      expect(pixels.length === 988 * 2560 * 4 && lastRow.every((value, i) => i % 4 !== 3 || value > 250), "the last row has no frame");
+    }
+    // At half the size, what is inside can start within a pixel. Photos that touch still leave no line.
+    const within = placeWithin(startingFrame(kind, white), CANVAS), { inside } = placeOf(startingFrame(kind, white), CANVAS);
+    const pixels = await drawn(await pictureOf({ gap: 0, margin: 0, background: { kind: "transparent" }, within: { ...within, corners: [0, 0] }, canvas: { width: inside.width, height: inside.height } }), 0.5);
+    for (let y = Math.ceil(inside.y / 2) + 1; y < (inside.y + inside.height) / 2 - 2; y++) for (let x = Math.ceil(inside.x / 2) + 1; x < (inside.x + inside.width) / 2 - 2; x++)
+      expect(pixels[(y * CANVAS.width / 2 + x) * 4 + 3]! > 90, `something shows between photos at ${x},${y}`);
+  };
+
 /** As for a worker without WebGL2. */
 async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { port1, port2 } = new MessageChannel();
@@ -752,6 +813,7 @@ const styles: Record<string, PhotoStyle> = {
   "film": { frame: { kind: "film", width: 26 } },
   "a shadow and the edge of a stamp": { shadow: SHADOW, frame: { kind: "stamp", width: 15 } },
   "a shadow and tape": { shadow: SHADOW, frame: { kind: "tape", width: 14, color: [0.9, 0.8, 0.4, 1] } },
+  "a shadow and magnets in several colors": { shadow: SHADOW, frame: { kind: "magnet", width: 14 } },
   "a shadow and torn paper": { shadow: SHADOW, frame: { kind: "torn", width: 14 } },
 };
 /** Some photos have their own colors, and one keeps its original ones. */
@@ -826,7 +888,7 @@ checks["looks like the preview: effects on turned, cropped and framed photos"] =
   for (const { id: effect } of photoEffects) for (const effectColors of effectColorCounts[effect] ? [undefined, blueAndGold.slice(0, effectColorCounts[effect])] : [undefined]) for (const [scale, photoStyle] of [[1, undefined], [2, styles["a print"]]] as const) {
     const adjustments = { ...noAdjustments, warmth: 20, effect };
     const picture = { ...(await freeformPicture({ cornerRadius: 0, adjustments, ...(photoStyle ? { photoStyle } : {}) })), crops: chosenCrops };
-    const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+    const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, idOf(i))!, sample: sampleOf(await create(file)) })));
     const { width } = pictureSize(picture.collage, scale);
     const [saved, shown] = [premultiplied(await drawn({ ...picture, effects }, scale, { bandPixels: width * 301 })), premultiplied(await preview({ ...picture, effects }, scale))];
     const colors = compare(saved, shown, 8);
@@ -847,7 +909,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
 checks["adjusted colors and effects are the same from several workers, also when those fail"] = async () => {
   const plain = await freeformPicture({ cornerRadius: 20, adjustments: film });
   // Another effect for each photo.
-  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, idOf(i))!, sample: sampleOf(await create(file)) })));
   const picture = { ...plain, adjustments: ownAdjustments, effects };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;

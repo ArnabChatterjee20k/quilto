@@ -12,7 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -116,7 +116,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
-  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Torn"]) await test.step(name, async () => {
+  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]) await test.step(name, async () => {
     await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
     await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
     await expectSavedAsShown(page, 0.01);
@@ -342,21 +342,21 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(180_000); // Six pictures.
+    test.setTimeout(240_000); // Eight pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const summary = page.locator("#background-summary");
-    const saveAs = async (name: string) => {
+    const saveAs = async (name: string, edges?: number) => {
       await expect(summary).toHaveText(name);
-      await expectSavedAsShown(page);
+      await expectSavedAsShown(page, edges);
     };
 
     await page.getByRole("option", { name: "Ink" }).click();
     await saveAs("Ink");
-    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Glow", "Ribbon"], ["Pattern", "Picnic"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name);
@@ -374,8 +374,56 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await expect(summary).toHaveText("Your image");
     await page.getByRole("radio", { name: "Whole image" }).click();
     await saveAs("Your image");
+    await page.locator("#pattern-on-top > summary").click();
+    for (const name of ["Graffiti", "Leaves"]) {
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
+    }
   });
 }
+
+test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)` })));
+  await choose(page, some.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
+  const open = (section: string) => page.locator("aside > details > summary", { hasText: section }).first().click();
+  if (!(await page.locator("#layout").isVisible())) await open("Layout");
+  await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-form").getByRole("radio", { name: "Arrow" }).click();
+  await page.getByRole("checkbox", { name: "By date" }).click();
+  await open("Background");
+  await page.getByRole("option", { name: "Ink" }).click();
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20);
+  await page.locator("#collage-frame-section > summary").click();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
+  await expect(page.locator("#collage-frame")).toBeVisible();
+  // The pattern goes with the background, so it is also around the window.
+  expect(await colorsAtTop(page)).toBeGreaterThan(20);
+  await expectSavedAsShown(page, 0.01); // The edges along the arrow, and the words of the window.
+  await expect(page.locator("#background-summary")).toHaveText("Ink, leaves");
+});
+
+test("a pattern on a glow is on the screen and in the saved picture", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#d02020" }, { name: "b.jpg", width: 600, height: 400, color: "#2050d0" }]));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Glow", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Ribbon", exact: true }).check();
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon");
+  await page.waitForTimeout(500);
+  const alone = await colorsAtTop(page);
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(alone * 1.5);
+  await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
+  await expectSavedAsShown(page);
+});
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
   test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
@@ -544,14 +592,21 @@ test("the picture for messages of a large poster is a JPEG of a few MB, and half
   const saved = await openSaved(page, bytes);
   expect([saved.width, saved.height]).toEqual([1792, 2560]);
 
-  // Somebody who wants it as a PNG gets that the next time too, and it doesn't change the type for a print.
+  // The type that somebody chose last counts for all sizes, the next time too.
   await page.getByRole("button", { name: "Export" }).click();
   await expect(choice("JPEG")).toBeChecked();
   await choice("PNG").click();
   await choice("For printing").click();
+  await expect(choice("PNG")).toBeChecked();
   await choice("JPEG").click();
   await choice("Quick share").click();
-  await expect(choice("PNG")).toBeChecked();
+  await expect(choice("JPEG")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Export" }).click();
+  for (const size of ["For printing", "For a smaller print", "Quick share"]) {
+    await choice(size).click();
+    await expect(choice("JPEG")).toBeChecked();
+  }
 });
 
 test("a see-through picture for messages stays a PNG", async ({ page }) => {
@@ -2414,6 +2469,20 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
     await page.clock.runFor(100);
     await expect(page.locator("#saving-result")).toBeVisible({ timeout: 100 });
   }).toPass({ timeout: 30_000 });
+}
+
+/** How many colors there are in the margin above the photos. */
+async function colorsAtTop(page: Page): Promise<number> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const clip = { x: stage.x + 28 + offsetX + 4, y: stage.y + 28 + offsetY + 4, width: 2400 * scale - 8, height: 12 };
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (shot) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+    context.drawImage(picture, 0, 0);
+    return new Set(new Uint32Array(context.getImageData(0, 0, picture.width, picture.height).data.buffer)).size;
+  }, shot);
 }
 
 /** Saves a picture and compares it with the fitted collage in the window. */

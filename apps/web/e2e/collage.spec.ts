@@ -3533,6 +3533,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
+  test.setTimeout(60_000); // It goes through the presets one by one.
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   await previewsDrawn(page);
@@ -6217,7 +6218,7 @@ test("a drag goes no further once its crop has ended, also when an import ends i
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
   await expect(page.locator("#photo-toolbar")).toBeVisible();
 
-  const pickRadio = (name: string) => page.getByRole("radio", { name, includeHidden: true }).evaluate((radio) => (radio as HTMLElement).click());
+  const pickRadio = (name: string) => page.locator("#size, #layout").getByRole("radio", { name, exact: true, includeHidden: true }).evaluate((radio) => (radio as HTMLElement).click());
   // What ends the crop or its drag, and the newest step after letting go.
   const endings: [string, () => Promise<unknown>, string][] = [
     ["undo", () => page.keyboard.press("Control+z"), "Crop photo"],
@@ -6428,7 +6429,8 @@ test("a photo in a frame shows its face, on screen and while it is cropped, and 
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     const ring = await boxOf(page, "#picked-ring");
-    const inside = { x: ring.x + 24, y: ring.y + 24, width: ring.width - 48, height: ring.height - 48 };
+    const edge = Math.max(24, Math.min(ring.width, ring.height) * 0.15);
+    const inside = { x: ring.x + edge, y: ring.y + edge, width: ring.width - edge * 2, height: ring.height - edge * 2 };
     await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
     await expectColors(page, [[{ x: ring.x + 5, y: ring.y + ring.height / 2 }, color]]);
     await startCropping(page);

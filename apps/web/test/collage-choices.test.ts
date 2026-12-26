@@ -311,6 +311,21 @@ describe("photoReplaced", () => {
     expect(photoReplaced({ ...choices, ownAdjustments }, "b", "new", 1).ownAdjustments).toEqual({ c: noAdjustments });
   });
 
+  it("matches the photos to the middle of all once the one they matched is gone", () => {
+    const matched = { ...choices, matching: { strength: 60, photoId: "b" } };
+    for (const after of [photoReplaced(matched, "b", "new", 1), withoutPhotos(matched, new Set(["b"]))]) expect(after.matching).toEqual({ strength: 60, photoId: null });
+    for (const after of [photoReplaced(matched, "c", "new", 1), withoutPhotos(matched, new Set(["c"]))]) expect(after.matching).toBe(matched.matching);
+  });
+
+  it("takes away the room around photos once fewer are there, or another one is alone there", () => {
+    const layout = { kind: "grid", columns: "auto" } as const, fit = { photos: 2, shape: 1.5, width: 0.8, height: 1 };
+    const two = { ...choices, photoIds: ["a", "b"], lockedPhotoIds: [], largePhotoIds: [], layout: { ...layout, fit } };
+    expect(withoutPhotos(two, new Set(["b"])).layout).toEqual(layout);
+    expect(withoutPhotos({ ...two, photoIds: ["a", "b", "c"] }, new Set(["c"])).layout).toBe(two.layout); // There are as many again.
+    expect(photoReplaced(two, "b", "new", 1).layout).toBe(two.layout);
+    expect(photoReplaced({ ...two, photoIds: ["a"], layout: { ...layout, fit: { ...fit, photos: 1 } } }, "a", "new", 1).layout).toEqual(layout);
+  });
+
   it("doesn't give the new photo the other one's caption, which names somebody else", () => {
     const captions = { b: { words: "Grandma" }, c: { words: "Mia" } };
     expect(photoReplaced({ ...choices, captions }, "b", "new", 1).captions).toEqual({ c: { words: "Mia" } });

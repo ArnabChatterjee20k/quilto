@@ -10,9 +10,15 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import type { FrameWords } from "./frame-kinds.ts";
+import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
+import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { createSizeSettings } from "./size-settings.ts";
+import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -48,6 +54,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field of these words on the frame around the collage. */
+  typeOnFrame(id: FrameWords["id"]): void;
   /** Opens the field for the number or letters that photos form. */
   writeLetters(): void;
 }
@@ -71,8 +79,8 @@ const PART_MS = 10;
 
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void, collageInLight: CollageInLight,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -121,12 +129,14 @@ export function createSettings(
   });
   changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
-  const shapePanel = createShapePanel(editing, otherCanvas);
+  const shapePanel = createShapePanel(editing, otherCanvas, arrowDates);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
+  const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
-  // After the background panel, which fills its section when it opens.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  // Last, when the panels have filled their sections, so it moves only once.
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) onOpenOrClose(section, () => queueMicrotask(() => section.open && showFromTop(section)));
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
@@ -147,11 +157,11 @@ export function createSettings(
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
-  function joinDrags(control: HTMLElement, label: string): void {
+  function joinDrags(control: HTMLElement, label: string | (() => string)): void {
     const startDrag = (key?: string) => {
       heldKey = key;
       isDragging = true;
-      editing.startDrag(label);
+      editing.startDrag(typeof label === "string" ? label : label());
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
@@ -171,6 +181,7 @@ export function createSettings(
   addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    typeOnFrame: collageFramePanel.startTyping,
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
@@ -256,6 +267,8 @@ export function createSettings(
       summarize("photo-style", mosaic ? "None" : frameName(choices.photoStyle.frame?.kind));
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
+      collageFramePanel.show(choices);
+      lightAndShadowPanel.show(choices);
       backgroundPanel.show(choices);
     },
   };
@@ -292,7 +305,7 @@ export function scrollInRow(row: HTMLElement, choice: HTMLElement): void {
   else if (after > 0) row.scrollLeft += after;
 }
 
-/** Next to a closed Adjust, what these sliders are set to, so that nobody has to look for a setting that is on. */
+/** Next to a closed Fine-tune, what these sliders are set to, so that nobody has to look for a setting that is on. */
 export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): void {
   const text = changed.length > 2 ? `${changed.length} changed`
     : changed.map(({ children, format, value }) => `${children[0]!.firstElementChild!.textContent} ${typeof format === "function" ? format(value as number) : value}`).join(", ");
@@ -301,7 +314,7 @@ export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): vo
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
-export type JoinDrags = (control: HTMLElement, label: string) => void;
+export type JoinDrags = (control: HTMLElement, label: string | (() => string)) => void;
 
 export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

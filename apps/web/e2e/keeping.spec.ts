@@ -1200,6 +1200,45 @@ test("a copy opens at once with everything, and neither it nor the first one cha
   await expect(listed.locator("strong")).toHaveText("Porto");
 });
 
+test("a title from an older collage follows the background once that is changed, unless its color was chosen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, ["#c55", "#55c"].map((color, i) => ({ name: `${i}.png`, width: 300, height: 200, color }))));
+  await expectPhotos(page, 2);
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await preset("Wedding").click();
+  await page.locator("#offered-title").click();
+  await kept(page);
+  await changeCollage(page, `for (const name of ["followsBackground", "withShadow"]) delete choices.texts[0][name];`);
+
+  const text = page.locator("#text-section");
+  const [white, ink, shadow, nothing] = ["White", "Ink", "Shadow", "Nothing"].map((name) => text.getByRole("radio", { name, exact: true })) as [Locator, Locator, Locator, Locator];
+  const expectLook = async (...look: Locator[]) => {
+    await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
+    const title = text.locator("#text-list").getByRole("button").first();
+    if (await title.isVisible()) await title.click();
+    for (const one of look) await expect(one).toBeChecked();
+  };
+  const reopen = async () => {
+    await page.reload();
+    await expectPhotos(page, 2);
+  };
+  await reopen();
+  await expectLook(ink, nothing);
+  await preset("Holidays").click();
+  await expectLook(white, shadow);
+  await page.keyboard.press("Control+z");
+  await expect(preset("Wedding")).toBeChecked();
+  await expectLook(ink, nothing);
+
+  // One of Quilto's own colors stays as well when the person chose it, also in another visit.
+  await white.click();
+  await kept(page);
+  await reopen();
+  for (const name of ["Holidays", "Wedding"]) {
+    await preset(name).click();
+    await expectLook(white, nothing);
+  }
+});
+
 for (const [what, script] of [
   ["isn't enough room for all of it", "StorageManager.prototype.estimate = async () => ({ usage: 0, quota: globalThis.room ?? 1e12 });\nnew BroadcastChannel('disk').onmessage = () => (globalThis.room = 10_000);"],
   ["is room for a part of it only", `{
@@ -2903,9 +2942,17 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
       await expect(page.locator("#show-frame-color")).toBeVisible();
     }
+    // Only a pattern on top has a strength, a size and a turn.
+    await page.locator("#patterns-on-top label", { hasText: layout === "Columns" ? "Hearts" : "None" }).click();
+    await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
+    const shadow = layout === "Columns" ? "Blinds" : "None";
+    await page.locator("#light-kind").getByRole("radio", { name: shadow, exact: true }).click();
+    await expect(page.locator("#light-summary")).toHaveText(shadow, { timeout: 20_000 }); // It is drawn first.
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
     await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
     await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });
+    if (layout === "Grid") await page.getByRole("checkbox", { name: "Match photos" }).click(); // At 0 it is off again.
     await page.locator("#collage").focus();
     await page.keyboard.press("Escape"); // Lets go of the text or sticker.
     if (layout === "Freeform") await page.keyboard.press("Enter");

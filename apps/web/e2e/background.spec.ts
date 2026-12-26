@@ -72,6 +72,52 @@ test("dragging the angle turns the gradient, as one undo step", async ({ page })
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("150°");
 });
 
+test("a glow takes the person's colors and angle, keeps them after a reload, and goes back step by step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Glow");
+  await choose(page, "Two corners");
+  await expect(summary(page)).toHaveText("Two corners");
+  const corners = async () => {
+    const seen = await marginPixels(page, [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99]]);
+    const isNavy = (pixel: readonly number[]) => [0x26, 0x3b, 0x5e].every((value, i) => Math.abs(pixel[i]! - value) < 12);
+    return seen.map((pixel) => (isNavy(pixel) ? "navy" : pixel[2]! > 225 ? "white" : "other")).join(" ");
+  };
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await expect(summary(page)).toHaveText("Two corners");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  // A drag is one step, and names the color too.
+  await page.locator("#background-color summary").click();
+  const hue = page.locator("#background-color ui-color-picker-slider");
+  await hue.scrollIntoViewIfNeeded();
+  const hues = (await hue.boundingBox())!;
+  await page.mouse.move(hues.x + hues.width * 0.6, hues.y + hues.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hues.x + hues.width * 0.05, hues.y + hues.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(corners).toBe("other white other");
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.locator("#background-adjustments > summary").click();
+  const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  await expect.poll(corners).toBe("navy white other");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await undo.click();
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.waitForTimeout(1500); // Until it is kept.
+  await page.reload();
+  await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
+  await expect.poll(corners, { timeout: 15_000 }).toBe("other white navy");
+});
+
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
   await start(page, ["#d02020"]);
   await page.locator("#background-tab [value=color]").focus();
@@ -86,13 +132,24 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter"); // Opens Adjust.
+  const onTop = page.locator("#pattern-on-top");
+  await expect(onTop.locator("> summary")).toBeFocused();
+  // Its sixteen patterns are one stop, too.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(onTop.getByRole("radio", { name: "None" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#background-adjustments > summary")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter"); // Closes it again.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter"); // Opens Fine-tune.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("181°");
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
   await expect(paper).toBeFocused();
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
@@ -507,13 +564,13 @@ test("Film grain takes the whole row when no other slider is beside it", async (
   expect((await shareOfRow()) > 0.9).toBe(sliders % 2 === 1);
 });
 
-test("a closed Adjust says what was changed, and Undo leaves it closed", async ({ page }) => {
+test("a closed Fine-tune says what was changed, and Undo leaves it closed", async ({ page }) => {
   await start(page, ["#d02020"]);
   const adjust = page.locator("#background-adjustments > summary");
-  await expect(adjust).toHaveText("Adjust");
+  await expect(adjust).toHaveText("Fine-tune");
   await openTab(page, "Gradient");
   await choose(page, "Lagoon");
-  await expect(adjust).toHaveText("Adjust"); // It has an angle of its own.
+  await expect(adjust).toHaveText("Fine-tune"); // It has an angle of its own.
   await adjust.press("Enter");
   await page.getByRole("slider", { name: "Angle" }).press("End");
   await page.getByRole("slider", { name: "Film grain" }).press("ArrowRight");
@@ -521,7 +578,7 @@ test("a closed Adjust says what was changed, and Undo leaves it closed", async (
   await expect(page.getByRole("slider", { name: "Film grain" })).toBeHidden();
   await expect(adjust.locator("span")).toHaveText("Angle 360°, Film grain 1%");
   await expect(adjust.locator("span")).toBeVisible();
-  for (const text of ["AdjustAngle 360°", "Adjust"]) {
+  for (const text of ["Fine-tuneAngle 360°", "Fine-tune"]) {
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(adjust).toHaveText(text);
     await expect(page.locator("#background-adjustments")).not.toHaveAttribute("open");
@@ -899,7 +956,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();
@@ -959,7 +1016,7 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();
@@ -973,6 +1030,94 @@ test.describe("on a phone", () => {
     expect(message.y + message.height).toBeLessThanOrEqual((await sliders.boundingBox())!.y);
     await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.querySelector("aside")!.scrollWidth <= document.querySelector("aside")!.clientWidth)).toBe(true);
+  });
+});
+
+test.describe("a pattern on top", () => {
+  const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
+  const row = (page: Page) => page.locator("#patterns-on-top");
+  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
+  /** How many of many points in the margin, as people see it, aren't the background's color. */
+  const colored = async (page: Page, background = [255, 255, 255]) => {
+    const points = Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, i % 2 ? 0.04 : 0.96] as const);
+    return (await marginPixels(page, points)).filter((color) => color.some((value, i) => Math.abs(value - background[i]!) > 12)).length;
+  };
+
+  test("lies on any background, with its color, strength, size and turn, and each change is one undo step", async ({ page }) => {
+    test.slow();
+    const asked: string[] = [];
+    page.on("request", (request) => { if (request.url().includes("pattern-drawings")) asked.push(request.url()); });
+    await start(page, ["#d02020", "#2050d0"]);
+    await expect(chosen(page)).toHaveText("None");
+    expect(asked).toEqual([]);
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
+    await pick(page, "Graffiti");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(40);
+    expect(asked).toHaveLength(1);
+    await expect(summary(page)).toHaveText("White, graffiti");
+    // Auto is dark on white, and light on ink.
+    await pick(page, "Hearts");
+    await expect.poll(async () => { const count = await colored(page); return count > 5 && count < 160; }, { timeout: 30_000 }).toBe(true);
+    await page.getByRole("option", { name: "Ink" }).click();
+    await expect(summary(page)).toHaveText("Ink, hearts");
+    await expect.poll(async () => Math.max(...(await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).map(([red]) => red!)), { timeout: 30_000 }).toBeGreaterThan(150);
+    for (const name of ["Strength", "Size", "Turn"]) {
+      const slider = page.locator("#pattern-on-top").getByRole("slider", { name });
+      const value = page.locator(`#pattern-on-top-${name === "Turn" ? "angle" : name.toLowerCase()} ui-slider-value`);
+      const before = await value.innerText();
+      await slider.focus();
+      await page.keyboard.press(name === "Turn" ? "ArrowRight" : "ArrowLeft"); // It starts at 0.
+      await expect(value).not.toHaveText(before);
+      await undo(page).click();
+      await expect(value).toHaveText(before);
+    }
+    await page.getByRole("radio", { name: "Own color" }).click();
+    await page.locator("#pattern-on-top-color").getByRole("option", { name: "Pink" }).click();
+    const pink = async () => (await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).some(([red, green, blue]) => red! > 180 && green! < 110 && blue! > 80);
+    await expect.poll(pink, { timeout: 30_000 }).toBe(true);
+    await undo(page).click();
+    await expect.poll(pink, { timeout: 30_000 }).toBe(false);
+    await pick(page, "None");
+    await expect(summary(page)).toHaveText("Ink");
+    await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
+    await undo(page).click();
+    await expect(summary(page)).toHaveText("Ink, hearts");
+  });
+
+  test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
+    test.slow();
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Doodles");
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await preset("Classic");
+    await expect(chosen(page)).toHaveText("None");
+    await undo(page).click();
+    await expect(chosen(page)).toHaveText("Doodles");
+    await page.getByRole("checkbox", { name: "Keep background" }).click();
+    await preset("Classic");
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    await expect(chosen(page)).toHaveText("Doodles");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 30_000 });
+    await openBackground(page);
+    await expect(chosen(page)).toHaveText("Doodles");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(3);
+  });
+
+  test("says when its drawings can't be loaded, and choosing it again tries again", async ({ page }) => {
+    await page.route(/pattern-drawings/, (route) => route.abort());
+    await start(page, ["#d02020"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Stars");
+    await expect(page.locator("#pattern-on-top-problem")).toBeVisible();
+    await page.unroute(/pattern-drawings/);
+    await pick(page, "Graffiti");
+    await expect(page.locator("#pattern-on-top-problem")).toBeHidden();
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(20);
   });
 });
 

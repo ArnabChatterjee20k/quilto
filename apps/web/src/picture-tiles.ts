@@ -5,6 +5,7 @@ import { GraphicsStopped } from "./picture-problem.ts";
 /** What the graphics card draws of a saved picture: everything but the photos. */
 export interface TilesRequest {
   readonly collage: Collage;
+  readonly photoIds: readonly string[];
   readonly placements: Placements;
   readonly angles: Float32Array | undefined;
   /** Of the largest tile wanted, in pixels. The picture is drawn in tiles, because a graphics card can't draw a large one at once. */
@@ -39,7 +40,7 @@ export interface PictureTiles {
 }
 
 /** Draws with the screen's renderer, so everything is the same in a saved picture. */
-export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, placements, angles, width, height, scale }: TilesRequest): PictureTiles {
+export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, { collage, photoIds, placements, angles, width, height, scale }: TilesRequest): PictureTiles {
   const renderer = createRenderer(canvas, { onRestored() {} });
   const gl = (canvas as OffscreenCanvas).getContext("webgl2")!; // The renderer's own.
   // Kept, because the renderer gets a new context afterwards.
@@ -48,7 +49,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     hasStopped = true;
   });
   renderer.resize(width, height, 1);
-  renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+  renderer.setCollage(collage, photoIds, placements, angles);
   return {
     width,
     height,
@@ -64,7 +65,8 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (gl.getError() !== gl.NO_ERROR) throw new RangeError("No graphics memory for the background's picture");
     },
     async draw(context, { x, y, level }, toX, toY) {
-      renderer.setView({ scale, offsetX: -x, offsetY: -y });
+      await renderer.preparePattern(); // Only the first time.
+      renderer.setView({ scale, offsetX: (collage.within?.x ?? 0) * scale - x, offsetY: (collage.within?.y ?? 0) * scale - y });
       renderer.drawUnderPhotos(level);
       context.drawImage(canvas, toX, toY);
     },

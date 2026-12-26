@@ -7,6 +7,7 @@ import type { Editing } from "./editing.ts";
 import { createEffectColorsRow, effectName } from "./effect-colors.ts";
 import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
@@ -18,6 +19,9 @@ export interface PhotoColorsPanel {
   /** While somebody holds the button to compare, all photos or this one are shown as they were. */
   readonly shownAsTheyWere: "all" | string | undefined;
 }
+
+/** What it starts with when somebody switches it on. */
+const USUAL_MATCH = 60;
 
 /** Longest side. A tile is under 90 wide, and screens have up to three pixels in one. */
 const TILE_COPY_SIZE = 240;
@@ -125,12 +129,28 @@ export function createPhotoColorsPanel(
   changesInDrags(strength, "Strength", (value) => changedTo({ ...shownNow(), strength: value }));
   // At strength 0 the photos are as they were, so a slider goes on from there.
   const goingOn = () => (shownNow().strength === 0 ? withEffectNow(noAdjustments) : shownNow());
+  const match = slider("match-photos");
+  const matchSwitch = section.querySelector<HTMLElement>("#match-switch")!, matchOn = matchSwitch.querySelector<HTMLElementTagNameMap["ui-checkbox"]>("#match-on")!;
+  const matchNote = section.querySelector<HTMLElement>("#match-note")!, matchTo = section.querySelector<HTMLButtonElement>("#match-to")!;
+  changesInDrags(match, "Match strength", (value) => ({ matching: { ...editing.choices.matching, strength: value } }));
+  matchOn.addEventListener("checkedchange", ({ detail }) => {
+    editing.change("Match photos", { matching: { ...editing.choices.matching, strength: detail.value === true ? USUAL_MATCH : 0 } });
+    show();
+  });
+  match.addEventListener("focusout", () => requestAnimationFrame(show)); // At 0 it goes away, but not under somebody's finger.
+  matchTo.addEventListener("click", () => {
+    const { strength, photoId } = editing.choices.matching;
+    const isAim = strength > 0 && photoId !== null && (!isForOne || photoId === picked);
+    editing.change(isAim ? "Match to all photos" : "Match to this photo", { matching: { strength: strength || USUAL_MATCH, photoId: isAim ? null : picked! } });
+    show();
+    if (matchTo.hidden) matchOn.focus();
+  });
   const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
     const control = slider(name === "grain" ? "photo-grain" : name);
     changesInDrags(control, sliders[name], (value) => changedTo({ ...goingOn(), [name]: value }));
     return { name, control };
   });
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     if (section.open) onOpen();
     isRowDue = true;
     show();
@@ -157,7 +177,7 @@ export function createPhotoColorsPanel(
   }
 
   function show(): void {
-    const { adjustments, ownAdjustments } = editing.choices;
+    const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;
     if (picked === undefined) isForOne = false;
     colorsFor.hidden = picked === undefined;
     if (colorsFor.value !== (isForOne ? "one" : "all")) colorsFor.value = isForOne ? "one" : "all";
@@ -188,7 +208,16 @@ export function createPhotoColorsPanel(
     showWithin(strength, shown.strength, 100);
     strength.hidden = current === original && shown.strength === 100; // So the effects are in sight on a phone.
     const isUnchanged = (colors: PhotoAdjustments) => (nameOf(colors) === original || colors.strength === 0) && (colors.effect === "none" || colors.effectStrength === 0);
-    seeOriginal.disabled = isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
+    seeOriginal.disabled = (matching.strength === 0 || photoIds.length < 2) && isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
+    const isMatched = matching.strength > 0 && matching.photoId !== null;
+    // One photo has none to come closer to.
+    matchSwitch.hidden = photoIds.length < 2;
+    match.hidden = matchNote.hidden = matchSwitch.hidden || (matching.strength === 0 && !match.contains(document.activeElement));
+    matchOn.checked = matching.strength > 0;
+    showWithin(match, matching.strength, 100);
+    matchNote.textContent = isMatched ? (isForOne && matching.photoId === picked ? "The other photos come closer to this one." : "All photos come closer to one of them.") : "Brings light and colors of all photos closer together.";
+    matchTo.hidden = matchSwitch.hidden || (!isForOne && !isMatched);
+    matchTo.textContent = isMatched && (!isForOne || matching.photoId === picked) ? "Match to all photos" : "Match to this photo";
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
     for (const { name, control } of controls) {
@@ -209,7 +238,7 @@ export function createPhotoColorsPanel(
     summarize("photo-colors", !nameOfEffect ? filterName : filterName === original.name ? nameOfEffect : `${filterName}, ${nameOfEffect}`);
     const { sample, crop, photoId = "" } = sampleNow();
     if (sample) drawLooks(sample, showPart(sample, crop), photoId, shown);
-    last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
+    last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length];
   }
 
   function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop; readonly photoId?: string } {
@@ -277,9 +306,9 @@ export function createPhotoColorsPanel(
       return shownAsTheyWere;
     },
     show(pickedId) {
-      const { adjustments, ownAdjustments } = editing.choices;
+      const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;
       const { sample, crop } = sampleNow();
-      if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y].every((one, i) => one === last[i])) return;
+      if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length].every((one, i) => one === last[i])) return;
       picked = pickedId;
       show();
     },

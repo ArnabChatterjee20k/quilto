@@ -3,10 +3,13 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
+  colorOf, glowChoices, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
+import { patternFrom, patternName } from "./pattern-choices.ts";
+import { createPatternPanel } from "./pattern-panel.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -17,6 +20,8 @@ import type { JoinDrags, Slider } from "./settings.ts";
 
 /** As thick as their distance, these would be a plain color. */
 const FILLING_SHAPES: ReadonlySet<PatternShape> = new Set(["lines", "waves", "zigzag", "grid", "gingham"]);
+/** What a change of each color of a pattern or glow is called. */
+const COLOR_LABELS: Readonly<Record<string, string>> = { shapeColor: "Pattern color", first: "First color", second: "Second color", color: "Color behind" };
 /** Photos offered as a background at once, spread over the collage. There can be 1,000. */
 const MOST_PHOTOS = 11;
 
@@ -42,6 +47,8 @@ export interface BackgroundPanel {
   readonly openingName: string | undefined;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
+  /** Whether the drawings of the pattern on top could be loaded. */
+  sayPatternLoaded(isLoaded: boolean): void;
   /** The picture behind the collage was fine once but can't be read any more. */
   sayUnreadable(background: Background): void;
 }
@@ -53,11 +60,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
   const fit = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-fit");
   const part = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-part");
+  const glowPart = element<HTMLElementTagNameMap["ui-segmented-control"]>("glow-part");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("background-color");
   const choicesArea = element("background-choices");
   const file = element<HTMLInputElement>("background-file");
   const problem = element("background-problem");
   const [angle, spread, spacing, shapeSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider];
+  const patternPanel = createPatternPanel(editing, joinDrags, pictures);
   const adjustments = element<HTMLDetailsElement>("background-adjustments");
   const colorItems = [...picker.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
   const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
@@ -67,7 +76,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let tabInSight: BackgroundTab | undefined;
   let shown: Background | undefined;
   /** What the swatch next to the section's title shows. */
-  let swatchShows: { readonly background: Background; readonly size: ChosenSize } | undefined;
+  let swatchShows: Pick<CollageChoices, "background" | "patternOnTop" | "size"> | undefined;
   let lastColor = "#ffffff";
   let pickedId: string | undefined;
   /** What the choices on screen were made for. */
@@ -75,6 +84,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** The canvas size for which the small pictures were drawn. */
   let drawnSize: ChosenSize | undefined = "";
   let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
+  /** Whether the photos were searched and have no colors to offer. */
+  let hasNoPhotoColors = false;
   /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
@@ -135,6 +146,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function groupsNow(): readonly (readonly [title: string, choices: readonly BackgroundChoice[]])[] {
     switch (tab) {
       case "gradient": return gradientChoices;
+      case "glow": return [["", glowChoices]];
       case "pattern": return patternGroups;
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
@@ -207,6 +219,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const choices = samples.length > 0 ? photoColorChoices(await pictures.findColors(samples)) : [];
     if (photoColorsOf.photos !== asked) return;
     photoColorsOf = { photos: asked, choices };
+    hasNoPhotoColors = samples.length > 0 && choices.length === 0;
     if (tab === "photo-colors") builtFor = undefined;
     showControls();
   }
@@ -215,6 +228,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function showControls(): void {
     if (!section.open) return;
+    patternPanel.show(editing.choices);
     const background = current();
     void findPhotoColors();
     if (suggested.length === 0) {
@@ -222,7 +236,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       element("suggested-backgrounds").replaceChildren(...grid.children);
       suggested = made;
     }
-    showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
+    // Also while the colors are being found, so that nothing below moves when they are.
+    showTab("photo-colors", (photos.ids.length > 0 && !hasNoPhotoColors) || tabOf(background) === "photo-colors");
     showTab("photo", photos.ids.length > 0 || background.kind === "photo");
     if (tabs.value !== tab) tabs.value = tab;
     const isOpening = tabInSight !== tab;
@@ -237,6 +252,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     fit.hidden = !(tab === "image" && background.kind === "image");
     if (background.kind === "image" && fit.value !== background.fit) fit.value = background.fit;
     part.hidden = !(tab === "pattern" && background.kind === "pattern");
+    glowPart.hidden = !(tab === "glow" && background.kind === "glow");
     showColor(background);
     showNote();
     showSliders(background);
@@ -261,9 +277,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function showColor(background: Background): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
-    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || showsColorBehind(background))));
+    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || tab === "glow" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
     const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
+      : background.kind === "glow" && tab === "glow" ? hexOf(background[glowPart.value as "color" | "first" | "second"])
       : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
@@ -334,16 +351,23 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   // The library calls Sand "light grayish yellow".
   for (const item of colorItems) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
-  joinDrags(picker, "Background");
+  joinDrags(picker, colorLabel);
   // Going through the choices with a held arrow key is one step too.
   for (const choices of [choicesArea, element("suggested-backgrounds")]) joinDrags(choices, "Background");
   picker.addEventListener("valuechange", (event) => changeColor(event.detail.value.slice(0, 7).toLowerCase()));
   // The picker says nothing when the color it already has is chosen, but it may not be the background yet.
   for (const item of colorItems) item.addEventListener("click", () => changeColor(item.value!));
 
+  /** What the next change of the color is called. */
+  function colorLabel(): string {
+    const changed = tab === current().kind && (tab === "pattern" ? part : tab === "glow" ? glowPart : undefined);
+    return changed ? COLOR_LABELS[changed.value as string]! : "Background";
+  }
+
   function changeColor(hex: string): void {
     const background = current();
-    if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) });
+    if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) }, colorLabel());
+    else if (tab === "glow" && background.kind === "glow") change({ ...background, [glowPart.value as string]: colorOf(hex) }, colorLabel());
     else if (tab === "image" && background.kind === "image") change({ ...background, color: colorOf(hex) });
     else choose(solid(hex), "color");
   }
@@ -363,12 +387,12 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     choose({ kind: "transparent" }, "none");
   }
 
-  part.addEventListener("valuechange", () => showColor(current()));
+  for (const control of [part, glowPart]) control.addEventListener("valuechange", () => showColor(current()));
   fit.addEventListener("valuechange", (event) => {
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
   });
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     tabInSight = undefined;
     showControls();
   });
@@ -391,18 +415,19 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   });
 
   return {
-    show({ background, size }) {
+    show({ background, patternOnTop, size }) {
       if (background.kind === "image" && !addedImages.some((added) => isSameChoice(added.background, background))) {
         addedImages.push({ name: pictures.imageName(background.imageId), background }); // From an earlier visit.
         builtFor = undefined;
       }
       if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
-      if (background !== shown) summarize("background", nameOf(background, nameOfColor));
+      const name = nameOf(background, nameOfColor);
+      summarize("background", patternOnTop ? `${name}, ${patternName(patternOnTop.pattern).toLowerCase()}` : name);
       shown = background;
       // Nothing but the collage is drawn during a drag. Letting go comes back here.
-      if (!editing.history.gesture && (swatchShows?.background !== background || swatchShows.size !== size)) {
-        swatchShows = { background, size };
-        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size));
+      if (!editing.history.gesture && (swatchShows?.background !== background || swatchShows.patternOnTop !== patternOnTop || swatchShows.size !== size)) {
+        swatchShows = { background, patternOnTop, size };
+        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size), patternOnTop ? patternFrom(patternOnTop, background, canvasOf(size)) : undefined);
       }
       showControls();
     },
@@ -418,6 +443,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       pickedId = photoId;
       if (tab === "photo") showControls();
     },
+    sayPatternLoaded: patternPanel.sayLoaded,
     sayUnreadable(background) {
       const name = background.kind === "image" ? pictures.imageName(background.imageId) : background.kind === "photo" ? photos.nameOf(background.photoId) : "";
       sayProblem(`“${name}” can’t be read any more, so a small copy is shown.`);
