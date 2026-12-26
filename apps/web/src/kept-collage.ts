@@ -104,7 +104,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const layouts = [layout, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some.map((page: Partial<Page> | null) => page?.layout) : []))];
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
-  if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later and a page has for itself goes above this line, and is looked for on every page.
+  if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
   if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
   if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
