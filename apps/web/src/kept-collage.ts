@@ -40,9 +40,11 @@ export const COLLAGE_FRAME_FORMAT = 13;
 export const MORE_PRESETS_FORMAT = 14;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
-export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
-/** Lower ones for things that this version doesn't know: a pattern on top. */
-const OTHERS_FORMATS: readonly number[] = [11];
+/** Has a border that older versions would draw and keep thinner. */
+export const WIDE_BORDER_FORMAT = 22;
+export const NEWEST_FORMAT = WIDE_BORDER_FORMAT;
+/** Lower ones for things that this version doesn't know: a pattern on top, and more. */
+const OTHERS_FORMATS: readonly number[] = [11, 15, 16, 17, 18, 19, 20, 21];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -65,6 +67,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, collageFrame, lightAndShadow } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (photoStyle?.frame?.kind === "border" && photoStyle.frame.most !== undefined) return WIDE_BORDER_FORMAT;
   if (lightAndShadow) return LIGHT_AND_SHADOW_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;

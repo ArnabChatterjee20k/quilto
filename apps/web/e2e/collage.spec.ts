@@ -6428,7 +6428,8 @@ test("a photo in a frame shows its face, on screen and while it is cropped, and 
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     const ring = await boxOf(page, "#picked-ring");
-    const inside = { x: ring.x + 24, y: ring.y + 24, width: ring.width - 48, height: ring.height - 48 };
+    const edge = Math.max(24, Math.min(ring.width, ring.height) * 0.15);
+    const inside = { x: ring.x + edge, y: ring.y + edge, width: ring.width - edge * 2, height: ring.height - edge * 2 };
     await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
     await expectColors(page, [[{ x: ring.x + 5, y: ring.y + ring.height / 2 }, color]]);
     await startCropping(page);
