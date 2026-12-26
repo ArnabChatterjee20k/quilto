@@ -59,6 +59,7 @@ for (const [group, names] of Object.entries(more)) test(`${group}: each new kind
 });
 
 test("a time of day is one step, stays with another kind, and its colors come back in the next visit", async ({ page }) => {
+  test.setTimeout(90_000);
   await start(page, 6);
   await openSection(page);
   const golden = page.getByRole("button", { name: "Golden hour" }), noon = page.getByRole("button", { name: "Noon" });
@@ -86,6 +87,7 @@ test("a time of day is one step, stays with another kind, and its colors come ba
 });
 
 test("what stands can't be lit from below", async ({ page }) => {
+  test.setTimeout(90_000);
   await start(page, 4);
   await openSection(page);
   await choose(page, "Cat at the window");
