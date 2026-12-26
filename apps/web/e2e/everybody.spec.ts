@@ -425,6 +425,54 @@ test("after Dismiss, a preset swaps no photos, also when everybody was wanted be
   expect(await orderWith(page, "Snapshots")).toBe(dismissed);
 });
 
+/** As on a slow computer or with many photos: looking for swaps takes longer than a click on a preset may. */
+const slowDown = (page: Page) => page.evaluate(() => {
+  const now = performance.now.bind(performance);
+  let more = 0;
+  performance.now = () => now() + (more += 13);
+});
+
+test("a preset is there before its photos trade places, and one Undo takes both back", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(page.locator("#status")).toHaveText("Everybody is shown now");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const before = await photoOrder(page);
+  const atOnce = await orderWith(page, "Centerpiece");
+  await undo(page).click();
+  await slowDown(page);
+  const titleBefore = await undo(page).getAttribute("title");
+  expect(await orderWith(page, "Centerpiece")).toBe(atOnce);
+  expect(atOnce).not.toBe(before);
+  await expect(note(page)).toBeHidden();
+  await undo(page).click();
+  await expect(undo(page)).toHaveAttribute("title", titleBefore!);
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page)).toBe(before);
+});
+
+test("no photo trades places once something else was pressed after the preset, and the note asks again", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(page.locator("#status")).toHaveText("Everybody is shown now");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const before = await photoOrder(page);
+  await slowDown(page);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece", exact: true }).evaluate((preset: HTMLElement) => {
+    preset.click();
+    document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  });
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await expect(note(page)).toContainText("show everybody");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page)).toBe(before);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(page.locator("#status")).toHaveText("Everybody is shown now");
+});
+
 test("with Keep layout on, a preset moves no photo, also in Freeform and when everybody is wanted", async ({ page }) => {
   await start(page, "Beehive");
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);

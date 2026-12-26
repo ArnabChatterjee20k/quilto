@@ -54,6 +54,8 @@ export interface EverybodyNote {
   readonly isWanted: boolean;
   /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
   noteNewLook(): void;
+  /** Call it when a preset couldn't do that, so the person is asked again. */
+  noteInterrupted(): void;
   /** Looks at the photos now, and not only once nothing moves. */
   look(): void;
   /** Swaps photos, and says what is left. */
@@ -197,6 +199,10 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     },
     noteNewLook() {
       hasNewLook = true;
+    },
+    noteInterrupted() {
+      hasNewLook = false;
+      lookLater();
     },
     follow: lookLater,
     look,

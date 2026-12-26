@@ -32,6 +32,7 @@ import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { createShowEverybody } from "./everybody.ts";
+import { createLaterSwaps } from "./later-swaps.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
@@ -448,8 +449,9 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)), () => textPicking.letStickersFollow());
-const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame);
+const showing = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const laterSwaps = createLaterSwaps(editing, showing.showInParts, () => isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged, placeSwapped, () => everybodyNote.noteInterrupted());
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showing, laterSwaps.start, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -741,22 +743,18 @@ const everybodyNote = createEverybodyNote({
     return editing.history.undoSteps;
   },
   get isChanging() {
-    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
+    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged || laterSwaps.isRunning;
   },
   showEverybody() {
     const { choices } = editing;
-    const next = showEverybody(choices);
+    const next = showing.showEverybody(choices);
     if (next === choices) return;
     editing.change(SHOW_EVERYBODY, next);
-    textPicking.letStickersFollow();
-    placeAll();
-    finishStep(); // Already now, so that the note knows the choices as they stay.
-    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
-    requestFrame();
+    placeSwapped(); // Already now, so that the note knows the choices as they stay.
   },
   async betterLayout() {
     const { choices } = editing;
-    const layout = await layoutForEverybody(choices, () => editing.choices === choices);
+    const layout = await showing.layoutForEverybody(choices, () => editing.choices === choices);
     const name = layout && layoutNames[layout.layout.kind];
     return layout && { name: name!, use() {
       editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
@@ -1820,6 +1818,15 @@ function drawCollageFrame(): void {
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** After photos traded places. */
+function placeSwapped(): void {
+  textPicking.letStickersFollow();
+  placeAll();
+  finishStep();
+  sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+  requestFrame();
 }
 
 /** What goes by the new places of the photos belongs to the step that moved them. */

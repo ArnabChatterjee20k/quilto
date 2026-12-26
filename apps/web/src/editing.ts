@@ -26,8 +26,8 @@ export interface Editing {
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
-  /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
-  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers">>): void;
+  /** What a step also does once the photos are in their new places, or a moment later. No step of its own, also during a drag. */
+  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers" | "photoIds" | "placesTaken" | "largePhotoIds">>): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }

@@ -32,6 +32,10 @@ type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTa
 
 export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
+  /** The same for few photos, if a moment is enough for it. Undefined when it takes longer. */
+  showAtOnce(choices: CollageChoices): CollageChoices | undefined;
+  /** As much as `showEverybody` finds, in short parts. Undefined once it isn't wanted any more. */
+  showInParts(choices: CollageChoices, isWanted: () => boolean): Promise<CollageChoices | undefined>;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
 }
@@ -79,7 +83,36 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     return undefined;
   }
 
+  /** Without holding up the page. `workedMs` tells the search how long it has worked, without the pauses. */
+  async function inParts<Found>(searchWith: (workedMs: () => number) => Generator<void, Found>, isWanted: () => boolean): Promise<Found | undefined> {
+    let [before, startedAt] = [0, performance.now()];
+    const search = searchWith(() => before + performance.now() - startedAt);
+    while (true) {
+      const step = search.next();
+      if (step.done) return step.value;
+      if (performance.now() - startedAt < PART_MS) continue;
+      before += performance.now() - startedAt;
+      await new Promise((resolve) => setTimeout(resolve));
+      if (!isWanted()) return undefined;
+      startedAt = performance.now();
+    }
+  }
+
   return {
+    showAtOnce(choices) {
+      if (choices.photoIds.length > FEW_PHOTOS) return undefined;
+      const end = performance.now() + PART_MS;
+      const search = searchSwaps(choices, () => true);
+      while (performance.now() < end) {
+        const step = search.next();
+        if (step.done) return step.value;
+      }
+      return undefined;
+    },
+    showInParts(choices, isWanted) {
+      let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
+      return inParts((workedMs) => searchSwaps(choices, () => triesLeft-- > 0 || workedMs() < USUAL_MS), isWanted);
+    },
     showEverybody(choices, mostMs = USUAL_MS) {
       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
@@ -96,18 +129,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       }));
     },
     async layoutForEverybody(choices, isWanted) {
-      if (choices.isFreeform) return undefined;
-      let [before, startedAt] = [0, performance.now()];
-      const search = searchLayouts(choices, () => before + performance.now() - startedAt);
-      while (true) {
-        const step = search.next();
-        if (step.done) return step.value;
-        if (performance.now() - startedAt < PART_MS) continue;
-        before += performance.now() - startedAt;
-        await new Promise((resolve) => setTimeout(resolve));
-        if (!isWanted()) return undefined;
-        startedAt = performance.now();
-      }
+      return choices.isFreeform ? undefined : inParts((workedMs) => searchLayouts(choices, workedMs), isWanted);
     },
   };
 }
