@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
+import type { CollageText } from "@quilto/engine";
+import { startingChoices } from "../src/collage-choices.ts";
+import { choicesOfPage, openPageIndex, pageCount, photoIdsOfAllPages, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
+import type { PagedChoices } from "../src/pages.ts";
+
+const DAY = 86_400_000;
+const BLUE = { kind: "solid", color: [0.1, 0.2, 0.5, 1], grain: 0 } as const;
+const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
+const single = (changes: Partial<PagedChoices> = {}): PagedChoices => ({ ...startingChoices, photoIds: idsOf(6), pages: null, ...changes });
+/** Two photos a day. */
+const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * DAY;
+const three = (changes: Partial<PagedChoices> = {}) => spreadByDate(single(changes), 3, dayOf);
+const photosOn = (choices: PagedChoices) => Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i).photoIds);
+const text = (id: string) => ({ id, words: id }) as CollageText;
+
+describe("pages", () => {
+  it("are none with a single page, which is the collage as it was", () => {
+    const one = single();
+    expect([pageCount(one), openPageIndex(one), photoIdsOfAllPages(one)]).toEqual([1, 0, one.photoIds]);
+    expect(photoIdsOfAllPages(one)).toBe(one.photoIds);
+    for (const same of [withPageOpen(one, 0), withPageOpen(one, 1), withoutPage(one, 0), withPageMoved(one, 0, 1), withPhotoOnPage(one, "photo-1", 1), withPhotoOnPage(one, "photo-1", 0)]) expect(same).toBe(one);
+    expect(withoutPage(withPageAdded(one), 1)).toEqual({ ...one, layout: one.layout });
+  });
+
+  it("spreads photos by date and opens the first page", () => {
+    const pages = three();
+    expect(photosOn(pages)).toEqual([["photo-0", "photo-1"], ["photo-2", "photo-3"], ["photo-4", "photo-5"]]);
+    expect(openPageIndex(pages)).toBe(0);
+    expect(pages.photoIds).toEqual(["photo-0", "photo-1"]);
+  });
+
+  it("takes along what belongs to a photo, also when it is spread again onto one page", () => {
+    const own = {
+      crops: { "photo-0": { zoom: 2 }, "photo-5": { zoom: 3 } }, captions: { "photo-4": { words: "Mia" } }, lockedPhotoIds: ["photo-3"],
+      ownAdjustments: { "photo-2": { ...startingChoices.adjustments, warmth: 20 } },
+    };
+    const pages = three(own);
+    expect([0, 1, 2].map((i) => Object.keys(choicesOfPage(pages, i).crops))).toEqual([["photo-0"], [], ["photo-5"]]);
+    expect(choicesOfPage(pages, 2).captions).toEqual(own.captions);
+    expect(spreadByDate(pages, 1, dayOf)).toMatchObject({ ...own, pages: null });
+  });
+
+  it("keeps large photos large and in front, but not what was placed by hand in Freeform", () => {
+    const pages = three({ photoIds: ["photo-3", ...idsOf(3), "photo-4", "photo-5"], largePhotoIds: ["photo-3"], isFreeform: true, keepLayout: true, keepsLayoutForFreeform: true, arrangement: { width: 3, height: 2, tiles: [] } });
+    expect(choicesOfPage(pages, 1)).toMatchObject({ photoIds: ["photo-3", "photo-2"], largePhotoIds: ["photo-3"], isFreeform: false, arrangement: null, keepLayout: false });
+  });
+
+  it("loses no text when there are fewer pages than before", () => {
+    const pages = withPageOpen(three(), 2);
+    const written = withPageOpen({ ...pages, texts: [text("last")] }, 0);
+    const fewer = spreadByDate({ ...written, texts: [text("first")] }, 2, dayOf);
+    expect([0, 1].map((i) => choicesOfPage(fewer, i).texts.map(({ id }) => id))).toEqual([["first"], ["last"]]);
+  });
+
+  it("shares the look and the size, but not the layout and the spaces", () => {
+    const changed = { ...three(), background: BLUE, size: "Post 4:5", corners: 12, presetId: "blush", margin: 3, spacesFrom: null, layout: { kind: "scatter", seed: 4 }, usuals: { spaces: "circles", style: "blush" } } as PagedChoices;
+    const other = withPageOpen(changed, 1);
+    expect(other).toMatchObject({ background: BLUE, size: "Post 4:5", corners: 12, presetId: "blush", margin: 56, spacesFrom: "gallery", layout: startingChoices.layout, usuals: { spaces: "gallery", style: "blush" } });
+    expect(withPageOpen(other, 0)).toEqual(changed);
+  });
+
+  it("adds an empty page behind the open one with its layout", () => {
+    const added = withPageAdded({ ...three(), layout: { kind: "honeycomb" } } as PagedChoices);
+    expect([openPageIndex(added), added.photoIds, added.layout]).toEqual([1, [], { kind: "honeycomb" }]);
+    expect(photosOn(added).map(({ length }) => length)).toEqual([2, 0, 2, 2]);
+  });
+
+  it("moves pages around the open one, and gives a removed page's photos to its neighbour", () => {
+    const open = withPageOpen(three(), 1);
+    const moved = withPageMoved(open, 0, 2);
+    expect([photosOn(moved).map((ids) => ids[0]), openPageIndex(moved), moved.photoIds]).toEqual([["photo-2", "photo-4", "photo-0"], 0, open.photoIds]);
+    expect(photosOn(withoutPage(open, 1))).toEqual([idsOf(4), ["photo-4", "photo-5"]]);
+    expect(openPageIndex(withoutPage(open, 1))).toBe(0);
+    expect(photosOn(withoutPage(open, 0))).toEqual([["photo-2", "photo-3", "photo-0", "photo-1"], ["photo-4", "photo-5"]]);
+    expect(withoutPage(withoutPage(open, 0), 1).pages).toBeNull();
+  });
+
+  it("moves a photo with its caption, and nothing of the others", () => {
+    const pages = three({ captions: { "photo-0": { words: "Mia" }, "photo-1": { words: "Tom" } }, lockedPhotoIds: ["photo-0"] });
+    const moved = withPhotoOnPage(pages, "photo-0", 2);
+    expect(moved).toMatchObject({ photoIds: ["photo-1"], captions: { "photo-1": { words: "Tom" } }, lockedPhotoIds: [] });
+    expect(choicesOfPage(moved, 2)).toMatchObject({ photoIds: ["photo-4", "photo-5", "photo-0"], captions: { "photo-0": { words: "Mia" } }, lockedPhotoIds: ["photo-0"] });
+    for (const wrong of [withPhotoOnPage(pages, "photo-0", 9), withPhotoOnPage(pages, "nobody", 1), withPhotoOnPage(pages, "photo-0", 0)]) expect(wrong).toBe(pages);
+  });
+
+  it("is one step of Undo for each change, with the page that was open", () => {
+    const start = single();
+    const spread = three();
+    const history = recordEdit(startHistory(start), spread, "Spread over pages");
+    expect(undo(history).current).toEqual(start);
+    expect(redo(undo(history)).current).toEqual(spread);
+    const dragged = endGesture(recordEdit(beginGesture(history, "Margin"), { ...withPageOpen(spread, 2), margin: 9 }, "Margin"));
+    expect(openPageIndex(undo(dragged).current)).toBe(0);
+    expect(undo(dragged).undoSteps).toHaveLength(1);
+  });
+
+  it("never loses or doubles a photo or its caption, whatever is done", () => {
+    let seed = 5;
+    const random = (below: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * below);
+    for (let run = 0; run < 60; run++) {
+      const ids = idsOf(1 + random(30));
+      let choices = single({
+        photoIds: ids, captions: Object.fromEntries(ids.map((id) => [id, { words: id }])), lockedPhotoIds: ids.filter(() => random(4) === 0), largePhotoIds: ids.slice(0, random(3)),
+        placesTaken: ids.length > 3 ? { "photo-1": "photo-2", "photo-2": "photo-1" } : {}, texts: [text("a")],
+      });
+      const locked = [...choices.lockedPhotoIds].sort();
+      for (let step = 0; step < 25; step++) {
+        const [one, other] = [random(12) - 1, random(12) - 1];
+        const before = choices;
+        choices = [
+          () => spreadByDate(choices, one, (id) => (random(3) === 0 ? undefined : dayOf(id))), () => withPageOpen(choices, one), () => withPageAdded(choices),
+          () => withPageMoved(choices, one, other), () => withoutPage(choices, one), () => withPhotoOnPage(choices, ids[random(ids.length)]!, one),
+        ][random(6)]!();
+        const all = Array.from({ length: pageCount(choices) }, (_, i) => choicesOfPage(choices, i));
+        expect([...photoIdsOfAllPages(choices)].sort()).toEqual([...ids].sort());
+        expect(all.flatMap(({ lockedPhotoIds }) => lockedPhotoIds).sort()).toEqual(locked);
+        for (const page of all) {
+          expect(Object.keys(page.captions).sort()).toEqual([...page.photoIds].sort());
+          for (const id of [...page.largePhotoIds, ...page.lockedPhotoIds, ...Object.entries(page.placesTaken).flat()]) expect(page.photoIds).toContain(id);
+        }
+        expect(choices.pages === null).toBe(all.length === 1);
+        expect(choices.background).toBe(before.background);
+      }
+    }
+  });
+});

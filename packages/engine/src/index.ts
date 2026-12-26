@@ -60,3 +60,5 @@ export { stickerDrawings, stickerGroups } from "./sticker-drawing.ts";
 export type { StickerDrawing, StickerDrawingId, StickerPart, StickerTone } from "./sticker-drawing.ts";
 export { parseStickers } from "./parse-stickers.ts";
 export type { ParsedStickers } from "./parse-stickers.ts";
+export { pageCountLimits, spreadOverPages, usualPageCount } from "./spread-over-pages.ts";
+export type { PhotoSpread } from "./spread-over-pages.ts";
