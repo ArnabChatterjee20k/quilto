@@ -23,10 +23,10 @@ test("every change of the shadow and the frame is one undo step, and the closed 
   const { slider, number } = await adjusting(page, "Border");
   await expect(number).toHaveValue("0");
   await setShadow(page, 35);
-  await expect(adjusted).toHaveText("Padding 56 · Gap 14 · Shadow 35");
+  await expect(adjusted).toHaveText("Shadow 35 · Padding 56 · Gap 14");
   await choice(page, "Border").click();
   await expect(summary).toHaveText("Border");
-  await expect(adjusted).toHaveText("Padding 56 · Gap 14 · Border 5 · Shadow 35");
+  await expect(adjusted).toHaveText("Border 5 · Shadow 35 · Padding 56 · Gap 14");
   await slider.focus();
   for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowRight");
   await page.keyboard.up("ArrowRight");
@@ -155,6 +155,7 @@ test("a preset and Shuffle set the shadow and the frame too, also with both Keep
     await change();
     await expect(roseBorder).toHaveCount(0);
     await page.getByRole("button", { name: "Undo" }).click();
+    await showColors(page); // They close when the frame has no color.
     await expect(roseBorder).toHaveCount(1);
   }
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
