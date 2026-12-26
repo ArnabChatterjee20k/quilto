@@ -117,6 +117,26 @@ test("a text beside the photos gets something behind it when a preset puts photo
   await expect(behind("Nothing")).toBeChecked();
 });
 
+test("Nothing takes away what a look has behind it on photos, until somebody chooses the look again", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await addText(page, "Summer");
+  for (const name of ["Magazine", "Elegant", "Handwritten"]) {
+    await look(page, name).click();
+    await expect(behind("Nothing")).not.toBeChecked();
+    await behind("Nothing").click();
+    await expect(behind("Nothing")).toBeChecked();
+    await page.getByLabel("Text size").press("ArrowRight");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await page.keyboard.press("Escape"); // Lets go of it.
+    await page.locator("#text-list button").click();
+    await expect(behind("Nothing"), name).toBeChecked();
+  }
+  await look(page, "Magazine").click();
+  await expect(behind("Box")).toBeChecked();
+});
+
 test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
   const letIn = await holdFont(page, /anton.*woff2/);
   await addText(page, "Our summer");

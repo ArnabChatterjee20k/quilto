@@ -289,9 +289,16 @@ export function createTextPicking(
   function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
     if (!text) return changes;
     const next = { ...text, ...changes } as CollageText;
-    const look = lookNameOf(next);
+    const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text));
+    const look = isAsChosen ? undefined : lookNameOf(next);
     const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
     return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, isLeavingStrip ? undefined : backgroundBehind(next))) };
+  }
+
+  /** Somebody took away what its look has on photos. */
+  function isBareByChoice(text: CollageText): boolean {
+    const look = lookNameOf(text);
+    return look !== undefined && text.backing.kind === "none" && lookOn(look, backgroundBehind(text)).backing.kind !== "none";
   }
 
   /** The text whose words a button has just put in, so what is typed first comes instead of them. */
