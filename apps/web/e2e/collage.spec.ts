@@ -2192,7 +2192,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await preset(page, "Year in review").click();
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
-  await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await expect(page.locator("#background-summary")).toHaveText("Midnight dots");
   await page.setViewportSize({ width: 320, height: 568 }); // Not all groups have room there, so the chosen one comes into sight.
   await groups.getByRole("radio", { name: "Colorful" }).click();
   await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
@@ -2206,14 +2206,56 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
+test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const group = page.getByRole("combobox", { name: "Kind of presets" });
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  const [first, last] = [collagePresets.find((preset) => preset.group === "Occasions")!, collagePresets.at(-1)!];
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(group).toBeInViewport({ ratio: 1 });
+    expect(await group.evaluate((list) => parseFloat(getComputedStyle(list).fontSize))).toBeGreaterThanOrEqual(16); // Or iPhones zoom in.
+    await preset(page, last.name).scrollIntoViewIfNeeded(); // Chosen from the far end, a group still begins with its first one.
+    await group.selectOption("Occasions");
+    const free = await page.evaluate(() => {
+      const [button, line] = ["#preset-group", "#presets"].map((id) => document.querySelector(id)!.getBoundingClientRect());
+      return { left: button!.right, right: line!.right };
+    });
+    const places = await shown.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
+    expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
+    await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
+    await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
+    await group.selectOption("All");
+    await expect(shown).toHaveCount(collagePresets.length);
+  }
+  // Far to the side it is still there, and keys don't bring a preset under it.
+  await preset(page, collagePresets.at(-1)!.name).scrollIntoViewIfNeeded();
+  await expect(group).toBeInViewport({ ratio: 1 });
+  await preset(page, collagePresets.at(-1)!.name).click();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+  const chosen = page.locator("#preset-strip [data-checked]");
+  await expect(chosen).toHaveText(collagePresets.at(-13)!.name);
+  await expect.poll(async () => (await chosen.boundingBox())!.x - (await group.boundingBox())!.x - (await group.boundingBox())!.width).toBeGreaterThan(0);
+  await group.selectOption("Occasions");
+  await preset(page, "Birthday").click();
+  await expect(preset(page, "Birthday")).toBeChecked();
+  await group.selectOption("Dark");
+  await page.setViewportSize({ width: 390, height: 844 }); // Held upright again, it is the same group.
+  await expect(group).toBeHidden();
+  await expect(page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "Dark" })).toBeChecked();
+});
+
 test("three groups of presets or more are in sight in a window of any width, also with large text, and keys go through the page as it is seen", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
   await groups.getByRole("radio", { name: "Calm" }).click();
-  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "Gallery", "Calm"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
+  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "preset-group", "Gallery"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
     await page.setViewportSize(size);
-    await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+    if (size.height < 520) await expect(page.getByRole("combobox", { name: "Kind of presets" })).toHaveValue("Calm");
+    else await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
     await page.locator("#shuffle").focus();
     const seen: string[] = [];
     for (let i = 0; i < 3; i++) {
@@ -2239,6 +2281,10 @@ test("three groups of presets or more are in sight in a window of any width, als
       await expect.poll(inSight, label).toBeGreaterThanOrEqual(3);
       await expect.poll(() => groups.evaluate((line) => line.hasAttribute("data-more") === line.scrollWidth > line.clientWidth + 1), label).toBe(true);
       expect(await page.locator("#shuffle").evaluate((button) => button.getBoundingClientRect().right <= document.querySelector("#presets")!.getBoundingClientRect().right), `${width}`).toBe(true);
+    }
+    for (const width of [320, 390, 500]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.locator("#shuffle"), `${width} px, ${isLarge ? "large" : "usual"} text`).toBeInViewport({ ratio: 1 });
     }
   }
 });
@@ -3002,7 +3048,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
 test("on small phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();

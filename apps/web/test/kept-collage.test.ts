@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, photoFilters } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, photoFilters, spacesOf } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -182,7 +182,7 @@ describe("readCollage", () => {
   it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
     const words = { text: "7", font: "anton" } as const;
     const changed = {
-      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "number-balloon", words }], captionLook: { font: "kalam" },
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
     } as unknown as CollageChoices;
     for (const isWebKit of [false, true]) {
       const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
@@ -253,11 +253,30 @@ describe("readCollage", () => {
   });
 
   it("keeps which look the spaces came with, only while they are as they were stored", () => {
-    const own = { ...choices, gap: 9, margin: 40, corners: 12, spacesFrom: "circles", cornersFrom: "blush" };
+    const [{ gap, margin }, { corners }] = [spacesOf(arrangementOf("circles")!, choices.photoIds.length), spacesOf(arrangementOf("blush")!, choices.photoIds.length)];
+    const own = { ...choices, gap, margin, corners, spacesFrom: "circles", cornersFrom: "blush" };
     const opened = (changed: object) => { const { spacesFrom, cornersFrom } = read({ ...stored, choices: { ...own, ...changed } }).choices; return [spacesFrom, cornersFrom]; };
     expect(opened({})).toEqual(["circles", "blush"]);
     for (const broken of [{ gap: -1 }, { margin: "wide" }, { spacesFrom: "from a later Quilto" }, { spacesFrom: 3 }, { spacesFrom: "__proto__" }]) expect(opened(broken)).toEqual([null, "blush"]);
     for (const broken of [{ corners: -1 }, { cornersFrom: "from a later Quilto" }, { cornersFrom: {} }]) expect(opened(broken)).toEqual(["circles", null]);
+  });
+
+  it("keeps the spaces that a look had before it was changed, also when photos are added or removed", () => {
+    for (const count of [4, 40, 200])
+      for (const preset of collagePresets) {
+        const photoIds = Array.from({ length: count }, (_, i) => `photo-${i}`);
+        const now = withSpacesFor({ ...choices, ...lookOf(preset, { ids: ["photo-3"], colors: [{ color: [0.2, 0.5, 0.9, 1], share: 1 }] }), lockedPhotoIds: [], largePhotoIds: [] }, photoIds);
+        const reopened = (changed: object) => read({ ...stored, photoNames: [], choices: { ...now, ...changed } }, new Set(photoIds)).choices;
+        const label = `${preset.id}, ${count}`;
+        expect(reopened({}), label).toMatchObject({ spacesFrom: now.spacesFrom, cornersFrom: now.cornersFrom });
+        for (const others of [[...photoIds, "photo-5000"], photoIds.slice(1)]) {
+          for (const then of [{ gap: preset.gap + 3 }, { margin: now.margin + 7 }]) {
+            const more = withSpacesFor(reopened(then), others);
+            expect(more, label).toMatchObject({ gap: now.gap, margin: now.margin, ...then, spacesFrom: null, cornersFrom: now.cornersFrom });
+          }
+          expect(withSpacesFor(reopened({ corners: now.corners + 3 }), others), label).toMatchObject({ corners: now.corners + 3, spacesFrom: now.spacesFrom, cornersFrom: null });
+        }
+      }
   });
 
   it("takes the spaces of a collage from before that for the person's own, and shows them as before", () => {

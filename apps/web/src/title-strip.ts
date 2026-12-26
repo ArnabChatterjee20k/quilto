@@ -223,7 +223,7 @@ const colored = new WeakMap<CollageText, CollageText>();
 export function coloredTitle(title: CollageText, background: Background): CollageText {
   const look = title.followsBackground ? undefined : lookNameOf(title);
   if (!title.followsBackground && !look) return title;
-  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background), backing: title.backing };
+  const { color, backing } = look ? lookOn(look, background) : { color: clearestOn(background, title.pastSmallDots), backing: title.backing };
   const last = colored.get(title);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
   const text = { ...title, color, backing };
@@ -238,13 +238,13 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
   const look = lookNameOf(text);
   if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
-  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, backing: { kind: "none" } };
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, pastSmallDots: true, backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
-  return { ...place, ...(!isReadable && { followsBackground: true }) };
+  return { ...place, ...(!isReadable && { followsBackground: true, pastSmallDots: true }) };
 }
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
-export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...placed }: CollageText): CollageText {
+export function withoutStrip({ titleAt: _, clearOfApps: __, pastSmallDots: ___, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
   const look = lookNameOf(text);
   if (look) return { ...text, ...lookOn(look, undefined) };

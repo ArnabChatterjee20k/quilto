@@ -1883,14 +1883,15 @@ details.names ul {
 #presets {
   grid-column: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 0;
   min-width: 0;
   padding: 8px 0 6px;
   border-top: 1px solid var(--line);
 }
 
 #preset-controls {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1938,6 +1939,23 @@ details.names ul {
   & ui-segmented-control-item:focus-visible {
     outline-offset: -3px;
   }
+}
+
+/* The same choice as one small button. Only a phone held sideways shows it. */
+#preset-group {
+  display: none;
+  flex: none;
+  field-sizing: content;
+  min-height: 44px;
+  padding: 0 34px 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  appearance: none;
+  background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23c9c7c3' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 /* Wider than the space between two words, so it always reaches one. */
@@ -2001,7 +2019,7 @@ ui-checkbox svg {
   scrollbar-width: thin;
   scrollbar-color: #59595c transparent;
   /* The last ones fade out, so it shows that there are more. */
-  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade, 48px)), transparent);
 }
 
 #preset-strip [hidden] {
@@ -2041,6 +2059,42 @@ ui-checkbox svg {
 
 #preset-strip ui-segmented-control-item:focus-visible {
   outline-offset: 5px;
+}
+
+/* Next to the row, which only gets shorter, so nothing else moves when it comes and goes. */
+#offered-title {
+  align-self: center;
+  max-width: 132px;
+  min-height: 44px;
+  margin-right: 12px;
+  padding: 6px 12px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 19px;
+  white-space: normal;
+
+  & span {
+    display: block;
+    color: var(--quiet);
+  }
+
+  & b {
+    font-weight: 500;
+  }
+}
+
+/* There is less room, and the chosen preset is all in sight. */
+#presets:has(#offered-title:not([hidden])) #preset-strip {
+  --fade: 20px;
+  scroll-padding-right: 20px;
+}
+
+@media (width < 360px) {
+  #offered-title {
+    max-width: 92px;
+    margin-right: 8px;
+    padding-inline: 6px;
+  }
 }
 
 /* Settings: one section open at a time, closed ones show their value */
@@ -3156,19 +3210,22 @@ body[data-keyboard] {
   }
 
   #preset-controls {
-    display: grid;
-    grid-template-columns: auto auto auto;
     justify-content: space-between;
     gap: 0 8px;
     padding: 0 12px;
     font-size: 14px;
   }
 
+  /* Their words go onto two lines before Shuffle goes below them. */
+  #preset-controls :is(label, button) {
+    flex: 1 1 min-content;
+    max-width: max-content;
+  }
+
   /* A line of its own, from edge to edge. */
   #preset-groups {
-    grid-column: 1 / -1;
-    width: 0; /* So its words don't take room from those above. */
-    min-width: calc(100% + 24px);
+    flex: none;
+    width: calc(100% + 24px);
     margin: 0 -12px;
     padding: 0 4px;
   }
@@ -3392,26 +3449,47 @@ body[data-keyboard] {
     gap: 12px;
     padding: 2px 16px;
     overflow-x: auto;
+    scroll-padding-left: 156px; /* So a preset that comes into sight isn't under that button. */
     scrollbar-width: none;
   }
 
   #preset-controls {
-    display: flex;
-    flex: none;
-    flex-wrap: nowrap;
-    gap: 12px;
-    padding: 0;
+    display: contents;
   }
 
-  /* `preset-strip.ts` puts them after the presets, so that some of those are in sight. */
-  #preset-groups {
+  #preset-controls :is(label, button) {
     flex: none;
-    width: auto;
-    min-width: 0;
-    align-items: center;
-    margin: 0;
-    padding: 0;
-    mask-image: none;
+  }
+
+  /* The groups side by side would need more room than there is, so one button opens them. */
+  #preset-groups {
+    display: none;
+  }
+
+  /* It stays in sight while the presets go by under it. */
+  #preset-group {
+    display: block;
+    position: sticky;
+    z-index: 1;
+    left: -8px; /* From inside the padding, so 8 px from the edge. */
+    box-shadow: 0 0 0 8px var(--stage);
+    font-size: 16px; /* A smaller one makes phones zoom in. */
+  }
+
+  /* It lies over the end of the line, so the presets stay where they are. */
+  #presets:has(#offered-title:not([hidden])) {
+    scroll-padding-right: 140px;
+  }
+
+  #offered-title {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    flex: none;
+    margin: 0 0 0 auto;
+    padding-block: 2px;
+    background: var(--stage);
+    box-shadow: 0 0 0 8px var(--stage);
   }
 
   #preset-controls :is(h2, #preset-name),
@@ -3478,6 +3556,25 @@ body[data-keyboard] {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
+
+  #presets {
+    gap: 8px;
+    padding: 2px 10px;
+  }
+
+  #preset-group {
+    left: -2px;
+    padding: 0 24px 0 9px;
+    background-position-x: right 7px;
+  }
+
+  #shuffle {
+    padding: 0 10px;
+  }
+
+  #preset-strip {
+    padding-left: 4px;
+  }
 }
 
 /* The presets go below both, so that some are in sight beside Shuffle. */
@@ -3501,7 +3598,8 @@ body[data-keyboard] {
   }
 }
 
-@media (480px <= width < 740px) and (height <= 520px) {
+/* From 880 px on, the settings are beside the presets again. */
+@media (480px <= width < 740px) and (height <= 520px), (880px <= width < 960px) and (height <= 520px) {
   #preset-controls label {
     width: min-content;
     line-height: 18px;

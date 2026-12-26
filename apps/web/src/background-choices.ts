@@ -27,11 +27,14 @@ export const patternChoices: readonly BackgroundChoice[] = [
   pattern("Confetti", "dots", 64, 0.36, 30, "#ffd65c", "#f0587c"),
   pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
   pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
+  pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
   pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
   pattern("Deckchair", "lines", 60, 0.5, 90, "#b5d0d3", "#f5f1e7"),
   pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
   pattern("Ruled paper", "lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"),
   pattern("Candy stripes", "lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
+  pattern("Awning stripes", "lines", 110, 0.5, 90, "#f3b9b4", "#fdf3e7"),
+  pattern("Airmail", "lines", 58, 0.4, 135, "#c8493f", "#33598c"),
   pattern("Dusk slant", "lines", 40, 0.4, 135, "#4a3d6b", "#352b50"),
   pattern("Pistachio checks", "checks", 40, 1, 0, "#cfdcb9", "#edf2e2"),
   pattern("Picnic", "checks", 48, 1, 0, "#edb9ad", "#fbf3e9"),
@@ -162,9 +165,18 @@ export const WHITE: Color = [1, 1, 1, 1];
 /** As in a new text. */
 export const INK: Color = [0.106, 0.106, 0.11, 1];
 
+/** Dots that cover less of the background than this take little from letters. */
+const FEW_DOTS = 0.15;
+
+/** Its colors, but not that of small dots. */
+export function colorsPastSmallDots(background: Background): readonly Color[] {
+  const hasFewDots = background.kind === "pattern" && background.shape === "dots" && (Math.PI / 4) * background.size ** 2 < FEW_DOTS;
+  return hasFewDots ? [background.color] : colorsOf(background);
+}
+
 /** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
-export function clearestOn(background: Background): Color {
-  const behind = colorsOf(background);
+export function clearestOn(background: Background, isPastSmallDots = false): Color {
+  const behind = isPastSmallDots ? colorsPastSmallDots(background) : colorsOf(background);
   const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
   return least(WHITE) > least(INK) ? WHITE : INK;
 }

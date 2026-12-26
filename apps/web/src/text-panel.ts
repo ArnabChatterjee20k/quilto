@@ -10,7 +10,7 @@ import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
-import { textFit } from "./text-drawing.ts";
+import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
 import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { createTextLookRow } from "./text-look-row.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
@@ -25,8 +25,6 @@ const numbers = new Intl.NumberFormat("en");
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
-/** Below this contrast ratio, letters and what is behind them are too alike to read. */
-const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
@@ -255,7 +253,7 @@ export function createTextPanel(
       const next = again();
       const placed = texts.apart(next, text);
       const { words: _, ...changes } = changesOf(placed);
-      if (look) texts.change("Text look", { ...changes, ...lookOn(look, texts.backgroundBehind(placed)), followsBackground: undefined }, id);
+      if (look) texts.change("Text look", { ...changes, ...lookOn(look, texts.backgroundBehind(placed)), followsBackground: undefined, pastSmallDots: undefined }, id);
       else texts.change("Font", changesOf(placed), id);
       noteEarlyFit(text, textWith(id)!, again, hasGone(next, placed));
     }
