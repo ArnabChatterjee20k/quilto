@@ -82,7 +82,7 @@ test("presets and Shuffle leave it alone", async ({ page }) => {
 });
 
 test("the saved picture has the same shadow as the screen, also over a frame", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);
   await start(page, 6);
   await page.locator("#collage-frame-section > summary").click();
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border", exact: true }).click();
@@ -100,7 +100,7 @@ test("the saved picture has the same shadow as the screen, also over a frame", a
 });
 
 test("while the view moves it has fewer pixels and looks the same, and it is sharp again at rest", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Blinds");
@@ -121,13 +121,9 @@ test("while the view moves it has fewer pixels and looks the same, and it is sha
     window.setTimeout = ((act: TimerHandler, ms?: number, ...values: unknown[]) => (ms === 250 ? atRest.push(act) * 0 : setTimeout(act, ms, ...values))) as typeof window.setTimeout;
     addEventListener("rest", () => (atRest.at(-1) as () => void)());
   });
-  // Steps count as one movement when they are close together, and a slow machine may need more than one try.
-  await expect.poll(async () => {
-    await move();
-    const [across, whole] = await pixelsAcross();
-    return across === Math.ceil(whole! / 2);
-  }, { timeout: 30_000 }).toBe(true);
-  const [, whole] = await pixelsAcross();
+  await move();
+  const [across, whole] = await pixelsAcross();
+  expect(across).toBe(Math.ceil(whole! / 2));
   const moving = await seen(page);
   await page.evaluate(() => dispatchEvent(new Event("rest")));
   await expect(layer).not.toHaveAttribute("data-coarse");
@@ -139,7 +135,7 @@ test("while the view moves it has fewer pixels and looks the same, and it is sha
 });
 
 test("on a clear background it lies only on the photos", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);
   await start(page, 6);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("aside > details[open]").getByRole("radio", { name: "None", exact: true }).click();

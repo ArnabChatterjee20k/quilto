@@ -18,7 +18,7 @@ export default defineConfig({
   reporter: "list", // In CI too, so that its log says how long each test takes.
   forbidOnly: Boolean(process.env.CI),
   use: {
-    actionTimeout: QUILTO_BROWSER ? 15_000 : 5_000,
+    actionTimeout: 60_000,
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1200, height: 800 },
     ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),

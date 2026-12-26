@@ -5,7 +5,7 @@ import { GAMMA, levelsAt, onSheet, repeats, shadeColors } from "./light-and-shad
 import type { LightAndShadow, ShadeSheet } from "./light-and-shadow.ts";
 import { isFinal, loadShade, loadSmallShade, shadeSheet } from "./later-shades.ts";
 
-/** Changes closer together than this are one movement. */
+/** So long after a change is on screen, a movement is over. */
 const REST_MS = 250;
 /** While something moves, it is drawn with so many of the pixels across, and as many down. Laying it over the page takes its own time. */
 const PART_IN_MOTION = 0.5;
@@ -52,20 +52,25 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
   let drawing: ReturnType<typeof startDrawing> | undefined;
   let drawnFor = "";
   let drawnPart = 1;
-  let changedAt = -Infinity;
+  let isResting = true;
   let isMoving = false;
+  let restFrame = 0;
   let restTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Sharp again once nothing has changed for a while. The first change of a movement is drawn sharply, too. */
   function noteChange(): void {
-    const now = performance.now();
-    isMoving = now - changedAt < REST_MS;
-    changedAt = now;
+    isMoving = !isResting;
+    isResting = false;
     clearTimeout(restTimer);
-    if (isMoving) restTimer = setTimeout(() => {
-      isMoving = false;
-      requestFrame();
-    }, REST_MS);
+    cancelAnimationFrame(restFrame);
+    restFrame = requestAnimationFrame(() => { // On a slow computer the change itself takes long to get on screen. That is no rest.
+      restTimer = setTimeout(() => {
+        isResting = true;
+        if (!isMoving) return;
+        isMoving = false;
+        requestFrame();
+      }, REST_MS);
+    });
   }
 
   /** Cuts it along the edges of the collage. The shader could only do that along its own pixels, which are larger in motion. */
