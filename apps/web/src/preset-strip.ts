@@ -5,7 +5,7 @@ import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, 
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
@@ -161,6 +161,8 @@ export function createPresetStrip(
 
   /** What changes so that everybody is shown, if anything. */
   function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
+    const shape = shapeIn(choices);
+    if (shape && shape.form !== shapeIn(editing.choices)?.form) return {}; // The change itself puts people where nothing cuts them.
     const next = showEverybody(choices, MOST_SWAPPING_MS);
     if (next === choices) return {};
     const { photoIds, placesTaken, largePhotoIds } = next;
