@@ -378,14 +378,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
       };
-      const breakDown = (event: Event) => {
+      const breakDown = async (event: Event) => {
         worker.terminate();
         missed = [];
         goOnWithout(false);
         onAnswered();
-        // Only then it has no message.
-        if (!(event instanceof ErrorEvent) && hasPhotosKept && !hasOpened && onNotLoaded()) return;
-        void hasNewVersion();
+        const isNew = hasNewVersion();
+        // Only a script that didn't arrive has no message. A new version may have taken it away, which has its own words.
+        if (!(event instanceof ErrorEvent) && hasPhotosKept && !hasOpened && !(await isNew) && onNotLoaded()) return;
         show({ kind: "not kept" });
         resolve({ ...nothing, hasFailed: false });
       };
