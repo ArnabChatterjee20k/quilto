@@ -5784,8 +5784,11 @@ test.describe("on a phone", () => {
     // A mouse is steadier.
     await done.tap();
     await page.mouse.click(second.x, second.y);
+    const seen = async () => JSON.stringify([await boxOf(page, "#picked-ring"), await edge(page), await page.locator("#collage").boundingBox(), await page.locator("#undo").getAttribute("title")]);
     const other = await boxOf(page, "#picked-ring");
+    console.log("clicked", await seen());
     await drag(page, second, { x: second.x, y: second.y + 6 });
+    for (let i = 0; i < 5; i++) { console.log("dragged", await seen()); await page.waitForTimeout(i * 60); }
     await nextFrame(page);
     expect((await boxOf(page, "#picked-ring")).y - other.y).toBeCloseTo(6, 0);
   });
