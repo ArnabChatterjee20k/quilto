@@ -65,6 +65,10 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
   return known.get(text);
 }
 
+const bareFonts = new Set(names.flatMap((name) => grounds.map((ground) => textLooks[name].on(ground))).filter(({ backing }) => backing.kind === "none").map(({ font }) => font));
+/** Whether it can be a look with nothing behind it. A title that follows the background has another color by then, so only the font tells. */
+export const canBeBareLook = ({ font, backing }: LookOfText) => backing.kind === "none" && bareFonts.has(font);
+
 export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookName) => {
   const onPhotos = textLooks[name].on("photo");
   return isSame(onPhotos.color, color) && isSame(onPhotos.backing, backing);
