@@ -10,23 +10,29 @@ export const WHOLE_SECONDS = 0.4;
 export const CHANGE_SECONDS = 0.3;
 /** Slow zoom goes close instead: faded, each photo would be seen twice, in two sizes. */
 export const GO_CLOSE_SECONDS = 0.95;
-/** In this time the texts go, and only then does it get closer. They stand still, and would lie across faces. */
-const TEXTS_GO_SECONDS = 0.2;
+/** In this time the stickers go, and only then does it get closer. They stand still, and would lie elsewhere on the photos. */
+const STICKERS_GO_SECONDS = 0.2;
 /** When the camera is closest, or nearly. */
 export const CLOSEST_AT = WHOLE_SECONDS + GO_CLOSE_SECONDS;
 
 /** At the end nothing moves for so long, so that people can look at the finished collage. */
 export const STILL_SECONDS = 1;
 const FADE_SECONDS = 0.6;
-/** When the next photo begins to come. It is on its way in the first picture and lands within half a second, so that its empty place doesn't look forgotten. */
+/** When the first photo begins to come. It is on its way in the first picture and lands within half a second, so that the collage is never empty for long. */
 const START_SECONDS = -0.2;
 /** Before Slow zoom begins to move. */
 const HOLD_SECONDS = 0.25;
 const FLIGHT_SECONDS = 0.7;
 /** How much larger the photos are halfway. */
 const ZOOM = 0.05;
-/** Of the photos, before the others come. */
-const MOST_AT_START = 3;
+/** Between two photos that come, at most. With few photos all are soon there. */
+export const MOST_WAIT_SECONDS = 0.9;
+/** The rest shows the finished collage. */
+const ARRIVE_SHARE = 2 / 3;
+/** With so few photos that rest is long. So the camera comes a little closer and goes back, very slowly. */
+const FEW_PHOTOS = 3;
+const REST_ZOOM = 0.03;
+const LEAST_REST_ZOOM_SECONDS = 1.5;
 const MOST_TURN = 28;
 /** Of its full size. Less than that would not be seen. */
 const SMALLEST = 0.02;
@@ -46,16 +52,14 @@ const LEAVE_SECONDS = 0.55;
 const PILE_SIZE = 0.45;
 /** Those below hardly show, and drawing many large ones on one another takes long. */
 const MOST_IN_PILE = 12;
-/** For the next photo, when there are few. */
-const LONGEST_WAIT_SECONDS = 1.2;
 const FALL_SECONDS = 0.45;
 const SETTLE_SECONDS = 0.3;
 /** The camera of the tour: how long it stays, moves and goes back at the end, how much of the picture a photo takes, and how close it goes. */
 const TOUR_STAYS_SECONDS = 0.6;
 const TOUR_MOVES_SECONDS = 0.8;
 const TOUR_ENDS_SECONDS = 1.4;
-/** When there is time for one photo only, two need less time, and the texts begin to come while it still goes back. */
-const HURRIED_TOUR = { moves: 0.7, ends: 1.15, intoTexts: 0.3 };
+/** When there is time for one photo only, two need less time, and the stickers begin to come while it still goes back. */
+const HURRIED_TOUR = { moves: 0.7, ends: 1.15, intoStickers: 0.3 };
 const TOUR_SHARE = 0.86;
 const MOST_TOUR_ZOOM = 7;
 /** 120 a minute. */
@@ -91,12 +95,16 @@ export interface VideoStill {
   sizes?: Float32Array;
   /** A photo is so much larger than in the collage that it needs more of its pixels. */
   isCloseUp?: boolean;
-  /** From 0 to 1. */
-  textOpacity: number;
+  /** From 0 to 1. Texts are always there, so that they can be read, and a caption when its photo is in its place. */
+  stickerOpacity: number;
   /** Where light and shadow have moved to. Then the photos and texts are as in the finished collage. */
   light?: Swayed;
   /** How much of the finished collage lies above all that, from 0 to 1. */
   whole: number;
+  /** When all is where it belongs: the whole picture so much larger, around its middle. */
+  wholeZoom?: number;
+  /** How much of a soft shadow the texts have that have nothing behind them, from 0 to 1. Photos come under them then. */
+  textShadow?: number;
   /** The photos from the lowest to the topmost. Without it they lie as in the collage. */
   order?: readonly number[];
   /** Cards that still show their plain side, with their middle. */
@@ -129,8 +137,10 @@ export interface MovingCollage {
   readonly focus: Area;
   /** Light and shadow over it. */
   readonly light?: ShadeKind;
-  /** Texts, stickers or captions, which come last. */
+  /** Texts or captions, which stand still. */
   readonly hasTexts: boolean;
+  /** They belong to places on the photos, so they come last. */
+  readonly hasStickers: boolean;
   /** Locked photos, those with faces and the largest come first. None in a photomosaic. */
   readonly stops?: readonly Stop[];
   /** Those with a caption, which stands still. */
@@ -146,12 +156,14 @@ const videoLooks = {
   /** The photos come in from below, one after the other in reading order. */
   "fly-in": (collage) => {
     const { canvas, placements, angles } = collage;
-    const { still, order, setRest } = start(collage);
+    const { still, setRest, arriveBy, arrive } = start(collage);
+    const order = readingOrder(placements), comes = arrive(evenlyBetween(START_SECONDS, arriveBy - FLIGHT_SECONDS, order.length), FLIGHT_SECONDS);
+    const most = collage.hasTexts || order.length <= FEW_PHOTOS ? 0 : ZOOM; // The photos would slide away under texts, and few have a zoom of their own.
     return (second) => {
       setRest(second);
-      still.zoom = 1 + ZOOM * Math.sin(Math.PI * between(second / (collage.seconds - STILL_SECONDS))) ** 2; // None at either end, so nothing jumps.
-      order.forEach(({ photo, side, from }) => {
-        const left = 1 - settled((second - from) / FLIGHT_SECONDS);
+      still.zoom = 1 + most * Math.sin(Math.PI * between(second / (collage.seconds - STILL_SECONDS))) ** 2; // None at either end, so nothing jumps.
+      order.forEach((photo, i) => {
+        const left = 1 - settled((second - comes[i]!) / FLIGHT_SECONDS), side = i % 2 ? 1 : -1;
         still.placements[photo * 4] = placements[photo * 4]! + left * side * 0.25 * canvas.width;
         still.placements[photo * 4 + 1] = placements[photo * 4 + 1]! + left * 1.1 * canvas.height;
         still.angles[photo] = (angles?.[photo] ?? 0) + left * side * MOST_TURN;
@@ -162,12 +174,13 @@ const videoLooks = {
   /** Each grows out of its place, in the same order. */
   "one-by-one": (collage) => {
     const { canvas, placements } = collage;
-    const { still, order, setRest } = start(collage);
+    const { still, setRest, arriveBy, arrive } = start(collage);
+    const order = readingOrder(placements), comes = arrive(evenlyBetween(START_SECONDS, arriveBy - FLIGHT_SECONDS, order.length), FLIGHT_SECONDS);
     const sizes = (still.sizes = new Float32Array(placements.length / 4).fill(1));
     return (second) => {
       setRest(second);
-      order.forEach(({ photo, from }) => {
-        const size = settled((second - from) / FLIGHT_SECONDS);
+      order.forEach((photo, i) => {
+        const size = settled((second - comes[i]!) / FLIGHT_SECONDS);
         const isThere = size > SMALLEST;
         sizes[photo] = Math.max(SMALLEST, size);
         const [x, y, width, height] = [0, 1, 2, 3].map((side) => placements[photo * 4 + side]!) as [number, number, number, number];
@@ -181,17 +194,16 @@ const videoLooks = {
   },
   /** From what matters most in the collage to all of it. */
   "slow-zoom": (collage) => {
-    const { canvas, focus, seconds } = collage;
-    const { still, textsFrom, setRest } = start(collage);
+    const { canvas, focus } = collage;
+    const { still, lastAt, setRest } = start(collage);
     const longest = Math.max((focus.right - focus.left) / canvas.width, (focus.bottom - focus.top) / canvas.height);
     const zoom = Math.min(MOST_ZOOM, Math.max(LEAST_ZOOM, FOCUS_SHARE / longest));
     // The point that stays where it is, so that the focus is in the middle at the start, or as near to it as the edges allow.
     const fixed = (from: number, to: number, side: number) => Math.min(1, Math.max(0, ((from + to) / 2 / side - 0.5 / zoom) / (1 - 1 / zoom))) * side;
     still.fixed = { x: fixed(focus.left, focus.right, canvas.width), y: fixed(focus.top, focus.bottom, canvas.height) };
-    const last = collage.hasTexts ? textsFrom : seconds - STILL_SECONDS;
     return (second) => {
       setRest(second);
-      still.zoom = zoom ** (1 - smooth((second - HOLD_SECONDS) / (last - HOLD_SECONDS)));
+      still.zoom = zoom ** (1 - smooth((second - HOLD_SECONDS) / (lastAt - HOLD_SECONDS)));
       return still;
     };
   },
@@ -208,12 +220,12 @@ const videoLooks = {
   /** Some are large in the middle for a moment, one after the other. Then each goes to its place, and the rest follow. */
   "close-ups": (collage) => {
     const { canvas, placements } = collage;
-    const { still, put, stack, setRest, textsFrom } = start(collage);
+    const { still, put, stack, setRest, lastAt, arrive } = start(collage);
     const count = placements.length / 4, stops = stopsIn(collage);
-    const shown = stops.slice(0, Math.max(1, Math.floor((CLOSE_UP_SHARE * textsFrom) / LEAST_CLOSE_UP_SECONDS))).map(({ photo }) => photo);
-    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * textsFrom - (isAll ? LEAVE_SECONDS : 0)) / shown.length);
+    const shown = stops.slice(0, Math.max(1, Math.floor((CLOSE_UP_SHARE * lastAt) / LEAST_CLOSE_UP_SECONDS))).map(({ photo }) => photo);
+    const isAll = shown.length === count, each = Math.min(MOST_CLOSE_UP_SECONDS, ((isAll ? 1 : CLOSE_UP_SHARE) * lastAt - (isAll ? LEAVE_SECONDS : 0)) / shown.length);
     const rest = readingOrder(placements).filter((photo) => !shown.includes(photo));
-    const restFrom = shown.length * each, lastFrom = textsFrom - FLIGHT_SECONDS;
+    const restFrom = shown.length * each, restComes = arrive(evenlyBetween(restFrom, Math.max(restFrom, lastAt - FLIGHT_SECONDS), rest.length), FLIGHT_SECONDS, restFrom + LEAVE_SECONDS);
     const middle = { x: canvas.width / 2, y: canvas.height / 2 };
     return (second) => {
       setRest(second);
@@ -227,8 +239,9 @@ const videoLooks = {
         // From below: out of the middle, it would begin on the face of the one before.
         put(photo, { from: { x: middle.x, y: middle.y + (1 - comes) * canvas.height }, away: 1 - goes, size: comes > 0 ? 1 + (large - 1) * (1 - goes) : 0, straight: 1 - goes });
       });
-      rest.forEach((photo, i) => put(photo, { size: settled((second - restFrom - (i / Math.max(1, rest.length - 1)) * Math.max(0, lastFrom - restFrom)) / FLIGHT_SECONDS) }));
+      rest.forEach((photo, i) => put(photo, { size: settled((second - restComes[i]!) / FLIGHT_SECONDS) }));
       still.isCloseUp = top.length > 0;
+      still.textShadow = shown.reduce((most, _, i) => Math.max(most, smooth(((i + 1) * each - 0.1 + LEAVE_SECONDS - second) / LEAVE_SECONDS)), 0);
       stack(top);
       return still;
     };
@@ -236,17 +249,17 @@ const videoLooks = {
   /** From a pile in the middle to their places, like cards. */
   "dealt-out": (collage) => {
     const { canvas, placements } = collage;
-    const { still, put, stack, setRest, textsFrom } = start(collage);
+    const { still, put, stack, setRest, arriveBy, arrive } = start(collage);
     const count = placements.length / 4, order = arrivalOrder(collage), random = randomFrom(count);
     const longest = order.map((photo) => Math.max(placements[photo * 4 + 2]!, placements[photo * 4 + 3]!)).sort((a, b) => a - b)[count >> 1] ?? 1;
     const inPile = Math.min(8, (PILE_SIZE * Math.min(canvas.width, canvas.height)) / longest);
     const lies = order.map(() => ({ x: canvas.width / 2 + (random() - 0.5) * 0.03 * canvas.width, y: canvas.height / 2 + (random() - 0.5) * 0.03 * canvas.height, turn: (random() - 0.5) * 22 }));
-    const step = Math.min(LONGEST_WAIT_SECONDS, (textsFrom - FLIGHT_SECONDS - 0.15) / Math.max(1, count - 1));
+    const comes = arrive(evenlyBetween(0.15, arriveBy - FLIGHT_SECONDS, count), FLIGHT_SECONDS);
     return (second) => {
       setRest(second);
       const [pile, flying]: [number[], number[]] = [[], []];
       order.forEach((photo, i) => {
-        const part = between((second - 0.15 - i * step) / FLIGHT_SECONDS), there = 1 - (1 - part) ** 3;
+        const part = between((second - comes[i]!) / FLIGHT_SECONDS), there = 1 - (1 - part) ** 3;
         if (part <= 0) pile.push(photo);
         else if (part < 1) flying.push(photo);
         const isDeep = pile.length > MOST_IN_PILE;
@@ -259,16 +272,15 @@ const videoLooks = {
   /** From above, larger because they are closer, a little turned until they lie. */
   dropped: (collage) => {
     const { placements, canvas } = collage;
-    const { still, put, stack, setRest, textsFrom } = start(collage);
+    const { still, put, stack, setRest, arriveBy, arrive } = start(collage);
     const count = placements.length / 4, order = arrivalOrder(collage), random = randomFrom(count + 7);
-    const atStart = Math.min(MOST_AT_START - 1, Math.ceil(count / 2)), lasts = FALL_SECONDS + SETTLE_SECONDS;
+    const lasts = FALL_SECONDS + SETTLE_SECONDS, comes = arrive(evenlyBetween(START_SECONDS, arriveBy - lasts, count), lasts);
     const turns = order.map((_, i) => (i % 2 ? 1 : -1) * (6 + 8 * random()));
-    const step = (textsFrom - lasts) / Math.max(1, count - atStart - 1);
     return (second) => {
       setRest(second);
       const falling: number[] = [];
       order.forEach((photo, i) => {
-        const since = i < atStart ? Infinity : second - (i - atStart) * step - START_SECONDS / 2;
+        const since = second - comes[i]!;
         const fallen = between(since / FALL_SECONDS), lies = smooth((since - FALL_SECONDS) / SETTLE_SECONDS);
         if (since < lasts) falling.push(photo);
         const [y, height] = [placements[photo * 4 + 1]!, placements[photo * 4 + 3]!];
@@ -281,12 +293,11 @@ const videoLooks = {
   },
   /** From photo to photo, close, and then all of the collage. */
   tour: (collage) => {
-    const { canvas, hasTexts, seconds } = collage;
-    const { still, textsFrom, setRest } = start(collage);
-    const unhurriedLast = hasTexts ? textsFrom : seconds - STILL_SECONDS;
-    const unhurriedCount = Math.floor((unhurriedLast - TOUR_ENDS_SECONDS + TOUR_MOVES_SECONDS) / (TOUR_STAYS_SECONDS + TOUR_MOVES_SECONDS));
+    const { canvas, hasStickers } = collage;
+    const { still, lastAt, setRest } = start(collage);
+    const unhurriedCount = Math.floor((lastAt - TOUR_ENDS_SECONDS + TOUR_MOVES_SECONDS) / (TOUR_STAYS_SECONDS + TOUR_MOVES_SECONDS));
     const stops = stopsIn(collage), isHurried = unhurriedCount < 2 && stops.length > 1;
-    const last = unhurriedLast + (isHurried && hasTexts ? HURRIED_TOUR.intoTexts : 0);
+    const last = lastAt + (isHurried && hasStickers ? HURRIED_TOUR.intoStickers : 0);
     const [count, moves, ends] = isHurried ? [2, HURRIED_TOUR.moves, HURRIED_TOUR.ends] : [Math.max(1, unhurriedCount), TOUR_MOVES_SECONDS, TOUR_ENDS_SECONDS];
     const views = nextToEachOther(stops.slice(0, count)).map(({ area, faces }) => {
       const partOf = (area: Area) => Math.max((area.right - area.left) / canvas.width, (area.bottom - area.top) / canvas.height);
@@ -319,18 +330,20 @@ const videoLooks = {
   /** Two beats a second, so that music with 120 beats a minute fits. */
   "on-the-beat": (collage) => {
     const { placements } = collage;
-    const { still, put, setRest, textsFrom } = start(collage);
+    const { still, put, setRest, lastAt, arriveBy, arrive } = start(collage);
     const count = placements.length / 4, order = canOverlap(collage) ? arrivalOrder(collage) : mixed(readingOrder(placements), randomFrom(count + 3));
-    const atStart = Math.min(MOST_AT_START, Math.ceil(count / 2));
     const first = BEAT_SECONDS - ((WHOLE_SECONDS + CHANGE_SECONDS) % BEAT_SECONDS);
-    const beats = Math.max(1, Math.floor((textsFrom - first - BEAT_SECONDS * 0.8) / BEAT_SECONDS) + 1);
+    const beatsUntil = (end: number) => Math.max(1, Math.floor((end - first - BEAT_SECONDS * 0.8) / BEAT_SECONDS) + 1), beats = beatsUntil(lastAt);
+    // The first comes on the beat before the movement begins, or the collage would be empty until the next one.
+    const used = Math.min(count, beatsUntil(arriveBy) + 1), comes = arrive(order.map((_, i) => first + (Math.floor((i * used) / count) - 1) * BEAT_SECONDS), 0.38);
     return (second) => {
       setRest(second);
+      delete still.wholeZoom; // The beat goes on.
       const beat = Math.min(beats - 1, Math.floor((second - first) / BEAT_SECONDS));
       const pulse = beat < 0 ? 0 : 0.045 * (1 - between((second - first - beat * BEAT_SECONDS) / 0.38)) ** 2;
       order.forEach((photo, i) => {
-        const comes = i < atStart ? -Infinity : first + Math.floor(((i - atStart) * beats) / (count - atStart)) * BEAT_SECONDS;
-        put(photo, { size: second < comes ? 0 : comes + 0.38 < second ? 1 + pulse : popped((second - comes) / 0.38) });
+        const since = second - comes[i]!;
+        put(photo, { size: since < 0 ? 0 : since > 0.38 ? 1 + pulse : popped(since / 0.38) });
       });
       return still;
     };
@@ -338,48 +351,47 @@ const videoLooks = {
   /** They grow in a wave. */
   "from-the-middle": (collage) => {
     const { canvas, placements } = collage;
-    const { still, put, setRest, textsFrom } = start(collage);
+    const { still, put, setRest, arriveBy, arrive } = start(collage);
     const away = Array.from({ length: placements.length / 4 }, (_, i) => Math.hypot((placements[i * 4]! + placements[i * 4 + 2]! / 2) / canvas.width - 0.5, (placements[i * 4 + 1]! + placements[i * 4 + 3]! / 2) / canvas.height - 0.5));
     const nearestFirst = [...away.keys()].sort((a, b) => away[a]! - away[b]!), [nearest, farthest] = [away[nearestFirst[0]!]!, away[nearestFirst.at(-1)!]!];
     // Half by how far away it is and half by its turn, so that nothing waits where a ring of photos is far from the next one.
     const turns = new Map(nearestFirst.map((photo, i) => [photo, i / Math.max(1, away.length - 1)]));
-    const lasts = 0.9, spread = Math.min(textsFrom - lasts, LONGEST_WAIT_SECONDS * (away.length - 1));
+    const lasts = 0.9;
+    const comes = arrive(away.map((distance, photo) => {
+      const turn = turns.get(photo)!, part = farthest - nearest < 1e-6 ? turn : (distance - nearest) / (farthest - nearest);
+      return START_SECONDS + ((turn + part) / 2) * (arriveBy - lasts - START_SECONDS);
+    }), lasts);
     return (second) => {
       setRest(second);
-      away.forEach((distance, photo) => {
-        const from = ((turns.get(photo)! + (farthest - nearest < 1e-6 ? turns.get(photo)! : (distance - nearest) / (farthest - nearest))) / 2) * spread;
-        put(photo, { size: from < 0.05 ? 1 : settled((second - from) / lasts) });
-      });
+      comes.forEach((from, photo) => put(photo, { size: settled((second - from) / lasts) }));
       return still;
     };
   },
   /** Row after row, in turn from the left and the right. */
   "from-both-sides": (collage) => {
     const { canvas, placements } = collage;
-    const { still, put, setRest, textsFrom } = start(collage);
-    const rows = rowsOf(placements), [first, ...others] = rows.length > 1 ? rows : [rows[0]!.slice(0, 1), ...rows[0]!.slice(1).map((photo) => [photo])];
-    const lasts = Math.min(1.1, textsFrom), rowSeconds = (textsFrom - lasts + 0.2) / others.length;
+    const { still, put, setRest, arriveBy, arrive } = start(collage);
+    const found = rowsOf(placements), rows = found.length > 1 ? found : found[0]!.map((photo) => [photo]);
+    const lasts = 1.1, rowSeconds = (arriveBy - lasts - START_SECONDS) / rows.length;
     // With few rows, their photos come one after the other. The one with the longest way is first, so that none passes another.
     const step = (photos: readonly number[]) => Math.max(0, rowSeconds - 0.35) / photos.length;
+    const all = rows.flatMap((photos, row) => {
+      const side = row % 2 ? -1 : 1;
+      return (side > 0 ? photos : [...photos].reverse()).map((photo, i) => ({ photo, side, from: START_SECONDS + row * rowSeconds + i * step(photos) }));
+    });
+    const comes = arrive(all.map(({ from }) => from), lasts);
     return (second) => {
       setRest(second);
-      for (const photo of first!) put(photo, {});
-      others.forEach((photos, row) => {
-        const side = row % 2 ? -1 : 1, turnOfPhoto = (at: number) => (side > 0 ? at : photos.length - 1 - at);
-        photos.forEach((photo, i) => {
-          const from = row * rowSeconds + turnOfPhoto(i) * step(photos) - 0.2;
-          put(photo, { by: { x: (1 - between((second - from) / lasts)) ** 3 * side * 1.1 * canvas.width, y: 0 } });
-        });
-      });
+      all.forEach(({ photo, side }, i) => put(photo, { by: { x: (1 - between((second - comes[i]!) / lasts)) ** 3 * side * 1.1 * canvas.width, y: 0 } }));
       return still;
     };
   },
   /** Pairs swap a few times, and at the end all are where they belong. */
   "trading-places": (collage) => {
-    const { placements, hasTexts } = collage;
-    const { still, put, stack, setRest, textsFrom } = start(collage);
+    const { placements, hasStickers } = collage;
+    const { still, put, stack, setRest, lastAt } = start(collage);
     const count = placements.length / 4, own = Array.from({ length: count }, (_, i) => i);
-    const lasts = textsFrom - TEXTS_GO_SECONDS;
+    const lasts = lastAt - STICKERS_GO_SECONDS;
     const atOnce = Math.min(MOST_PAIRS, Math.max(1, Math.round(count / PHOTOS_PER_PAIR)));
     const pairs = pairsIn(placements, atOnce * Math.max(1, Math.floor(lasts / LEAST_TRADE_SECONDS / 2)));
     // Nobody is in two pairs. So the first ones can go back first, and nobody notices that it is all undone.
@@ -387,8 +399,8 @@ const videoLooks = {
     const times = Math.max(1, Math.floor(lasts / LEAST_TRADE_SECONDS / 2 / groups.length)), rounds = groups.length * 2 * times;
     return (second) => {
       setRest(second);
-      if (hasTexts) still.textOpacity = Math.max(still.textOpacity, 1 - smooth(second / TEXTS_GO_SECONDS));
-      const at = (second - TEXTS_GO_SECONDS) / (lasts / rounds), round = Math.floor(at);
+      if (hasStickers) still.stickerOpacity = Math.max(still.stickerOpacity, 1 - smooth(second / STICKERS_GO_SECONDS));
+      const at = (second - STICKERS_GO_SECONDS) / (lasts / rounds), round = Math.floor(at);
       for (const photo of own) put(photo, {});
       const moving: number[] = [];
       groups.forEach((group, i) => {
@@ -408,20 +420,19 @@ const videoLooks = {
   /** Like cards, plain at first, row by row. */
   "turn-over": (collage) => {
     const { canvas, placements } = collage;
-    const { still, put, setRest, textsFrom } = start(collage);
-    const rows = rowsOf(placements), lasts = Math.min(0.9, textsFrom * 0.6), rowSeconds = (textsFrom - lasts - 0.1) / rows.length;
+    const { still, put, setRest, arriveBy, arrive } = start(collage);
+    const rows = rowsOf(placements), photos = rows.flat(), lasts = 0.9, rowSeconds = (arriveBy - lasts - 0.1) / rows.length;
+    const comes = arrive(rows.flatMap((photos, row) => photos.map((photo) => 0.1 + (row + between(placements[photo * 4]! / canvas.width)) * rowSeconds)), lasts);
     return (second) => {
       setRest(second);
       const backs: Back[] = [];
-      rows.forEach((photos, row) => {
-        for (const photo of photos) {
-          const [x, y, width, height] = [0, 1, 2, 3].map((side) => placements[photo * 4 + side]!) as [number, number, number, number];
-          const part = smooth((second - 0.1 - (row + between(x / canvas.width)) * rowSeconds) / lasts);
-          const turned = Math.cos(Math.PI * (1 - part)), lift = 1 + 0.06 * Math.sin(Math.PI * part); // From -1, its back, to 1.
-          const isBack = turned <= 0, across = Math.max(THINNEST_CARD, Math.abs(turned));
-          put(photo, { size: turned > 0 ? lift : 0, across });
-          if (isBack) backs.push({ x: x + width / 2, y: y + height / 2, width: across * width * lift, height: height * lift, angle: collage.angles?.[photo] ?? 0 });
-        }
+      photos.forEach((photo, i) => {
+        const [x, y, width, height] = [0, 1, 2, 3].map((side) => placements[photo * 4 + side]!) as [number, number, number, number];
+        const part = smooth((second - comes[i]!) / lasts);
+        const turned = Math.cos(Math.PI * (1 - part)), lift = 1 + 0.06 * Math.sin(Math.PI * part); // From -1, its back, to 1.
+        const isBack = turned <= 0, across = Math.max(THINNEST_CARD, Math.abs(turned));
+        put(photo, { size: turned > 0 ? lift : 0, across });
+        if (isBack) backs.push({ x: x + width / 2, y: y + height / 2, width: across * width * lift, height: height * lift, angle: collage.angles?.[photo] ?? 0 });
       });
       still.backs = backs;
       return still;
@@ -614,8 +625,9 @@ export function movement(look: VideoLook, collage: MovingCollage): (second: numb
     const still = at(Math.max(0, second - begins));
     if (goesClose) {
       const since = second - WHOLE_SECONDS;
-      still.zoom **= smooth((since - TEXTS_GO_SECONDS) / (GO_CLOSE_SECONDS - TEXTS_GO_SECONDS));
-      if (since < TEXTS_GO_SECONDS) still.textOpacity = 1 - smooth(since / TEXTS_GO_SECONDS);
+      still.zoom **= smooth((since - STICKERS_GO_SECONDS) / (GO_CLOSE_SECONDS - STICKERS_GO_SECONDS));
+      if (since < STICKERS_GO_SECONDS) still.stickerOpacity = 1 - smooth(since / STICKERS_GO_SECONDS);
+      still.textShadow = smooth((still.zoom - 1) / 0.15);
       still.whole = second <= WHOLE_SECONDS ? 1 : 0;
       return still;
     }
@@ -624,18 +636,29 @@ export function movement(look: VideoLook, collage: MovingCollage): (second: numb
   };
 }
 
-function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage) {
+const evenlyBetween = (first: number, last: number, count: number): number[] => Array.from({ length: count }, (_, i) => first + (i / Math.max(1, count - 1)) * (last - first));
+
+function start({ canvas, placements, angles, seconds, hasStickers }: MovingCollage) {
   const count = placements.length / 4;
   const still: VideoStill = {
-    placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, fixed: { x: canvas.width / 2, y: canvas.height / 2 }, textOpacity: 1, whole: 0,
+    placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, fixed: { x: canvas.width / 2, y: canvas.height / 2 }, stickerOpacity: 1, whole: 0,
   };
-  const atStart = Math.min(MOST_AT_START, Math.ceil(count / 2));
-  const textsFrom = seconds - STILL_SECONDS - (hasTexts ? FADE_SECONDS : 0);
-  const lastStart = textsFrom - FLIGHT_SECONDS;
-  /** Those that aren't there from the start, when each begins to come, and to which side it is. */
-  const order = readingOrder(placements).slice(atStart).map((photo, i, { length }) => ({
-    photo, side: (i + atStart) % 2 ? 1 : -1, from: START_SECONDS + (i / Math.max(1, length - 1)) * (lastStart - START_SECONDS),
-  }));
+  /** When all has to be in its place, but for the stickers. */
+  const lastAt = seconds - STILL_SECONDS - (hasStickers ? FADE_SECONDS : 0);
+  /** The same for photos that arrive. */
+  const begins = WHOLE_SECONDS + CHANGE_SECONDS, arriveBy = Math.min(lastAt, (seconds + begins) * ARRIVE_SHARE - begins);
+  let [stickersFrom, restFrom] = [lastAt, Infinity];
+  /** When each photo begins to come, from when it would at the latest, without long waits. Each then takes `lasts`, and stickers come after them. */
+  function arrive(latest: readonly number[], lasts: number, atLeast = 0): readonly number[] {
+    const comes = [...latest], inTurn = [...latest.keys()].sort((a, b) => latest[a]! - latest[b]!);
+    inTurn.forEach((photo, i) => {
+      const before = inTurn[i - 1];
+      if (before !== undefined) comes[photo] = comes[before]! + Math.min(MOST_WAIT_SECONDS, latest[photo]! - latest[before]!);
+    });
+    stickersFrom = Math.min(lastAt, Math.max(atLeast, comes[inTurn.at(-1) ?? 0]! + lasts || 0));
+    if (count <= FEW_PHOTOS) restFrom = stickersFrom + (hasStickers ? FADE_SECONDS : 0);
+    return comes;
+  }
   const sizes = new Float32Array(count).fill(1);
   /** Moves a photo out of its place: towards `from`, or by so much, turned, larger, and narrower as when a card turns. */
   function put(photo: number, { from, away = 0, by, turn = 0, straight = 0, size = 1, across = 1, inPlaceOf }: {
@@ -673,8 +696,13 @@ function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage)
     const isOnTop = new Set(top);
     still.order = [...still.angles.keys()].filter((photo) => !isOnTop.has(photo)).concat(top);
   }
-  const setRest = (second: number) => (still.textOpacity = hasTexts ? smooth((second - textsFrom) / FADE_SECONDS) : 1);
-  return { still, order, textsFrom, setRest, put, stack };
+  function setRest(second: number): void {
+    still.stickerOpacity = hasStickers ? smooth((second - stickersFrom) / FADE_SECONDS) : 1;
+    const lasts = seconds - STILL_SECONDS - restFrom, part = (second - restFrom) / lasts;
+    if (lasts >= LEAST_REST_ZOOM_SECONDS && part > 0 && part < 1) still.wholeZoom = 1 + REST_ZOOM * Math.sin(Math.PI * part) ** 2;
+    else delete still.wholeZoom;
+  }
+  return { still, lastAt, arriveBy, arrive, setRest, put, stack };
 }
 
 /** The same shape as the collage, with even sides, as videos need them. `share` is for a smaller one. */

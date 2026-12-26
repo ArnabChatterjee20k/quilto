@@ -204,6 +204,43 @@ async function previewMoves(page: Page): Promise<boolean> {
   });
 }
 
+test("a title can be read in the whole video while the photos come", async ({ page }) => {
+  test.slow();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("SUMMER");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await openVideo(page);
+  await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
+  await chooseLook(page, "One by one");
+  // Pictures of longer than one round.
+  const seen = await page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas, context = canvas.getContext("2d")!;
+    const pictures: Uint8ClampedArray[] = [];
+    for (const until = performance.now() + 12_000; performance.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      pictures.push(context.getImageData(0, 0, width, height).data);
+    }
+    // The title is in a strip of its own above the photos, so its letters end where a row has one color again.
+    const plain = Array.from({ length: height }, (_, row) => {
+      const from = row * width * 4;
+      return pictures[0]!.slice(from, from + width * 4).every((value, i) => Math.abs(value - pictures[0]![from + (i % 4)]!) < 8);
+    });
+    const top = plain.indexOf(false), bottom = plain.indexOf(true, top);
+    const differing = (from: number, to: number) => Math.max(...pictures.map((picture) => {
+      let count = 0;
+      for (let i = from * width * 4; i < to * width * 4; i += 4) if (Math.abs(picture[i]! - pictures[0]![i]!) > 24) count++;
+      return count / width / (to - from);
+    }));
+    return { top, letters: bottom - top, title: differing(0, bottom), photos: differing(bottom, height) };
+  });
+  expect(seen.top).toBeGreaterThan(0);
+  expect(seen.letters).toBeGreaterThan(5);
+  expect(seen.title).toBe(0);
+  expect(seen.photos).toBeGreaterThan(0.05);
+});
+
 test("the preview moves with each look, and rests once the dialog is closed", async ({ page }) => {
   await openVideo(page);
   const canvas = page.locator("#video-preview canvas");

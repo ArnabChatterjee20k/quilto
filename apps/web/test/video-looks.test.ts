@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canvasSizes } from "../src/collage-choices.ts";
-import { cardColor } from "../src/video-frame.ts";
-import { CHANGE_SECONDS, chooseStops, CLOSEST_AT, GO_CLOSE_SECONDS, movement, notInShapes, STILL_SECONDS, videoSize, WHOLE_SECONDS } from "../src/video-looks.ts";
+import { captionOpacity, cardColor } from "../src/video-frame.ts";
+import { CHANGE_SECONDS, chooseStops, CLOSEST_AT, GO_CLOSE_SECONDS, MOST_WAIT_SECONDS, movement, notInShapes, STILL_SECONDS, videoSize, WHOLE_SECONDS } from "../src/video-looks.ts";
 import { shadeGroups, shadeNames } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
 import type { MovingCollage, VideoLook, VideoStill } from "../src/video-looks.ts";
@@ -22,70 +22,70 @@ const begins = WHOLE_SECONDS + CHANGE_SECONDS;
 const beginOf = (look: VideoLook) => (look === "slow-zoom" ? WHOLE_SECONDS + GO_CLOSE_SECONDS : begins);
 
 describe("movement", () => {
-  it.each(looks.flatMap((look) => [1, 2, 4, 15, 50].map((count) => [look, count] as const)))("%s begins with the whole collage, then with some of it, and ends with all in the last second, with %i photos", (look, count) => {
+  it.each(looks.flatMap((look) => [1, 2, 4, 15, 50].map((count) => [look, count] as const)))("%s begins with the whole collage, then without the photos that come, and ends with all in the last second, with %i photos", (look, count) => {
     const placements = inRows(count);
-    for (const seconds of [5, 8, 12]) for (const hasTexts of [true, false]) {
-      const at = movement(look, { canvas, placements, angles: undefined, focus, seconds, hasTexts });
+    for (const seconds of [5, 8, 12]) for (const hasStickers of [true, false]) {
+      const at = movement(look, { canvas, placements, angles: undefined, focus, seconds, hasTexts: hasStickers, hasStickers });
       for (const second of [0, 0.2, WHOLE_SECONDS]) expect(at(second).whole).toBe(1);
       const midway = at(WHOLE_SECONDS + CHANGE_SECONDS / 2);
       // In the same size, or the photos would show double.
       if (look !== "slow-zoom") expect([midway.whole, midway.zoom]).toEqual([expect.closeTo(0.5), 1]);
-      else expect(at(WHOLE_SECONDS + 0.005)).toMatchObject({ whole: 0, zoom: expect.closeTo(1, 2), textOpacity: expect.closeTo(1, 2) });
+      else expect(at(WHOLE_SECONDS + 0.005)).toMatchObject({ whole: 0, zoom: expect.closeTo(1, 2), stickerOpacity: expect.closeTo(1, 2) });
       expect(at(beginOf(look)).whole).toBe(0);
-      expect(inPlace(placements, at(beginOf(look)))).toEqual(look === "slow-zoom" ? [...Array(count).keys()] : [0, 1, 2].slice(0, Math.ceil(count / 2)));
-      expect(at(beginOf(look)).textOpacity).toBe(hasTexts ? 0 : 1);
+      expect(inPlace(placements, at(beginOf(look)))).toEqual(look === "slow-zoom" ? [...Array(count).keys()] : []);
+      expect(at(beginOf(look)).stickerOpacity).toBe(hasStickers ? 0 : 1);
       for (const second of [seconds - STILL_SECONDS, seconds - 0.5, seconds]) {
         const still = at(second);
         expect(inPlace(placements, still)).toHaveLength(count);
-        expect(still.textOpacity).toBe(1);
+        expect(still.stickerOpacity).toBe(1);
         expect([still.zoom, still.whole]).toEqual([1, 0]);
         expect([...(still.sizes ?? [1])].every((size) => size === 1)).toBe(true);
       }
     }
   });
 
-  it.each(["fly-in", "one-by-one"] as const)("%s brings the photos in reading order, and the texts after all of them", (look) => {
+  it.each(["fly-in", "one-by-one"] as const)("%s brings the photos in reading order, and the stickers after all of them", (look) => {
     const placements = inRows(12);
-    const at = movement(look, { canvas, placements, angles: undefined, focus, seconds: 8, hasTexts: true });
-    let [before, textsCame] = [3, false];
+    const at = movement(look, { canvas, placements, angles: undefined, focus, seconds: 8, hasTexts: true, hasStickers: true });
+    let [before, stickersCame] = [0, false];
     for (let second = begins; second < 8; second += 0.05) {
       const still = at(second);
       const there = inPlace(placements, still);
-      if (still.textOpacity === 0) {
+      if (still.stickerOpacity === 0) {
         // In One by one, a photo passes its full size once before it rests there.
         if (look === "fly-in") expect(there).toEqual(there.map((_, i) => i));
         expect(there.length).toBeGreaterThanOrEqual(before - (look === "fly-in" ? 0 : 1));
         before = Math.max(before, there.length);
       } else {
-        textsCame = true;
+        stickersCame = true;
         expect(there).toHaveLength(12);
       }
     }
-    expect(textsCame).toBe(true);
+    expect(stickersCame).toBe(true);
   });
 
-  it.each(["fly-in", "one-by-one"] as const)("%s has the next photo on its way at once, and there within half a second", (look) => {
-    const at = movement(look, { canvas, placements: inRows(12), angles: undefined, focus, seconds: 12, hasTexts: true });
+  it.each(["fly-in", "one-by-one"] as const)("%s has the first photo on its way at once, and there within half a second", (look) => {
+    const at = movement(look, { canvas, placements: inRows(12), angles: undefined, focus, seconds: 12, hasTexts: true, hasStickers: true });
     const { placements } = at(0);
-    expect(placements[3 * 4]! < canvas.width && placements[3 * 4 + 1]! < canvas.height).toBe(true);
-    expect(inPlace(inRows(12), at(begins + 0.51))).toContain(3);
+    expect(placements[0]! < canvas.width && placements[1]! < canvas.height).toBe(true);
+    expect(inPlace(inRows(12), at(begins + 0.51))).toContain(0);
   });
 
   it("grows each photo around its middle", () => {
     const placements = inRows(4);
-    const at = movement("one-by-one", { canvas, placements, angles: undefined, focus, seconds: 5, hasTexts: false });
+    const at = movement("one-by-one", { canvas, placements, angles: undefined, focus, seconds: 5, hasTexts: false, hasStickers: false });
     const { placements: now, sizes } = at(0);
-    const [x, y, width, height] = now.subarray(8, 12) as unknown as [number, number, number, number];
-    expect(sizes![2]).toBeGreaterThan(0.05);
-    expect(sizes![2]).toBeLessThan(0.95);
-    expect([x + width / 2, y + height / 2, width / height]).toEqual([expect.closeTo(500, 2), expect.closeTo(50, 2), expect.closeTo(2, 3)]);
+    const [x, y, width, height] = now.subarray(0, 4) as unknown as [number, number, number, number];
+    expect(sizes![0]).toBeGreaterThan(0.05);
+    expect(sizes![0]).toBeLessThan(0.95);
+    expect([x + width / 2, y + height / 2, width / height]).toEqual([expect.closeTo(100, 2), expect.closeTo(50, 2), expect.closeTo(2, 3)]);
   });
 
   it.each([
     ["in the middle", { left: 400, right: 600, top: 400, bottom: 600 }], ["at a corner", { left: 900, right: 1000, top: 0, bottom: 60 }],
     ["as large as the collage", { left: 0, right: 1000, top: 0, bottom: 1000 }], ["without a size", { left: 500, right: 500, top: 500, bottom: 500 }],
   ])("slow-zoom begins close to a focus %s, goes out all the time and never shows what is beside the collage", (_, focus) => {
-    const at = movement("slow-zoom", { canvas, placements: inRows(10), angles: undefined, focus, seconds: 8, hasTexts: true });
+    const at = movement("slow-zoom", { canvas, placements: inRows(10), angles: undefined, focus, seconds: 8, hasTexts: true, hasStickers: true });
     let before = Infinity;
     for (let second = beginOf("slow-zoom"); second <= 8; second += 0.1) {
       const { zoom, fixed } = at(second);
@@ -102,21 +102,21 @@ describe("movement", () => {
     }
   });
 
-  it.each([5, 12])("slow-zoom shows no text while photos lie elsewhere than in the finished collage, in a video of %i seconds", (seconds) => {
-    const at = movement("slow-zoom", { canvas, placements: inRows(10), angles: undefined, focus, seconds, hasTexts: true });
+  it.each([5, 12])("slow-zoom shows no sticker while photos lie elsewhere than in the finished collage, in a video of %i seconds", (seconds) => {
+    const at = movement("slow-zoom", { canvas, placements: inRows(10), angles: undefined, focus, seconds, hasTexts: true, hasStickers: true });
     const [seen, closest] = [new Set<string>(), at(CLOSEST_AT).zoom];
     for (let second = 0; second < seconds; second += 1 / 30) {
-      const { zoom, textOpacity } = at(second);
-      if (textOpacity > 0.02) expect(zoom).toBeLessThan(1.01);
-      seen.add(textOpacity > 0.02 ? "texts" : zoom > closest * 0.99 ? "close" : "between");
+      const { zoom, stickerOpacity } = at(second);
+      if (stickerOpacity > 0.02) expect(zoom).toBeLessThan(1.01);
+      seen.add(stickerOpacity > 0.02 ? "stickers" : zoom > closest * 0.99 ? "close" : "between");
     }
-    expect([...seen].sort()).toEqual(["between", "close", "texts"]);
-    expect([at(WHOLE_SECONDS).textOpacity, at(seconds - 1 / 30).textOpacity]).toEqual([1, 1]);
+    expect([...seen].sort()).toEqual(["between", "close", "stickers"]);
+    expect([at(WHOLE_SECONDS).stickerOpacity, at(seconds - 1 / 30).stickerOpacity]).toEqual([1, 1]);
   });
 
   it.each(looks)("%s ends with the angles that the photos have, and leaves what it was given", (look) => {
     const [placements, angles] = [inRows(4), Float32Array.of(5, -5, 0, 90)];
-    const at = movement(look, { canvas, placements, angles, focus, seconds: 5, hasTexts: false });
+    const at = movement(look, { canvas, placements, angles, focus, seconds: 5, hasTexts: false, hasStickers: false });
     at(1);
     expect([...angles]).toEqual([5, -5, 0, 90]);
     expect(placements).toEqual(inRows(4));
@@ -137,18 +137,18 @@ describe("the later looks", () => {
     const columns = Math.ceil(Math.sqrt(count)), [width, height] = [1000 / columns, 1000 / Math.ceil(count / columns)];
     return Float32Array.from(Array.from({ length: count }, (_, i) => [(i % columns) * width, Math.floor(i / columns) * height, width, height]).flat());
   };
-  const collageOf = (count: number, seconds: number, hasTexts: boolean): MovingCollage => ({ canvas, placements: filling(count), angles: undefined, focus, seconds, hasTexts });
+  const collageOf = (count: number, seconds: number, hasStickers: boolean): MovingCollage => ({ canvas, placements: filling(count), angles: undefined, focus, seconds, hasTexts: hasStickers, hasStickers });
 
-  it.each(each)("%s begins and ends with the whole collage, never loses all photos, and none jumps, with %i photos", (look, count) => {
-    for (const seconds of [5, 8, 12]) for (const hasTexts of [true, false]) {
-      const collage = collageOf(count, seconds, hasTexts), at = movement(look, collage);
+  it.each(each)("%s begins and ends with the whole collage, is empty for less than half a second, and no photo jumps, with %i photos", (look, count) => {
+    for (const seconds of [5, 8, 12]) for (const hasStickers of [true, false]) {
+      const collage = collageOf(count, seconds, hasStickers), at = movement(look, collage);
       expect(at(WHOLE_SECONDS).whole).toBe(1);
       let before: ReturnType<typeof middles> | undefined;
       for (let second = begins + 0.05; second < seconds - STILL_SECONDS; second += 1 / 30) {
         const still = at(second), now = middles(still);
         expect(now.flat().every(Number.isFinite)).toBe(true);
         const isInPicture = ([x, y]: readonly [number, number]) => x > -100 && x < 1100 && y > -100 && y < 1100;
-        expect(now.some(isInPicture) || (still.backs?.length ?? 0) > 0).toBe(true);
+        if (second > begins + 0.4) expect(now.some(isInPicture) || (still.backs?.length ?? 0) > 0).toBe(true);
         now.forEach(([x, y], i) => {
           const old = before?.[i];
           if (old && isInPicture(old) && isInPicture([x, y])) expect(Math.hypot(x - old[0], y - old[1])).toBeLessThan(250);
@@ -158,10 +158,69 @@ describe("the later looks", () => {
       for (const second of [seconds - STILL_SECONDS + 0.001, seconds - 0.5, seconds]) {
         const still = at(second);
         expect(inPlace(collage.placements, still)).toHaveLength(count);
-        expect([still.zoom, still.whole, still.textOpacity, still.order, still.backs?.length ?? 0]).toEqual([1, 0, 1, undefined, 0]);
+        expect([still.zoom, still.whole, still.stickerOpacity, still.order, still.backs?.length ?? 0]).toEqual([1, 0, 1, undefined, 0]);
         expect([...(still.sizes ?? [1])].every((size) => Math.abs(size - 1) < 1e-4)).toBe(true);
       }
     }
+  });
+
+  const arriving: readonly VideoLook[] = ["fly-in", "one-by-one", "dealt-out", "dropped", "from-the-middle", "from-both-sides", "turn-over", "on-the-beat"];
+  it.each(arriving.flatMap((look) => [1, 2, 3, 6, 9, 40].map((count) => [look, count] as const)))("%s brings every one of %i photos, none long after the one before, and then rests", (look, count) => {
+    for (const seconds of [5, 8, 15]) for (const hasStickers of [true, false]) {
+      const collage = collageOf(count, seconds, hasStickers), at = movement(look, collage);
+      expect(inPlace(collage.placements, at(begins + 0.001))).toEqual([]);
+      const landsAt = new Array<number>(count).fill(0);
+      let stickersFrom = seconds;
+      for (let second = begins + 0.001; second < seconds; second += 1 / 60) {
+        const still = at(second), there = new Set(inPlace(collage.placements, still));
+        // On the beat all of them grow a little for a moment, also those that are there.
+        landsAt.forEach((_, photo) => !there.has(photo) && !(look === "on-the-beat" && captionOpacity(photo, still, collage.placements) === 1) && (landsAt[photo] = second));
+        if (still.stickerOpacity > 0) stickersFrom = Math.min(stickersFrom, second);
+      }
+      const inTurn = landsAt.sort((a, b) => a - b), last = inTurn.at(-1)!;
+      expect(inTurn[0]).toBeLessThan(begins + 1);
+      inTurn.slice(1).forEach((lands, i) => expect(lands - inTurn[i]!).toBeLessThan(MOST_WAIT_SECONDS + 0.1));
+      expect(last).toBeLessThan(begins + 1.1 + (count - 1) * MOST_WAIT_SECONDS);
+      expect(last).toBeLessThan((seconds * 2) / 3 + 0.05); // A third is left for the finished collage.
+      if (count >= 6 && look !== "on-the-beat") expect(last).toBeGreaterThan(Math.min(seconds * 0.55, (count - 1) * 0.6));
+      if (hasStickers) expect(Math.abs(stickersFrom - last)).toBeLessThan(0.3);
+    }
+  });
+
+  it.each(arriving)("%s comes a little closer to few photos once all are there, slowly and from and to rest", (look) => {
+    for (const count of [1, 2, 3, 4]) for (const seconds of [5, 8, 15]) {
+      const collage = collageOf(count, seconds, true), at = movement(look, collage), sizes: number[] = [];
+      for (let second = 0; second <= seconds; second += 1 / 30) {
+        const still = at(second);
+        sizes.push(still.wholeZoom ?? 1);
+        if (still.wholeZoom) expect([inPlace(collage.placements, still).length, still.stickerOpacity, still.zoom]).toEqual([count, 1, 1]);
+        if (second >= seconds - STILL_SECONDS) expect(still.wholeZoom).toBeUndefined();
+      }
+      for (let i = 1; i < sizes.length; i++) expect(Math.abs(sizes[i]! - sizes[i - 1]!)).toBeLessThan(0.0025);
+      const most = Math.max(...sizes);
+      if (count === 4 || look === "on-the-beat") expect(most).toBe(1);
+      else if (seconds > 5) expect(most).toBeCloseTo(1.03, 3);
+      else expect(most).toBeLessThanOrEqual(1.03);
+    }
+  });
+
+  it("gives texts a shadow only while the camera is close", () => {
+    for (const look of [...looks, ...laterLooks]) {
+      const at = movement(look, { ...collageOf(9, 8, false), hasTexts: true }), isClose = ["slow-zoom", "tour", "close-ups"].includes(look);
+      for (const second of [0, 7, 8]) if (at(second).whole < 1) expect(at(second).textShadow ?? 0).toBe(0);
+      expect(at(CLOSEST_AT + 0.3).textShadow ?? 0).toBe(isClose ? 1 : 0);
+    }
+  });
+
+  it("shows a caption only while its photo is in its place", () => {
+    const collage = { ...collageOf(6, 8, false), hasTexts: true };
+    const seen = (look: VideoLook, second: number) => Array.from({ length: 6 }, (_, photo) => captionOpacity(photo, movement(look, collage)(second), collage.placements));
+    for (const look of [...looks, ...laterLooks]) expect(seen(look, 7.5)).toEqual(Array(6).fill(1));
+    expect(seen("fly-in", begins + 0.6)).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(seen("tour", CLOSEST_AT + 0.05)).toEqual(Array(6).fill(0)); // Else a name would be under another person.
+    const { placements } = collage, turned = { placements, angles: Float32Array.of(5, 0, 0, 0, 0, 0), zoom: 1, fixed: { x: 500, y: 500 } };
+    expect(captionOpacity(0, turned, placements)).toBeCloseTo(0.5);
+    expect(captionOpacity(0, turned, placements, turned.angles)).toBe(1);
   });
 
   it("goes to locked photos first, then to those with faces, then to the largest", () => {
@@ -237,7 +296,7 @@ describe("the later looks", () => {
       }
       count = there;
     }
-    expect(changes).toBeGreaterThan(8);
+    expect(changes).toBeGreaterThan(6);
   });
 
   it("moves at most two pairs of 30 photos at once when they trade places", () => {
@@ -268,7 +327,7 @@ describe("the later looks", () => {
 });
 
 describe("the look of light", () => {
-  const collage = { canvas, placements: inRows(6), angles: undefined, focus, hasTexts: true };
+  const collage = { canvas, placements: inRows(6), angles: undefined, focus, hasTexts: true, hasStickers: true };
   const kinds = Object.keys(shadeNames) as ShadeKind[];
 
   it.each(kinds.flatMap((light) => [5, 8, 12].map((seconds) => [light, seconds] as const)))("moves only %s, softly from its place and back, in %i seconds", (light, seconds) => {
@@ -277,7 +336,7 @@ describe("the look of light", () => {
     let [before, furthest] = [{ x: 0, y: 0, turn: 0 }, 0];
     for (let i = 0; i <= seconds * 30; i++) {
       const second = i / 30, still = at(second), now = still.light ?? { x: 0, y: 0, turn: 0 };
-      expect([still.placements, still.zoom, still.textOpacity, still.whole]).toEqual([collage.placements, 1, 1, second <= WHOLE_SECONDS ? 1 : 0]);
+      expect([still.placements, still.zoom, still.stickerOpacity, still.whole]).toEqual([collage.placements, 1, 1, second <= WHOLE_SECONDS ? 1 : 0]);
       if (second <= WHOLE_SECONDS || second >= seconds - STILL_SECONDS) expect(still.light).toBeUndefined();
       // Of a collage that is about one unit wide, in a thirtieth of a second.
       expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(isFast ? 0.013 : 0.006);

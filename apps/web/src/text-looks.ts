@@ -1,6 +1,7 @@
 import type { Background, CollageText } from "@quilto/engine";
 import { isSame } from "@quilto/engine";
 import { clearestOnColors, colorOf, colorsPastSmallShapes, contrast, READABLE_CONTRAST, WHITE as WHITE_COLOR } from "./background-choices.ts";
+import { SHADOW_OPACITY } from "./text-drawing.ts";
 
 /** What is under a text: the collage's background, when it is in its own strip, or photos, which can have any color. */
 export type TextGround = "light" | "dark" | "photo";
@@ -49,6 +50,13 @@ export const textLooks = {
   glass: look("Glass", (ground) => (ground === "dark" ? ["oswald", WHITE, box("#ffffff", 0.22)] : ["oswald", WHITE, box(INK, 0.55)])),
   pastel: look("Pastel", () => ["fraunces", "#6b2440", box("#ffd6e0")]),
 } satisfies Record<string, TextLook>;
+
+/** White or nearly black, whichever is easier to tell from the color. */
+export function clearFrom(color: CollageText["color"], kind: CollageText["backing"]["kind"]): CollageText["color"] {
+  const [white, ink] = [colorOf(WHITE), colorOf(INK)];
+  const [red, green, blue] = contrast(color, white) >= contrast(color, ink) ? white : ink;
+  return [red, green, blue, kind === "shadow" ? SHADOW_OPACITY : 1];
+}
 
 export type TextLookName = keyof typeof textLooks;
 

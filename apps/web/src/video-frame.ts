@@ -8,6 +8,7 @@ import type { Picture, PictureSize } from "./picture.ts";
 import { drawnScale } from "./picture-background.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
+import { clearFrom } from "./text-looks.ts";
 import type { Back, MovingCollage, VideoStill } from "./video-looks.ts";
 
 /** Lighter than a dark background and darker than a light one, so that it is seen on both and glares on neither. `more` is for its edge. */
@@ -17,12 +18,27 @@ export function cardColor([red, green, blue]: readonly [number, number, number],
   return `rgb(${[red, green, blue].map((value, i) => Math.round(value + (towards[i]! - value) * by)).join(" ")})`;
 }
 
-/** Whether anything lies above the photos. */
-const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length > 0 || stickers.length > 0 || captions.some(Boolean);
+/** How much of a photo's side it can be away from its place, or larger, before its caption begins to go, and when that is gone. */
+const [CAPTION_STAYS, CAPTION_IS_GONE] = [0.05, 0.15];
+/** The same for how far it is turned, in degrees. */
+const [CAPTION_STAYS_AT, CAPTION_IS_GONE_AT] = [2, 8];
+
+/** Captions stand still, so each shows only while its photo is where it belongs. From 0 to 1. */
+export function captionOpacity(photo: number, still: Pick<VideoStill, "placements" | "angles" | "zoom" | "fixed">, placements: ArrayLike<number>, angles?: ArrayLike<number>): number {
+  const { zoom, fixed } = still;
+  const awayOn = (side: 0 | 1, all: number) => {
+    const [from, long] = [placements[photo * 4 + side]!, placements[photo * 4 + side + 2]!];
+    const [fromNow, longNow] = [all + (still.placements[photo * 4 + side]! - all) * zoom, still.placements[photo * 4 + side + 2]! * zoom];
+    return Math.max(Math.abs(longNow - long), Math.abs(fromNow + longNow / 2 - from - long / 2)) / long;
+  };
+  const away = Math.max(awayOn(0, fixed.x), awayOn(1, fixed.y)), turned = Math.abs(still.angles[photo]! - (angles?.[photo] ?? 0));
+  return Math.max(0, 1 - Math.max(0, (away - CAPTION_STAYS) / (CAPTION_IS_GONE - CAPTION_STAYS), (turned - CAPTION_STAYS_AT) / (CAPTION_IS_GONE_AT - CAPTION_STAYS_AT)));
+}
 
 export const movingCollage = (picture: Picture, seconds: number): MovingCollage => ({
   stops: picture.stops ?? [], captioned: new Set(picture.captions.flatMap((caption, i) => (caption ? [i] : []))), isCut: picture.collage.layout.kind === "shape",
-  canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: hasTextsAbove(picture),
+  canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds,
+  hasTexts: picture.texts.length > 0 || picture.captions.some(Boolean), hasStickers: picture.stickers.length > 0,
   ...(picture.light && { light: picture.light.kind }),
   focus: picture.focus ?? { left: 0, top: 0, right: picture.collage.canvas.width, bottom: picture.collage.canvas.height },
 });
@@ -97,11 +113,13 @@ export async function createVideoPictures(
   };
   const around = picture.frame && layer(await drawPhotos(undefined));
   const frame = picture.frame && layer((onto) => drawFrameAround(onto, picture.frame!, collage, view));
-  const above = hasTextsAbove(picture) ? layer((onto) => {
-    drawCaptions(onto, placeCaptions(picture), picture.captionFont, view);
-    drawStickers(onto, picture.stickers, collage.canvas, view);
-    drawTexts(onto, picture.texts, collage.canvas, view);
-  }) : undefined;
+  const captions = placeCaptions(picture);
+  const captionLayer = captions.length > 0 ? layer((onto) => drawCaptions(onto, captions, picture.captionFont, view)) : undefined;
+  const stickers = picture.stickers.length > 0 ? layer((onto) => drawStickers(onto, picture.stickers, collage.canvas, view)) : undefined;
+  const texts = picture.texts.length > 0 ? layer((onto) => drawTexts(onto, picture.texts, collage.canvas, view)) : undefined;
+  // Other photos come under them while the camera is close.
+  const bare = picture.texts.filter(({ backing }) => backing.kind === "none").map((text) => ({ ...text, backing: { kind: "shadow", color: clearFrom(text.color, "shadow") } as const }));
+  let shadowed: OffscreenCanvas | undefined;
   /** Half gray changes nothing, darker multiplies and lighter adds light. */
   const drawLight = (onto: OffscreenCanvasRenderingContext2D, moved?: Swayed) => {
     onto.fillStyle = "rgb(128 128 128)";
@@ -119,6 +137,22 @@ export async function createVideoPictures(
   /** The background's color on average, once cards lie on it. */
   let behind: readonly [number, number, number] | undefined;
 
+  function layCaptions(still: VideoStill): void {
+    const seen = captions.map((caption) => ({ caption, opacity: captionOpacity(caption.index, still, picture.placements, picture.angles) }));
+    if (seen.every(({ opacity }) => opacity === 1)) {
+      if (captionLayer) context.drawImage(captionLayer, 0, 0);
+      return;
+    }
+    // Those that are all there together, because that is much faster.
+    drawCaptions(context, seen.flatMap(({ caption, opacity }) => (opacity === 1 ? [caption] : [])), picture.captionFont, view);
+    for (const { caption, opacity } of seen) {
+      if (opacity <= 0 || opacity === 1) continue;
+      context.globalAlpha = opacity;
+      drawCaptions(context, [caption], picture.captionFont, view);
+    }
+    context.globalAlpha = 1;
+  }
+
   async function drawUnlit(still: VideoStill): Promise<void> {
     const putPhotos = await drawPhotos(still);
     context.globalAlpha = 1;
@@ -131,9 +165,15 @@ export async function createVideoPictures(
       behind ??= meanColor(around ?? layer(await drawPhotos(undefined)));
       for (const back of still.backs) drawBack(back, behind);
     }
-    context.globalAlpha = still.textOpacity;
-    if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
+    layCaptions(still);
+    context.globalAlpha = still.stickerOpacity;
+    if (stickers && still.stickerOpacity > 0) context.drawImage(stickers, 0, 0);
+    if (bare.length > 0 && still.textShadow) {
+      context.globalAlpha = still.textShadow;
+      context.drawImage((shadowed ??= layer((onto) => drawTexts(onto, bare, collage.canvas, view))), 0, 0);
+    }
     context.globalAlpha = 1;
+    if (texts) context.drawImage(texts, 0, 0);
     closeCollage();
     if (frame) context.drawImage(frame, 0, 0);
   }
@@ -179,10 +219,16 @@ export async function createVideoPictures(
 
   const { placements, angles = new Float32Array(placements.length / 4) } = picture;
   const { width: right, height: bottom } = collage.canvas;
-  await drawMoving({ placements: Float32Array.from(placements), angles, zoom: 1, fixed: { x: right / 2, y: bottom / 2 }, textOpacity: 1, whole: 0 });
+  await drawMoving({ placements: Float32Array.from(placements), angles, zoom: 1, fixed: { x: right / 2, y: bottom / 2 }, stickerOpacity: 1, whole: 0 });
   const whole = layer((onto) => onto.drawImage(context.canvas, 0, 0));
   return {
     async draw(still) {
+      if (still.wholeZoom) {
+        const [wide, high] = [width * still.wholeZoom, height * still.wholeZoom];
+        context.imageSmoothingQuality = "high";
+        context.drawImage(whole, (width - wide) / 2, (height - high) / 2, wide, high);
+        return;
+      }
       if (still.whole < 1) await drawMoving(still);
       if (still.whole <= 0) return;
       context.globalAlpha = still.whole;
