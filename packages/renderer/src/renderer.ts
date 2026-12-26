@@ -229,6 +229,10 @@ const SHARPER_UNIT = MAX_CHUNKS;
 const SHAPE_UNIT = SHARPER_UNIT + 1;
 /** Pixels of a sharper copy uploaded in one go: 4 MB. */
 const LARGEST_PART = 2 ** 20;
+/** Every pixel of these is calculated from many shapes or colors. All others are about as quick to draw as to copy. */
+const COSTLY_BACKGROUNDS: ReadonlySet<Background["kind"]> = new Set(["mesh", "pattern", "glow"]);
+/** Longer than between two steps of a wheel. */
+const REST_MS = 200;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
 const BACKGROUND_UNIT = SHAPE_UNIT + 1;
 const PATTERN_UNIT = BACKGROUND_UNIT + 5;
@@ -334,6 +338,10 @@ export function createRenderer(
   let backgroundPreparation: Promise<void> | undefined;
   let backgroundDrawing = startBackgroundDrawing();
   let finishedBackground = createFinishedBackground(gl);
+  /** What the element shows a little beside its place or too soft, because the view moved. */
+  let movedKey: string | undefined;
+  let isRestDue = false;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
   /** Goes up whenever the background's picture is another one, or gone. */
   let backgroundPictureCount = 0;
   const uploadBitmap = createBitmapUpload(gl);
@@ -724,6 +732,18 @@ export function createRenderer(
     instanceCount = instances.length;
   }
 
+  /** Once nothing moves any more, the background is drawn as it should be. */
+  function waitForRest(): void {
+    clearTimeout(restTimer);
+    isRestDue = false;
+    restTimer = setTimeout(() => {
+      if (disposed || movedKey === undefined) return;
+      isRestDue = true;
+      isUpToDate = false;
+      options.onImproved?.();
+    }, REST_MS);
+  }
+
   function draw(): void {
     askedCount++;
     if (disposed) return;
@@ -757,28 +777,56 @@ export function createRenderer(
         // One color is filled faster than it is copied.
         const plain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0 ? background.color : undefined;
         // Everything it depends on.
-        const key = apart || (plain && !patternOnTop) ? undefined
-          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, behind, widthPx, heightPx, checkerPx]);
-        if (key === undefined || !finishedBackground.show(key)) {
+        const look = apart || (plain && !patternOnTop) ? undefined
+          : JSON.stringify([background, backgroundPictureCount, backgroundDrawing.surfaceCount, patternOnTop, outer, widthPx, heightPx, checkerPx]);
+        const key = look && JSON.stringify([look, behind]);
+        const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
+        const paint = (at: CanvasPlace) => {
           if (plain) {
             const [red, green, blue, opacity] = plain;
             gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
             gl!.clear(gl!.COLOR_BUFFER_BIT);
           } else {
-            backgroundDrawing.draw(background, outer!, behind, heightPx, checkerPx);
+            backgroundDrawing.draw(background, outer!, at, heightPx, checkerPx);
             drawCalls++;
           }
           // It goes with the background, so it is also around a frame.
-          const isMissing = patternOnTop !== undefined && !patternDrawing.isReady(patternOnTop);
           if (patternOnTop && !isMissing) {
-            patternDrawing.draw(patternOnTop, outer!, { scale, offsetX, offsetY }, heightPx);
+            patternDrawing.draw(patternOnTop, outer!, at, heightPx);
             drawCalls++;
-          } else if (patternOnTop && !apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
-          if (key !== undefined && !isMissing) {
-            const [x, y] = [Math.max(0, left), Math.max(0, heightPx - lowest)];
-            finishedBackground.drawn(key, { x, y, width: Math.min(widthPx, Math.ceil(right)) - x, height: Math.min(heightPx, heightPx - Math.floor(offsetY)) - y });
           }
+        };
+        const partAt = (at: CanvasPlace) => {
+          const [x, y] = [Math.max(0, Math.floor(at.offsetX)), Math.max(0, heightPx - Math.ceil(at.offsetY + outer!.height * at.scale))];
+          return { x, y, width: Math.min(widthPx, Math.ceil(at.offsetX + outer!.width * at.scale)) - x, height: Math.min(heightPx, heightPx - Math.floor(at.offsetY)) - y };
+        };
+        // The squares of the checkerboard stay where they are on the screen.
+        const canMove = options.onImproved !== undefined && !isMissing && checkerPx === 0 && (patternOnTop !== undefined || COSTLY_BACKGROUNDS.has(background.kind));
+        if (key === undefined || look === undefined) {
+          if (!apart) {
+            finishedBackground.release();
+            movedKey = undefined;
+          }
+          paint(behind);
+        } else if (finishedBackground.show(key)) movedKey = undefined;
+        else {
+          const isAtRest = key === movedKey && isRestDue;
+          if (canMove && !isAtRest && finishedBackground.showMoved(look, behind, partAt, (at, { x, y, width, height }) => {
+            gl!.scissor(x, y, width, height);
+            paint(at);
+          })) {
+            // Photos may go on moving while the view rests.
+            if (key !== movedKey) waitForRest();
+            movedKey = key;
+          } else {
+            movedKey = undefined;
+            keepToCanvas();
+            paint(behind);
+            if (!isMissing) finishedBackground.drawn(key, look, behind, partAt(behind), canMove);
+          }
+          keepToCanvas();
         }
+        if (isMissing && !apart && patternDrawing.canPrepare(patternOnTop!)) void preparePattern(patternOnTop);
       }
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
@@ -1376,6 +1424,7 @@ export function createRenderer(
     dispose() {
       if (disposed) return;
       disposed = true;
+      clearTimeout(restTimer);
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);

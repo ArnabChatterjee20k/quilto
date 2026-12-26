@@ -57,6 +57,7 @@ export function disposeStage(): void {
 
 export function openStage(
   width: number, height: number, pixelRatio = 1, element = document.createElement("canvas"), showsCheckerboard = false,
+  onImproved?: () => void,
 ): Stage {
   disposeStage();
   // The browser allows only so many contexts, and an old one would otherwise wait for garbage collection.
@@ -67,7 +68,7 @@ export function openStage(
   let noteRestored = () => {};
   const restored = new Promise<void>((resolve) => { noteRestored = resolve; });
   const renderer = createRenderer(element, {
-    showsCheckerboard,
+    showsCheckerboard, ...(onImproved && { onImproved }),
     onRestored() {
       for (const thumbnail of thumbnails.values()) renderer.setThumbnail(...thumbnail);
       noteRestored();
