@@ -293,10 +293,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   /**
    * What WebKit begins to write to the database while the page goes is never there afterwards (#779). So what isn't stored by now is
-   * noted where it is written at once, and the next start stores it. Not on a full disk, where the page says that it isn't kept.
+   * noted where it is written at once, and the next start stores it. Not on a full disk, where the page says that it isn't kept. Nor again
+   * after `pagehide`, when WebKit says that the page is hidden: a newer note would look like the change of another page after Back (#1075).
    */
   function noteWhatIsLeft(): void {
-    if (IS_WEBKIT && sent && !areSentStored && state.kind !== "not kept" && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, { ...sent, had: [...had] });
+    if (IS_WEBKIT && !endedAt && sent && !areSentStored && state.kind !== "not kept" && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, { ...sent, had: [...had] });
   }
 
   answerStarts(() => collageId);
@@ -326,7 +327,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     // As long as it doesn't answer, nothing is written, and photos that wait for it are only in this page (#778).
     if (IS_WEBKIT && (!hasGivenUp || isGoingOn)) {
       worker.terminate();
-      endedAt = Date.now();
+      endedAt ||= Date.now(); // Left again before the storage answered, the page has still seen nothing newer (#1077).
     }
   });
   // Back shows this page again, but its worker is gone. What only this page has would be lost by a reload (#1013).
@@ -551,7 +552,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
         else if ("storedChoices" in data) {
           if (data.storedChoices !== sentCount || isLettingGo) return;
-          areSentStored = isStored = true;
+          areSentStored = true;
+          if (sent) isStored = sent.choices.photoIds.length > 0; // It goes with its last photo (#1076).
           if (IS_WEBKIT) forgetLeftChoices(ownId);
         } else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part ? [part] : []));
