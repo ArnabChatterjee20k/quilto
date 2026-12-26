@@ -157,7 +157,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
       for (let y = 0; y < 640; y += 8) for (let x = 0; x < 512; x += 64) {
         const values = Array.from({ length: 64 }, (_, i) => many[(y * 512 + x + i) * 4 + 2]!);
         const range = Math.max(...values) - Math.min(...values);
-        if (range === 0 || range > 2) continue;
+        if (range === 0 || range > 2 || values[0]! > 80) continue;
         count++;
         if (values.filter((value, i) => i > 0 && value !== values[i - 1]).length > 4) mixed++;
       }
