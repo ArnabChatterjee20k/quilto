@@ -2066,7 +2066,7 @@ details.names > div {
 
 /* Pages, in the room of the canvas area, so that the rows of the page stay the same */
 
-body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
+body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
   --strip: 76px;
 
   & #stage,
@@ -2192,6 +2192,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
 
 [data-empty] #page-strip,
 [data-keyboard] #page-strip,
+[data-all-photos] #page-strip,
 [data-photo-look] #page-strip {
   display: none;
 }
@@ -2202,7 +2203,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
 }
 
 @media (height > 520px) {
-  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
+  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
     --strip: max(48px, 3rem);
 
     & #stage,
@@ -2248,7 +2249,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
 
 /* With very large letters, the buttons get a row of their own. */
 @media (width < 18rem) and (height > 520px) {
-  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
+  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
     --strip: 5.5rem;
 
     & #pages-note {
@@ -2305,7 +2306,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
 
 /* Held sideways, a phone has more room beside the canvas than below it. */
 @media (height <= 520px) {
-  body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) #stage {
+  body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) #stage {
     margin: 0 0 0 var(--strip);
   }
 

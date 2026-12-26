@@ -176,6 +176,10 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await start(page, [3, 2]);
   await spread(page, 2);
   await pagesOf(page).nth(1).click();
+  await page.locator("#show-all-photos").click();
+  await expect(page.locator("#page-strip")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#page-strip")).toBeVisible();
   await page.locator("#export").click();
   await expect(page.getByRole("dialog", { name: "Export page 2 of 2" })).toBeVisible();
   await expect(page.locator("#export-page")).toHaveText("Saves page 2 of 2, not the other pages.");
@@ -215,7 +219,9 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
       expect(y + high).toBeLessThanOrEqual(line.y + line.height);
     }
     await page.locator("#show-all-photos").click();
+    await expect(note).toBeHidden(); // It would go once a photo is large, and everything would jump.
     await page.keyboard.press("Escape");
+    await expect(note).toBeVisible();
     await page.locator("#dismiss-pages-note").click();
     await expect(note).toBeHidden();
     expect((await collage.boundingBox())!.height).toBeGreaterThan(area.height);
@@ -257,13 +263,14 @@ test("faces that are found later move nothing on a page that isn't open any more
         const asked = opening.result.transaction("collages").objectStore("collages").getAll();
         asked.onsuccess = () => {
           opening.result.close();
-          resolve(JSON.stringify(asked.result[0].choices.pages.before));
+          const { choices, photoNames } = JSON.parse(new TextDecoder().decode((asked.result[0] as { data: Uint8Array<ArrayBuffer> }).data)) as { choices: { pages: { before: unknown[] } }; photoNames: string[] };
+          resolve(JSON.stringify([choices.pages.before, photoNames]));
         };
       };
     }));
   };
   const before = await firstPage();
-  expect(before).toContain("photo-0");
+  expect(before).toContain("0-0.jpg");
   bringFaceFinder();
   await page.waitForTimeout(8000);
   expect(await firstPage()).toBe(before);
