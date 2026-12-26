@@ -963,7 +963,12 @@ export function createRenderer(
     gl!.uniform1i(uniforms.shapeFigureCount, figures?.length ?? 0);
     if (!figures) return;
     let first = 0;
-    const ranges = figures.flatMap(({ box, parts }) => [box.x, box.x + box.width, first, (first += parts.length)]);
+    const ranges = figures.flatMap(({ box, parts }, i) => {
+      const next = figures![i + 1]?.box, bottom = box.y + box.height;
+      const tops = figures!.slice(i + 1).map(({ box }) => box.y).filter((y) => y >= bottom);
+      const right = next && next.y < bottom ? (box.x + box.width + next.x) / 2 : FAR, down = tops.length > 0 ? (bottom + Math.min(...tops)) / 2 : FAR;
+      return [right, down, first, (first += parts.length)];
+    });
     const parts = figures.flatMap(({ parts }) => parts);
     gl!.uniform4fv(uniforms.shapeFigures, ranges);
     gl!.uniform4fv(uniforms.shapeParts, parts.flatMap(({ numbers }) => numbers));
@@ -1411,6 +1416,8 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
   return pixels.filter(({ covered }) => covered < 0.999);
 }
 
+/** Farther than any place on a canvas. */
+const FAR = 1e9;
 const WARM_UP_SIZE = 8;
 
 /**
