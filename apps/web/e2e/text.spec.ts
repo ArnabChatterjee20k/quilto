@@ -931,7 +931,7 @@ test.describe("on a phone", () => {
     }, from);
     await expect(page.locator("#text-ring")).toBeVisible();
     await page.locator("#collage").evaluate((element) => element.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
-    expect((await ring(page)).x).toBeCloseTo(from.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(carried(from, { x: from.x + 40, y: from.y }).x, 0);
     expect((await edge(page)).x).toBeCloseTo(collage.x, 0);
     await page.locator("#collage").evaluate((element, { x, y }) => {
       for (const type of ["pointerup", "lostpointercapture"]) element.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x + 40, clientY: y, pointerType: "touch", bubbles: true }));

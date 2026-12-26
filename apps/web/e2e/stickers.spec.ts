@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { captionInk } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
-import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { carried, drag, edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
@@ -335,7 +335,7 @@ for (const [layout, ...sizes] of [
     const title = await ring(page);
     await page.keyboard.press("Escape");
     await add(page, "Heart");
-    await page.getByLabel("Sticker size").focus();
+    await focusSize(page);
     while ((await ring(page)).height > title.height) for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
     await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
     await add(page, "Ribbon");
@@ -588,7 +588,7 @@ test.describe("on a phone", () => {
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
     await page.getByRole("button", { name: "Edit sticker" }).tap();
     await expect(page.locator("#sticker-colors").getByRole("radio", { name: "Red" })).toBeInViewport();
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     await page.locator("#panel-choice").getByText("Text").tap();
     await expect(page.locator("#add-text")).toBeVisible();
     await page.touchscreen.tap(put.x, put.y);
@@ -649,13 +649,12 @@ test.describe("on a phone", () => {
   test("a pull inside a large drawn heart is for the photo below, and one on its line moves it", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.getByRole("button", { name: "Add drawn heart", exact: true }).tap();
-    const size = page.getByLabel("Sticker size");
     await expect.poll(() => count(page, RED)).toBeGreaterThan(50); // Its drawing comes from a file.
     const small = await ring(page);
     const beside = { x: small.x + 20, y: small.y + 9 };
     await swipe(page, small, beside); // All of a small one is for the finger.
     expect((await ring(page)).x).toBeCloseTo(carried(small, beside).x, 0);
-    await size.focus();
+    await focusSize(page);
     while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
     const heart = await ring(page);
     const before = await edge(page);
@@ -672,7 +671,7 @@ test.describe("on a phone", () => {
     const moved = await ring(page);
     expect(moved.y).toBeGreaterThan(now.y + 5); // It catches at the edge.
     expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     await page.touchscreen.tap(now.x, now.y + 10); // A tap in its empty middle, too.
     await expect(page.locator("#photo-toolbar")).toBeVisible();
     await expect(page.locator("#text-toolbar")).toBeHidden();
@@ -685,10 +684,10 @@ test.describe("on a phone", () => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.locator("#sticker-group").getByText("Words").tap();
     await page.getByRole("button", { name: "Add curved arrow", exact: true }).tap();
-    await page.getByLabel("Sticker size").focus();
+    await focusSize(page);
     while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
     const { x, y, width, height } = await ring(page);
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     /** Which corners of its box are for the sticker. At the lower right there is only the tip of the arrow. */
     const corners = async () => {
       const taken = [];
@@ -705,7 +704,7 @@ test.describe("on a phone", () => {
     const change = async (change: () => Promise<void>) => {
       await page.locator("#sticker-list button").first().tap();
       await change();
-      await page.locator("[data-text=done]").tap();
+      await letGo(page);
     };
     await change(() => page.getByRole("button", { name: "Mirror" }).tap());
     expect((await corners()).slice(0, 2)).toEqual([false, true]);
