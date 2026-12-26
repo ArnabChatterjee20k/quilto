@@ -19,6 +19,7 @@ const isChromium = navigator.userAgent.includes("Chrome/");
 const DARK: Color = [0.1, 0.1, 0.1, 1];
 const backings: TextBacking[] = [
   { kind: "none" }, { kind: "shadow", color: [0, 0, 0, 0.8] }, { kind: "outline", color: DARK }, { kind: "box", color: [0.2, 0.3, 0.6, 0.7] },
+  { kind: "shadow", color: DARK, isHard: true }, { kind: "box", color: [0.2, 0.3, 0.6, 0.7], isSquare: true },
 ];
 
 const plain: CollageText = {
@@ -28,9 +29,9 @@ const plain: CollageText = {
 
 /** All fonts, backings and alignments, several languages, emoji and turns. Some hang over the canvas's edge. */
 export const mixedTexts = textFonts.map((font, i): CollageText => ({
-  ...plain, font, id: font, backing: backings[i % 4]!, align: (["left", "center", "right"] as const)[i % 3]!,
-  words: ["Zażółć gęślą jaźń", "Две недели у моря", "שלום 2026", "Party 🎂 👨‍👩‍👧‍👦", "海辺の二週間", "Đặng Thị Hồng", "أسبوعان على البحر", "Two\n\nlines"][i]!,
-  x: (i % 3) / 2, y: (i + 0.5) / 8, width: 0.4, size: 0.05 + (i % 4) * 0.02, angle: i * 23 - 60,
+  ...plain, font, id: font, backing: backings[i % backings.length]!, align: (["left", "center", "right"] as const)[i % 3]!,
+  words: ["Zażółć gęślą jaźń", "Две недели у моря", "שלום 2026", "Party 🎂 👨‍👩‍👧‍👦", "海辺の二週間", "Đặng Thị Hồng", "أسبوعان على البحر", "Two\n\nlines"][i % 8]!,
+  x: (i % 3) / 2, y: (i + 0.5) / textFonts.length, width: 0.4, size: 0.05 + (i % 4) * 0.02, angle: i * 23 - 60,
 }));
 
 async function drawn(texts: readonly CollageText[], scale = 1, band = { top: 0, rows: Math.round(CANVAS.height * scale) }): Promise<Uint8ClampedArray> {
