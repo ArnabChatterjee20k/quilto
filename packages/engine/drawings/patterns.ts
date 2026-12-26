@@ -157,7 +157,7 @@ function leaf(x: number, y: number, length: number, wide: number, degrees: numbe
   const angle = (degrees * Math.PI) / 180;
   const at = (along: number, across: number) => [x + along * Math.cos(angle) - across * Math.sin(angle), y + along * Math.sin(angle) + across * Math.cos(angle)];
   const side = (sign: number) => Array.from({ length: 11 }, (_, i) => at((i / 10) * length, sign * wide * Math.sin(Math.PI * (i / 10) ** 0.8) * (1 - 0.025 * i)));
-  const vein = hole([...at(length * 0.12, 0.7), ...at(length * 0.86, 0.15), ...at(length * 0.86, -0.15), ...at(length * 0.12, -0.7)]);
+  const vein = hole([...at(length * 0.12, 1.1), ...at(length * 0.86, 0.8), ...at(length * 0.86, -0.8), ...at(length * 0.12, -1.1)]);
   return [area([...side(1), ...side(-1).reverse()].flat()), ...(hasVein ? [vein] : [])];
 }
 
@@ -169,7 +169,7 @@ const leaves: readonly PatternDrawing[] = [
   // Round leaves along a twig.
   [...([[26, 76, 10], [41, 58, 9.5], [56, 44, 8.5], [70, 30, 7]] as const).flatMap(([x, y, r]) => [soft([x - 2, y - 1, x - r * 1.1, y - r * 0.5, x - r, y - r * 1.7, x - r * 0.1, y - r * 1.3]), soft([x + 1, y + 2, x + r * 0.5, y + r * 1.1, x + r * 1.7, y + r, x + r * 1.3, y + r * 0.1])]), ...leaf(82, 20, 18, 5.5, -45, false), curve([14, 92, 34, 66, 56, 44, 88, 14], 2, 1.2)],
   // Fern.
-  [curve([50, 96, 50, 60, 56, 30, 68, 8], 2, 0.8), ...Array.from({ length: 9 }, (_, i) => {
+  [curve([50, 96, 50, 60, 56, 30, 68, 8], 2, 1.3), ...Array.from({ length: 9 }, (_, i) => {
     const t = i / 9, x = 50 + 18 * t ** 2.2, y = 88 - 78 * t, size = 30 * (1 - t * 0.75) * Math.min(1, 0.5 + i * 0.25);
     return [...leaf(x, y, size, size * 0.12, -28 - 14 * t, false), ...leaf(x, y - 3, size, size * 0.12, -152 + 26 * t, false)];
   }).flat()],

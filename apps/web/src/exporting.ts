@@ -1,6 +1,7 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
+import { wholeCanvas } from "@quilto/engine";
 import type { CanvasSize } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
@@ -28,6 +29,7 @@ import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
+import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
@@ -167,10 +169,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
-  /** The same for the file type, once the person picked it. A picture for messages, or with many pixels and not for paper, is a JPEG until then. */
-  const chosenFormats: { message?: PictureFormat; other?: PictureFormat } = {};
+  /** The file type that the person picked last, for all sizes. Until then a picture for messages, or with many pixels and not for paper, is a JPEG. */
+  let chosenFormat: PictureFormat | undefined;
   const zoomOf = (picture: Picture) => sizeOfZoom(picture, collage.size);
-  const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](picture.collage.canvas, zoomOf(picture).scale);
+  const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](wholeCanvas(picture.collage), zoomOf(picture).scale);
   const isForMessages = () => scale.value === "quick-share";
   const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
   const saving = element("saving");
@@ -233,7 +235,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const useFormatForScale = () => {
     const picture = kindOfSize() === "print" ? undefined : collage.picture();
     const pixels = picture ? pixelsIn(pictureSize(picture.collage, scaleOf(picture, scale.value as PictureScale))) : 0;
-    format.value = chosenFormats[isForMessages() ? "message" : "other"] ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
+    format.value = chosenFormat ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
     showForFormat();
   };
   const showForFormat = () => {
@@ -355,7 +357,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     for (const name of scaleOrder[kind]) {
       const item = scaleItems[name];
       item.firstElementChild!.textContent = purposeOf(collage.size, name, scaleOf(picture, name));
-      item.hidden = !isOffered(name, picture.collage.canvas, zoomOf(picture).scale);
+      item.hidden = !isOffered(name, wholeCanvas(picture.collage), zoomOf(picture).scale);
       item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
     }
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
@@ -377,7 +379,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     });
   });
   format.addEventListener("valuechange", ({ detail }) => {
-    chosenFormats[isForMessages() ? "message" : "other"] = detail.value as PictureFormat;
+    chosenFormat = detail.value as PictureFormat;
     queueMicrotask(showForFormat);
   });
   element("save-picture").addEventListener("click", () => saveAsChosen(false));
@@ -432,7 +434,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const { forSharing } = choices;
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
-    const { canvas } = picture.collage;
+    const canvas = wholeCanvas(picture.collage);
     const { format } = choices;
     const fileFor = (scale: PictureScale) => {
       const factor = scaleOf(picture, scale);
@@ -452,7 +454,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }
-    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
     const stopsBefore = collage.graphicsStops;
     const saveAt = (scale: PictureScale) => {
       const { factor, dpi, name } = fileFor(scale);

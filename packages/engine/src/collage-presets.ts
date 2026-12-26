@@ -137,7 +137,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("monogram", "Monogram", "Calm", letters("M"), 0, 46, 0, solid("#ffffff"), ["Neutral"], { frame: { kind: "border", width: 2, edge: 6, color: colorFromHex("#161616") } }),
   preset("pastel-name", "Pastel name", "Calm", letters("MIA"), 10, 40, 0, pattern("dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"), ["Soft"]),
   preset("new-year", "New Year", "Occasions", letters(comingYear()), 6, 50, 0, pattern("confetti", 40, 0.35, 0, "#f3c969", "#131a45"), ["Dark"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffd64f") } }),
-  preset("this-way", "This way", "Handmade", { kind: "shape", form: "arrow" }, 8, 50, 0, pattern("grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"), ["Neutral", "Cool"], { frame: border(4, "#1f5f66") }),
+  preset("this-way", "This way", "Handmade", { kind: "shape", form: "arrow", byDate: "due" }, 8, 50, 0, pattern("grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"), ["Neutral", "Cool"], { frame: border(4, "#1f5f66") }),
   preset("bright-star", "Bright star", "Colorful", { kind: "shape", form: "star" }, 8, 46, 0, solid("#ffc400"), ["Vivid"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffffff") } }),
   preset("party", "Party", "Occasions", { kind: "honeycomb" }, 24, 50, 0, pattern("confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"), ["Vivid", "Soft"], { frame: border(7, "#f7c948") }),
   preset("our-day", "Our day", "Occasions", rows, 22, 74, 0, pattern("linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"), ["Neutral", "Soft"], { frame: { kind: "double", width: 10, color: colorFromHex("#8f6d33") } }),

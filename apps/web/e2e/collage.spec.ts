@@ -6217,7 +6217,7 @@ test("a drag goes no further once its crop has ended, also when an import ends i
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
   await expect(page.locator("#photo-toolbar")).toBeVisible();
 
-  const pickRadio = (name: string) => page.locator("#size, #layout").getByRole("radio", { name, includeHidden: true }).evaluate((radio) => (radio as HTMLElement).click());
+  const pickRadio = (name: string) => page.locator("#size, #layout").getByRole("radio", { name, exact: true, includeHidden: true }).evaluate((radio) => (radio as HTMLElement).click());
   // What ends the crop or its drag, and the newest step after letting go.
   const endings: [string, () => Promise<unknown>, string][] = [
     ["undo", () => page.keyboard.press("Control+z"), "Crop photo"],

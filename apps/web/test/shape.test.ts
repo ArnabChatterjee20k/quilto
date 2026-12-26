@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos } from "@quilto/engine";
 import type { Photo } from "@quilto/engine";
-import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
+import { collageFrom, hasSameLook, isByDate, isOrderDue, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withEverybodyInShape, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
-import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
 import { looksDifferent } from "../src/visible-change.ts";
 
 const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
@@ -33,15 +33,38 @@ it("puts the oldest photo where the arrow begins and the newest at its tip, and 
   const arrow = inShape(grid, { layout: { kind: "shape", form: "arrow" } });
   const nobody = (choices: CollageChoices) => photosOf(choices).map(({ crop: _, ...photo }) => photo);
   const at = (id: string) => (id === "photo-5" ? undefined : 1000 - Number(id.slice(6)));
-  const chosen = { ...arrow, lockedPhotoIds: ["photo-3"], ...photosSwapped(arrow, "photo-7", "photo-12") };
-  const placed = placesOf(withArrowByDate(chosen, at, nobody));
-  expect([placed[3], placed[5], placed[7], placed[12]]).toEqual(["photo-3", "photo-5", "photo-12", "photo-7"]);
-  const others = placed.filter((_, i) => ![3, 5, 7, 12].includes(i)).map((id) => at(id!)!);
-  expect(others).toHaveLength(26);
+  const locked = { ...arrow, lockedPhotoIds: ["photo-3"], layout: { ...arrow.layout, order: [3, ...arrow.photoIds.map((_, i) => i).filter((i) => i !== 3)] } } as CollageChoices;
+  const placed = placesOf(withArrowByDate(locked, at, nobody));
+  expect([placed[0], placed[5]]).toEqual(["photo-3", "photo-5"]); // Where they were.
+  const others = placed.filter((_, i) => i !== 0 && i !== 5).map((id) => at(id!)!);
+  expect(others).toHaveLength(28);
   expect(others).toEqual(others.toSorted((a, b) => a - b));
   // Without dates nothing moves, and nor does it in another form.
-  expect(withArrowByDate(arrow, () => undefined, photosOf)).toBe(arrow);
+  expect(placesOf(withArrowByDate(arrow, () => undefined, photosOf))).toEqual(placesOf(arrow));
   expect(withArrowByDate(heart, at, photosOf)).toBe(heart);
+});
+
+it("sorts an arrow again when its photos or its size change, until somebody moves photos by hand", () => {
+  const at = (id: string) => 1000 - Number(id.slice(6));
+  const byDate = (choices: CollageChoices) => (choices.layout.kind === "shape" ? choices.layout.byDate : undefined);
+  const due = inShape(grid, { layout: { kind: "shape", form: "arrow", byDate: "due" } });
+  expect(isOrderDue(due)).toBe(true);
+  const done = withArrowByDate(due, at, photosOf);
+  expect(byDate(done)).toBe("done");
+  for (const changes of [{ gap: 20 }, { lockedPhotoIds: ["photo-4"] }]) expect(inShape(done, changes).layout).toEqual(done.layout);
+  for (const changes of [{ photoIds: idsOf(33) }, { photoIds: idsOf(20) }, { photoIds: [...idsOf(29), "photo-77"] }, { size: "Square" }] as Partial<CollageChoices>[]) expect(byDate(inShape(done, changes))).toBe("due");
+
+  const swapped = inShape(done, photosSwapped(done, "photo-1", "photo-9"));
+  expect(isByDate(swapped)).toBe(false);
+  expect(orderOf(swapped)).toEqual(orderOf(done)); // Only the two have moved.
+  expect(isByDate(inShape(done, { photoIds: done.photoIds.toReversed() }))).toBe(false);
+  // Turned on again, the swapped ones go back to their dates too.
+  expect(placesOf(withArrowByDate(inShape(swapped, { layout: { ...swapped.layout, byDate: "due" } as CollageChoices["layout"] }), at, photosOf))).toEqual(placesOf(done));
+
+  const star = inShape(done, { layout: { ...done.layout, form: "star" } as CollageChoices["layout"] });
+  expect([isByDate(star), byDate(star)]).toEqual([false, "done"]);
+  expect(isByDate(inShape(star, photosSwapped(star, "photo-1", "photo-9")))).toBe(false);
+  expect(isOrderDue(inShape(star, { layout: { ...star.layout, form: "arrow" } as CollageChoices["layout"] }))).toBe(true);
 });
 
 /** Heads high, low and at the side, three people side by side, and now and then nobody. */
@@ -194,6 +217,12 @@ it("can be seen when only the outline changes, and shows the background around i
   expect(looksDifferent(one, other)).toBe(true);
   // The photos fill the canvas, so only the shape lets the background be seen.
   expect(looksDifferent(one, { ...one, collage: { ...one.collage, background: [0, 0, 0, 1] } })).toBe(true);
+});
+
+it("keeps whether an arrow is by date, and nothing else in its place", () => {
+  const opened = (byDate: unknown) => (readCollage({ format: ARROW_FORMAT, changedAt: 1, choices: { ...startingChoices, layout: { kind: "shape", form: "arrow", byDate } } }, new Set()) as { choices: CollageChoices }).choices.layout;
+  for (const byDate of ["due", "done"]) expect(opened(byDate)).toEqual({ kind: "shape", form: "arrow", byDate });
+  for (const byDate of [undefined, true, "yes", {}]) expect(opened(byDate)).toEqual({ kind: "shape", form: "arrow" });
 });
 
 it("shows the example of its preset until something is written, and only what stands there decides the places", () => {

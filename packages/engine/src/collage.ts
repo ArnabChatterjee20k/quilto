@@ -149,6 +149,8 @@ export interface ShapeLayout {
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
   readonly order?: readonly number[];
+  /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
+  readonly byDate?: "due" | "done";
 }
 
 export type Layout =
@@ -183,9 +185,24 @@ export interface CaptionStrips {
   readonly color: Color;
 }
 
+/** The whole picture around a collage that has a frame. The background goes on to its edges, and nothing else of the collage is outside of its own canvas. */
+export interface PlaceWithin {
+  readonly canvas: CanvasSize;
+  /** Where the collage's own canvas starts in it. */
+  readonly x: number;
+  readonly y: number;
+  /** How round the corners of the collage's own canvas are, the upper two and the lower two. */
+  readonly corners: readonly [upper: number, lower: number];
+}
+
+/** The canvas with the frame around it, if there is one. */
+export const wholeCanvas = ({ canvas, within }: Pick<Collage, "canvas" | "within">): CanvasSize => within?.canvas ?? canvas;
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
+  /** A frame goes around this canvas. */
+  readonly within?: PlaceWithin;
   readonly layout: Layout;
   readonly margin: number;
   /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */

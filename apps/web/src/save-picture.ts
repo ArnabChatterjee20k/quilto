@@ -15,6 +15,7 @@ import { saveFile } from "./save-file.ts";
 import { hasLittleMemory, noteShortage } from "./saving-memory.ts";
 import type { savingMemory } from "./saving-memory.ts";
 import { captionsAsText } from "./captions.ts";
+import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadedFontFiles } from "./text-fonts.ts";
 
@@ -82,7 +83,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       resolve(outcome);
     };
     const start = async () => {
-      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+      const fonts = loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
       const readingFonts = Promise.all(fonts.map(async (name) => [name, await fontPart(name).load()] as const)).catch((cause: unknown) => {
         throw new MissingFont("A font can't be read", { cause });
       });

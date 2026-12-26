@@ -10,9 +10,11 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
+import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -71,7 +73,7 @@ const PART_MS = 10;
 
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
   createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
@@ -121,9 +123,10 @@ export function createSettings(
   });
   changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
-  const shapePanel = createShapePanel(editing, otherCanvas);
+  const shapePanel = createShapePanel(editing, otherCanvas, arrowDates);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -256,6 +259,7 @@ export function createSettings(
       summarize("photo-style", mosaic ? "None" : frameName(choices.photoStyle.frame?.kind));
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
+      collageFramePanel.show(choices);
       backgroundPanel.show(choices);
     },
   };

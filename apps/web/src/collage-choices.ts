@@ -9,6 +9,8 @@ import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { patternFrom } from "./pattern-choices.ts";
 import { withWordsWhole } from "./text-fitting.ts";
+import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
+import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts";
 import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
 
@@ -71,6 +73,10 @@ export interface CollageChoices {
   readonly usuals: { readonly spaces: string; readonly style: string };
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
+  /** Around the whole collage. Presets and Shuffle take it away, unless the background is kept. */
+  readonly collageFrame: CollageFrame | null;
+  /** For the frames that have room for them. They stay when the frame goes. */
+  readonly frameWords: WordsOnFrame;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
   readonly adjustments: PhotoAdjustments;
   /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
@@ -156,6 +162,19 @@ export function canvasOf(size: ChosenSize): CanvasSize {
   return typeof size === "string" ? canvasSizes[size]! : ownCanvas(size);
 }
 
+/** What a frame around the collage leaves of the canvas. The layout, the texts and the stickers know only this. */
+export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame">): CanvasSize {
+  const canvas = canvasOf(choices.size);
+  if (!choices.collageFrame) return canvas;
+  const { width, height } = placeOf(choices.collageFrame, canvas).inside;
+  return { width, height };
+}
+
+/** The frame as it is drawn, if there is one. */
+export function frameIn({ collageFrame, frameWords, background }: Pick<CollageChoices, "collageFrame" | "frameWords" | "background">): DrawnFrame | undefined {
+  return collageFrame ? drawnFrame(collageFrame, frameWords, background) : undefined;
+}
+
 /** The paper that a size is made for, in cm. Sizes in pixels have none. */
 export function sheetOf(size: ChosenSize): CanvasSize | undefined {
   if (typeof size === "string") return sheets[size];
@@ -192,6 +211,8 @@ export const startingChoices: CollageChoices = {
   cornersFrom: "gallery",
   usuals: { spaces: "gallery", style: "gallery" },
   photoStyle: {},
+  collageFrame: null,
+  frameWords: {},
   adjustments: noAdjustments,
   ownAdjustments: {},
   captions: {},
@@ -208,11 +229,11 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 }
 
 /** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background, patternOnTop ?? null];
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
-export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
-  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
+  return { frameWords: startingChoices.frameWords, background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
 /** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
@@ -251,7 +272,7 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   const height = heightInThousandths(choices);
   const margin = marginFor(choices);
   const titles = titlesIn(choices);
-  const titleHeight = titles ? (heightOf(titles.room) / canvasOf(choices.size).width) * 1000 : 0;
+  const titleHeight = titles ? (heightOf(titles.room) / insideOf(choices).width) * 1000 : 0;
   const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
@@ -262,8 +283,8 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   };
 }
 
-function heightInThousandths({ size }: CollageChoices): number {
-  const { width, height } = canvasOf(size);
+function heightInThousandths(choices: CollageChoices): number {
+  const { width, height } = insideOf(choices);
   return (height / width) * 1000;
 }
 
@@ -272,9 +293,10 @@ function mostMargin(choices: CollageChoices): number {
   return Math.min(widestMargin, Math.floor(heightInThousandths(choices) * 0.28));
 }
 
-/** The margin that is drawn. */
+/** The margin that is drawn. Inside of a frame it is half of what came with the look, so that photos lose less room. One that the person chose stays. */
 export function marginFor(choices: CollageChoices): number {
-  return Math.min(choices.margin, mostMargin(choices));
+  const margin = choices.collageFrame && choices.spacesFrom !== null ? choices.margin / 2 : choices.margin;
+  return Math.min(margin, mostMargin(choices));
 }
 
 /** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
@@ -359,7 +381,7 @@ export function noteOpened(choices: CollageChoices, titleRoom: TitleRoom | undef
 function unplacedTitlesIn(choices: CollageChoices): [titles: readonly CollageText[], canvas: CanvasSize, margin: number] | undefined {
   const titles = choices.texts.filter(({ titleAt }) => titleAt);
   if (titles.length === 0) return undefined;
-  const canvas = canvasOf(choices.size);
+  const canvas = insideOf(choices);
   return [titles, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
@@ -373,7 +395,7 @@ const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 /** The texts as they are drawn: one beside the photos follows the size, the margin and the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
   const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredTitle(title, choices.background)]));
-  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(text, canvasOf(choices.size)));
+  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(text, insideOf(choices)));
   const last = textsFor.get(choices.texts) ?? choices.texts;
   if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
@@ -382,11 +404,12 @@ export function textsOf(choices: CollageChoices): readonly CollageText[] {
 
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
-  const canvas = canvasOf(choices.size);
+  const canvas = insideOf(choices);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
   const titles = titlesIn(choices);
   return {
     canvas,
+    ...(choices.collageFrame && { within: placeWithin(choices.collageFrame, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
@@ -396,8 +419,8 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     // Around thousands of small photos, shadows and frames would hide the picture. And shadows would fall outside of a shape that cuts their photos.
     photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(shapeIn(choices) ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle, pixels),
     adjustments: choices.adjustments,
-    background: inCanvasPixels(choices.background, canvas),
-    ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvas) }),
+    background: inCanvasPixels(choices.background, canvasOf(choices.size)),
+    ...(choices.patternOnTop && { patternOnTop: patternFrom(choices.patternOnTop, choices.background, canvasOf(choices.size)) }),
   };
 }
 
@@ -530,27 +553,41 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
   if (!shape || after === before) return after;
+  if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return withShapeOrder({ ...after, layout: withoutDates(shape) }, before, photosOf);
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
-  const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length;
+  const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;
+  if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
   return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
 }
 
 /**
- * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, that the person swapped, or
- * that don't say when they were taken keep their places. `takenAt` gives undefined for those.
+ * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, or that
+ * don't say when they were taken keep their places. `takenAt` gives undefined for those.
  */
 export function withArrowByDate(choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const shape = shapeIn(choices);
   if (shape?.form !== "arrow") return choices;
-  const { photoIds, lockedPhotoIds, placesTaken } = choices;
-  const isFree = (id: string) => !lockedPhotoIds.includes(id) && placesTaken[id] === undefined && takenAt(id) !== undefined;
-  const byDate = photoIds.flatMap((id, i) => (isFree(id) ? [i] : [])).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)!);
-  if (byDate.length < 2) return choices;
+  const { photoIds, lockedPhotoIds } = choices;
+  const sorted: ShapeLayout = { ...shape, byDate: "done" };
+  const isFree = (photo: number) => !lockedPhotoIds.includes(photoIds[photo]!) && takenAt(photoIds[photo]!) !== undefined;
+  const start = usableOrder(shape.order, photoIds.length);
+  const free = start.filter(isFree).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)! || one - other);
+  if (free.length < 2) return { ...choices, layout: sorted };
   let next = 0;
-  return withPeopleWhole({ ...choices, layout: { ...shape, order: photoIds.map((id, i) => (isFree(id) ? byDate[next++]! : i)) } }, photosOf, true);
+  return withPeopleWhole({ ...choices, layout: { ...sorted, order: start.map((photo) => (isFree(photo) ? free[next++]! : photo)) } }, photosOf, true);
 }
+
+export const DATE_ORDER_OFF = "Order by date is off";
+/** Whether the photos form an arrow and are to be in the order of their dates. */
+export const isByDate = (choices: Pick<CollageChoices, "layout" | "isFreeform">): boolean => shapeIn(choices)?.form === "arrow" && shapeIn(choices)!.byDate !== undefined;
+export const isOrderDue = (choices: CollageChoices): boolean => isByDate(choices) && shapeIn(choices)!.byDate === "due";
+export function withoutDates({ byDate, ...shape }: ShapeLayout): ShapeLayout {
+  return shape;
+}
+/** As after a swap or a Shuffle. */
+const isSameSetInOtherOrder = (one: readonly string[], other: readonly string[]) => one !== other && one.length === other.length && one.some((id, i) => id !== other[i]) && new Set([...one, ...other]).size === one.length;
 
 /** How far a photo may move in the order of dates so that people aren't cut, as a part of all photos. */
 const NEAR_IN_TIME = 0.1;
