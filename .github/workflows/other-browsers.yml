@@ -31,7 +31,8 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - run: npm run e2e -w @quilto/web -- look.spec.ts export.spec.ts all-photos.spec.ts thumbnails.spec.ts -g "look: |files are gone|never answers since|crashes halfway|goes away by itself|note below|kept for an hour|three pixels per point|without a mouse|photo in the middle stays|shrunk while"
+      - run: |
+          npm run e2e -w @quilto/web -- look.spec.ts export.spec.ts all-photos.spec.ts thumbnails.spec.ts -g "look: |files are gone|never answers since|crashes halfway|goes away by itself|note below|kept for an hour|three pixels per point|without a mouse|photo in the middle stays|shrunk while"
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
