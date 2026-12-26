@@ -1777,6 +1777,11 @@ ui-progress-indicator {
   overflow-wrap: anywhere;
 }
 
+/* A picked photo stays in sight. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped:not([data-covers-nothing]) {
+  --most-lines: 4.5lh;
+}
+
 #skipped[data-covers-nothing] {
   --most-lines: 14lh;
 }
