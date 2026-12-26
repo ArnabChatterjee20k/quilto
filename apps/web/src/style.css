@@ -2066,7 +2066,7 @@ ui-checkbox svg {
   scrollbar-width: thin;
   scrollbar-color: #59595c transparent;
   /* The last ones fade out, so it shows that there are more. */
-  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade, 48px)), transparent);
 }
 
 #preset-strip [hidden] {
@@ -2109,23 +2109,13 @@ ui-checkbox svg {
 }
 
 /* Next to the row, which only gets shorter, so nothing else moves when it comes and goes. */
-#own-letters:not([hidden]) {
-  display: grid;
-  align-items: center;
-  margin-right: 12px;
-}
-
-/* So the chosen one doesn't end where the row fades out. */
-#presets:has(#own-letters:not([hidden])) #preset-strip {
-  scroll-padding-right: 48px;
-}
-
+#offered-title,
 #change-letters {
   min-height: 44px;
   padding: 6px 12px;
   color: var(--soft);
   font-size: 0.875rem;
-  line-height: 19px;
+  line-height: 1.36;
 
   & span {
     display: block;
@@ -2135,6 +2125,39 @@ ui-checkbox svg {
   & b {
     font-weight: 500;
   }
+}
+
+#offered-title {
+  align-self: center;
+  max-width: 8.25rem;
+  margin-right: 12px;
+  padding-inline: 8px;
+  white-space: normal;
+}
+
+/* There is less room, and the chosen preset is all in sight. */
+#presets:has(#offered-title:not([hidden])) #preset-strip {
+  --fade: 20px;
+  scroll-padding-right: 20px;
+}
+
+@media (width < 360px) {
+  #offered-title {
+    max-width: 5.75rem;
+    margin-right: 8px;
+    padding-inline: 6px;
+  }
+}
+
+#own-letters:not([hidden]) {
+  display: grid;
+  align-items: center;
+  margin-right: 12px;
+}
+
+/* So the chosen one doesn't end where the row fades out. */
+#presets:has(#own-letters:not([hidden])) #preset-strip {
+  scroll-padding-right: 48px;
 }
 
 #own-letters #shape-writing {
@@ -3551,7 +3574,7 @@ body[data-keyboard] {
     gap: 12px;
     padding: 2px 16px;
     overflow-x: auto;
-    scroll-padding-left: 136px; /* So a preset that comes into sight isn't under that button. */
+    scroll-padding-left: 156px; /* So a preset that comes into sight isn't under that button. */
     scrollbar-width: none;
   }
 
@@ -3574,6 +3597,25 @@ body[data-keyboard] {
     position: sticky;
     z-index: 1;
     left: -8px; /* From inside the padding, so 8 px from the edge. */
+    box-shadow: 0 0 0 8px var(--stage);
+    font-size: 1rem; /* A smaller one makes phones zoom in. */
+  }
+
+  /* It lies over the end of the line, so the presets stay where they are. */
+  #presets:has(#offered-title:not([hidden])) {
+    scroll-padding-right: 154px;
+  }
+
+  #offered-title {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    flex: none;
+    max-width: min(8.25rem, 146px);
+    margin: 0 0 0 auto;
+    padding-block: 2px;
+    font-size: min(0.875rem, 15px); /* Two presets stay in sight beside it. */
+    background: var(--stage);
     box-shadow: 0 0 0 8px var(--stage);
   }
 
@@ -3668,8 +3710,8 @@ body[data-keyboard] {
 
   #preset-group {
     left: -2px;
-    padding: 0 26px 0 10px;
-    background-position-x: right 8px;
+    padding: 0 24px 0 9px;
+    background-position-x: right 7px;
   }
 
   #shuffle {
