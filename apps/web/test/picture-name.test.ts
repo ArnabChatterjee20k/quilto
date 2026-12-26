@@ -75,10 +75,10 @@ test("a long title ends after a whole word, and never inside a sign", () => {
   for (const name of [long, signs]) expect(new TextEncoder().encode(name).length).toBeLessThan(200);
 });
 
-test("a page has its number behind the name, so that folders show the pages in their order", () => {
+test("a page has its number in front, so that folders show the pages in their order", () => {
   const named = (number: number, count: number, ...words: string[]) => pictureName("Story 9:16", "full-quality", 1, words.map((words) => ({ words, size: 0.1 }) as CollageText), day, { number, count });
-  expect(named(2, 3, "Summer")).toBe("Summer 2, story");
-  expect(named(2, 12, "Summer")).toBe("Summer 02, story");
-  expect(videoName([{ words: "Summer", size: 0.1 } as CollageText], day, { number: 2, count: 12 })).toBe("Summer 02");
-  expect(named(2, 3)).toMatch(/^Quilto story \d{4}-\d\d-\d\d 2$/);
+  expect(named(2, 3, "Summer")).toBe("2 Summer, story");
+  expect(named(2, 12, "Summer")).toBe("02 Summer, story");
+  expect(videoName([{ words: "Summer", size: 0.1 } as CollageText], day, { number: 2, count: 12 })).toBe("02 Summer");
+  expect(named(2, 3)).toMatch(/^2 Quilto story \d{4}-\d\d-\d\d$/);
 });
