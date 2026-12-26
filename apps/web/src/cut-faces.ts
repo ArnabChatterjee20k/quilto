@@ -41,11 +41,22 @@ export function photosCuttingFaces({ collage, photos, placements, angles, crops 
   return photos.flatMap((photo, i) => (isCut(photo, crops[i], i, smallest) ? [i] : []));
 }
 
-/** Which photos show their faces, but not the hair above one of them. */
-export function photosCuttingHair({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): number[] {
-  const { isCut } = faceLooker(collage, placements, angles);
+/** How many people are missing, how many faces lose anything at all, and how many show no hair. */
+export interface CutPeople {
+  readonly missing: number;
+  readonly cut: number;
+  readonly withoutHair: number;
+}
+
+export function peopleCutIn({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): CutPeople {
+  const { facesIn } = faceLooker(collage, placements, angles);
   const smallest = SMALLEST * Math.min(collage.canvas.width, collage.canvas.height);
-  return photos.flatMap((photo, i) => (!isCut(photo, crops[i], i, smallest) && isCut(photo, crops[i], i, smallest, true) ? [i] : []));
+  const people = photos.flatMap((photo, i) => {
+    const { faces, isCutOff, hasHair } = facesIn(photo, crops[i], i, smallest);
+    return faces.map((face) => ({ isMissing: isCutOff(face, MOST_CUT), isCut: isCutOff(face, 0), hasHair: hasHair(face) }));
+  });
+  const count = (is: (person: (typeof people)[number]) => boolean) => people.filter(is).length;
+  return { missing: count(({ isMissing }) => isMissing), cut: count(({ isCut }) => isCut), withoutHair: count(({ hasHair }) => !hasHair) };
 }
 
 /** In so many places a photo is looked at in all, so that 1,000 photos on top of each other don't take seconds. */
@@ -180,10 +191,16 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
     return outsideFigures(figures, x, y) <= -Math.hypot(width, height) / 2;
   };
 
-  /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. With `withHair`, the hair above it counts as well. */
-  function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number, withHair = false): boolean {
-    const faces = crop?.faces;
-    if (!faces?.length) return false;
+  /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. */
+  function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number): boolean {
+    if (!crop?.faces?.length) return false;
+    const { faces, isCutOff } = facesIn(photo, crop, place, smallest);
+    return faces.some((face) => isCutOff(face, MOST_CUT));
+  }
+
+  /** The faces that count in this place, and what is seen of each. */
+  function facesIn(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number) {
+    const faces = crop?.faces ?? [];
     const tile = tileOf(place);
     const { x: left, y: top, width, height, cornerRadius } = photoArea(tile.width, tile.height, tileRadius, frame, outline, stripUnder(collage, place));
     const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, width, height, crop, outline);
@@ -218,34 +235,39 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
       const from = fromTile(at, other);
       return isInside(from.x, from.y, other.width, other.height, Math.min(tileRadius, other.width / 2, other.height / 2), outline);
     };
-    return faces.some((face) => {
-      const length = lengthOf(face);
-      if (length < largest * IN_BACKGROUND || length * scale < smallest) return false;
-      const [right, bottom] = [face.x + face.width, face.y + face.height];
+    const nearTo = (face: FaceBox) => {
       const middle = placeOf(face.x + face.width / 2, face.y + face.height / 2);
       const reach = Math.hypot(face.width * photo.width, face.height * photo.height) / 2 * scale;
-      const near = onTop.filter((other) => {
+      return onTop.filter((other) => {
         const from = fromTile(middle, other);
         return Math.abs(from.x) < other.width / 2 + reach && Math.abs(from.y) < other.height / 2 + reach;
       });
-      if (withHair && face.y >= HAIR * face.height) {
+    };
+    return {
+      faces: faces.filter((face) => lengthOf(face) >= largest * IN_BACKGROUND && lengthOf(face) * scale >= smallest),
+      /** Whether an eye or more than this part of the face can't be seen. */
+      isCutOff(face: FaceBox, mostCut: number): boolean {
+        const [right, bottom, near] = [face.x + face.width, face.y + face.height, nearTo(face)];
+        // Nothing between corners that are seen is cut off, but another photo can cover it.
+        if (near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
+        const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))
+          .filter(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1); // The rest is cut off by the photo itself.
+        const isSeen = ({ x, y }: Point) => {
+          const at = placeOf(x, y);
+          return isShown(at) && !near.some((other) => isCovered(at, other));
+        };
+        const points = placesOf(FACE_POINTS);
+        if (points.length <= FACE_POINTS.length / 2) return false;
+        return !placesOf(EYES).every(isSeen) || points.filter((point) => !isSeen(point)).length > points.length * mostCut;
+      },
+      /** Or the photo itself ends below it. */
+      hasHair(face: FaceBox): boolean {
         const hair = placeOf(face.x + face.width / 2, face.y - HAIR * face.height);
-        if (!isShown(hair) || onTop.some((other) => isCovered(hair, other))) return true;
-      }
-      // Nothing between corners that are seen is cut off, but another photo can cover it.
-      if (near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
-      const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))
-        .filter(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1); // The rest is cut off by the photo itself.
-      const isSeen = ({ x, y }: Point) => {
-        const at = placeOf(x, y);
-        return isShown(at) && !near.some((other) => isCovered(at, other));
-      };
-      const points = placesOf(FACE_POINTS);
-      if (points.length <= FACE_POINTS.length / 2) return false;
-      return !placesOf(EYES).every(isSeen) || points.filter((point) => !isSeen(point)).length > points.length * MOST_CUT;
-    });
+        return face.y < HAIR * face.height || (isShown(hair) && !onTop.some((other) => isCovered(hair, other)));
+      },
+    };
   }
-  return { isCut, isApart };
+  return { isCut, facesIn, isApart };
 }
 
 type PlacedTile = Pick<Tile, "x" | "y" | "width" | "height" | "angle">;

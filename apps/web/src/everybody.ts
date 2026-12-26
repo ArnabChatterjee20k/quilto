@@ -3,7 +3,7 @@ import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
 import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { inOneGo, photosCuttingFaces, photosCuttingHair, swapsToShowFaces } from "./cut-faces.ts";
+import { inOneGo, peopleCutIn, photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
@@ -32,14 +32,19 @@ const fittingKinds: ReadonlySet<Layout["kind"]> = new Set(["grid", "justified", 
 /** With more photos, their places are small and nearly suit them anyway. */
 const MOST_FITTED = 9;
 /** What photos can leave of the width or the height of their space, a little less each time. */
-const FITS = [0.95, 0.9, 0.85];
+const FITS = [0.95, 0.9, 0.85, 0.8];
+/** A photo alone looks like a framed picture, also with much more room beside it. */
+const FITS_ALONE = [...FITS, 0.75, 0.7, 0.65, 0.6];
+
+/** More than there are in so few photos. */
+const MOST_PEOPLE = 10_000;
 
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
-  /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes to show the most faces and the hair above them. The same layout if that isn't needed, or doesn't help. */
+  /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
@@ -95,13 +100,13 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       // Without a margin, the photos are meant to reach the edges.
       if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind)) return layout;
       const lostWith = (layout: Layout) => {
-        const placed = placedIn({ ...choices, layout }, undefined);
-        return photosCuttingFaces(placed).length * 2 + photosCuttingHair(placed).length;
+        const { missing, cut, withoutHair } = peopleCutIn(placedIn({ ...choices, layout }, undefined));
+        return (missing * MOST_PEOPLE + cut) * MOST_PEOPLE + withoutHair; // Any whole face counts more than all hair.
       };
       let [best, least] = [layout, lostWith(layout)];
       if (least === 0) return layout;
       const area = areaForPhotos(collageFrom(choices, count));
-      for (const part of FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
+      for (const part of count === 1 ? FITS_ALONE : FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
         const next = { ...layout, fit: { photos: count, shape: area.width / area.height, width, height } } as Layout;
         const lost = lostWith(next);
         if (lost < least) [best, least] = [next, lost];

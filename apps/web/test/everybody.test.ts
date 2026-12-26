@@ -3,7 +3,7 @@ import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, pl
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { photosCuttingFaces, photosCuttingHair } from "../src/cut-faces.ts";
+import { peopleCutIn } from "../src/cut-faces.ts";
 import { createEditing } from "../src/editing.ts";
 import { createShowEverybody } from "../src/everybody.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -155,7 +155,7 @@ it("finds a layout, and stops once nobody wants one", async () => {
   expect(clock.now).toBeLessThan(20);
 });
 
-/** Few photos with a preset chosen for them, and how many of them don't show all faces or the hair above, before and after they are fitted. */
+/** Few photos with a preset chosen for them, and who is cut in them, before and after they are fitted. */
 function chosen(presetId: string, size: string, shown: readonly Portrait[], changed: Partial<CollageChoices> = {}) {
   const count = shown.length;
   const few: Photo[] = shown.map(([width, height], i) => ({ id: `${i}`, width, height }));
@@ -166,11 +166,12 @@ function chosen(presetId: string, size: string, shown: readonly Portrait[], chan
   const lostIn = (layout: CollageChoices["layout"]) => {
     const collage = collageFrom({ ...choices, layout }, count);
     const placed = { collage, photos: few, crops, ...placeLayout(few.map((photo, i) => ({ ...photo, crop: crops[i]! })), collage) };
-    return photosCuttingFaces(placed).length + photosCuttingHair(placed).length;
+    return peopleCutIn(placed);
   };
   const layout = fitted(choices);
   return { before: lostIn(choices.layout), after: lostIn(layout), layout, choices, few };
 }
+const nobody = { missing: 0, cut: 0, withoutHair: 0 };
 /** Its size, and the faces in it. */
 type Portrait = readonly [width: number, height: number, ...faces: FaceBox[]];
 const portraits: readonly Portrait[] = [
@@ -182,24 +183,50 @@ const sideBySide = (count: number): Portrait[] => Array.from({ length: count }, 
 it("leaves a little room around four upright portraits when a preset would cut them, as much at both sides", () => {
   for (const id of ["our-day", "taped-up", "sunday-lunch"]) {
     const { before, after, layout, choices, few } = chosen(id, "Photo 3:2", portraits);
-    expect([before > 0, after], id).toEqual([true, 0]);
+    expect(before.missing + before.withoutHair, id).toBeGreaterThan(0);
+    expect(after, id).toEqual(nobody);
     const { fit } = layout as { fit: { width: number; height: number } };
-    expect(fit.width, id).toBe(1);
-    expect(fit.height, id).toBeGreaterThanOrEqual(0.9);
+    expect(fit.width * fit.height, id).toBeGreaterThanOrEqual(0.85);
     const collage = collageFrom({ ...choices, layout }, 4), area = areaForPhotos(collage);
     const { placements } = placeLayout(few, collage);
-    const [top, bottom] = [Math.min(...few.map((_, i) => placements[i * 4 + 1]!)), Math.max(...few.map((_, i) => placements[i * 4 + 1]! + placements[i * 4 + 3]!))];
-    expect(top - area.y, id).toBeCloseTo(area.y + area.height - bottom, 1);
-    expect(bottom - top, id).toBeCloseTo(area.height * fit.height, 1);
+    for (const [at, start, room, part] of [[0, area.x, area.width, fit.width], [1, area.y, area.height, fit.height]] as const) {
+      const first = Math.min(...few.map((_, i) => placements[i * 4 + at]!)), last = Math.max(...few.map((_, i) => placements[i * 4 + at]! + placements[i * 4 + at + 2]!));
+      expect(first - start, id).toBeCloseTo(start + room - last, 1);
+      expect(last - first, id).toBeCloseTo(room * part, 1);
+    }
+  }
+});
+
+const closer: readonly Portrait[] = [
+  [900, 1200, { x: 0.24, y: 0.25, width: 0.52, height: 0.55 }], [800, 1200, { x: 0.195, y: 0.34, width: 0.27, height: 0.24 }, { x: 0.535, y: 0.29, width: 0.27, height: 0.24 }],
+  [900, 1200, { x: 0.38, y: 0.29, width: 0.24, height: 0.25 }], [900, 1200, { x: 0.195, y: 0.34, width: 0.27, height: 0.26 }, { x: 0.535, y: 0.29, width: 0.27, height: 0.26 }],
+];
+
+it("shows a single photo whole, with as much room beside it as that takes", () => {
+  for (const id of ["our-day", "taped-up", "sunday-lunch"]) {
+    const { before, after, layout } = chosen(id, "Photo 3:2", closer.slice(0, 1));
+    expect([before, after], id).toEqual([{ missing: 0, cut: 1, withoutHair: 1 }, nobody]);
+    expect((layout as { fit: { width: number } }).fit.width, id).toBeGreaterThanOrEqual(0.6);
+  }
+  expect(chosen("our-day", "Square", closer.slice(0, 1)).before).toEqual(nobody); // There it needs none.
+});
+
+it("counts everybody in a photo, and a whole face for more than hair", () => {
+  for (const id of ["our-day", "taped-up", "sunday-lunch"]) {
+    const { before, after } = chosen(id, "Photo 3:2", closer);
+    expect(before.missing, id).toBe(2); // Each in a photo that shows somebody else.
+    expect([after.missing, after.cut], id).toEqual([0, id === "taped-up" ? 1 : 0]); // Its wider frame still takes the edge of the largest face.
+    expect(after.withoutHair, id).toBeLessThanOrEqual(1);
   }
 });
 
 it("never leaves so much room that a collage looks unfinished, also when somebody stays cut", () => {
   for (const { id } of collagePresets) for (const size of ["Photo 3:2", "Square", "Story 9:16"]) for (const shown of [sideBySide(4), [...portraits, ...sideBySide(5)]]) {
     const { before, after, layout } = chosen(id, size, shown);
-    expect(after, id).toBeLessThanOrEqual(before);
+    expect(after.missing, id).toBeLessThanOrEqual(before.missing);
+    if (after.missing === before.missing) expect(after.cut, id).toBeLessThanOrEqual(before.cut);
     const { fit } = layout as { fit?: { width: number; height: number } };
-    if (fit) expect(fit.width * fit.height, `${id} ${size}`).toBeGreaterThanOrEqual(0.85);
+    if (fit) expect(fit.width * fit.height, `${id} ${size}`).toBeGreaterThanOrEqual(0.8);
   }
 });
 
