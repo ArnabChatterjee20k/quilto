@@ -1,7 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
-import { readFile } from "node:fs/promises";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { colors, pagesOf, spread, start } from "./spread-pages.ts";

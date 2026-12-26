@@ -212,6 +212,28 @@ test("a page that fails is named, and the others are saved", async ({ page }) =>
   expect([...filesIn(zip.bytes).keys()].map((name) => name.replace(/ .*\./, "."))).toEqual(["1.png", "3.png"]);
 });
 
+test("pages with a photo over their cut are equally large, also where only one of them can't be made large", async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page, [2, 2, 2]);
+  await spread(page, 3);
+  await pickPhoto(page);
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await beforeWorker(page, "picture-worker", `let isSecond = false;
+  addEventListener("message", ({ data }) => (isSecond ||= Boolean(data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg"))));
+  Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
+    return isSecond && this.width > 2000 ? null : getContext.apply(this, asked);
+  })(OffscreenCanvas.prototype.getContext) });`);
+  await exportButton(page).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  await page.getByRole("radio", { name: "Full quality" }).click();
+  const zip = await saved(page);
+  const [first, second, third] = [...filesIn(zip.bytes).values()].map((file) => [file.readUInt32BE(16), file.readUInt32BE(20)] as const);
+  expect(second![0]).toBeLessThanOrEqual(2000);
+  expect(first).toEqual(second);
+  expect(third![0]).toBeGreaterThan(2000); // Nothing goes over its cut.
+  await expect(result(page)).toContainText(`not all as large as you chose: the smallest has ${second![0]} × ${second![1]} pixels.`);
+});
+
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   test.setTimeout(180_000); // A finished picture stays for a minute.
   await start(page, [2, 2, 2]);

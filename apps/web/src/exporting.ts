@@ -706,7 +706,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
     const writing = new AbortController();
     let thisSaving: PictureSaving | undefined;
-    const done: { readonly drawn: FinishedPicture; readonly size: PictureSize; readonly dpi: number; readonly hasFonts: boolean; readonly isUsualSize: boolean; readonly isSmallest: boolean }[] = [];
+    const done: { readonly drawn: FinishedPicture; readonly size: PictureSize; readonly dpi: number; readonly hasFonts: boolean; readonly isUsualSize: boolean; readonly isSmallest: boolean; readonly scale: PictureScale; readonly isJoined: boolean }[] = [];
     begin(() => {
       writing.abort();
       thisSaving?.cancel();
@@ -718,10 +718,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const showPartOfWriting = (part: number) => showPart(drawingPart + (1 - drawingPart) * part);
 
     /** One page, smaller than chosen if this device can't make more. Never settles when it is canceled. */
-    async function draw(picture: Picture, number: number, ownTexts: typeof texts, showPartOfPage: (part: number) => void): Promise<(typeof done)[number] | PictureProblem> {
+    async function draw(picture: Picture, number: number, ownTexts: typeof texts, scale: PictureScale, showPartOfPage: (part: number) => void): Promise<(typeof done)[number] | PictureProblem> {
       const stopsBefore = collage.graphicsStops;
       let videoKind: VideoProgress["kind"];
-      let drawnScale = choices.scale;
+      let drawnScale = scale;
       const dpiAt = (scale: PictureScale) => pictureDpi(picture.collage, factorOf(picture, scale), sheetOf(size), paperScaleOf(scale, factorOf(picture, scale)));
       const saveAt = (scale: PictureScale) => {
         if (isVideo) return saveVideo(picture, video!, videoName(ownTexts, now, pageOf(number)), (progress) => {
@@ -757,7 +757,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (drawn.kind !== "finished") return drawn;
       const { width, height } = videoKind ?? pictureSize(picture.collage, factorOf(picture, drawnScale));
       return {
-        drawn, size: { width, height }, dpi: dpiAt(drawnScale),
+        drawn, scale: drawnScale, isJoined: picture.isJoined === true, size: { width, height }, dpi: dpiAt(drawnScale),
         hasFonts: hasTextFonts([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]),
         isUsualSize: isVideo ? width === videoKinds(canvas)[0].width : drawnScale === choices.scale,
         isSmallest: isVideo || factorOf(picture, drawnScale) <= pictureScales["quick-share"](canvas),
@@ -766,6 +766,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
     const missing: Made["missing"][number][] = [];
     const numbers: number[] = [];
+    const smallestJoined = () => (isVideo ? undefined : done.filter(({ isJoined }) => isJoined).sort((a, b) => a.size.width - b.size.width)[0]);
     // One after the other, so that several take no more memory than one.
     for (const [i, { number, texts, picture }] of works.entries()) {
       const showPartOfPage = (part: number) => showPart(((i + part) / works.length) * drawingPart);
@@ -778,7 +779,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const isDiskFull = missing.at(-1)?.problem.kind === "no room"; // The others wouldn't fit either.
       const page = isDiskFull ? { kind: "no room" } as const
         : incomplete[i]!.length > 0 ? { kind: "only small copies", names: incomplete[i]! } as const
-        : await picture().then((picture) => writing.signal.aborted ? { kind: "unknown", reason: "canceled" } as const : draw(picture, number, texts, showPartOfPage), problemOf);
+        : await picture().then((picture) => writing.signal.aborted ? { kind: "unknown", reason: "canceled" } as const : draw(picture, number, texts, (picture.isJoined && smallestJoined()?.scale) || choices.scale, showPartOfPage), problemOf);
       if (writing.signal.aborted) {
         if ("drawn" in page) page.drawn.release();
         return;
@@ -787,6 +788,33 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
         done.push(page);
         numbers.push(number);
       } else missing.push({ number, problem: page });
+    }
+    // Pages with a photo over their cut have to fit there, so all of them are as large as the smallest.
+    for (let i = 0; i < done.length;) {
+      const { isJoined, size: { width }, drawn } = done[i]!;
+      const { scale, size: least } = smallestJoined() ?? { scale: choices.scale, size: { width } };
+      if (!isJoined || width <= least.width) {
+        i++;
+        continue;
+      }
+      const { number, texts, picture } = works.find(({ number }) => number === numbers[i])!;
+      pageUnderway = `page ${number} of ${pageNow!.count}`;
+      noteTryingAgain(() => {});
+      const page = await picture().then((picture) => writing.signal.aborted ? { kind: "unknown", reason: "canceled" } as const : draw(picture, number, texts, scale, () => {}), problemOf);
+      if (writing.signal.aborted) {
+        if ("drawn" in page) page.drawn.release();
+        return;
+      }
+      drawn.release();
+      if ("drawn" in page) {
+        done[i] = page;
+        if (page.size.width < least.width) i = 0;
+      } else {
+        done.splice(i, 1);
+        numbers.splice(i, 1);
+        missing.push({ number, problem: page });
+        missing.sort((a, b) => a.number - b.number);
+      }
     }
     leaving.end();
     if (done.length === 0) {
@@ -814,7 +842,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
         zip?.release();
       },
     };
-    const smaller = done.find(({ isUsualSize }) => !isUsualSize)?.size;
+    const smaller = done.filter(({ isUsualSize }) => !isUsualSize).sort((a, b) => a.size.width - b.size.width)[0]?.size;
     const smallerSize = smaller && `${smaller.width} × ${smaller.height}`;
     const hasFonts = done.every(({ hasFonts }) => hasFonts);
     const place = forSharing ? undefined
@@ -1260,7 +1288,7 @@ const madeText = (made: Made) => (made.isVideo ? "video" : made.isPdf ? "PDF" : 
 const pagesText = (numbers: readonly number[]) => (numbers.length === 1 ? `Page ${numbers[0]}` : `Pages ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`);
 
 const smallerThanChosen = (size: string | undefined, { isVideo, count }: Made) => (size === undefined ? ""
-  : isVideo ? `. It has ${size} pixels, because a larger one takes too long on this device.` : count > 1 ? `, but not all as large as you chose: one has ${size} pixels. This device couldn’t make the larger one.` : `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.`);
+  : isVideo ? `. It has ${size} pixels, because a larger one takes too long on this device.` : count > 1 ? `, but not all as large as you chose: the smallest has ${size} pixels. This device couldn’t make it larger.` : `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.`);
 
 /** Only for a size in pixels: on paper, more of them would show nothing. And only for a page alone, because one that goes on with another has to fit it. */
 const sizeOfZoom = (picture: Picture, size: ChosenSize) => (sheetOf(size) || picture.isJoined ? { scale: 1, pixelsAcross: 0 } : sizeToZoomIn(picture));
