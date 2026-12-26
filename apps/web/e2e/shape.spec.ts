@@ -196,6 +196,24 @@ test.describe("on a phone", () => {
     await expect(field).toBeHidden();
   });
 
+  test("a tap on the chosen preset first brings its background, when that was kept out until then", async ({ page }) => {
+    await start(page, 12);
+    const preset = page.locator("#preset-strip").getByRole("radio", { name: "Big letter" });
+    const field = page.getByLabel("Your number or letters");
+    await page.getByRole("checkbox", { name: "Keep background" }).tap();
+    await preset.tap();
+    await page.getByRole("checkbox", { name: "Keep background" }).tap();
+    await page.waitForTimeout(1100);
+    const picture = () => page.locator("#collage").screenshot();
+    const before = await picture();
+    await preset.tap();
+    await expect(field).toBeHidden();
+    await expect.poll(async () => (await picture()).equals(before)).toBe(false);
+    await page.waitForTimeout(1100);
+    await preset.tap();
+    await expect(field).toBeVisible();
+  });
+
   test("the field says at once what becomes of an accent", async ({ page }) => {
     await start(page, 12);
     await page.locator("#preset-strip").getByRole("radio", { name: "Big letter" }).tap();

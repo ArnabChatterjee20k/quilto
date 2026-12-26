@@ -3,8 +3,9 @@ import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noA
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { ARROW_FORMAT, CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -218,6 +219,21 @@ describe("readCollage", () => {
   it("keeps the year of New Year, also when it is opened in another year", async () => {
     const layout = { kind: "shape", form: "letters", example: "2019" } as const;
     expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout } }, false)))).toMatchObject({ isRepaired: false, choices: { layout } });
+  });
+
+  it("keeps an example so that a Quilto without examples shows it too, instead of its own", async () => {
+    const layout = { kind: "shape", form: "letters", example: "A", order: [2, 0, 1] } as const;
+    const shaped: CollageChoices = { ...choices, layout };
+    expect(await packCollageFile({ ...stored, choices: shaped }, []).text()).toContain(JSON.stringify({ kind: "shape", form: "letters", order: [2, 0, 1], words: "A", isExample: true }));
+    for (const kept of [await unpackCollage(packCollage({ ...stored, choices: shaped }, false)), { ...stored, choices: writtenDown(shaped) }]) {
+      expect(read(kept)).toMatchObject({ isRepaired: false, choices: { layout } });
+      const { isExample, ...older } = (kept as { choices: { layout: Record<string, unknown> } }).choices.layout;
+      expect([isExample, older]).toEqual([true, { kind: "shape", form: "letters", words: "A", order: [2, 0, 1] }]);
+    }
+    // What the person wrote is never an example, and what is no letter is neither.
+    const own = { kind: "shape", form: "letters", words: "MIA", example: "A" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout: own } }, false)))).toMatchObject({ choices: { layout: own } });
+    expect(read({ ...stored, choices: { ...choices, layout: { kind: "shape", form: "letters", words: "日", isExample: true } } })).toMatchObject({ choices: { layout: { kind: "shape", form: "letters" } } });
   });
 
   it("leaves a newer format alone", () => {

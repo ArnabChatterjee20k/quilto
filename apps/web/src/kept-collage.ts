@@ -32,6 +32,17 @@ export const NEWEST_FORMAT = ARROW_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
+/**
+ * The choices as they are written down. An example is kept as if it were written by the person, with a mark, because a Quilto that doesn't
+ * know examples would cut the photos by its own "50".
+ */
+export function writtenDown(choices: CollageChoices): CollageChoices {
+  const { layout } = choices;
+  if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return choices;
+  const { example, ...shape } = layout;
+  return { ...choices, layout: { ...shape, words: example, isExample: true } as Layout };
+}
+
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
@@ -434,7 +445,8 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, example, order } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order } = fieldsOf(value) ?? {};
+  const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":

@@ -54,25 +54,34 @@ interface Piece {
 
 /** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. */
 export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): ShapePlace[] {
+  const steps = stepsInShape(photos, form, area, gap);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same, with a stop after every small part of the work, for somebody who has to let the page go on in between. */
+export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
   const figures = figuresIn(form, area);
-  const sizes = figures.map((figure) => {
-    const { area, lines, columns } = rasterOf(figure, FEWEST_LINES);
-    return (area * figure.box.width * figure.box.height) / (lines * columns);
-  });
+  const coarse: Raster[] = [];
+  for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
+  const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / photos.length / usual);
-  const searches = figures.map((figure) => {
-    const lines = Math.round((figure.box.height / rowHeight) * LINES_PER_ROW);
-    return createSearch(rasterOf(figure, Math.min(MOST_LINES, Math.max(FEWEST_LINES, lines))), usual);
-  });
+  const searches: Search[] = [];
+  for (const raster of coarse) {
+    const lines = Math.min(MOST_LINES, Math.round((raster.figure.box.height / rowHeight) * LINES_PER_ROW));
+    searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual));
+  }
   // A letter can need more photos than its size gives it: one for each part of each row.
   const fewest = figures.map(() => 1);
   let runs = figures.map((): Run[] => []);
   for (let round = 0; round <= figures.length; round++) {
     const counts = shared(photos.length, sizes, fewest);
-    runs = searches.map((search, i) => runsFor(search, counts[i]!));
+    runs = [];
+    for (const [i, search] of searches.entries()) runs.push(yield* runsFor(search, counts[i]!));
     const short = runs.findIndex(({ length }, i) => length > counts[i]!);
     if (short < 0) break;
     fewest[short] = runs[short]!.length;
@@ -100,7 +109,7 @@ function shared(count: number, sizes: readonly number[], fewest: readonly number
   return counts;
 }
 
-function rasterOf(figure: Figure, lines: number): Raster {
+function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> {
   const { box } = figure, figures = [figure];
   const columns = Math.max(1, Math.round((box.width / box.height) * lines));
   const above = new Uint16Array(columns * (lines + 1));
@@ -112,6 +121,7 @@ function rasterOf(figure: Figure, lines: number): Raster {
       area += isIn;
       above[(line + 1) * columns + column] = above[line * columns + column]! + isIn;
     }
+    yield;
   }
   return { columns, lines, figure, above, area };
 }
@@ -119,7 +129,7 @@ function rasterOf(figure: Figure, lines: number): Raster {
 interface Search {
   readonly raster: Raster;
   /** The rows that cost least for photos that show this many cells. `perRun` counts against many of them. */
-  rowsFor(size: number, perRun?: number): { readonly runs: readonly Run[]; readonly cost: number };
+  rowsFor(size: number, perRun?: number): Generator<undefined, { readonly runs: readonly Run[]; readonly cost: number }>;
   /** What a run costs with this many photos. Fills `ends` when given. */
   costOf(run: Omit<Run, "count">, count: number, size: number, shift?: number, ends?: number[]): number;
 }
@@ -205,13 +215,14 @@ function createSearch(raster: Raster, usual: number): Search {
   return {
     raster,
     costOf: (run, count, size, shift, ends) => costOf(run, count, size, shift, ends),
-    rowsFor(size, perRun = 0) {
+    *rowsFor(size, perRun = 0) {
       const height = Math.sqrt(size / usual);
       const [lowest, highest] = [Math.max(2, Math.floor(height * 0.62)), Math.max(3, Math.ceil(height * 1.6))];
       const costs = new Float64Array(lines + 1).fill(Infinity);
       const starts = new Int32Array(lines + 1);
       costs[0] = 0;
-      for (let bottom = Math.min(lowest, lines); bottom <= lines; bottom++)
+      for (let bottom = Math.min(lowest, lines); bottom <= lines; bottom++) {
+        yield;
         for (let top = Math.max(0, bottom - highest); top <= Math.max(0, bottom - lowest); top++) {
           if (costs[top]! >= costs[bottom]!) continue;
           const cost = costs[top]! + bandCost(top, bottom, size, perRun);
@@ -220,6 +231,7 @@ function createSearch(raster: Raster, usual: number): Search {
             starts[bottom] = top;
           }
         }
+      }
       const bands: Run[][] = [];
       for (let bottom = lines; bottom > 0; bottom = starts[bottom]!) {
         const band: Run[] = [];
@@ -234,13 +246,13 @@ function createSearch(raster: Raster, usual: number): Search {
 const LONG = Math.log(LONGEST);
 
 /** The rows for this many photos: the best ones for some size of photo, and then one more or less where it costs least. */
-function runsFor({ raster, rowsFor, costOf }: Search, count: number): Run[] {
+function* runsFor({ raster, rowsFor, costOf }: Search, count: number): Generator<undefined, Run[]> {
   const share = raster.area / count;
   let best: { readonly runs: readonly Run[]; readonly off: number; readonly cost: number } | undefined;
   let [small, large] = [0.4, 4];
   let times = 1;
   for (let i = 0; i < (count > MANY ? MOST_TRIES_FOR_MANY : MOST_TRIES); i++) {
-    const { runs, cost } = rowsFor(share * times);
+    const { runs, cost } = yield* rowsFor(share * times);
     const found = runs.reduce((sum, run) => sum + run.count, 0);
     // Too many runs can't be mended by fewer photos in them.
     const off = runs.length > count ? Infinity : Math.abs(found - count);
@@ -254,7 +266,7 @@ function runsFor({ raster, rowsFor, costOf }: Search, count: number): Run[] {
     if (large / small < 1.004) break;
   }
   // Each run needs a photo. With few photos, rows that are too high or cut a lot are better than none for somebody.
-  for (let perRun = 0.5; best!.runs.length > count && perRun < 100; perRun *= 2) best = { ...rowsFor(share, perRun), off: Infinity };
+  for (let perRun = 0.5; best!.runs.length > count && perRun < 100; perRun *= 2) best = { ...(yield* rowsFor(share, perRun)), off: Infinity };
   const runs = [...best!.runs];
   const more = (run: Run, step: number) => (run.count + step < 1 ? Infinity : costOf(run, run.count + step, share) - costOf(run, run.count, share));
   const left = count - runs.reduce((sum, run) => sum + run.count, 0);
