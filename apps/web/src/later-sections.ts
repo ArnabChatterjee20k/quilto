@@ -10,6 +10,10 @@ const NEXT_TRY_AFTER_MS = 5000;
 const importSections = createLaterCode(() => import("./sections.ts"));
 const waiting: ((sections: Sections) => void)[] = [];
 let loading: Promise<void> | undefined;
+let arrived: Sections | undefined;
+
+/** For what only they call. */
+export const sections = (): Sections => arrived!;
 
 /** Asks until they are there. They come at once when they came before. */
 export function loadSections(): Promise<void> {
@@ -24,6 +28,7 @@ export function loadSections(): Promise<void> {
       }
       addEventListener("online", goOn);
     }));
+    arrived = sections;
     for (const make of waiting.splice(0)) make(sections);
     document.querySelector("aside")!.inert = false; // Until now, nobody would have answered a press.
     tellOpened();

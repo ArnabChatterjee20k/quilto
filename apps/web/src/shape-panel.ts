@@ -9,7 +9,7 @@ import type { OtherCanvas } from "./other-canvas.ts";
 import { setText } from "./set-text.ts";
 import { noteForFew, wordsToStart } from "./shape-to-start.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
-import { isTyping } from "./text-panel.ts";
+import { isTyping } from "./typing.ts";
 import { drawingNow, drawingOf, forgetAsked } from "./word-drawings.ts";
 
 /** From this part of the space for photos on that stays empty, another size is offered. */

@@ -3,17 +3,12 @@ import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, Photomosai
 import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
+import { formedPhotoId } from "./chosen-photomosaic.ts";
 import { whenReadable } from "./kept-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { photomosaicWorker } from "./parts.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
-
-/** For screen readers. Its photo is near what they just used. */
-export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more";
-export const PHOTOMOSAIC_NOT_LOADED = "A part of Quilto couldn’t be loaded. Check your connection";
-/** Without the photo that it forms. */
-export const startingPhotomosaic = { kind: "photomosaic", likeness: 0.25, gap: 0, corners: 0, seed: 1, lockedAt: {} } as const;
 
 /** What is kept of one, so that the same photos stay in the same cells. `cells` has the place in the collage's `photoIds` of the photo in each cell, or -1 where it is gone. */
 export interface KeptCells extends PhotomosaicGrid {
@@ -412,11 +407,6 @@ function pictureOf(photoIds: readonly string[], choices: CollageChoices, { colum
   const layout = photomosaicIn(choices)!;
   const formedId = formedPhotoId(photoIds, layout)!;
   return JSON.stringify([formedId, choices.crops[formedId], layout.seed, columns, rows]);
-}
-
-/** The photo that the others form: the chosen one, or after that is gone the one that sorts first, wherever it is in the collage. */
-export function formedPhotoId(photoIds: readonly string[], { photoId }: PhotomosaicLayout): string | undefined {
-  return photoIds.includes(photoId) ? photoId : [...photoIds].sort()[0];
 }
 
 const inOrder = (photoCount: number, { columns, rows }: PhotomosaicGrid) => Int32Array.from({ length: columns * rows }, (_, cell) => cell % photoCount);
