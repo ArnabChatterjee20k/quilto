@@ -168,7 +168,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("film-strip", "Film strip", "Handmade", { kind: "grid", columns: "auto", strips: "film" }, 34, 40, 0, solid("#e8e2d6", 0.25), ["Neutral"], { frame: { kind: "film", width: 24 }, shadow: shadow(0.35, 18, 5) }),
   preset("corkboard", "Corkboard", "Handmade", scatter, 14, 58, 0, pattern("paper", 13, 1, 0, "#8a5a30", "#cf9f68"), ["Wood", "Neutral"], { frame: { kind: "tape", width: 12, color: colorFromHex("#7fb7c4") }, shadow: shadow(0.45, 12, 5) }),
   preset("comic", "Comic", "Colorful", mosaic(15), 18, 34, 0, pattern("dots", 26, 0.5, 45, "#f59a23", "#ffd93d"), ["Vivid"], { frame: border(9, "#15131a"), shadow: shadow(0.9, 0, 7) }),
-  preset("museum-wall", "Museum wall", "Calm", rows, 40, 74, 0, solid("#dedad0", 0.15), ["Neutral"], { frame: { kind: "framed", width: 40, color: colorFromHex("#1d1b1a") }, shadow: shadow(0.4, 24, 9) }),
+  preset("museum-wall", "Museum wall", "Calm", rows, 32, 58, 0, solid("#dedad0", 0.15), ["Neutral"], { frame: { kind: "framed", width: 40, color: colorFromHex("#1d1b1a") }, shadow: shadow(0.4, 24, 9) }),
   preset("velvet", "Velvet", "Dark", oneLarge("corner"), 22, 66, 0, mesh(emerald, 0.35), ["Dark"], { frame: { kind: "double", width: 13, color: colorFromHex("#e2bd6e") }, shadow: shadow(0.55, 34, 9) }),
 ];
 

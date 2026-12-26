@@ -2,44 +2,62 @@ import type { GridLayout, Photo } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { cellRatio } from "./slices.ts";
 
-/** Pictures on film are at least this much longer along the strip than across it. Its holes are along the longer sides. */
-const LEAST_ALONG = 1.08;
+/**
+ * How long a picture is along its strip, for a width of 1. Film is hardly longer than wide here, because its edges with the holes
+ * take so much of the width that what is left is about 4:3. It has to be a little longer: the holes are along the longer sides.
+ */
+const ALONG = { columns: [0.72, 1.4], film: [1.06, 1.25] } as const;
 /** Without a part of its height a photo loses heads, without a part of its width mostly nothing. */
 const HEIGHT_WEIGHT = 2.5;
-/** For each picture that a strip is shorter than the longest. */
-const SHORTER_COST = 0.12;
-/** More of them look unfinished. Part of all strips, and always one. */
+/** How much cutting the photos counts, next to how much of the area is filled. */
+const CUT_WEIGHT = 0.25;
+/** Strips that are one picture shorter than the others. More of them look unfinished. As a part of all strips, and one is always fine. */
 const MOST_SHORTER = 0.25;
 
-/** Strips with pictures of one size from end to end. Some can be one shorter than the others, and end at the one side or the other in turn. */
-export function placeStrips(photos: readonly Photo[], strips: NonNullable<GridLayout["strips"]>, { x, y, width, height }: Area, requestedGap: number): Float32Array {
+/** Pictures that would be this many times too long or too short leave most of the area empty, so they need no closer look. */
+const FAR_OFF = 3;
+
+/** Strips with pictures of one size. They all begin at the same side, and the last ones can be one picture shorter. */
+export function placeStrips(photos: readonly Photo[], strips: NonNullable<GridLayout["strips"]>, columns: number | "auto", { x, y, width, height }: Area, requestedGap: number): Float32Array {
   const count = photos.length;
   const ratios = photos.map((photo) => Math.log(cellRatio(photo, 1 / 3, 3)));
+  const [shortest, longest] = ALONG[strips];
   const inStrips = (isUpright: boolean, number: number) => {
     const [across, along] = isUpright ? [width, height] : [height, width];
-    const gap = Math.min(requestedGap, across / (number * 2 - 1));
     const most = Math.ceil(count / number);
-    return { isUpright, number, gap, most, thick: (across - gap * (number - 1)) / number, long: along / most };
-  };
-  let best = inStrips(true, 1), leastCost = Infinity;
-  for (const isUpright of strips === "film" ? [false, true] : [true]) for (let number = 1; number <= count; number++) {
-    const tried = inStrips(isUpright, number);
-    const { thick, long, most } = tried;
-    if (most * number - count > Math.max(1, number * MOST_SHORTER)) continue;
-    // One photo alone is on film too, whichever way it goes.
-    if (strips === "film" && long < thick * LEAST_ALONG && count > 1) continue;
+    const widest = (across - Math.min(requestedGap, across / (number * 2 - 1)) * (number - 1)) / number;
+    const long = Math.min(along / most, widest * longest);
+    const thick = Math.min(widest, long / shortest);
     const shape = Math.log(isUpright ? thick / long : long / thick);
-    const cost = ratios.reduce((sum, ratio) => sum + (ratio - shape) ** 2 * (ratio < shape ? HEIGHT_WEIGHT : 1), (most * number - count) * SHORTER_COST);
-    if (cost < leastCost) [best, leastCost] = [tried, cost];
+    const cut = ratios.reduce((sum, ratio) => sum + (ratio - shape) ** 2 * (ratio < shape ? HEIGHT_WEIGHT : 1), 0) / count;
+    return { isUpright, number, most, thick, long, score: (count * thick * long) / (width * height) - cut * CUT_WEIGHT };
+  };
+  // Of ones that differ by one picture at most, no strip can be empty.
+  const chosen = columns === "auto" ? undefined : Math.max(1, Math.min(Math.floor(columns), count));
+  let best = inStrips(true, chosen ?? 1);
+  for (const isUpright of strips === "film" ? [true, false] : [true]) for (let number = chosen ?? 1; number <= (chosen ?? count); number++) {
+    const missing = Math.ceil(count / number) * number - count;
+    if (!chosen && missing > Math.max(1, number * MOST_SHORTER)) continue;
+    const [across, along] = isUpright ? [width, height] : [height, width];
+    const long = (along / Math.ceil(count / number)) * (number / across);
+    if (!chosen && number > 1 && (long > longest * FAR_OFF || long < shortest / FAR_OFF)) continue;
+    const tried = inStrips(isUpright, number);
+    if (tried.score > best.score) best = tried;
   }
+  const { isUpright, number, most, thick, long } = best;
+  const [across, along] = isUpright ? [width, height] : [height, width];
+  // What the strips leave free goes between them and around them.
+  const free = across - thick * number;
+  const between = number > 1 ? Math.min(free / (number - 1), Math.max(requestedGap, free / (number + 1))) : 0;
+  const [firstAcross, firstAlong] = [(free - between * (number - 1)) / 2, (along - long * most) / 2];
+  const longer = number - (most * number - count);
   const placements = new Float32Array(count * 4);
-  const { isUpright, number, gap, most, thick, long } = best;
-  let photo = 0;
-  for (let strip = 0, shorter = 0; strip < number; strip++) {
-    const end = Math.round(((strip + 1) * count) / number);
-    let start = end - photo < most && shorter++ % 2 === 0 ? most - (end - photo) : 0;
-    const across = strip * (thick + gap);
-    for (; photo < end; photo++, start++) placements.set(isUpright ? [x + across, y + start * long, thick, long] : [x + start * long, y + across, long, thick], photo * 4);
+  for (let photo = 0; photo < count; photo++) {
+    const inLonger = photo < longer * most;
+    const [place, inStrip] = inLonger ? [photo, most] : [photo - longer * most, most - 1];
+    const strip = Math.floor(place / inStrip) + (inLonger ? 0 : longer);
+    const [from, at] = [firstAcross + strip * (thick + between), firstAlong + (place % inStrip) * long];
+    placements.set(isUpright ? [x + from, y + at, thick, long] : [x + at, y + from, long, thick], photo * 4);
   }
   return placements;
 }

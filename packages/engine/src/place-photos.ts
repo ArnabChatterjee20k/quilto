@@ -98,7 +98,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
-  if (layout.strips) return { placements: placeStrips(photos, layout.strips, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
 
   const requested = layout.columns;
   const columns =
