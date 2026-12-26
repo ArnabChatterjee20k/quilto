@@ -1800,7 +1800,9 @@ test("several exports keep no worker, and their files go after a minute", async 
     await exportPicture(page, "PNG", "Quick share");
   }
   expect(await storedPictures(page)).toBe(5);
-  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
+  // All surfaces share one, which stays. It is there as soon as one of their presets is in sight.
+  const namesOfWorkers = () => Promise.all(page.workers().filter((worker) => worker.url().startsWith("blob:")).map((worker) => worker.evaluate(() => self.name).catch(() => "ending")));
+  await expect.poll(async () => (await namesOfWorkers()).filter((name, i, all) => name !== "surface-worker" || all.indexOf(name) !== i)).toEqual([]); // Firefox takes a moment to end one.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);

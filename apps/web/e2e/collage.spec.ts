@@ -4562,9 +4562,9 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
         return texts;
       });
       const note = page.locator("#nothing-new-note");
-      const go = async (name: string, key: string) => {
+      const go = async (name: string, key: string, times = 1) => {
         await said.evaluate((texts) => void (texts.length = 0));
-        if (by === "arrow keys") await page.keyboard.press(key);
+        if (by === "arrow keys") for (let i = 0; i < times; i++) await page.keyboard.press(key);
         else if (by === "finger") await preset(page, name).tap();
         else await preset(page, name).click();
         await nextFrame(page);
@@ -4575,7 +4575,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
         await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(1);
         await expect(page.locator("#preset-name")).toHaveText(name);
       };
-      await preset(page, "Seaside").focus(); // These are neighbours, so one arrow key goes from each to the next.
+      await preset(page, "Seaside").focus(); // These are neighbours, with one more between Seaside and Edge to edge.
 
       expect(await go("Comic", "ArrowLeft")).toBe(0);
       await expect(note).toBeHidden();
@@ -4583,7 +4583,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       expect(await go("Seaside", "ArrowRight")).toBe(0);
       await expect(note).toBeHidden();
       await expectMarked("Seaside");
-      expect(await go("Edge to edge", "ArrowRight")).toBe(0);
+      expect(await go("Edge to edge", "ArrowRight", 2)).toBe(0);
       await expect(note).toBeHidden();
       await expectMarked("Edge to edge");
 
