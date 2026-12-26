@@ -14,6 +14,7 @@
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
+    <input type="file" id="choose-look" accept=".txt" hidden />
     <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
     <header>
       <strong>Quilto</strong>
@@ -144,7 +145,7 @@
           <button type="button" id="look-zoom-out" class="quiet" aria-label="Zoom out" title="Zoom out">&minus;</button>
           <button type="button" id="look-zoom-in" class="quiet" aria-label="Zoom in" title="Zoom in">+</button>
         </div>
-        <div id="look-buttons">
+        <div id="own-look-buttons">
           <button type="button" id="look-before" class="icon" aria-label="Photo before" title="Photo before"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></svg></button>
           <button type="button" id="look-tick" aria-pressed="false">Tick</button>
           <button type="button" id="look-remove">Remove</button>
@@ -389,6 +390,11 @@
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
       </div>
 
+      <div id="own-look-message" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-look" class="quiet accent">Undo</button>
+      </div>
+
       <div id="kept-note" class="message" hidden>
         <span id="kept-note-text"></span>
         <details id="kept-note-names" class="names">
@@ -523,6 +529,17 @@
         <select id="preset-group" aria-label="Kind of presets"></select>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <button type="button" id="edit-look" hidden>Edit</button>
+      <form id="own-look-form" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <div>
+          <input id="own-look-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="Name of your look" />
+          <button type="submit"></button>
+          <button type="button" id="cancel-look" aria-label="Cancel"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+        </div>
+        <p id="own-look-note"></p>
+        <div id="own-look-buttons"><button type="button" id="share-look">Share</button><button type="button" id="delete-look">Delete</button></div>
+      </form>
       <button type="button" id="offered-title" hidden><span>Add title: </span><b></b></button>
       <div id="own-letters" hidden><button type="button" id="change-letters"><span></span><b></b></button></div>
     </section>

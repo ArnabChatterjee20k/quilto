@@ -1,0 +1,197 @@
+import { arrangementOf, isSame, spacesOf } from "@quilto/engine";
+import type { CollageText } from "@quilto/engine";
+import { canvasOf, startingChoices } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import { formatFor, isSavedLookId, isTooNew, readCollage, writtenDown } from "./kept-collage.ts";
+import { withFont } from "./text-fitting.ts";
+
+/** What belongs to a look, in the words that a person reads when a Quilto can't use one. A file has them beside each part, for one that doesn't know the part at all. */
+const partNames = {
+  layout: "layout", gap: "gap", margin: "padding", spacesFrom: "spaces", corners: "corners", cornersFrom: "corners", photoStyle: "photo frame", collageFrame: "frame", lightAndShadow: "light and shadow",
+  adjustments: "filter", captionLook: "look of captions", background: "background", texts: "look of texts",
+} as const satisfies Partial<Record<keyof CollageChoices, string>>;
+type Part = keyof typeof partNames;
+const parts = Object.keys(partNames) as Part[];
+
+/** Everything in it is about how a collage looks, nothing about what is in it. What is missing stays as the collage has it. */
+export type LookChoices = Partial<Pick<CollageChoices, Part>>;
+
+export interface SavedLook {
+  readonly id: string;
+  readonly name: string;
+  readonly choices: LookChoices;
+  /** As it was written. A part that a newer Quilto wrote stays in there. */
+  readonly stored: Readonly<Record<string, unknown>>;
+  /** What this Quilto can't use of it, in the person's words. */
+  readonly lost: readonly string[];
+}
+
+export const MOST_LOOKS = 50;
+export const LONGEST_LOOK_NAME = 40;
+/** No look comes close. */
+export const MOST_LOOK_BYTES = 100_000;
+const KEY = "saved-looks";
+const newId = () => `mine-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+
+/** Stands for whichever photo comes first in the collage that gets the look. */
+const FIRST_PHOTO = "photo-0";
+/** Stands for the words of a text. */
+const NO_WORDS = "Text";
+
+/** What the look keeps of these choices. */
+function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
+  const { layout, spacesFrom, cornersFrom, background, texts } = choices;
+  // As they are with a few photos, so that they follow the number of photos in the next collage.
+  const few = (id: string | null) => (arrangementOf(id) ? spacesOf(arrangementOf(id)!, 1) : undefined);
+  const spaces = few(spacesFrom);
+  const samples = [texts.find(({ titleAt }) => titleAt), texts.find(({ titleAt }) => !titleAt)].filter((text) => text !== undefined);
+  return {
+    layout: withoutPersonalParts(layout),
+    gap: spaces && choices.gap !== "auto" ? spaces.gap : choices.gap,
+    margin: spaces?.margin ?? choices.margin,
+    corners: few(cornersFrom)?.corners ?? choices.corners,
+    spacesFrom, cornersFrom,
+    photoStyle: choices.photoStyle, collageFrame: choices.collageFrame, lightAndShadow: choices.lightAndShadow, adjustments: choices.adjustments,
+    captionLook: choices.captionLook ?? {},
+    // A picture of the person's own is no part of a look, and a photo of the collage stands for the first one.
+    background: background.kind === "photo" ? { ...background, photoId: FIRST_PHOTO } : background,
+    texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow }, i): CollageText => ({
+      id: `text-${i + 1}`, words: NO_WORDS, x: 0.5, y: 0.5, width: 0.5, size: 0.06, angle: 0, align: "center", font, color, backing,
+      ...(titleAt && { titleAt, ...(followsBackground && { followsBackground, ...(withShadow && { withShadow }) }) }),
+    })),
+  };
+}
+
+/** What the photos form says something, and which photo is where belongs to the collage. */
+function withoutPersonalParts(layout: CollageChoices["layout"]): CollageChoices["layout"] {
+  if (layout.kind === "photomosaic") {
+    const { known: _, ...rest } = layout;
+    return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
+  }
+  if (layout.kind !== "shape") return layout;
+  const { words: _, order: __, ...rest } = layout;
+  return rest;
+}
+
+/** The look of a collage under a name. */
+export function lookToSave(choices: CollageChoices, name: string): SavedLook {
+  const { background, ...look } = lookIn(choices);
+  const kept: LookChoices = background.kind === "image" ? look : { ...look, background };
+  return readLook({
+    id: newId(), name, format: formatFor(kept), parts: Object.fromEntries(Object.keys(kept).map((part) => [part, partNames[part as Part]])),
+    choices: JSON.parse(JSON.stringify(writtenDown(kept as CollageChoices))) as unknown,
+  })!;
+}
+
+const fieldsOf = (value: unknown) => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, unknown>>) : undefined);
+
+/** Checks a look as strictly as a kept collage. A part that can't be used is left out and named. Undefined when it is no look at all. */
+export function readLook(value: unknown): SavedLook | undefined {
+  const stored = fieldsOf(value);
+  const from = fieldsOf(stored?.choices);
+  if (!stored || !from || !isSavedLookId(stored.id)) return undefined;
+  const written = fieldsOf(stored.parts) ?? {};
+  const known = Object.fromEntries(parts.filter((part) => Object.hasOwn(from, part)).map((part) => [part, from[part]]));
+  // Read as if this Quilto had written it: what it doesn't know is found below.
+  const read = readCollage({ format: 1, choices: { ...startingChoices, ...known, photoIds: [FIRST_PHOTO] } }, new Set([FIRST_PHOTO]));
+  if (read.kind !== "collage") return undefined;
+  const asWritten = JSON.parse(JSON.stringify(writtenDown(read.choices))) as Record<string, unknown>;
+  const lost = new Set<string>();
+  const choices: Record<string, unknown> = {};
+  for (const [part, value] of Object.entries(from)) {
+    if (!isPart(part)) {
+      const name = written[part];
+      if (value !== null) lost.add(usableName(name) || "something newer");
+    } else if (part === "spacesFrom" || part === "cornersFrom" || isSame(value, asWritten[part])) choices[part] = read.choices[part]; // Another Quilto can have other presets, and the lengths are there.
+    else lost.add(partNames[part]);
+  }
+  return { id: stored.id, name: usableName(stored.name) || "My look", stored, lost: [...lost], choices };
+}
+const isPart = (name: string): name is Part => Object.hasOwn(partNames, name);
+
+/** On one line, without what can't be seen. */
+export function usableName(name: unknown): string {
+  return typeof name === "string" ? [...name.normalize("NFC").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()].slice(0, LONGEST_LOOK_NAME).join("").trim() : "";
+}
+
+/** What changes when a collage gets this look. `photoCount` is how many photos it has. */
+export function changesFor({ choices: look }: SavedLook, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
+  const { layout, background, texts, collageFrame, spacesFrom, cornersFrom } = look;
+  const spacesOfLook = arrangementOf(spacesFrom ?? null), cornersOfLook = arrangementOf(cornersFrom ?? null);
+  const firstPhoto = current.photoIds[0];
+  const spaces = { gap: look.gap ?? current.gap, margin: look.margin ?? current.margin, spacesFrom: spacesFrom ?? null };
+  const followed = spacesOfLook && spacesOf(spacesOfLook, photoCount);
+  return {
+    ...(look.corners !== undefined && { corners: cornersOfLook ? spacesOf(cornersOfLook, photoCount).corners : look.corners, cornersFrom: cornersFrom ?? null }),
+    ...(look.photoStyle && { photoStyle: look.photoStyle }), ...(look.adjustments && { adjustments: look.adjustments }), ...(look.captionLook && { captionLook: look.captionLook }),
+    ...(look.lightAndShadow !== undefined && { lightAndShadow: look.lightAndShadow }),
+    ...(texts && { texts: withLookOf(texts, current) }),
+    ...(!current.keepLayout && {
+      ...spaces, ...(followed && { margin: followed.margin, ...(spaces.gap !== "auto" && { gap: followed.gap }) }),
+      ...(layout && { isFreeform: false, layout: layout.kind === "photomosaic" ? { ...layout, photoId: photoInMosaic(current) ?? firstPhoto ?? "" } : layout }),
+    }),
+    ...(!current.keepBackground && {
+      ...(collageFrame !== undefined && { collageFrame }),
+      ...(background && (background.kind !== "photo" || firstPhoto) && { background: background.kind === "photo" ? { ...background, photoId: firstPhoto! } : background }),
+    }),
+  };
+}
+
+const photoInMosaic = ({ layout, photoIds }: CollageChoices) => (layout.kind === "photomosaic" && photoIds.includes(layout.photoId) ? layout.photoId : undefined);
+
+/** The words, places and sizes stay. A title looks like the look's title, and the others like its other text. */
+function withLookOf(samples: readonly CollageText[], { texts, size }: CollageChoices): readonly CollageText[] {
+  return texts.map((text) => {
+    const sample = samples.find(({ titleAt }) => (titleAt === undefined) === (text.titleAt === undefined));
+    if (!sample) return text;
+    const { followsBackground: _, withShadow: __, ...rest } = text;
+    const { font, color, backing, followsBackground, withShadow } = sample;
+    return { ...(font === rest.font ? rest : withFont(rest, font, canvasOf(size))), color, backing, ...(followsBackground && { followsBackground }), ...(withShadow && { withShadow }) };
+  });
+}
+
+/** The looks on this device, the newest first. */
+export function savedLooks(): readonly SavedLook[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.slice(0, MOST_LOOKS).flatMap((each) => readLook(each) ?? []) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether the browser took them. */
+export function keepLooks(looks: readonly SavedLook[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(looks.map(({ stored }) => stored)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const isStoredLooks = ({ key }: StorageEvent) => key === KEY || key === null;
+
+export const renamed = (look: SavedLook, name: string): SavedLook => ({ ...look, name, stored: { ...look.stored, name } });
+
+// Files
+
+/** Phones only hand a file with a well-known ending to other apps. */
+const FILE_ENDING = ".quilto-look.txt";
+export const isLookFile = ({ name }: File) => /\.quilto-look\b[^.]*(\.txt)?$/i.test(name);
+
+export const lookFile = ({ name, stored }: SavedLook): File => new File([JSON.stringify({ kind: "quilto look", ...stored }, null, 1)], `${name.replace(/[\\/:*?"<>|.]/g, " ").trim() || "My look"}${FILE_ENDING}`, { type: "text/plain" });
+
+/** With an id of its own, or it would take the place of the look that it came from. */
+export async function lookFrom(file: File): Promise<SavedLook | undefined> {
+  if (file.size > MOST_LOOK_BYTES) return undefined;
+  try {
+    const { kind, id: _, name, format, parts: names, choices } = fieldsOf(JSON.parse(await file.text())) ?? {};
+    return kind === "quilto look" ? readLook({ id: newId(), name, format, parts: names, choices }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** It can look different here, although nothing is missing. */
+export const isFromNewer = ({ stored }: SavedLook) => typeof stored.format === "number" && isTooNew(stored.format);

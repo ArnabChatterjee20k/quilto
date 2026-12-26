@@ -1,0 +1,125 @@
+import { describe, expect, test } from "vitest";
+import { collagePresets, lookOf } from "@quilto/engine";
+import type { CollageText } from "@quilto/engine";
+import { startingChoices } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingLight } from "../src/light-and-shadow.ts";
+import { readCollage } from "../src/kept-collage.ts";
+import { changesFor, isLookFile, lookFile, lookFrom, lookToSave, readLook, usableName } from "../src/saved-looks.ts";
+
+const text = (id: string, more: Partial<CollageText> = {}): CollageText => ({ id, words: "Grandma’s garden", x: 0.2, y: 0.7, width: 0.4, size: 0.05, angle: 8, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" }, ...more });
+const ids = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i + 3}`);
+const collage = (more: Partial<CollageChoices> = {}): CollageChoices => ({ ...startingChoices, photoIds: ids(5), ...more });
+const full = collage({
+  layout: { kind: "shape", form: "letters", words: "MIA", example: "50" }, gap: 9, margin: 33, spacesFrom: null, corners: 12, cornersFrom: null,
+  photoStyle: { frame: { kind: "paper", width: 14 } }, lightAndShadow: startingLight("palm"), adjustments: { ...startingChoices.adjustments, saturation: -40 },
+  background: { kind: "photo", photoId: "photo-4", blur: 0.6, color: [0.4, 0.4, 0.4, 1], grain: 0 },
+  texts: [text("text-1", { titleAt: "top", color: [1, 0, 0, 1] }), text("text-2", { backing: { kind: "box", color: [0, 0, 0, 1] } })],
+  captions: { "photo-3": { words: "Uncle Ben" } }, frameWords: { title: "Our week" }, ownAdjustments: { "photo-3": startingChoices.adjustments }, crops: { "photo-3": { zoom: 2 } }, lockedPhotoIds: ["photo-5"],
+});
+
+describe("a saved look", () => {
+  test("comes back whole, on a collage with other photos and words", () => {
+    const look = lookToSave(full, "Beach");
+    expect([look.name, look.lost]).toEqual(["Beach", []]);
+    const other = collage({ photoIds: ["photo-90", "photo-91"], texts: [text("text-7", { words: "Hello" }), text("text-8", { words: "Title", titleAt: "bottom" })] });
+    const next = { ...other, ...changesFor(look, other, 2) };
+    expect(next).toMatchObject({ gap: 9, margin: 33, corners: 12, photoStyle: full.photoStyle, lightAndShadow: full.lightAndShadow, adjustments: full.adjustments, photoIds: other.photoIds, captions: {}, frameWords: {} });
+    expect(next.layout).toEqual({ kind: "shape", form: "letters", example: "50" });
+    expect(next.background).toEqual({ ...full.background, photoId: "photo-90" });
+    expect(next.texts).toEqual([
+      { ...other.texts[0], backing: full.texts[1]!.backing },
+      { ...other.texts[1], color: [1, 0, 0, 1] },
+    ]);
+  });
+
+  test("has no words, names, photos or places of the collage in it", async () => {
+    const written = await lookFile(lookToSave(full, "Beach")).text();
+    for (const personal of ["MIA", "Grandma", "Ben", "Our week", "photo-3", "photo-4", "photo-5", "0.7"]) expect(written).not.toContain(personal);
+    const mosaic = await lookFile(lookToSave(collage({ layout: { kind: "photomosaic", photoId: "photo-4", seed: 3, likeness: 0.4, gap: 0, corners: 0, lockedAt: { "photo-5": { x: 0.123, y: 0.5 } } } }), "Face")).text();
+    for (const personal of ["photo-4", "photo-5", "0.123"]) expect(mosaic).not.toContain(personal);
+  });
+
+  test("leaves the background alone when that is a picture of the person's own", () => {
+    const look = lookToSave(collage({ background: { kind: "image", imageId: "image-3", blur: 0, fit: "cover", zoom: 1, x: 0.5, y: 0.5, color: [1, 0, 0, 1], grain: 0 } as never }), "Mine");
+    expect(look.choices.background).toBeUndefined();
+    expect(changesFor(look, full, 5)).not.toHaveProperty("background");
+  });
+
+  test("leaves alone what the person keeps", () => {
+    const changes = changesFor(lookToSave(full, "Beach"), collage({ keepLayout: true, keepBackground: true }), 5);
+    for (const kept of ["layout", "gap", "margin", "spacesFrom", "isFreeform", "background", "collageFrame"]) expect(changes).not.toHaveProperty(kept);
+    expect(changes.photoStyle).toEqual(full.photoStyle);
+  });
+
+  test("of a preset gets that preset's spaces for as many photos as there are", () => {
+    for (const preset of collagePresets) {
+      const photos = (count: number) => ({ ids: ids(count), colors: [] });
+      const saved = collage({ photoIds: ids(300), ...lookOf(preset, photos(300)) });
+      const look = lookToSave(saved, preset.name);
+      expect(look.lost, preset.id).toEqual([]);
+      const { gap, margin, corners } = lookOf(preset, photos(7));
+      expect(changesFor(look, collage({ photoIds: ids(7) }), 7), preset.id).toMatchObject({ gap, margin, corners, photoStyle: preset.photoStyle });
+    }
+  });
+
+  test("stays marked in a kept collage, and any other mark is dropped", () => {
+    const opened = (presetId: unknown) => (readCollage({ format: 1, choices: { ...full, presetId } }, new Set(full.photoIds)) as { choices: CollageChoices }).choices.presetId;
+    expect(opened("mine-0a1b2c")).toBe("mine-0a1b2c");
+    for (const other of ["mine-", "mine-<b>", "mine-A", `mine-${"a".repeat(31)}`, "nobody-knows"]) expect(opened(other), other).toBe(null);
+  });
+});
+
+describe("a shared look", () => {
+  const shared = async (change: (written: { choices: Record<string, unknown>; parts: Record<string, unknown> } & Record<string, unknown>) => void) => {
+    const written = JSON.parse(await lookFile(lookToSave(full, "Beach")).text());
+    change(written);
+    return lookFrom(new File([JSON.stringify(written)], "Beach.quilto-look.txt"));
+  };
+
+  test("is the same with an id of its own", async () => {
+    const look = lookToSave(full, "Beach: day 1/2");
+    const file = lookFile(look);
+    expect(file.name).toBe("Beach  day 1 2.quilto-look.txt");
+    const opened = await lookFrom(file);
+    expect(opened!.choices).toEqual(look.choices);
+    expect(opened!.name).toBe(look.name);
+    expect(opened!.id).not.toBe(look.id);
+  });
+
+  test("names what this Quilto can't use, keeps the rest, and loses nothing when it is handed on", async () => {
+    const opened = await shared(({ choices, parts }) => {
+      choices.patternOnTop = { kind: "stars" };
+      parts.patternOnTop = "pattern on top";
+      choices.unnamed = 1;
+      choices.photoStyle = { frame: { kind: "lace", width: 3 } };
+      choices.background = { kind: "aquarium" };
+    });
+    expect(opened!.lost.toSorted()).toEqual(["background", "pattern on top", "photo frame", "something newer"]);
+    expect(opened!.choices).toMatchObject({ gap: 9, margin: 33 });
+    for (const part of ["photoStyle", "background", "patternOnTop"]) expect(opened!.choices).not.toHaveProperty(part);
+    expect(await lookFile(opened!).text()).toContain("aquarium");
+  });
+
+  test("can be anything", async () => {
+    const from = (content: string) => lookFrom(new File([content], "x.txt"));
+    for (const content of ["", "[]", "null", "7", "{}", '{"kind":"quilto look"}', '{"kind":"quilto look","choices":[]}', "x".repeat(200_000)]) expect(await from(content), content.slice(0, 40)).toBeUndefined();
+    const odd = await from(JSON.stringify({ kind: "quilto look", name: 7, parts: null, choices: { gap: 1e9, margin: "a", layout: { kind: "photomosaic" }, texts: "<b>", constructor: 1, background: { kind: "image", imageId: "image-1" } } }));
+    expect(odd!.name).toBe("My look");
+    expect(odd!.choices).toEqual({});
+    expect(odd!.lost.toSorted()).toEqual(["background", "gap", "layout", "look of texts", "padding", "something newer"]);
+    expect(changesFor(odd!, full, 5)).not.toHaveProperty("layout");
+  });
+
+  test("is known by its name, also when it was downloaded twice", () => {
+    for (const name of ["Beach.quilto-look.txt", "Beach.quilto-look (1).txt", "Beach.QUILTO-LOOK.txt"]) expect(isLookFile({ name } as File), name).toBe(true);
+    for (const name of ["Beach.quilto", "Beach.txt", "quilto-look.jpg", "a.quilto-look.jpg"]) expect(isLookFile({ name } as File), name).toBe(false);
+  });
+});
+
+test("a name is one line that can be seen", () => {
+  expect(usableName("  Our \n\u202E week\u0000 ")).toBe("Our week");
+  expect(usableName("🌞".repeat(60))).toBe("🌞".repeat(40));
+  for (const none of ["", "  ", "\u200B", 7, null]) expect(usableName(none)).toBe("");
+  expect(readLook({ id: "x", choices: {} })).toBeUndefined();
+});

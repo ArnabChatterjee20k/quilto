@@ -47,7 +47,7 @@ header,
 #panel-choice,
 #all-photos-bar,
 #ticked-actions,
-#look-buttons,
+#own-look-buttons,
 :is(#crop-toolbar, #text-toolbar) {
   font-size: var(--in-one-line);
 }
@@ -1064,7 +1064,7 @@ button.kept-collage:hover {
 }
 
 #look-head,
-#look-buttons {
+#own-look-buttons {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1080,7 +1080,7 @@ button.kept-collage:hover {
   white-space: nowrap;
 }
 
-#look-buttons {
+#own-look-buttons {
   justify-content: center;
 }
 
@@ -2172,6 +2172,168 @@ ui-checkbox svg {
 
 #preset-strip ui-segmented-control-item:focus-visible {
   outline-offset: 5px;
+}
+
+/* The person's own looks */
+
+#save-look {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  min-width: 60px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+
+  & span[aria-hidden] {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    height: var(--preview-height, 84px);
+    aspect-ratio: var(--preview-ratio);
+    max-width: calc(var(--preview-height, 84px) * 2);
+    margin: 0 auto;
+    border: 1.5px dashed #8d8b88;
+    border-radius: 6px;
+    color: var(--soft);
+    font-size: 1.75rem;
+    font-weight: 300;
+    line-height: 1;
+  }
+}
+
+#own-look-hint {
+  flex: none;
+  align-self: center;
+  width: 23ch;
+  margin: 0;
+  color: var(--soft);
+  font-size: 0.875rem;
+  line-height: 1.36;
+}
+
+#open-look,
+#edit-look {
+  flex: none;
+  align-self: center;
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 0.875rem;
+}
+
+#edit-look {
+  margin-right: 12px;
+}
+
+/* In the place of the row, which keeps its room, so that the collage stays as large as it is. */
+#presets[data-naming] {
+  & #preset-strip {
+    visibility: hidden;
+  }
+
+  & :is(#edit-look, #offered-title, #own-letters) {
+    display: none;
+  }
+}
+
+#preset-strip,
+#own-look-form {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+#own-look-form:not([hidden]) {
+  grid-column: 1 / -1;
+  align-self: center;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  align-content: center;
+  gap: 4px 12px;
+  padding: 0 16px;
+
+  & canvas {
+    grid-row: span 2;
+    align-self: center;
+    height: var(--preview-height, 84px);
+    aspect-ratio: var(--preview-ratio);
+    max-width: calc(var(--preview-height, 84px) * 2);
+    object-fit: contain;
+    border-radius: 6px;
+    background: var(--tile);
+  }
+
+  & div {
+    display: flex;
+    gap: 8px;
+  }
+
+  & input {
+    flex: 1;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--stage);
+    color: var(--text);
+    font: inherit;
+    font-size: max(1rem, 16px); /* A smaller one makes iPhones zoom in. */
+  }
+
+  & [type="submit"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  & #cancel-look {
+    width: 44px;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+
+    & svg {
+      display: block;
+      width: 20px;
+      margin: auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+    }
+  }
+
+  & #own-look-buttons button {
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 0.875rem;
+  }
+
+  & p {
+    margin: 0;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  & [role="alert"] {
+    color: var(--text);
+  }
+
+  & [hidden] {
+    display: none;
+  }
 }
 
 /* Next to the row, which only gets shorter, so nothing else moves when it comes and goes. */
@@ -3543,6 +3705,7 @@ body[data-keyboard] {
 
   & > :is(header, #panel-choice, #filter-parts, #presets:not(:focus-within)),
   & #presets > :not(#own-letters),
+  & #presets[data-naming] > #own-letters,
   & #layout-section > summary,
   & #layout-section .controls > :not(#shape),
   & #shape > :not(#shape-writing),
@@ -3575,6 +3738,11 @@ body[data-keyboard] {
 
   & #own-letters {
     margin: 0;
+  }
+
+  & #presets[data-naming] > #own-look-form {
+    display: grid;
+    padding: 0;
   }
 
   & #own-letters #shape-writing {
@@ -3647,8 +3815,11 @@ body[data-keyboard] {
     display: none;
   }
 
-  #preset-strip {
+  #presets {
     --preview-height: 60px;
+  }
+
+  #preset-strip {
     padding-left: 12px;
   }
 
@@ -3989,8 +4160,59 @@ body[data-keyboard] {
     display: none;
   }
 
-  #preset-strip {
+  /* The same as for the title and the letters. */
+  #edit-look {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    margin: 0 0 0 auto;
+    background: var(--stage);
+    box-shadow: 0 0 0 8px var(--stage);
+  }
+
+  #presets:has(#edit-look:not([hidden])) {
+    scroll-padding-right: 84px;
+  }
+
+  #edit-look:not([hidden]) ~ #own-letters {
+    right: 76px;
+  }
+
+  /* Naming a look takes the whole line. */
+  #presets[data-naming] {
+    & > :not(#own-look-form),
+    & > #preset-controls > * {
+      display: none;
+    }
+
+    & > #own-look-form {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      align-self: center;
+      min-height: 56px;
+      padding: 0;
+    }
+
+    & > #own-look-form > div:first-of-type {
+      flex: 1;
+    }
+
+    & > #own-look-form > canvas,
+    & > #own-look-form > #own-look-buttons {
+      flex: none;
+    }
+
+    & > #own-look-form > p {
+      flex: 0 1 24ch;
+    }
+  }
+
+  #presets {
     --preview-height: 40px;
+  }
+
+  #preset-strip {
     flex: none;
     align-items: center;
     padding: 6px 8px;
