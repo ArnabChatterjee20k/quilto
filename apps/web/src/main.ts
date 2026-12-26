@@ -74,6 +74,7 @@ import { removeOwnPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
+import { setText } from "./set-text.ts";
 import { noteShape, withOwnLetters } from "./shape-panel.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
@@ -1403,10 +1404,10 @@ function watchGraphics(): void {
 
 function showKeptWithoutGraphics(): void {
   const hasCollage = photoIdsOfAllPages(editing.choices).length > 0;
-  element("graphics-stopped").querySelector("h1")!.textContent = hasCollage ? "Your collage can’t be drawn now" : "Quilto can’t draw now";
-  element("kept-without-graphics").textContent = !hasCollage ? "Trying again usually helps." : keeping.isUnkept
+  setText(element("graphics-stopped").querySelector("h1")!, hasCollage ? "Your collage can’t be drawn now" : "Quilto can’t draw now");
+  setText(element("kept-without-graphics"), !hasCollage ? "Trying again usually helps." : keeping.isUnkept
     ? "Not everything about your collage is kept yet, so trying again now can lose a part of it."
-    : "Your collage is kept, and trying again usually helps.";
+    : "Your collage is kept, and trying again usually helps.");
 }
 
 /** Light and shadow lies only on what is there. So then the page shows the checkerboard, and not the canvas. */
@@ -2227,7 +2228,7 @@ function drawCollageFrame(): void {
   showPicked();
   lightAndShadowLayer.show(lightShown(), collageNow(), view, isClearInLight);
   showEdge();
-  element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+  setText(element("zoom-level"), `${Math.round(view.scale * 100)}%`);
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
 
@@ -2465,8 +2466,8 @@ function showScreen(): void {
   const [first, last] = pages > 1
     ? [`Page ${openPageIndex(editing.choices) + 1} of ${pages}`, `, ${number} of ${photoCountText(library.photosOf(allPhotoIds()).length)}`]
     : [number, ` ${word}`];
-  element("photo-count").firstElementChild!.textContent = first;
-  element("photo-count").lastElementChild!.textContent = last;
+  setText(element("photo-count").firstElementChild!, first);
+  setText(element("photo-count").lastElementChild!, last);
   const words = frameInWords(frameIn(editing.choices));
   canvas.ariaLabel = count === 0 ? "A page without photos" : `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
   keepingNotes.follow(!isEmpty);
@@ -2491,7 +2492,7 @@ function showPageWithoutPhotos(): void {
   place.hidden = !isWithout;
   place.querySelector("button")!.hidden = photoIds.length > 0;
   note.hidden = photoIds.length === 0 && !wantsToExport;
-  note.textContent = whyNoPicture();
+  setText(note, whyNoPicture());
 }
 
 /** The collage from before stays meanwhile, so nothing else shows that a click was taken. */
@@ -2548,7 +2549,7 @@ function showProgress(): void {
   stage.toggleAttribute("data-photos-coming-back", total > 0 && isComingBack); // Another message waits for them.
   if (total === 0) return;
   progress.ariaLabel = isComingBack ? "Opening your photos" : "Adding photos";
-  element("import-label").textContent = `${progress.ariaLabel}.`;
+  setText(element("import-label"), `${progress.ariaLabel}.`);
   progress.max = total;
   progress.value = done;
   const count = element("import-count");

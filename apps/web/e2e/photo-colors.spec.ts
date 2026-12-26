@@ -674,6 +674,8 @@ for (const width of [320, 390])
     for (const name of ["Pink light", "Two colors"]) {
       await effect(page, name).click();
       const swatches = page.locator("#effect-colors .swatches > label");
+      // The row of this effect, and no longer the one before it.
+      await expect(page.locator("#effect-colors .own-color")).toHaveCount(name === "Two colors" ? 2 : 1);
       await swatches.last().scrollIntoViewIfNeeded();
       await expect(swatches.last()).toBeInViewport({ ratio: 0.99 });
       const boxes = await swatches.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));

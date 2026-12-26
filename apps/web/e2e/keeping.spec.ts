@@ -3502,10 +3502,16 @@ for (const [size, presses, shown, height] of [["Photo 3:2", 12, "13", 489.1], ["
     test.slow();
     await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
     await expect(page.locator("#status")).toHaveText("Added 7 photos");
-    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
-    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+    // The heights above are for this padding and gap.
+    await page.locator("#layout").getByRole("radio", { name: "Columns", exact: true }).click();
+    await page.locator("aside > details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
+    for (const [name, value] of [["Padding", 22], ["Gap", 5]] as const) {
+      const slider = page.getByRole("slider", { name, exact: true });
+      await slider.press("Home");
+      for (let i = 0; i < value; i++) await slider.press("ArrowRight");
+      await expect(slider).toHaveValue(`${value}`);
+    }
     await page.locator(`ui-segmented-control-item[value="${size}"]`).click();
-    await page.locator("#text-section > summary").click();
     await page.locator("#add-title").click();
     await page.keyboard.insertText("Party 🎉");
     await page.getByRole("radio", { name: "Caveat" }).click();

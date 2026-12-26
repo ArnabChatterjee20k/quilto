@@ -1,6 +1,7 @@
 import { canSpreadByDate, pageCountLimits, usualPageCount } from "@quilto/engine";
 import { photoCountText } from "./photo-list.ts";
 import { photoIdsOfAllPages } from "./collage-choices.ts";
+import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { pageCount, spreadByDate, withoutPage, openPageIndex } from "./pages.ts";
@@ -60,8 +61,8 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     if (slider.max !== most) slider.max = most;
     if (slider.value !== count) slider.value = count;
     const isByDate = canSpreadByDate(photosNow().map(takenAt));
-    plan.textContent = `${photoCountText(photoCount)}, ${count} pages ${dates.isReading ? "by date, reading dates…" : isByDate ? "by date" : "in the order they have now"}`;
-    spreadButton.textContent = pages > 1 ? "Spread again" : `Spread over ${count} pages`;
+    setText(plan, `${photoCountText(photoCount)}, ${count} pages ${dates.isReading ? "by date, reading dates…" : isByDate ? "by date" : "in the order they have now"}`);
+    setText(spreadButton, pages > 1 ? "Spread again" : `Spread over ${count} pages`);
     keepFocus(() => (joinButton.hidden = removeButton.hidden = pages === 1));
   }
 
@@ -107,8 +108,8 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
       const photoCount = photosNow().length;
       // In these, many small photos are the point.
       if (hasAnswered || pageCount(editing.choices) > 1 || photoCount < MANY_PHOTOS || isFreeform || layout.kind === "photomosaic" || layout.kind === "shape") return;
-      element("pages-note-text").textContent = `${photoCountText(photoCount)} are small on one page.`;
-      element("spread-many").textContent = `Spread over ${usualPageCount(photoCount)} pages`;
+      setText(element("pages-note-text"), `${photoCountText(photoCount)} are small on one page.`);
+      setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);
       note.hidden = false;
       announce(`${element("pages-note-text").textContent} You can spread them over ${usualPageCount(photoCount)} pages.`);
     },

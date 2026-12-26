@@ -1,5 +1,6 @@
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
+import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage } from "./pages.ts";
@@ -91,7 +92,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       button.ariaCurrent = isOpen ? "page" : null;
       button.tabIndex = isOpen ? 0 : -1;
       button.ariaLabel = `Page ${i + 1} of ${pages.length}, ${page.photoIds.length === 0 ? "no photos yet" : photoCountText(page.photoIds.length)}`;
-      button.querySelector("span")!.textContent = `${i + 1}`;
+      setText(button.querySelector("span")!, `${i + 1}`);
       showPicture(button, page);
       if (isOpen && !wasOpen) scrollToOpen();
     });
