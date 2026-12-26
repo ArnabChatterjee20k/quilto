@@ -1,5 +1,5 @@
 import { spreadOverPages } from "@quilto/engine";
-import { inLookOf, largeInFront, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
+import { inLookOf, largeInFront, layoutAnew, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -118,16 +118,16 @@ function layoutFor(layout: CollageChoices["layout"], hasPhotos: boolean): Collag
     const { order: _, ...shape } = layout;
     return shape;
   }
-  const { fit: _, ...others } = layout as typeof layout & { readonly fit?: unknown }; // The room that was left around the old photos.
+  const { fit: _, wide: __, ...others } = layout as typeof layout & { readonly fit?: unknown; readonly wide?: unknown }; // The room around the old photos, and which of them were wide.
   if (!hasPhotos) return others as typeof layout;
   return { ...others, ...("columns" in layout && { columns: "auto" }), ...("rows" in layout && { rows: "auto" }) } as typeof layout;
 }
 
 /** A new page that looks like the open one. A photomosaic would need its picture, and many photos. */
 function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
-  const { layout, keepLayout, keepsLayoutForFreeform } = choices;
+  const { keepLayout, keepsLayoutForFreeform } = choices;
   return ownOf({
-    ...withSpacesFor(choices, photoIds), layout: layoutFor(layout, photoIds.length > 0),
+    ...withSpacesFor(choices, photoIds), layout: layoutFor(layoutAnew({ ...choices, isFreeform: false }), photoIds.length > 0),
     isFreeform: false, arrangement: null, keepLayout: keepLayout && !keepsLayoutForFreeform, keepsLayoutForFreeform: false,
     lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [],
   });

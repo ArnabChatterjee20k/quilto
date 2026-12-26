@@ -239,6 +239,38 @@ test("patterns take the person's colors and size", async ({ page }) => {
   await expect.poll(async () => (await seen()).navy).toBeLessThan(20);
 });
 
+test("your own color shows the color of the part that was just chosen", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Pattern");
+  const picnic = patternChoices.find(({ name }) => name === "Picnic")!;
+  await choose(page, picnic.name);
+  await page.getByRole("option", { name: "Navy" }).click();
+  await page.getByRole("radio", { name: "Color behind" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  await page.locator("#background-color summary").click();
+  const code = page.getByRole("textbox", { name: "Color code", exact: true });
+  for (const [part, color] of [["Pattern color", /^#263b5e/i], ["Color behind", /^#a9cfe6/i], ["Pattern color", /^#263b5e/i]] as const) {
+    await page.getByRole("radio", { name: part }).click();
+    await expect(code).toHaveValue(color);
+  }
+
+  await openTab(page, "Glow");
+  await choose(page, "Tide");
+  const part = page.locator("#glow-part");
+  const colorOf = async (name: string) => {
+    await part.getByRole("radio", { name }).click();
+    return code.inputValue();
+  };
+  await colorOf("First color");
+  await page.getByRole("option", { name: "Navy" }).click();
+  await part.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  for (let i = 0; i < 2; i++) {
+    expect(await colorOf("First color")).toMatch(/^#263b5e/i);
+    expect(await colorOf("Second color")).toMatch(/^#a9cfe6/i);
+  }
+});
+
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
   await openTab(page, "From your photos");
@@ -626,7 +658,7 @@ test("swatches are the same when the worker has no WebGL2 and the page draws the
   await page.close();
   const other = await (await browser.newContext()).newPage(); // Without the collage that was kept.
   await other.route(/background-worker/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response, body: `const { getContext } = OffscreenCanvas.prototype;
       OffscreenCanvas.prototype.getContext = function (kind, ...options) { return kind === "webgl2" ? null : getContext.call(this, kind, ...options); };
       ${await response.text()}` });
@@ -877,7 +909,7 @@ test("small photo pictures follow the size of the collage", async ({ page }) => 
   await openTab(page, "Photo");
   const pixels = () => page.locator("#background-choices canvas").evaluate((canvas: HTMLCanvasElement) => [12, 84].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
   await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeGreaterThan(80);
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await openBackground(page);
   // The tall canvas shows only the middle of the photo's height, where it is light.
@@ -1259,13 +1291,13 @@ async function drawPicturesPlainly(page: Page): Promise<void> {
     context.fillRect(0, 0, 1, 1);
     postMessage({ id, answer: context.canvas.transferToImageBitmap() });
   });
-  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch(), body: `(${answerPlainly})();` }));
+  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch({ maxRetries: 3 }), body: `(${answerPlainly})();` }));
   await page.goto("/");
 }
 
 async function watchPictures(page: Page): Promise<void> {
   await page.route(/(background|photo)-worker/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
   });
   await page.addInitScript(countPictures, false);

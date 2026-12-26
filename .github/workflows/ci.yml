@@ -22,7 +22,8 @@ jobs:
   # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The saved pictures take the longest: 24 minutes with the captions and all frames.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +48,7 @@ jobs:
   # The browser tests, split over machines so that they stay well within the time limit.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: { shard: [1, 2, 3, 4, 5] }

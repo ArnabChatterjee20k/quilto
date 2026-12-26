@@ -674,7 +674,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   // Files can still be there that the collage doesn't need any more.
   numbersUsed = Math.max(read.numbersUsed, numbersUsedBy([...pictureIdsOf(read.choices), ...storedPictures, ...storedOriginals]));
   const missing = photoIdsOfAllPages(read.choices).filter((id) => !usable.has(id));
-  const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
+  const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing), "lost") : read.choices;
   const places = placesWithout(read.places, read.choices, choices);
   latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: photoIdsOfAllPages(choices).map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt, numbersUsed };
   needed = pictureIdsOf(choices);

@@ -115,6 +115,33 @@ test("a picked photo moves to another page, and Undo brings it back", async ({ p
   expect(await labelsOf(page)).toEqual(["3 photos", "2 photos"]);
 });
 
+test("on a phone 320 px wide, a finger reaches every page while one is chosen for a photo", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium can be given a finger that scrolls.");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, [2, 1, 1, 1, 1, 1, 1, 1]);
+  await spread(page, 8);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#move-to-page").click();
+  const client = await context.newCDPSession(page);
+  const list = (await page.locator("#page-strip ol").boundingBox())!;
+  const scroll = (by: number) => client.send("Input.synthesizeScrollGesture", { x: list.x + list.width / 2, y: list.y + list.height / 2, xDistance: by, gestureSourceType: "touch", speed: 1000 });
+  /** Whether a tap in its middle would reach it. */
+  const isReached = (index: number) => pagesOf(page).nth(index).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
+  const reached = new Set<number>();
+  for (let step = 0; step < 12 && reached.size < 8; step++) {
+    for (let i = 0; i < 8; i++) if (await isReached(i)) reached.add(i);
+    await scroll(-60);
+  }
+  expect([...reached].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  const last = await middleOf(pagesOf(page).nth(7));
+  await page.mouse.click(last.x, last.y);
+  expect(await labelsOf(page)).toEqual(["1 photo", ...Array.from({ length: 6 }, () => "1 photo"), "2 photos"]);
+});
+
 test("a new page is empty, says why it can't be exported, and takes the next photos", async ({ page }) => {
   await start(page, [3, 2]);
   await spread(page, 2);

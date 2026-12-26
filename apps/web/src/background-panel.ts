@@ -84,6 +84,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** The canvas size for which the small pictures were drawn. */
   let drawnSize: ChosenSize | undefined = "";
   let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
+  /** Whether the photos were searched and have no colors to offer. */
+  let hasNoPhotoColors = false;
   /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
@@ -217,6 +219,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const choices = samples.length > 0 ? photoColorChoices(await pictures.findColors(samples)) : [];
     if (photoColorsOf.photos !== asked) return;
     photoColorsOf = { photos: asked, choices };
+    hasNoPhotoColors = samples.length > 0 && choices.length === 0;
     if (tab === "photo-colors") builtFor = undefined;
     showControls();
   }
@@ -233,7 +236,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       element("suggested-backgrounds").replaceChildren(...grid.children);
       suggested = made;
     }
-    showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
+    // Also while the colors are being found, so that nothing below moves when they are.
+    showTab("photo-colors", (photos.ids.length > 0 && !hasNoPhotoColors) || tabOf(background) === "photo-colors");
     showTab("photo", photos.ids.length > 0 || background.kind === "photo");
     if (tabs.value !== tab) tabs.value = tab;
     const isOpening = tabInSight !== tab;
@@ -270,13 +274,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (!isUseful && tab === value) tab = tabOf(current());
   }
 
-  function showColor(background: Background): void {
+  function showColor(background: Background, chosenPart = String((tab === "glow" ? glowPart : part).value)): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
     picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || tab === "glow" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
-    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
-      : background.kind === "glow" && tab === "glow" ? hexOf(background[glowPart.value as "color" | "first" | "second"])
+    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[chosenPart as "color" | "shapeColor"])
+      : background.kind === "glow" && tab === "glow" ? hexOf(background[chosenPart as "color" | "first" | "second"])
       : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
@@ -383,7 +387,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     choose({ kind: "transparent" }, "none");
   }
 
-  for (const control of [part, glowPart]) control.addEventListener("valuechange", () => showColor(current()));
+  for (const control of [part, glowPart]) control.addEventListener("valuechange", ({ detail }) => showColor(current(), String(detail.value))); // The control has it only after this.
   fit.addEventListener("valuechange", (event) => {
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });

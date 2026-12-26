@@ -26,7 +26,7 @@ const bytes = new TextEncoder();
 export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
   const sizeInName = sizeOfFile(size, choice, scale).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
   const title = titleIn(texts);
-  const number = page ? ` ${`${page.number}`.padStart(`${page.count}`.length, "0")}` : ""; // With zeros, folders show them in their order.
+  const number = numberOf(page);
   return title ? `${title}${number}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}${number}`;
 }
 
@@ -34,6 +34,16 @@ export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales
 export interface PageOfPicture {
   readonly number: number;
   readonly count: number;
+}
+
+/** The same for a video, which has only one size. */
+export function videoName(texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
+  return `${titleIn(texts) ?? `Quilto video ${dayOf(now)}`}${numberOf(page)}`;
+}
+
+/** With zeros, so that folders show them in their order. */
+function numberOf(page: PageOfPicture | undefined): string {
+  return page ? ` ${`${page.number}`.padStart(`${page.count}`.length, "0")}` : "";
 }
 
 /** The same for a collage that is saved as a file, such as "Quilto 2026-12-24". */

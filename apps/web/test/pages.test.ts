@@ -79,7 +79,7 @@ describe("pages", () => {
 
   it("adds an empty page behind the open one with its layout", () => {
     const added = withPageAdded({ ...three(), layout: { kind: "honeycomb" } } as CollageChoices);
-    expect([openPageIndex(added), added.photoIds, added.layout]).toEqual([1, [], { kind: "honeycomb" }]);
+    expect([openPageIndex(added), added.photoIds, added.layout]).toEqual([1, [], { kind: "honeycomb", isCentered: true }]);
     expect(photosOn(added).map(({ length }) => length)).toEqual([2, 0, 2, 2]);
   });
 
@@ -141,6 +141,15 @@ describe("pages", () => {
       }
     }
   });
+});
+
+it("the wide places of a grid stay with the photos they were chosen for, and circles get one middle", () => {
+  const grid = single({ layout: { kind: "grid", columns: "auto", rows: "auto", wide: [5, 0] } as CollageChoices["layout"] });
+  const spread = spreadByDate(grid, 3, dayOf);
+  for (let i = 0; i < 3; i++) expect(choicesOfPage(spread, i).layout).not.toHaveProperty("wide");
+  expect(withPageAdded(grid).layout).not.toHaveProperty("wide");
+  expect(choicesOfPage(withPhotoOnPage(withPageAdded(grid), "photo-2", 1), 0).layout).toMatchObject({ wide: [4, 0] });
+  expect(spreadByDate(single({ layout: { kind: "circles" } as CollageChoices["layout"] }), 3, dayOf).layout).toMatchObject({ isCentered: true });
 });
 
 describe("texts of all pages", () => {
