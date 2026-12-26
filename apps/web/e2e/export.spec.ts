@@ -104,7 +104,7 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
-for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
+for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"], ["Star", 1000, "Border"]] as const)
   test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
     test.setTimeout(120_000);
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
