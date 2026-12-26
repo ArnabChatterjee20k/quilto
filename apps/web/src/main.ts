@@ -90,6 +90,7 @@ import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
+import { noteUnkeptBackground, takeLostBackground } from "./unkept-background.ts";
 import { partBesidePhotos } from "./unreadable-texts.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -201,6 +202,8 @@ let edgeFoundFor = "";
 /** Files that were chosen, but are not in the collage yet. Reading a large folder takes a while. */
 let choicesBeingRead = 0;
 let isLeaving = false;
+/** Leaving now would lose something, so the browser asks. */
+let wouldLose = false;
 /** Photos that are on their way, and the ones they will replace. Those stay until then, so a file that can't be read costs nothing. */
 const replacements = new Map<string, string>();
 /** Those that did. They count as replaced, not as added. */
@@ -321,6 +324,7 @@ const editing = createEditing(startingChoices, (before) => {
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
+  askBeforeLosing();
 }
 
 function showChange(before: CollageChoices): void {
@@ -338,6 +342,7 @@ function showChange(before: CollageChoices): void {
     return;
   }
   hideRemoved();
+  if (choices.background !== before.background) keepingNotes.noteBackground();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
@@ -411,8 +416,9 @@ const freeform = createFreeform(editing, layoutPlaces, {
 /** Also of a collage that isn't shown yet. */
 const otherCanvas = createOtherCanvas((choices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  return choices.isFreeform && choices.arrangement ? placeTiles(freeform.arrangement, canvasOf(choices.size)) : layoutPlaces.place(photos, choices);
-});
+  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, choices);
+  return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, canvasOf(choices.size));
+}, freeform);
 let backgroundPanel: BackgroundPanel;
 let photomosaicPanel: PhotomosaicPanel;
 const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
@@ -428,7 +434,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
+}, askBeforeLosing)), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
   get isImporting() {
     return library.isImporting || library.isBringingBack;
   },
@@ -778,16 +784,22 @@ const folderNote = element("folder-note");
 let foldersBeingRead = 0;
 listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
+  const idsToComplete = () => {
+    const { photoIds, background } = editing.choices;
+    return [...photoIds, ...(background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [])];
+  };
   askBeforeLosing();
   if (isFolder) {
     foldersBeingRead++;
     folderNote.hidden = false;
     announce(folderNote.textContent!);
   }
-  const [chosen] = await Promise.all([reading, comeBack]).finally(() => {
-    choicesBeingRead--;
-    askBeforeLosing();
-  });
+  const [chosen, marks] = await Promise.all([reading, comeBack])
+    .then(async ([chosen]) => [chosen, await library.marksOfTwins(chosen.filter(mayBePhoto), idsToComplete())] as const)
+    .finally(() => {
+      choicesBeingRead--;
+      askBeforeLosing();
+    });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
@@ -801,10 +813,8 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
     } else if (isFolder && foldersBeingRead === 0) announce(showFilesNote("There are no photos in the folder"));
     return;
   }
-  const { photoIds, background } = editing.choices;
-  const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
-  const { completedIds, others } = library.complete(files, [...photoIds, ...behind]);
-  if (others.length === 1 && droppedOn && photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
+  const { completedIds, others } = library.complete(files, idsToComplete(), marks);
+  if (others.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
   else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
   if (noPhotos.length === 0) return;
@@ -954,7 +964,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   }
   showKeptWithoutGraphics();
   askBeforeLosing();
-});
+}, (news) => announce(keepingNotes.showStorage(news)));
 readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 decoder.prepare(); // It loads while the storage opens and the person chooses photos.
@@ -975,7 +985,20 @@ async function bringBack(): Promise<void> {
       element("opening").hidden = false;
       if (!hasSaidOpening()) announce(OPENING);
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
-  }, openLate);
+  }, openLate, {
+    get wouldLose() {
+      return wouldLose;
+    },
+    askAgain: library.askAgain,
+    picturesNow() {
+      const photos = [...reachablePhotoIds(editing.history), ...replacements.keys()].flatMap((id) => {
+        const picture = library.has(id) ? library.pictureOf(id) : undefined; // One that is still being opened comes by itself.
+        const faces = library.facesOf(id);
+        return picture && !isStandIn(library.fileOf(id)) ? [{ id, file: library.fileOf(id), ...picture, ...(faces && { faces }) }] : [];
+      });
+      return [...photos, ...backgroundPictures.imagesNow()];
+    },
+  });
   clearTimeout(timer);
   const hasSaidSo = hasSaidOpening();
   element("opening").hidden = true;
@@ -997,28 +1020,34 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
   return () => {
     keepingNotes.hideWaiting();
     const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
-    saysWhenKept = editing.choices.photoIds.length > 0;
-    if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
+    saysWhenKept = !opened.inSecond && editing.choices.photoIds.length > 0;
+    if (!hasPhotos && !(hasBegun && opened.choices)) {
+      bringBackOpened(opened, true);
+      if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
+      return;
+    }
     if (opened.choices) {
       void keeping.startAnew().then(() => keeping.listOthers());
-      announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+      if (!opened.inSecond) announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
     } else {
       const news = opened.collageId && keepingNotes.showOpened(opened); // Without an id the storage failed, which the next state tells.
       if (news) announce(news);
       keeping.listOthers();
     }
+    if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
     noteChange();
   };
 }
 
 function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
+  const lostBackground = takeLostBackground(opened); // Before what is shown now is noted in its place.
   try {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
     return void setAside("Your collage couldn’t be opened.");
   }
-  const news = keepingNotes.showOpened(opened);
+  const news = keepingNotes.showOpened({ ...opened, lostBackground });
   void exporting.tellCutOff(opened.choices?.photoIds ?? []);
   if (!opened.choices) keeping.listOthers();
   if (!library.isImporting) {
@@ -1209,8 +1238,10 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  const namesOf = (photoIds: readonly string[]) => photoIds.map((id) => library.fileOf(id).name);
-  announce(keepingNotes.showCompleted(completedIds.length, namesOf(editing.choices.photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall())));
+  const { photoIds } = editing.choices;
+  const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
+  const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall().filter((id) => visible.has(id))), namesOf(photoIds.filter((id) => !visible.has(id) && !library.isAbsent(id)))));
 }
 
 /** Nobody knows whether a silent one ever comes. */
@@ -2004,7 +2035,11 @@ function askBeforeLosing(): void {
   noteWhatIsLost();
   const isAdding = choicesBeingRead > 0 || replacements.size > 0 || library.silentIds.length > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && (keeping.isUnkept || backgroundPanel.isOpening)));
+  // Phones don't ask, and the device can close the page. Then the next visit says it.
+  const { photoIds, background } = editing.choices;
+  const nameBehind = backgroundPanel.openingName ?? (background.kind === "image" && keeping.isUnkept ? backgroundPictures.imageName(background.imageId) : undefined);
+  if (!isLeaving) noteUnkeptBackground(keeping.collageId, photoIds.length > 0 ? nameBehind : undefined);
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
