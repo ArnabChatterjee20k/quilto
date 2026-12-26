@@ -106,7 +106,7 @@ export interface TextPicking extends PhotoCommands {
   add(): void;
   /** The same for the title, in a strip at the top. In Freeform photos make no room, so there it is a text at the top. An offered one is there at once, as one undo step. */
   addTitle(offered?: OfferedTitle): void;
-  /** Gives a title these words instead, and picks it. */
+  /** Gives a title these words instead, and picks it. In a look that the person chose, it keeps its font. */
   changeTitle(textId: string, offered: Partial<OfferedTitle>): void;
   /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
   addSticker(drawing: StickerDrawingId): void;
@@ -480,9 +480,11 @@ export function createTextPicking(
     change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
   }
 
-  function changeTitle(textId: string, offered: Partial<OfferedTitle>): void {
+  function changeTitle(textId: string, { font, ...words }: Partial<OfferedTitle>): void {
     pick(textId);
-    change("Change title", offered);
+    const title = storedText(textId);
+    const hasOwnLook = title && !title.followsBackground && lookNameOf(title);
+    change("Change title", { ...words, ...(font && !hasOwnLook && { font }) });
     justOffered = textId;
   }
 
