@@ -198,8 +198,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-/** Which photo is where in a shape is no part of the look, and neither is what its letters say. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, background];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
