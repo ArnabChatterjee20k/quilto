@@ -1,4 +1,4 @@
-import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
+import { coverCrop, drawingFrom, figuresOf, isInOutline, outsideFigures, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle, type WordDrawing } from "@quilto/engine";
 import {
   BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
@@ -599,5 +599,45 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await loseAndRestore(stage, () => stage.renderer.prepareSharperCopies());
     await lost;
     expectSame(show(stage, {}, placements), expected);
+  },
+
+  async "a word that a font drew cuts photos exactly along its map, also zoomed, with an edge, and after a lost context"() {
+    const stage = openStage(240, 180);
+    await stage.set("photo-0", plain(RED));
+    // A ring and a dot above it, in a box that the map fills to its very edge.
+    const [columns, lines] = [60, 80];
+    const words = [0, 6].map((over) => drawingFrom({ columns, lines, distances: Float32Array.from({ length: columns * lines }, (_, i) => {
+      const [x, y] = [i % columns + 0.5, Math.floor(i / columns) + 0.5];
+      return Math.min(Math.abs(Math.hypot(x - 30, y - 50) - 22) - 8, Math.hypot(x - 30 - over, y - 8) - 8);
+    }) }));
+    const check = (drawn: WordDrawing, scale: number, edge: number) => {
+      const collage = collageOf(200, 160, { background: LIGHT, layout: { kind: "shape", form: "letters", words: "\u0995", drawn }, ...(edge > 0 && { photoStyle: { frame: { kind: "border", width: 0, edge, color: [0, 1, 0, 1] } } }) });
+      stage.renderer.setView({ scale, offsetX: 7, offsetY: 5 });
+      stage.renderer.setCollage(collage, ["photo-0"], Float32Array.of(0, 0, 200, 160));
+      const pixels = stage.pixels(), figures = figuresOf(collage)!;
+      let cut = 0;
+      for (let y = 6; y < Math.min(180, 160 * scale + 4); y++) for (let x = 8; x < Math.min(240, 200 * scale + 6); x++) {
+        const outside = outsideFigures(figures, (x + 0.5 - 7) / scale, (y + 0.5 - 5) / scale) * scale;
+        const covered = Math.min(1, Math.max(0, 0.5 - outside));
+        if (covered > 0 && covered < 1) cut++;
+        // With an edge, green is there from the outline inward.
+        const at = (y * 240 + x) * 4, [red, green] = [pixels[at]!, pixels[at + 1]!];
+        const isEdge = edge > 0 && outside > -edge * scale + 1, isPhoto = edge === 0 || outside < -edge * scale - 1;
+        if (!isEdge && !isPhoto) continue;
+        expectNear(isEdge ? red : green, 255 * (1 - covered), 4, `at ${x}, ${y} with scale ${scale}`);
+        expectNear(isEdge ? green : red, 255, 4, `at ${x}, ${y} with scale ${scale}`);
+      }
+      if (cut < 100) throw new Error("no outline to be seen");
+    };
+    for (const scale of [0.5, 1, 1.3]) for (const edge of [0, 6]) check(words[0]!, scale, edge);
+    check(words[1]!, 1, 0);
+    await loseAndRestore(stage);
+    await stage.set("photo-0", plain(RED));
+    check(words[1]!, 1, 0);
+    // Letters with parts of their own have nothing of it left.
+    const plainLetters = collageOf(200, 160, { background: LIGHT, layout: { kind: "shape", form: "letters", words: "I" } });
+    stage.renderer.setCollage(plainLetters, ["photo-0"], Float32Array.of(0, 0, 200, 160));
+    const pixels = stage.pixels(), figures = figuresOf(plainLetters)!;
+    for (const [x, y] of [[100, 80], [60, 80], [140, 40]] as const) expectPixel(stage, pixels, x + 7, y + 5, outsideFigures(figures, x, y) < 0 ? RED : WHITE);
   },
 };
