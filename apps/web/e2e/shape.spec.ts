@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
-test("photos form a heart, a star or what the person writes, which is one undo step and comes back in the next visit", async ({ page }) => {
+test("photos form a heart, a star, a circle or what the person writes, which is one undo step and comes back in the next visit", async ({ page }) => {
   await start(page, 12);
   const [field, summary] = [page.getByLabel("Your number or letters"), page.locator("#layout-summary")];
   await section(page, "Layout");
@@ -21,6 +21,9 @@ test("photos form a heart, a star or what the person writes, which is one undo s
   await expect(field).toBeHidden();
   await expect(page.locator("#shape-few")).toBeHidden();
   await form(page, "Star").click();
+  await form(page, "Circle").click();
+  await expect(form(page, "Circle")).toBeChecked();
+  await expect(field).toBeHidden();
   await form(page, "Number or letters").click();
   await expect(field).toHaveValue("");
   await expect(page.locator("#shape-note")).toContainText("“50” is an example.");

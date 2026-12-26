@@ -32,7 +32,7 @@ export const MOST_FIGURE_PARTS = 8;
 /** Width over height of a letter with one stroke at each side, at its narrowest and widest. */
 const NARROWEST = 0.42, WIDEST = 0.8;
 const LETTER_GAP = 0.12;
-const SHAPES = { heart: 1.08, star: 1.051 };
+const SHAPES = { heart: 1.08, star: 1.051, circle: 1 };
 
 /** What cuts the photos of this collage, if anything does. */
 export function figuresOf(collage: Collage): readonly Figure[] | undefined {
@@ -96,8 +96,8 @@ const centered = (area: Area, width: number, height: number): Area => ({ x: area
 
 function plainFigure(kind: keyof typeof SHAPES, area: Area): Figure {
   const width = Math.min(area.width, area.height * SHAPES[kind]), height = width / SHAPES[kind];
-  const groups = kind === "star" ? star(width) : heart(width);
-  return figureOf(centered(area, width, height), groups);
+  const draw = { heart, star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
+  return figureOf(centered(area, width, height), draw(width));
 }
 
 type Part = Omit<FigurePart, "beginsGroup">;
