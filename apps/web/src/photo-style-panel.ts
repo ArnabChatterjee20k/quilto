@@ -1,6 +1,7 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
+import { magnetColors } from "@quilto/engine";
 import type { PhotoFrame, PhotoShadow, Placements } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { canvasOf } from "./collage-choices.ts";
@@ -22,6 +23,7 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   const [shadow, frame] = ["shadow", "frame"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [SegmentedControl, SegmentedControl];
   const width = slider("frame-width");
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("frame-color");
+  const mixed = element("magnet-mixed");
   const note = element("shadow-note");
   const lostNote = element("frame-note");
   /** The last frame of each kind, so that going back to one brings its width and color along. */
@@ -52,7 +54,12 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   picker.addEventListener("valuechange", (event) => {
     const { frame: shown } = current();
     const hex = event.detail.value.slice(0, 7).toLowerCase();
-    if (shown && "color" in shown && hexOf(shown.color) !== hex) editing.change("Frame color", { photoStyle: { ...current(), frame: { ...shown, color: colorOf(hex) } } });
+    if (shown && hasColor(shown) && (!shown.color || hexOf(shown.color) !== hex)) editing.change("Frame color", { photoStyle: { ...current(), frame: { ...shown, color: colorOf(hex) } } });
+  });
+  mixed.addEventListener("click", () => {
+    const { frame: shown } = current();
+    if (shown?.kind === "magnet") editing.change("Frame color", { photoStyle: { ...current(), frame: { kind: "magnet", width: shown.width } } });
+    frame.focus({ preventScroll: true }); // The button is gone then.
   });
   // The library has names of its own for these colors.
   for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
@@ -69,20 +76,26 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
       note.textContent = isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A frame lifts the photos more.";
       const isLost = isLostOn(background, photoStyle);
       const plain = shown && (shape !== undefined || isCut) ? leftOut[shown.kind as keyof typeof leftOut] : undefined;
-      const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape");
+      const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape" || shown?.kind === "magnet");
       lostNote.hidden = !isLost && !isPlain;
-      const help = [...(shown && "color" in shown && shown.kind !== "tape" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
+      const help = [...(shown && "color" in shown && shown.kind !== "tape" && shown.kind !== "magnet" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
       lostNote.textContent = isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
         : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
       width.hidden = !shown;
       if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
-      picker.hidden = !shown || !("color" in shown);
-      if (shown && "color" in shown && picker.value.slice(0, 7).toLowerCase() !== hexOf(shown.color)) picker.value = hexOf(shown.color);
+      picker.hidden = !shown || !hasColor(shown);
+      mixed.hidden = shown?.kind !== "magnet" || !shown.color;
+      if (!shown || !hasColor(shown)) return;
+      const hex = hexOf(shown.color ?? magnetColors[0]!); // The red isn't among the swatches, so none of them is marked.
+      if (picker.value.slice(0, 7).toLowerCase() !== hex) picker.value = hex;
     },
   };
 }
 
+/** Also a magnet, before one color is chosen for all. */
+const hasColor = (frame: PhotoFrame): frame is Extract<PhotoFrame, { readonly color?: unknown }> => "color" in frame || frame.kind === "magnet";
+
 /** What a frame doesn't have around photos without four corners. */
-const leftOut = { film: "holes", tape: "tape", stamp: "teeth", torn: "a torn edge" };
+const leftOut = { film: "holes", tape: "tape", magnet: "a magnet", stamp: "teeth", torn: "a torn edge" };
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

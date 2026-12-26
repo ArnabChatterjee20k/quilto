@@ -40,8 +40,8 @@ export function withFrame({ shadow }: PhotoStyle, choice: FrameChoice, backgroun
   const before = earlier?.kind === choice && "color" in earlier ? earlier.color : undefined;
   const frame = ((): PhotoFrame => {
     switch (choice) {
-      case "tape":
-      case "magnet": return { kind: choice, width, color: before ?? TAPE };
+      case "tape": return { kind: choice, width, color: before ?? TAPE };
+      case "magnet": return { kind: choice, width, ...(before && { color: before }) }; // In several colors until one is chosen.
       case "framed": return { kind: choice, width, color: before ?? (lightnessOf(background) < 0.3 ? GOLD : INK) }; // Its white mat shows on every other color.
       case "border":
       case "double": return { kind: choice, width, color: before && Math.abs(lightness(before) - lightnessOf(background)) > 0.15 ? before : isOnLight ? INK : WHITE };

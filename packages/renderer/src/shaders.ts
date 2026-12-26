@@ -1,4 +1,4 @@
-import { frameRims, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { ABOVE_MAGNET_PAPER, frameRims, magnetColors, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -136,6 +136,7 @@ void main() {
   cellPoint = (cellPoint * cell.zw - photoPart.xy) / max(photoPart.zw, 1e-6);
   sizePx = photoPart.zw * viewPx.x;
   shadowPx = styling.xy * viewPx.x;
+  if (styling.x < 0.0) shadowPx.y = styling.y; // No length for a photo, but which color its magnet has.
 #endif
   atlasPoint = crop.xy + cellPoint * crop.zw;
   float thumbnailMipLevel = log2(crop.z / sizePx.x);
@@ -484,10 +485,13 @@ vec4 tapeAt(vec2 point, float edgePx) {
 
 /** A round magnet at the paper's upper edge, with a rim, a shine and a little shadow below. */
 vec4 magnetAt(vec2 point, float edgePx) {
-  vec2 fromMiddle = point - vec2(0, edgePx * 1.5 - halfSizePx.y);
-  float radius = min(edgePx * 1.45, halfSizePx.x * 0.3), away = length(fromMiddle);
+  const vec3 colors[${magnetColors.length}] = vec3[${magnetColors.length}](${magnetColors.map((color) => `vec3(${color.slice(0, 3).join(", ")})`).join(", ")});
+  vec3 color = shadowPx.y < 0.0 ? secondColor.rgb : colors[int(shadowPx.y)];
+  float radius = edgePx * 1.3, away;
+  vec2 fromMiddle = point - vec2(0, edgePx * 1.45 - halfSizePx.y);
+  away = length(fromMiddle);
   float shade = 0.38 * (1.0 - smoothstep(radius * 0.8, radius * 1.25, length(fromMiddle - vec2(0.12, 0.25) * radius)));
-  vec3 lit = secondColor.rgb * (away > radius * 0.72 ? 0.84 : 1.0);
+  vec3 lit = color * (away > radius * 0.72 ? 0.84 : 1.0);
   lit = mix(lit, vec3(1), 0.55 * (1.0 - smoothstep(radius * 0.1, radius * 0.3, length(fromMiddle + vec2(0.28, 0.32) * radius))));
   float disc = clamp(radius - away + 0.5, 0.0, 1.0);
   return vec4(lit * disc, disc + shade * (1.0 - disc));
@@ -586,8 +590,9 @@ void main() {
 #ifdef STYLED
   float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} || frameShape == ${FRAME_SHAPES.magnet} ? halfSizePx.x - photoAreaPx.z : 0.0;
   if (tapeEdgePx > 0.0) {
-    // The paper begins in the middle of the tape.
-    outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
+    // The paper begins in the middle of the tape, or behind the magnet.
+    float above = tapeEdgePx * (frameShape == ${FRAME_SHAPES.tape} ? 1.0 : ${ABOVE_MAGNET_PAPER});
+    outsidePx = max(outsidePx, above - halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
