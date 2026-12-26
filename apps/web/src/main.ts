@@ -6,7 +6,7 @@ import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
+import type { CanvasSize, CaptionStrips, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -1985,7 +1985,7 @@ function placeAll(): void {
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
   const { photoIds: ids, placements, angles, tints } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, shownChoices());
   const { kind } = collage.layout;
-  const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
+  const rowsOrColumns = stripsIn(collage.layout, placements) ?? differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
   const indexes = new Map(ids.map((id, i) => [id, i]));
   const { pickedId } = picking;
@@ -2037,6 +2037,13 @@ function sendCollage(): void {
   sentStrips = captionStripsNow();
   photoRounds.follow();
   everybodyNote.follow();
+}
+
+/** The second photo of a strip follows the first without a gap, so it tells which way they run. */
+function stripsIn(layout: Layout, placements: Placements): number | undefined {
+  if (layout.kind !== "grid" || !layout.strips) return undefined;
+  const [x, y, width] = placements;
+  return differentStarts(placements, y === placements[5] && Math.abs(x! + width! - placements[4]!) < 0.01 * width! ? 1 : 0, false);
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */

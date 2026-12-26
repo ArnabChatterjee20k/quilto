@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MAGNET_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -168,7 +168,7 @@ describe("readCollage", () => {
     for (const kind of frameKinds) for (const isWebKit of [false, true]) {
       const framed = { ...choices, photoStyle: { frame: { kind, width: 9, ...(["border", "double", "framed", "tape"].includes(kind) && { color: [1, 0, 0, 1] }) } } } as CollageChoices;
       const packed = packCollage({ ...stored, choices: framed }, isWebKit);
-      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_FRAMES_FORMAT);
+      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : kind === "magnet" ? MAGNET_FORMAT : NEW_FRAMES_FORMAT);
       expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: framed });
     }
   });
@@ -205,9 +205,20 @@ describe("readCollage", () => {
     for (const shape of patternShapes) for (const isWebKit of [false, true]) {
       const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };
       const packed = packCollage({ ...stored, choices: patterned }, isWebKit);
-      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_PATTERNS_FORMAT);
+      expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : ["lattice", "blossoms", "postmarks", "mirrors"].includes(shape) ? MAGNET_FORMAT : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
     }
+  });
+
+  it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
+    for (const isWebKit of [false, true]) for (const strips of ["columns", "film"] as const) for (const columns of ["auto", 3] as const) {
+      const striped: CollageChoices = { ...choices, layout: { kind: "grid", columns, strips } };
+      const packed = packCollage({ ...stored, choices: striped }, isWebKit);
+      expect(packed.format).toBe(MORE_PRESETS_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: striped.layout } });
+    }
+    // Together with a circle, the higher one counts.
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "circle" }, background: { kind: "pattern", shape: "lights", spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } })).toBe(MORE_PRESETS_FORMAT);
   });
 
   it("tells an older Quilto that it is too old for a shape, which it would replace with rows for good", async () => {
@@ -230,7 +241,8 @@ describe("readCollage", () => {
   });
 
   it("leaves a newer format alone", () => {
-    expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    // Also a lower number that belongs to something this version doesn't have.
+    for (const format of [10, 12, 13, NEWEST_FORMAT + 1]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {

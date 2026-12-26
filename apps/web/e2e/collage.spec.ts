@@ -1745,6 +1745,27 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
 
+test("Photo booth and Film strip join photos into strips, and stay so with another number of strips and after a reload", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([400, 400])));
+  await importFinished(page, "7 photos");
+  const count = page.locator("#count ui-slider-value");
+  const strips = page.getByRole("slider", { name: "Strips" });
+  for (const name of ["Photo booth", "Film strip"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await expect(count).toHaveText(/^Auto \(\d\)$/);
+    await strips.press("ArrowRight");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("2");
+    await strips.press("ArrowRight");
+    await expect(count).toHaveText("3");
+    await expect(page.getByRole("slider", { name: "Columns" })).toBeHidden();
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("7 photos");
+  await expect(count).toHaveText("3");
+});
+
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
   // Trading 6 and 7 in the order alone would fill the columns in the same way again.
   const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
@@ -3431,7 +3452,10 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
   await importFinished(page, "4 photos");
   await previewsDrawn(page);
   await preset(page, "Gallery").focus();
-  for (let i = 0; i < presetsInOrder.findIndex(({ id }) => id === "sunshine"); i++) await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < presetsInOrder.findIndex(({ id }) => id === "sunshine"); i++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toBeInViewport({ ratio: 1 });
+  }
   await expect(preset(page, "Sunshine")).toBeFocused();
   await expect(preset(page, "Sunshine")).toBeChecked();
   await expect(preset(page, "Sunshine")).toBeInViewport({ ratio: 1 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  arrangementFrom, cornerRadiusOf, coverCrop, isInOutline, matchPhotos, outlineOf, photoArea, photoIndexAt, placePhotos, placeTiles, restackTile, stackLevels,
+  arrangementFrom, cornerRadiusOf, coverCrop, isInOutline, matchPhotos, outlineOf, photoArea, photoIndexAt, placeLayout, placePhotos, placeTiles, restackTile, stackLevels,
   tileAt,
 } from "../src/index.ts";
 import type { Collage, Outline, Photo } from "../src/index.ts";
@@ -206,4 +206,13 @@ describe("outlines", () => {
       expect(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, shape)).toEqual(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, "rectangle"));
     }
   });
+});
+
+it("doesn't lean to one side where the rows can change places", () => {
+  for (const kind of ["honeycomb", "circles"] as const) for (const count of [12, 30, 31, 47, 100]) {
+    const { placements } = placeLayout(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: 1, height: 1 })), { canvas: { width: 1080, height: 1920 }, layout: { kind }, margin: 50, gap: 20, cornerRadius: 0, background: [1, 1, 1, 1] });
+    let middle = 0;
+    for (let i = 0; i < count; i++) middle += (placements[i * 4]! + placements[i * 4 + 2]! / 2) / count;
+    expect(Math.abs(middle - 540), `${count} in ${kind}`).toBeLessThan(1080 * 0.02);
+  }
 });

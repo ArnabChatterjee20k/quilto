@@ -111,7 +111,10 @@ export function createSettings(
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
-  changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(count, "Rows or columns", (value) => {
+    const { layout } = editing.choices;
+    return { layout: layout.kind === "grid" ? { ...layout, columns: value || "auto" } : layouts[layout.kind].withCount(value || "auto") };
+  });
   changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
   // A photomosaic has its own, so the other layouts keep theirs.
   changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
@@ -177,7 +180,8 @@ export function createSettings(
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
-      const { name, counts } = layouts[choices.layout.kind];
+      const { name, counts: usualCounts } = layouts[choices.layout.kind];
+      const counts = choices.layout.kind === "grid" && choices.layout.strips ? "Strips" : usualCounts;
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
       if (layoutInSight !== shownLayout) showLayoutInRow(); // Also the one just pressed, which can be cut by the end of the row.

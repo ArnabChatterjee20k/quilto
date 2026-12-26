@@ -1,11 +1,12 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
-import type { Collage, Layout, Photo, Placements, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
+import type { Collage, Layout, Photo, Placements, ShapeLayout, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
 import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
+import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
@@ -28,6 +29,22 @@ export function placeLayout(photos: readonly Photo[], collage: Collage): TilePla
   }
   const { placements, angles = new Float32Array(photos.length) } = place(photos, collage);
   return { photoIds: photos.map((photo) => photo.id), placements, angles };
+}
+
+/** Like `placeLayout`, but it pauses after each small part of a shape, the only layout that takes long with few photos. So the page doesn't stop for it. */
+export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage): Generator<undefined, TilePlacements> {
+  if (collage.layout.kind !== "shape") return placeLayout(photos, collage);
+  const places = yield* stepsInShape(photos, collage.layout, areaForPhotos(collage), lengthOrZero(collage.gap));
+  return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
+}
+
+function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {
+  const placements = new Float32Array(count * 4);
+  usableOrder(order, count).forEach((photo, i) => {
+    const place = places[i];
+    if (place) placements.set([place.x, place.y, place.width, place.height], photo * 4);
+  });
+  return placements;
 }
 
 /** The canvas without its margin and the strips for texts. */
@@ -76,12 +93,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const { layout, titleRoom } = collage;
   if (layout.kind === "photomosaic") return placeLayout(photos, collage);
   if (layout.kind === "shape") {
-    const places = placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap);
-    usableOrder(layout.order, count).forEach((photo, i) => {
-      const place = places[i];
-      if (place) placements.set([place.x, place.y, place.width, place.height], photo * 4);
-    });
-    return { placements };
+    return { placements: byPhoto(placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap), layout, count) };
   }
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
     return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
@@ -98,7 +110,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
-  if (layout.strips) return { placements: placeStrips(photos, layout.strips, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
 
   const requested = layout.columns;
   const columns =

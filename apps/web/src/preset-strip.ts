@@ -188,7 +188,9 @@ export function createPresetStrip(
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
-    isMarkNew = false; // It stays under the pointer, so that a double click is one on the same preset.
+    isMarkNew = false;
+    // Under a pointer it stays where it is, so that a double click is one on the same preset.
+    if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
     return true;
   }
   joinDrags(strip, "Preset");
@@ -391,6 +393,7 @@ export function createPresetStrip(
       const { stickers } = choices;
       const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
+      if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);

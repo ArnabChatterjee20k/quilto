@@ -49,6 +49,7 @@ export function honeycomb(
     const other = sizeIn(otherRows, kind, width, height, gap);
     if (other.width * other.height > size.width * size.height) [rows, size] = [otherRows, other];
   }
+  rows = balanced(rows, count);
   let index = 0;
   rows.counts.forEach((inRow, row) => {
     const middleX = x + width / 2 + (rows.shifts[row]! - rows.middle) * size.across;
@@ -63,12 +64,39 @@ export function honeycomb(
   return placements;
 }
 
+/** Of the width. A honeycomb whose photos are further off its middle leans to one side. */
+const MOST_LEAN = 0.01;
+/** Trying takes long with more rows, and nobody sees half a photo there. */
+const MOST_ROWS_TO_MOVE = 30;
+
 /** The rows that are longer by one are spread evenly, so long and short ones take turns. */
 function rowsOf(count: number, rowCount: number): Rows {
   const short = Math.floor(count / rowCount);
   const longRows = count - short * rowCount;
   const counts = new Array<number>(rowCount).fill(short);
   for (let i = 0; i < longRows; i++) counts[Math.round(((i + 0.5) * rowCount) / longRows - 0.5)]!++;
+  return rowsWith(counts);
+}
+
+/** When a honeycomb leans to one side, some of its rows change places. */
+function balanced(rows: Rows, count: number): Rows {
+  const rowCount = rows.counts.length;
+  let lean = leanOf(rows, count);
+  for (let isBetter = rowCount <= MOST_ROWS_TO_MOVE; isBetter && lean > rows.width * MOST_LEAN;) {
+    isBetter = false;
+    // The nearer two rows are, the less it shows.
+    for (let apart = 1; apart < rowCount && !isBetter; apart++) for (let row = apart; row < rowCount; row++) {
+      if (rows.counts[row] === rows.counts[row - apart]) continue;
+      const moved = rows.counts.slice();
+      [moved[row - apart], moved[row]] = [moved[row]!, moved[row - apart]!];
+      const other = rowsWith(moved), otherLean = leanOf(other, count);
+      if (other.width <= rows.width && otherLean < lean - 1e-9) [rows, lean, isBetter] = [other, otherLean, true];
+    }
+  }
+  return rows;
+}
+
+function rowsWith(counts: readonly number[]): Rows {
   // Next to a row of another length a row fits in the middle. Next to one as long it moves by half a photo.
   let shift = 0;
   const shifts = counts.map((inRow, row) => (shift = inRow === counts[row - 1] ? 0.5 - shift : shift));
@@ -76,6 +104,9 @@ function rowsOf(count: number, rowCount: number): Rows {
   const right = counts.reduce((most, inRow, row) => Math.max(most, shifts[row]! + inRow / 2), -Infinity);
   return { counts, shifts, width: right - left, middle: (left + right) / 2 };
 }
+
+/** How far the middle of all photos is from the middle of the honeycomb, in photos. */
+const leanOf = ({ counts, shifts, middle }: Rows, count: number) => Math.abs(counts.reduce((sum, inRow, row) => sum + inRow * shifts[row]!, 0) / count - middle);
 
 /** The largest photos with which the rows fit. */
 function sizeIn(rows: Rows, kind: "honeycomb" | "circles", width: number, height: number, requestedGap: number): Size {
