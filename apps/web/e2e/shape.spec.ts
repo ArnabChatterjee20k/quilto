@@ -244,6 +244,33 @@ test.describe("on a phone", () => {
     await expect(field).toBeVisible();
   });
 
+  test("a preset or Undo that comes while the letters are being written puts the field away, or leaves it open", async ({ page }) => {
+    await start(page, 12);
+    const field = page.getByLabel("Your number or letters");
+    /** A click that leaves the field in use, as a screen reader or a script makes it. */
+    const press = (name: string) => page.locator("#preset-strip").getByRole("radio", { name }).evaluate((radio: HTMLElement) => radio.click());
+    const isBeside = () => page.locator("#own-letters #shape-words").count();
+    await press("Big letter");
+    await page.waitForTimeout(1100);
+    await press("Big letter");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("M");
+    await page.waitForTimeout(1100);
+    await press("Big letter"); // Once more, and it is open already.
+    await expect(field).toBeFocused();
+    expect(await isBeside()).toBe(1);
+    await press("Sweetheart");
+    await expect(field).toBeHidden();
+    expect(await isBeside()).toBe(0);
+    await press("Big letter");
+    await page.waitForTimeout(1100);
+    await press("Big letter");
+    await expect(field).toHaveValue("M");
+    await page.getByRole("button", { name: "Undo" }).evaluate((button: HTMLElement) => button.click());
+    await expect(field).toBeHidden();
+    expect(await isBeside()).toBe(0);
+  });
+
   test("the field says at once what becomes of an accent", async ({ page }) => {
     await start(page, 12);
     await page.locator("#preset-strip").getByRole("radio", { name: "Big letter" }).tap();

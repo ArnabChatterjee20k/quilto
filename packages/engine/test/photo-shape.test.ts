@@ -195,3 +195,13 @@ it("has no thin line of photo across an opening, and no crack in a stroke", () =
   }
   expect(found).toEqual([]);
 });
+
+it("the same places are found once for photos in any order, and anew when anything else is different", () => {
+  const [all, form, area] = [photos(60), forms[0]!, areas[0]!];
+  const places = placesInShape(all, form, area, 4);
+  expect(placesInShape([...all].reverse(), form, area, 4)).toBe(places);
+  const others: Parameters<typeof placesInShape>[] = [[all.slice(1), form, area, 4], [all.map((photo) => ({ ...photo, width: photo.width * 1.3 })), form, area, 4], [all, letters("AB"), area, 4], [all, letters("AC"), area, 4], [all, form, { ...area, x: area.x + 9 }, 4], [all, form, { ...area, width: area.width * 0.8 }, 4], [all, form, area, 5]];
+  for (const other of others) expect(placesInShape(...other)).not.toEqual(placesInShape(all, form, area, 4));
+  for (const example of ["A", "25"]) expect(placesInShape(all, { form: "letters", example }, area, 4)).not.toEqual(placesInShape(all, { form: "letters" }, area, 4));
+  expect(placesInShape(all, form, area, 4)).toEqual(places);
+});

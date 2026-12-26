@@ -114,7 +114,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     if (isBeside) changeButton.focus({ preventScroll: true });
   });
   function openField(): void {
-    if (!isInSight(field)) {
+    if (!beside.contains(writing) && !isInSight(field)) {
       ignoreSecondTap(); // It would fall on the heart, which comes to this place.
       beside.append(writing);
       changeButton.hidden = true;
@@ -133,6 +133,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
   }
   function putBack(): void {
+    const inUse = document.activeElement;
+    if (beside.contains(writing) && writing.contains(inUse)) (inUse as HTMLElement).blur(); // Comes back here. Moved while in use, it would do so in the middle of the move.
     if (!beside.contains(writing)) return;
     changeButton.hidden = false;
     panel.insertBefore(writing, few);

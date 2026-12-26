@@ -25,7 +25,7 @@ export const phone = matchMedia("(width < 480px), (width < 600px) and (height > 
 const SHAPE_PX = 40;
 
 /** The Size section. The two numbers are of the size in use, also one from the list. Changing them makes it the person's own. */
-export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas): SizeSettings {
+export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas, onResize: () => void): SizeSettings {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [tiles, unit] = ["size", "size-unit"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
@@ -197,6 +197,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
 
   function resize(label: string, size: ChosenSize): void {
     editing.change(label, { size, ...otherCanvas.move(editing.choices, size) });
+    onResize();
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
