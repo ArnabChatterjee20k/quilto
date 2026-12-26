@@ -27,8 +27,8 @@ const SKIN_HUE = 0.9, PALEST_SKIN = 0.105, STRONGEST_SKIN = 0.165;
 /** How much of the way to the others at full strength. */
 const WAY = 0.9;
 
-/** How much darker something nearly white may get. */
-const MOST_OFF_WHITE = 0.11;
+/** How much darker something nearly white may get: hardly at all where most of the photo is white, like snow or a wall. Else a hard photo couldn't get softer. */
+const MOST_OFF_WHITE = 0.08, MOST_OFF_ALL_WHITE = 0.03;
 
 /** How light the lightest parts are at least when there was enough light, and how many times lighter a face gets at most. More would bring out noise. */
 const ENOUGH_LIGHT = 0.7, MOST_LIFTED = 1.5;
@@ -172,6 +172,7 @@ function lightTo({ lights, night, skin, lightest }: PhotoLight, aim: PhotoLight)
   const rise = moves[4]! - moves[0]! > 0 ? (skin ? 0.25 : 0.5) : 1;
   moves = moves.map((move) => moves[2]! + (move - moves[2]!) * rise);
   const wanted = lights.map((light, part) => light + moves[part]!);
+  const mostOffWhite = MOST_OFF_WHITE + (MOST_OFF_ALL_WHITE - MOST_OFF_WHITE) * between((lights[2]! - 0.8) / 0.1);
   const miss = (amounts: Curve) => {
     let sum = 0.002 * amounts.reduce((total, amount) => total + amount * amount, 0);
     wanted.forEach((light, part) => (sum += (lightAfter(lights[part]!, amounts) - light) ** 2 / 5));
@@ -179,7 +180,7 @@ function lightTo({ lights, night, skin, lightest }: PhotoLight, aim: PhotoLight)
       const light = lightAfter(skin.lightness, amounts); // It gets lighter only by the light that was missing.
       sum += 60 * Math.max(0, light - skin.lightness * missingLight - 0.015, skin.lightness - light - 0.015) ** 2 + 3 * Math.max(0, skin.lightness * (1 + (missingLight - 1) * WAY) - light) ** 2;
     }
-    sum += 20 * Math.max(0, 0.9 - lightAfter(0.9, amounts) - MOST_OFF_WHITE) ** 2; // White stays white.
+    sum += 20 * Math.max(0, 0.9 - lightAfter(0.9, amounts) - mostOffWhite) ** 2; // White stays white.
     return sum + 20 * Math.max(0, lightAfter(0.12, amounts) - Math.max(0.165, 0.13 * missingLight)) ** 2; // Noise is in the darkest parts.
   };
   let best: Curve = [0, 0, 0, 0], least = miss(best);

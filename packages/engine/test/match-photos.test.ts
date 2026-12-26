@@ -108,6 +108,15 @@ test("white stays white, and the noise in the dark stays there", () => {
   expect(lab(lifted)[0] / lab([9, 9, 9])[0]).toBeLessThan(1.6);
 });
 
+test("a wall or snow that is white all over stays nearly as white beside darker photos", () => {
+  const dark = measured(photo(20, 150));
+  for (const lightness of [250, 237]) {
+    const white = photo(lightness - 4, lightness + 4), after = matched(white, measured(white), dark);
+    const averageOf = (pixels: Uint8ClampedArray) => pixels.reduce((sum, value, i) => (i % 4 === 1 ? sum + value : sum), 0) / (WIDTH * HEIGHT);
+    expect(averageOf(white) - averageOf(after), `${lightness}`).toBeLessThan(12);
+  }
+});
+
 test("contrast rises less than it falls", () => {
   const flat = photo(100, 150), hard = photo(5, 250);
   const contrast = (pixels: Uint8ClampedArray) => (({ lights }) => lights[4]! - lights[0]!)(measured(pixels));
