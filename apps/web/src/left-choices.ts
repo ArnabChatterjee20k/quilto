@@ -1,5 +1,5 @@
 import type { KeptCollage } from "./kept-collage.ts";
-import { formatFor, NEWEST_FORMAT } from "./kept-collage.ts";
+import { formatFor, NEWEST_FORMAT, writtenDown } from "./kept-collage.ts";
 
 /** Each collage has its own, because several tabs can go at once. */
 const PREFIX = "left-choices-";
@@ -14,7 +14,7 @@ export interface LeftChoices extends Pick<KeptCollage, "choices" | "photoNames" 
 /** `localStorage` takes this at once, also while the page goes. */
 export function noteLeftChoices(collageId: string, { choices, photoNames, places, had }: Omit<LeftChoices, "collageId" | "changedAt">): void {
   try {
-    localStorage.setItem(PREFIX + collageId, JSON.stringify({ format: formatFor(choices), changedAt: Date.now(), choices, photoNames, places, had }));
+    localStorage.setItem(PREFIX + collageId, JSON.stringify({ format: formatFor(choices), changedAt: Date.now(), choices: writtenDown(choices), photoNames, places, had }));
   } catch {} // Turned off or full. Then the collage opens as it was before this change.
 }
 

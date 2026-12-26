@@ -3,8 +3,9 @@ import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noA
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -155,6 +156,8 @@ describe("readCollage", () => {
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
+    // An older Quilto opens it and shows the photos without the effect.
+    expect(formatFor({ ...choices, adjustments: { ...noAdjustments, effect: "leaves", effectStrength: 40 } })).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("honey"))).toBe(VIGNETTE_FORMAT); // An older one would leave its colors out on skin.
     // Kept by an older one, which can still open it.
     const { skinKept, ...olds } = withColors("honey").adjustments;
@@ -177,6 +180,25 @@ describe("readCollage", () => {
       expect(read(await unpackCollage(packed)).choices.stickers).toHaveLength(2);
     }
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
+    const words = { text: "7", font: "anton" } as const;
+    const changed = {
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
+    } as unknown as CollageChoices;
+    for (const isWebKit of [false, true]) {
+      const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
+      const { choices: kept } = unpacked as KeptCollage;
+      expect(kept.texts.map(({ font }) => font)).toEqual(["caveat", "oswald"]);
+      expect(kept.stickers[0]!.words!.font).toBe("oswald");
+      expect(kept.captionLook!.font).toBe("shantell-sans");
+      expect(read(unpacked)).toMatchObject({ isRepaired: false, choices: { texts: changed.texts, captionLook: { font: "kalam" } } });
+      // One from a newer version has the font that is kept with it.
+      const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
+      expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
+      expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
   });
 
   it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
@@ -205,6 +227,21 @@ describe("readCollage", () => {
     expect(CIRCLE_FORMAT).toBeGreaterThan(SHAPE_FORMAT);
     expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
     expect(formatFor({ ...choices, layout: { kind: "shape", form: "heart" } })).toBe(SHAPE_FORMAT);
+  });
+
+  it("keeps an example so that a Quilto without examples shows it too, instead of its own", async () => {
+    const layout = { kind: "shape", form: "letters", example: "A", order: [2, 0, 1] } as const;
+    const shaped: CollageChoices = { ...choices, layout };
+    expect(await packCollageFile({ ...stored, choices: shaped }, []).text()).toContain(JSON.stringify({ kind: "shape", form: "letters", order: [2, 0, 1], words: "A", isExample: true }));
+    for (const kept of [await unpackCollage(packCollage({ ...stored, choices: shaped }, false)), { ...stored, choices: writtenDown(shaped) }]) {
+      expect(read(kept)).toMatchObject({ isRepaired: false, choices: { layout } });
+      const { isExample, ...older } = (kept as { choices: { layout: Record<string, unknown> } }).choices.layout;
+      expect([isExample, older]).toEqual([true, { kind: "shape", form: "letters", words: "A", order: [2, 0, 1] }]);
+    }
+    // What the person wrote is never an example, and what is no letter is neither.
+    const own = { kind: "shape", form: "letters", words: "MIA", example: "A" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout: own } }, false)))).toMatchObject({ choices: { layout: own } });
+    expect(read({ ...stored, choices: { ...choices, layout: { kind: "shape", form: "letters", words: "日", isExample: true } } })).toMatchObject({ choices: { layout: { kind: "shape", form: "letters" } } });
   });
 
   it("leaves a newer format alone", () => {

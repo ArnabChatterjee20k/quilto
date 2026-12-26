@@ -59,13 +59,13 @@ it("knows how much of a frame is beside the photos", () => {
 it("makes a new text readable where it lands", () => {
   const none = { kind: "none" } as const;
   const shadow = { kind: "shadow", color: INK } as const;
-  expect(lookWhereItLands({ color: INK, backing: none }, false, solid(WHITE))).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
-  expect(lookWhereItLands({ color: WHITE, backing: none }, false, solid(red))).toEqual({ color: WHITE, backing: { kind: "box", color: INK } });
-  expect(lookWhereItLands({ color: WHITE, backing: shadow }, false, solid(red))).toEqual({ color: WHITE, backing: shadow });
-  expect(lookWhereItLands({ color: red, backing: shadow }, true, solid(WHITE))).toEqual({ color: red, backing: none });
-  expect(lookWhereItLands({ color: INK, backing: none }, true, solid(red))).toEqual({ color: WHITE, backing: none });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, false, solid(WHITE))).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
+  expect(lookWhereItLands({ font: "montserrat", color: WHITE, backing: none }, false, solid(red))).toEqual({ color: WHITE, backing: { kind: "box", color: INK } });
+  expect(lookWhereItLands({ font: "montserrat", color: WHITE, backing: shadow }, false, solid(red))).toEqual({ color: WHITE, backing: shadow });
+  expect(lookWhereItLands({ font: "montserrat", color: red, backing: shadow }, true, solid(WHITE))).toEqual({ color: red, backing: none });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, true, solid(red))).toEqual({ color: WHITE, backing: none });
   // A picture behind everything is like a photo.
-  expect(lookWhereItLands({ color: INK, backing: none }, true, { kind: "transparent" })).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
+  expect(lookWhereItLands({ font: "montserrat", color: INK, backing: none }, true, { kind: "transparent" })).toEqual({ color: INK, backing: { kind: "box", color: WHITE } });
 });
 
 it("names what is wrong with a text once each", () => {
