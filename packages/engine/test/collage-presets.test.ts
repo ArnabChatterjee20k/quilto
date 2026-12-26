@@ -36,10 +36,10 @@ describe("collagePresets", () => {
 
   it("show the occasions that people need most often first, and all of each group", () => {
     const occasions = presetsIn("Occasions").map(({ id }) => id);
-    const places = ["birthday", "love", "wedding", "baby", "diwali", "new-year"].map((id) => occasions.indexOf(id));
+    const places = ["birthday", "love", "wedding", "baby", "graduation", "diwali", "new-year"].map((id) => occasions.indexOf(id));
     expect(places[0]).toBe(0);
     expect(places).toEqual(places.toSorted((one, other) => one - other));
-    expect(new Set(occasions.slice(0, places[3]! + 1))).toEqual(new Set(["birthday", "sweetheart", "love", "love-notes", "wedding", "our-day", "baby"]));
+    expect(new Set(occasions.slice(0, places[3]! + 1))).toEqual(new Set(["birthday", "sweetheart", "love", "love-notes", "wedding", "anniversary", "our-day", "baby"]));
     expect(presetGroups.flatMap((group) => presetsIn(group)).map(({ id }) => id).sort()).toEqual(presetsInOrder.map(({ id }) => id).sort());
   });
 
@@ -118,7 +118,7 @@ describe("collagePresets", () => {
   it("differ from each other in at least two things that show, next to the colors", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), Boolean(photoStyle.frame && photoStyle.shadow), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
     const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
