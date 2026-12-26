@@ -207,7 +207,7 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 /** The export dialog, and the messages while a picture is being saved and after it. The collage can be edited meanwhile. `onPicture` runs when `isSaving` or `hasPicture` can have changed. */
 export function createExporting(collage: ExportedCollage, announce: (text: string) => void, onPicture: () => void): Exporting {
   const button = element<HTMLButtonElement>("export");
-  const dialog = document.querySelector("ui-dialog")!;
+  const dialog = element<HTMLElementTagNameMap["ui-dialog"]>("export-dialog");
   const content = dialog.querySelector("ui-dialog-content")!;
   const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
   const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
