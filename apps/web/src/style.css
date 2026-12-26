@@ -4340,7 +4340,7 @@ body[data-keyboard] {
 }
 
 /* There, the header has more room than there is beside the zoom buttons. */
-@media (480px <= width < 552px) and (height <= 520px) {
+@media (480px <= width < 580px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;
