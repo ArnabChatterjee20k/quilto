@@ -1,4 +1,4 @@
-import type { Collage } from "@quilto/engine";
+import type { Collage, Thumbnail } from "@quilto/engine";
 import { createRenderer, type Renderer, type SharperCopy } from "../../src/index.ts";
 
 export type Color = readonly [number, number, number, number];
@@ -37,7 +37,7 @@ export interface Stage {
   readonly gl: WebGL2RenderingContext;
   readonly restored: Promise<void>;
   /** Also gives it again after a lost context, as the renderer asks. */
-  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<boolean>;
+  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }, sample?: Thumbnail): Promise<boolean>;
   /** Draws and returns every pixel, top row first, premultiplied. */
   pixels(): Uint8Array;
 }
@@ -80,9 +80,9 @@ export function openStage(
   let shown: Uint8Array | undefined;
   return {
     element, renderer, gl, restored,
-    async set(photoId, bitmap, photoSize) {
-      thumbnails.set(photoId, [photoId, await bitmap, photoSize]);
-      return renderer.setThumbnail(photoId, await bitmap, photoSize);
+    async set(photoId, bitmap, photoSize, sample) {
+      thumbnails.set(photoId, [photoId, await bitmap, photoSize, sample]);
+      return renderer.setThumbnail(photoId, await bitmap, photoSize, sample);
     },
     pixels() {
       const { isUpToDate } = renderer;
