@@ -17,9 +17,13 @@ test("without WebGL2 the page says what is missing, and the last collage is ther
       return kind === "webgl2" ? null : getContext.call(this, kind as "2d", ...(rest as []));
     } as typeof getContext;
   });
+  await page.clock.install();
   await page.reload();
   const message = page.getByRole("alert").filter({ hasText: "Quilto can’t draw here" });
   await expect(message).toBeVisible();
+  await page.clock.runFor(25_000); // Loading has ended, so nothing says that it takes long.
+  await expect(page.getByText("Loading takes longer than usual.")).toBeHidden();
+  await expect(page.locator("#opening")).toBeHidden();
   await expect(message).toContainText("hardware acceleration");
   await expect(message).toContainText("still kept");
   await expect(message).not.toContainText("computer"); // That is for the desktop app.
