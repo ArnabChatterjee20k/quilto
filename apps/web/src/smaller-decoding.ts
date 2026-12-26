@@ -26,6 +26,7 @@ export async function decodeSmaller({ file, width, height }: PhotoToDraw, by: nu
   try {
     decoder = new ImageDecoder({ type: file.type, data: file.stream(), desiredWidth, desiredHeight });
     frame = (await decoder.decode()).image;
+    console.log("TRIAL decoder", file.name, width, height, "wanted", desiredWidth, desiredHeight, "got", frame.displayWidth, frame.displayHeight, frame.codedWidth, frame.codedHeight);
     if (frame.displayWidth !== desiredWidth || frame.displayHeight !== desiredHeight) {
       ignoresSize = Math.max(frame.displayWidth, frame.displayHeight) === Math.max(width, height);
       return undefined;
