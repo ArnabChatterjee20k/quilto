@@ -20,9 +20,12 @@ export interface SortingNote {
   follow(): void;
   /** The person has seen them. Only photos that come later bring the line back. */
   answer(): void;
+  /** Another note that was there first covers it. */
+  readonly isInSight: boolean;
 }
 
-export function createSortingNote(photos: PhotosToSort, keepFocus: (change: () => void) => void, announce: (text: string) => void): SortingNote {
+/** `onShown` runs after it came or went. */
+export function createSortingNote(photos: PhotosToSort, onShown: () => void, keepFocus: (change: () => void) => void, announce: (text: string) => void): SortingNote {
   const note = element("sorting-note"), text = element("sorting-note-text");
   /** Added in this visit, and not answered. Kept photos that were opened again aren't among them. */
   const added = new Set<string>();
@@ -33,7 +36,9 @@ export function createSortingNote(photos: PhotosToSort, keepFocus: (change: () =
     shownFor = photos.photoIds;
     shown = added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id)));
     if (shown.length > 0) text.textContent = sortText(shown);
+    if (note.hidden === (shown.length === 0)) return;
     keepFocus(() => (note.hidden = shown.length === 0));
+    onShown();
   }
 
   function answer(): void {
@@ -42,6 +47,7 @@ export function createSortingNote(photos: PhotosToSort, keepFocus: (change: () =
   }
 
   element("look-through").addEventListener("click", () => {
+    show(); // Faces that were found since then can make another one the best.
     const groups = shown;
     answer();
     photos.look(groups);
@@ -61,5 +67,8 @@ export function createSortingNote(photos: PhotosToSort, keepFocus: (change: () =
       if (!note.hidden && shownFor !== photos.photoIds) show();
     },
     answer,
+    get isInSight() {
+      return note.checkVisibility();
+    },
   };
 }

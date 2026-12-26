@@ -851,7 +851,8 @@ const everybodyNote = createEverybodyNote({
     return isPressed || isDragging() || library.isImporting || layoutChanged;
   },
   get isWaiting() {
-    return coveringNote.isShown; // A hidden face is worse than one that is cut off.
+    // A hidden face is worse than one that is cut off, and photos that go change all places.
+    return coveringNote.isShown || sortingNote.isInSight;
   },
   showEverybody() {
     const { choices } = editing;
@@ -890,7 +891,7 @@ const sortingNote = createSortingNote({
     return editing.choices.photoIds;
   },
   look: (groups) => allPhotos.openGroups(groups),
-}, keepFocus, announce);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
