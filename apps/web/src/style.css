@@ -376,8 +376,25 @@ ui-dialog-content:not([data-video]) > #video-choices {
   height: 232px;
 }
 
+#video-preview > * {
+  grid-area: 1 / 1;
+}
+
 #video-preview canvas {
   border-radius: 4px;
+}
+
+/* Over the lower part of the collage. */
+#video-preview span {
+  align-self: end;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--floating);
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
 }
 
 #video-look ui-segmented-control-item {

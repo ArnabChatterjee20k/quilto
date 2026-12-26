@@ -56,6 +56,8 @@ export interface ExportedCollage {
   readonly textsForName: readonly CollageText[];
   /** The page that is saved. Undefined when there is only one. */
   readonly page: PageOfPicture | undefined;
+  /** The whole collage as it is on the screen, at once and with what is loaded, so that it fills the canvas. */
+  drawFromScreen(context: CanvasRenderingContext2D): void;
   /** The photos and the background at a moment of a video, without its zoom, from the copies on the screen. Without a moment, only the background. */
   drawSmall(size: PictureSize, still: VideoStill | undefined): Promise<ImageData | undefined>;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
@@ -203,7 +205,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const length = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-length");
   const look = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-look");
   const chosenLook = () => look.value as VideoLook;
-  const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawSmall);
+  const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
   const isForVideo = () => !kind.hidden && kind.value === "video";
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
