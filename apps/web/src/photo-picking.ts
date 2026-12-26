@@ -466,7 +466,7 @@ export function createPhotoPicking(
       else if (!pressToCrop(event.key)) return;
     } else if (event.key === "Enter" && freeform.isOn && picked && !isSwapping) pickNext(event.shiftKey ? -1 : 1);
     else if (event.key === "Enter") {
-      const first = picked ? undefined : firstInView(shown, canvas);
+      const first = picked ? undefined : firstInView(shown, canvas, new Set(editing.choices.photoIds));
       if (first !== undefined) shown.pickCopy(first);
       pickOrSwap(picked ? (swapTarget ?? picked) : first === undefined ? undefined : shown.ids[first]);
     }
@@ -733,9 +733,10 @@ export function createPhotoPicking(
   };
 }
 
-/** The place in `ids` of the first photo whose middle is on screen, so picking starts where the person is looking. */
-function firstInView(shown: ShownPhotos, area: Element): number | undefined {
-  const index = shown.ids.findIndex((_, i) => {
+/** The place in `ids` of the first photo whose middle is on screen, so picking starts where the person is looking. One that was just removed is shown until the next frame. */
+function firstInView(shown: ShownPhotos, area: Element, inCollage: ReadonlySet<string>): number | undefined {
+  const index = shown.ids.findIndex((id, i) => {
+    if (!inCollage.has(id)) return false;
     const { x, y } = middleOf(shown.boxAt(i));
     return x >= 0 && y >= 0 && x <= area.clientWidth && y <= area.clientHeight;
   });

@@ -155,6 +155,8 @@ describe("readCollage", () => {
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
+    // An older Quilto opens it and shows the photos without the effect.
+    expect(formatFor({ ...choices, adjustments: { ...noAdjustments, effect: "leaves", effectStrength: 40 } })).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("honey"))).toBe(VIGNETTE_FORMAT); // An older one would leave its colors out on skin.
     // Kept by an older one, which can still open it.
     const { skinKept, ...olds } = withColors("honey").adjustments;

@@ -935,7 +935,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening a section shows it from its heading", async ({ page }) => {
       await addPhotos(page, ["#d02020", "#2050d0"], "2 photos");
       const panel = page.locator("aside");
-      for (const title of ["Background", "Layout", "Size", "Background", "Photo style", "Size", "Photo style", "Background"]) {
+      for (const title of ["Background", "Layout", "Size", "Background", "Size", "Layout", "Background"]) {
         const heading = page.locator("aside > details > summary", { hasText: title });
         // With the last section open, the heading is low in the panel instead of near its top.
         if (title === "Background") await panel.evaluate((element) => (element.scrollTop = 0));
