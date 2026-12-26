@@ -10,16 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "before, room, 8", ref: a878878655fe38ac62bfd92434d538be36b1d0ee, args: 'keeping.spec.ts -g "leaves Undo free once" --repeat-each=40 --workers=8' }
-          - { name: "after, room, 8", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "leaves Undo free once|gone by now" --repeat-each=40 --workers=8' }
-          - { name: "after, room, 1", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "leaves Undo free once|gone by now" --repeat-each=20 --workers=1' }
-          - { name: "after, New waits, 8", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'keeping.spec.ts -g "New waits for a photo that came after everything" --repeat-each=40 --workers=8' }
-          - { name: "before, mosaic", ref: a878878655fe38ac62bfd92434d538be36b1d0ee, args: 'photomosaic.spec.ts -g "adding a photo leaves" --repeat-each=30 --workers=4' }
-          - { name: "after, mosaic", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: 'photomosaic.spec.ts -g "adding a photo leaves" --repeat-each=30 --workers=4' }
-          - { name: "after, all 1", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=1/4 --workers=2 --grep-invert=@alone' }
-          - { name: "after, all 2", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=2/4 --workers=2 --grep-invert=@alone' }
-          - { name: "after, all 3", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=3/4 --workers=2 --grep-invert=@alone' }
-          - { name: "after, all 4", ref: 698e07d94544fd8aa93dd7c183fbafb4e6036c25, args: '--shard=4/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, room, 8", ref: 5fda468f25d2cdbbb98646e723d5199d521206e6, args: 'keeping.spec.ts -g "leaves Undo free once|gone by now" --repeat-each=40 --workers=8' }
+          - { name: "after, all 1", ref: 5fda468f25d2cdbbb98646e723d5199d521206e6, args: '--shard=1/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 2", ref: 5fda468f25d2cdbbb98646e723d5199d521206e6, args: '--shard=2/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 3", ref: 5fda468f25d2cdbbb98646e723d5199d521206e6, args: '--shard=3/4 --workers=2 --grep-invert=@alone' }
+          - { name: "after, all 4", ref: 5fda468f25d2cdbbb98646e723d5199d521206e6, args: '--shard=4/4 --workers=2 --grep-invert=@alone' }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     name: ${{ matrix.name }}
