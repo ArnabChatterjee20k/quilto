@@ -9,6 +9,7 @@ import { packPicture, unpackPicture } from "../src/kept-files.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -25,6 +26,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test("a collage saved as a file opens again with everything, and once more without a second copy", async ({ page }) => {
   test.slow();
@@ -794,7 +796,10 @@ test.describe("in a browser", () => {
   const chosenFiles = () => page.evaluate(async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> };
     const files: { name: string; bytes: number[] }[] = [];
-    for await (const handle of folder.values()) files.push({ name: handle.name, bytes: [...new Uint8Array(await (await handle.getFile()).arrayBuffer())] });
+    for await (const handle of folder.values()) {
+      const file = await handle.getFile().catch(() => undefined); // It can be removed just now.
+      if (file) files.push({ name: handle.name, bytes: [...new Uint8Array(await file.arrayBuffer())] });
+    }
     return files;
   });
   const save = async () => {
