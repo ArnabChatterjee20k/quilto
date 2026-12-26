@@ -14,9 +14,12 @@ export interface SortGroup {
 /** What is known about the photos anyway. */
 export interface MeasuredPhotos {
   pictureOf(photoId: string): SwatchPicture | undefined;
-  facesOf(photoId: string): readonly FaceBox[] | undefined;
+  /** "to come" while they are still to be looked for. */
+  facesOf(photoId: string): readonly FaceBox[] | "to come" | undefined;
   /** Those that are nearly the same picture. */
   nearlySameAs(photoId: string): readonly string[];
+  /** Stays the same wherever the photo is in the collage, also when it is added again. */
+  fileNameOf(photoId: string): string;
 }
 
 /** Width to height may differ by so much, as a logarithm. Between 4:3 and 3:2 it is 0.12. */
@@ -33,37 +36,87 @@ function knownExposureOf(sample: Thumbnail): ReturnType<typeof exposureOf> {
 
 /** With more of it white, a photo is too bright to be the best one. */
 const MOST_WHITE = 0.2;
-/** Photos that are apart by less are equally sharp for the eye. */
-const SHARPNESS_STEP = 0.1;
+/** Photos that are apart by less are equally sharp for the eye. How sharp the same one is differs a little from window to window. */
+const EQUALLY_SHARP = 0.1;
+/** For a photo whose edges say nothing, or that an older version kept without measuring it. It isn't blurry, but one that is known to be sharp is better. */
+const NOT_MEASURED = 0.7;
+
+/** After so many good ones that aren't like all others, the one that gathered the group is the best. In a series of 1,000 the search would take too long. */
+const MOST_CANDIDATES = 20;
+
+interface MeasuredPhoto {
+  readonly id: string;
+  readonly sharpness: number | undefined;
+  readonly isVeryDark: boolean;
+  readonly isTooBright: boolean;
+  readonly light: number;
+  /** Undefined when nobody knows. */
+  readonly faceCount: number | undefined;
+  readonly fileName: string;
+}
+
+/** Of two that are equally good, Shuffle must not change which one is the best. */
+const byName = (one: MeasuredPhoto, other: MeasuredPhoto) => (one.fileName === other.fileName ? (one.id < other.id ? -1 : 1) : one.fileName < other.fileName ? -1 : 1);
+
+/** The one that nothing speaks against. */
+function bestOf(photos: readonly MeasuredPhoto[]): MeasuredPhoto {
+  const without = (some: readonly MeasuredPhoto[], isWorse: (photo: MeasuredPhoto) => boolean) => {
+    const others = some.filter((photo) => !isWorse(photo));
+    return others.length > 0 ? others : some;
+  };
+  let left = without(photos, ({ isVeryDark }) => isVeryDark);
+  // Faces are found when they look this way, so with more of them fewer people have turned away. That says nothing while one photo is still to be looked at.
+  if (photos.every(({ faceCount }) => faceCount !== undefined)) {
+    const most = Math.max(...left.map(({ faceCount }) => faceCount!));
+    left = left.filter(({ faceCount }) => faceCount === most);
+  }
+  left = without(left, ({ sharpness }) => isBlurry(sharpness));
+  left = without(left, ({ isTooBright }) => isTooBright);
+  const sharpest = Math.max(...left.map(({ sharpness = NOT_MEASURED }) => sharpness));
+  left = left.filter(({ sharpness = NOT_MEASURED }) => sharpness > sharpest - EQUALLY_SHARP);
+  return left.reduce((best, other) => (other.light > best.light || (other.light === best.light && byName(other, best) < 0) ? other : best));
+}
 
 /**
  * Groups of photos to look through: alike ones first, then blurry ones, then very dark ones. Each photo is in one group only.
  * Every photo of an alike group looks like the best one, so that many small changes don't join photos with nothing in common.
  */
-export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearlySameAs }: MeasuredPhotos): SortGroup[] {
+export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearlySameAs, fileNameOf }: MeasuredPhotos): SortGroup[] {
   const measured = photoIds.flatMap((id, place) => {
     const picture = pictureOf(id);
     if (!picture) return [];
-    const { isVeryDark, white } = knownExposureOf(picture.sample), { sharpness } = picture;
-    return [{ id, place, sharpness, isVeryDark, isTooBright: white > MOST_WHITE, faceCount: facesOf(id)?.length ?? 0, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
+    const { isVeryDark, white, light } = knownExposureOf(picture.sample), { sharpness } = picture, faces = facesOf(id);
+    return [{ id, place, fileName: fileNameOf(id), sharpness, isVeryDark, isTooBright: white > MOST_WHITE, light, faceCount: faces === "to come" ? undefined : faces?.length, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
   });
-  // Faces are found when they look this way, so with more of them fewer people have turned away.
-  const steps = (sharpness = 1) => Math.round(sharpness / SHARPNESS_STEP);
-  const best = [...measured].sort((one, other) =>
-    Number(one.isVeryDark) - Number(other.isVeryDark) || other.faceCount - one.faceCount || Number(isBlurry(one.sharpness)) - Number(isBlurry(other.sharpness))
-    || Number(one.isTooBright) - Number(other.isTooBright) || steps(other.sharpness) - steps(one.sharpness) || other.alikeCount - one.alikeCount || one.place - other.place);
+  const photoOf = new Map(measured.map((photo) => [photo.id, photo]));
+  /** What nobody would keep doesn't gather a group. */
+  const isBad = ({ isVeryDark, isTooBright, sharpness }: MeasuredPhoto) => isVeryDark || isTooBright || isBlurry(sharpness);
+  const inTurn = [...measured].sort((one, other) => Number(isBad(one)) - Number(isBad(other)) || (other.faceCount ?? 0) - (one.faceCount ?? 0) || other.alikeCount - one.alikeCount || byName(one, other));
   const placeOf = new Map(measured.map(({ id, place }) => [id, place])), shapeOf = new Map(measured.map(({ id, shape }) => [id, shape]));
   // Someone who cut a photo or turned the phone wanted another picture.
   const hasShapeOf = (one: string, other: string) => Math.abs(Math.log(shapeOf.get(one)! / shapeOf.get(other)!)) < SAME_SHAPE;
   const grouped = new Set<string>();
   const alike: SortGroup[] = [];
-  for (const { id } of best) {
+  for (const { id } of inTurn) {
     if (grouped.has(id)) continue;
     const others = nearlySameAs(id).filter((other) => placeOf.has(other) && !grouped.has(other) && hasShapeOf(id, other)).sort((one, other) => placeOf.get(one)! - placeOf.get(other)!);
     if (others.length === 0) continue;
-    const group = [id, ...others];
+    const group = [id, ...others].sort((one, other) => placeOf.get(one)! - placeOf.get(other)!);
     for (const one of group) grouped.add(one);
-    alike.push({ kind: "alike", photoIds: group });
+    const isLikeAll = (one: string) => {
+      const alikeOnes = new Set(nearlySameAs(one));
+      return one === id || group.every((other) => other === one || (alikeOnes.has(other) && hasShapeOf(one, other)));
+    };
+    let candidates = group.map((one) => photoOf.get(one)!), best = id;
+    for (let i = 0; i < MOST_CANDIDATES; i++) {
+      const candidate = bestOf(candidates);
+      if (isLikeAll(candidate.id)) {
+        best = candidate.id;
+        break;
+      }
+      candidates = candidates.filter((one) => one !== candidate);
+    }
+    alike.push({ kind: "alike", photoIds: [best, ...group.filter((one) => one !== best)] });
   }
   const firstPlace = (group: SortGroup) => Math.min(...group.photoIds.map((id) => placeOf.get(id)!));
   alike.sort((one, other) => firstPlace(one) - firstPlace(other));

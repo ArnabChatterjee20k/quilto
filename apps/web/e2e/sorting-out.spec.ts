@@ -160,6 +160,21 @@ test("the line stays when somebody turns out to be cut off, and that is said aft
   await expect(everybody).toBeVisible();
 });
 
+test("a photo that somebody made large isn't ticked", async ({ page }) => {
+  test.slow();
+  await add(page, await photosToSort(page));
+  await expect(note(page)).toBeVisible(LATER);
+  for (let i = 0; i < 3; i++) { // The three that are alike.
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let step = 0; step < i; step++) await page.keyboard.press("ArrowRight");
+    await page.getByRole("button", { name: "Make large" }).click();
+    await page.keyboard.press("Escape");
+  }
+  await look(page);
+  await expect(page.locator("#remove-ticked")).toBeHidden();
+});
+
 test("photos of other things bring no line", async ({ page }) => {
   const others = await generatePhotos(page, Array.from({ length: 8 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: "#4080c0", scene: { place: i + 20 } })));
   await page.evaluate(() => {

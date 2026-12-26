@@ -16,6 +16,8 @@ export interface ListedPhotos {
   /** In the order of the collage. */
   readonly photos: readonly Photo[];
   readonly lockedIds: readonly string[];
+  /** Those that the person made large. */
+  readonly largeIds: readonly string[];
   fileOf(photoId: string): File;
   hasThumbnail(photoId: string): boolean;
   readonly pageColor: Color;
@@ -284,8 +286,8 @@ export function createAllPhotos(
     sorting = { groups: all, isFromList, ticked, tickedBefore, onlyIds, scrollTop: isFromList ? scroller.scrollTop : keptScroll };
     const alike = all.filter(({ kind }) => kind === "alike");
     bestIds = new Set(alike.map(({ photoIds }) => photoIds[0]!));
-    const lockedIds = new Set(listed.lockedIds);
-    ticked = new Set(alike.flatMap(({ photoIds }) => photoIds.slice(1)).filter((id) => !lockedIds.has(id)));
+    const wantedIds = new Set([...listed.lockedIds, ...listed.largeIds]);
+    ticked = new Set(alike.flatMap(({ photoIds }) => photoIds.slice(1)).filter((id) => !wantedIds.has(id)));
     tickedBefore = new Set();
     onlyIds = currentId = marked = range = lastTicked = undefined;
     usesKeys = false;

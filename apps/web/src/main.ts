@@ -294,7 +294,11 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
   keeping.addFaces(photoId, faces);
   keepFacesWithCopy(library.fileOf(photoId), faces);
   presetStrip.goOnSuggesting();
-}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
+  sortingNote.noteFaces();
+}, () => {
+  useFacesSoon();
+  sortingNote.noteFaces(); // The last ones can have failed.
+}, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
   loadPhotos();
   layoutChanged = true;
   keepFocus(showScreen);
@@ -741,6 +745,9 @@ const allPhotos = createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
+  get largeIds() {
+    return editing.choices.largePhotoIds;
+  },
   get lockedIds() {
     return editing.choices.lockedPhotoIds;
   },
@@ -900,7 +907,7 @@ const everybodyNote = createEverybodyNote({
   },
   get isWaiting() {
     // A hidden face is worse than one that is cut off, and photos that go change all places.
-    return coveringNote.isShown || sortingNote.isInSight;
+    return coveringNote.isShown || sortingNote.goesFirst;
   },
   showEverybody() {
     const { choices } = editing;
@@ -939,6 +946,8 @@ const sortingNote = createSortingNote({
     return editing.choices.photoIds;
   },
   look: (groups) => allPhotos.openGroups(groups),
+  areFacesToCome: (photoIds) => photoIds.some((id) => library.foundFacesOf(id) === "to come"),
+  findFacesSooner: library.findFacesSooner,
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
@@ -2213,7 +2222,7 @@ function takeBroughtBack(): void {
 /** The photos that are alike, blurry or very dark, as far as they are compared. */
 function sortedOut(): SortGroup[] {
   const ids = library.photosOf(editing.choices.photoIds).map(({ id }) => id);
-  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.facesOf, nearlySameAs: alikePhotos.nearlySameAs });
+  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, nearlySameAs: alikePhotos.nearlySameAs, fileNameOf: (id) => library.fileOf(id).name });
 }
 
 function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: FinishedImport): void {

@@ -54,7 +54,17 @@ test("a dark room is very dark, and a city at night isn't", () => {
   expect(exposureOf(pictureOf(() => random() * 18, [48, 36])).isVeryDark).toBe(true);
   expect(exposureOf(pictureOf(() => (random() < 0.06 ? 220 : 8), [48, 36])).isVeryDark).toBe(false);
   expect(exposureOf(pictureOf(() => 60, [48, 36])).isVeryDark).toBe(false);
-  expect(exposureOf(pictureOf((x) => (x < 12 ? 255 : 100), [48, 36]))).toEqual({ isVeryDark: false, white: 0.25 });
-  expect(exposureOf({ width: 0, height: 0, pixels: new Uint8ClampedArray() })).toEqual({ isVeryDark: false, white: 0 });
-  expect(exposureOf({ width: 1, height: 1, pixels: new Uint8ClampedArray(4) })).toEqual({ isVeryDark: false, white: 0 }); // Clear.
+  expect(exposureOf(pictureOf((x) => (x < 12 ? 255 : 100), [48, 36]))).toMatchObject({ isVeryDark: false, white: 0.25 });
+  expect(exposureOf({ width: 0, height: 0, pixels: new Uint8ClampedArray() })).toMatchObject({ isVeryDark: false, white: 0 });
+  expect(exposureOf({ width: 1, height: 1, pixels: new Uint8ClampedArray(4) })).toMatchObject({ isVeryDark: false, white: 0 }); // Clear.
+});
+
+test("of the same thing, the photo with good light and contrast has the most", () => {
+  const random = randomFrom(5), values = Array.from({ length: 48 * 36 }, () => 30 + random() * 195);
+  const lightOf = (change: (value: number) => number) => exposureOf(pictureOf((x, y) => change(values[y * 48 + x]!), [48, 36])).light;
+  const good = lightOf((value) => value);
+  expect(good).toBeGreaterThan(lightOf((value) => 130 + value * 0.45)); // Washed out.
+  expect(good).toBeGreaterThan(lightOf((value) => value * 0.75));
+  expect(good).toBeGreaterThan(lightOf((value) => value * 1.6));
+  expect(good).toBeLessThanOrEqual(1);
 });
