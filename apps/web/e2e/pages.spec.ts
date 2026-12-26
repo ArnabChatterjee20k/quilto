@@ -276,3 +276,15 @@ test("faces that are found later move nothing on a page that isn't open any more
   await page.waitForTimeout(8000);
   expect(await firstPage()).toBe(before);
 });
+
+test("what is wrong with added photos is said first, and only then a line offers pages", async ({ page }) => {
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 120, height: 80, color })));
+  await page.setInputFiles("#choose-photos", [...Array.from({ length: 48 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })), { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") }]);
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#export")).toBeEnabled();
+  await expect(page.locator("#pages-note")).toBeHidden();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator("#skipped")).toBeHidden();
+  await expect(page.locator("#pages-note")).toBeVisible();
+});
