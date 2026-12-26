@@ -224,12 +224,12 @@ function oldPaper(veil: Veil, { x, y, halfWidth, halfHeight, pixel, seed }: Spot
   const stains = rough(x * 1.6 + 8, y * 1.6, seed + 20);
   const toEdge = Math.min(halfWidth - Math.abs(x), halfHeight - Math.abs(y));
   const worn = toEdge > 0.25 ? 0 : 1 - smooth(-0.03, 0.2, toEdge + 0.09 * (rough(x * 5, y * 5, seed + 21) - 0.5));
-  const fibres = (hills(x * 30, y * 8, seed + 22) - 0.5) * seenAt(0.033, pixel) + (hills(x * 7, y * 27, seed + 23) - 0.5) * seenAt(0.037, pixel);
+  const fibres = (hills(x * 24, y * 6, seed + 22) - 0.5) * seenAt(0.042, pixel) + (hills(x * 5, y * 21, seed + 23) - 0.5) * seenAt(0.048, pixel);
   const lightness = 1 - 0.14 * smooth(0.45, 0.75, stains) + 0.09 * fibres;
   shade(veil, lightness * mix(1, 0.8, worn), lightness * mix(0.98, 0.7, worn), lightness * mix(0.89, 0.54, worn));
   // Where it was folded once.
   const foldX = (numberAt(1, 1, seed) - 0.5) * 0.7 * halfWidth + 0.012 * hills(y * 3, 1, seed), foldY = (numberAt(1, 2, seed) - 0.5) * 0.7 * halfHeight + 0.012 * hills(x * 3, 2, seed);
-  const width = Math.max(0.014, pixel);
+  const width = Math.max(0.018, pixel);
   const down = bell((x - foldX) / width) * smooth(0.2, 0.7, hills(y * 4, 5, seed + 24)), across = bell((y - foldY) / width) * smooth(0.2, 0.7, hills(x * 4, 6, seed + 24));
   light(veil, CREASE, 0.3 * Math.max(down, across));
 }
@@ -434,7 +434,7 @@ export function changePhoto(pixels: Uint8ClampedArray, width: number, left: numb
 }
 
 /** Points of the veil's grid along half a short side. Paper has fine fibres, and round lights have an edge. */
-const GRID: Partial<Record<PhotoEffectKind, number>> = { "old-paper": 120, "soft-lights": 100, leaves: 64, rainbow: 48, "warm-light": 48, "pink-light": 48, glow: 48, dust: 1 };
+const GRID: Partial<Record<PhotoEffectKind, number>> = { "old-paper": 90, "soft-lights": 70, leaves: 48, rainbow: 48, "warm-light": 48, "pink-light": 48, glow: 48, dust: 1 };
 
 /**
  * Lays the effect over straight RGBA pixels, `left` and `top` say
@@ -456,7 +456,7 @@ export function addEffect(pixels: Uint8ClampedArray, width: number, left: number
     spot.y = fromY * cos - fromX * sin;
   };
   // The points of the grid are at whole multiples of its step in the picture, so that all parts have the same.
-  const step = Math.max(1, Math.floor(half / (GRID[kind] ?? 1))), firstColumn = Math.floor(left / step), columns = isVeil ? Math.floor((left + width - 1) / step) - firstColumn + 2 : 0;
+  const step = Math.max(1, Math.round(half / (GRID[kind] ?? 1))), firstColumn = Math.floor(left / step), columns = isVeil ? Math.floor((left + width - 1) / step) - firstColumn + 2 : 0;
   const lines = [new Float64Array(columns * 6), new Float64Array(columns * 6)] as [Float64Array, Float64Array], veil = new Float64Array(6);
   let lineAt = NaN;
   const fillLine = (line: Float64Array, y: number) => {
