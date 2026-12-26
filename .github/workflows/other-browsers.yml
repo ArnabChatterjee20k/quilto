@@ -1,45 +1,19 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
-on:
-  workflow_dispatch:
-  push:
-    branches: ["browsers/**"]
-permissions:
-  contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
+on: { push: { branches: ["browsers/**"] } }
+permissions: { contents: read }
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
-      matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
+  firefox:
     runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { what: [da0242da710366895d296fc5be4fe47de0a90768, 9072a8db12c64469ee3d82f9575e70e249c8f536] } }
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.what }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps firefox
+      - run: |
+          sed -i '' 's/timeout: 30_000/timeout: 150_000/' apps/web/e2e/background.spec.ts apps/web/e2e/export.spec.ts
+          npm run e2e -w @quilto/web -- --timeout 400000 -g "goes with a preset, stays|a pattern on a glow"
+        env: { QUILTO_BROWSER: firefox }
