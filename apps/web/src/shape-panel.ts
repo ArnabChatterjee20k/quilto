@@ -1,8 +1,9 @@
 import "@ui-sdk/web/segmented-control";
 import { areaForPhotos, exampleOf, figuresOf, lettersIn, lettersOf, MOST_LETTERS } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
-import { canvasOf, collageFrom, shapeIn } from "./collage-choices.ts";
+import { collageFrom, insideOf, isByDate, shapeIn, withoutDates } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
@@ -54,13 +55,18 @@ export function filledByShape(choices: CollageChoices, photoCount: number): numb
   return ((right - left) * Math.max(...boxes.map(({ height }) => height))) / (area.width * area.height);
 }
 
-export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): ShapePanel {
+export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arrowDates: ArrowDates): ShapePanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [panel, writing, note, few, offer] = [element("shape"), element("shape-writing"), element("shape-note"), element("shape-few"), element("shape-offer")];
   const form = element<HTMLElementTagNameMap["ui-segmented-control"]>("shape-form");
   const field = element<HTMLInputElement>("shape-words");
   /** Beside the presets. While somebody writes there, the same field is in it. */
   const beside = element("own-letters"), changeButton = element<HTMLButtonElement>("change-letters");
+  const [byDate, byDateRow, noDates] = [element<HTMLElementTagNameMap["ui-checkbox"]>("by-date"), element("by-date-row"), element("no-dates")];
+  byDate.addEventListener("checkedchange", ({ detail }) => {
+    const shape = shapeIn(editing.choices);
+    if (shape && isByDate(editing.choices) !== (detail.value === true)) editing.change("By date", { layout: detail.value === true ? { ...shape, byDate: "due" } : withoutDates(shape) });
+  });
   /** What to say about something typed that has no drawing, until the field is left. */
   let leftOut = "";
 
@@ -114,7 +120,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     if (isBeside) changeButton.focus({ preventScroll: true });
   });
   function openField(): void {
-    if (!isInSight(field)) {
+    if (!beside.contains(writing) && !isInSight(field)) {
       ignoreSecondTap(); // It would fall on the heart, which comes to this place.
       beside.append(writing);
       changeButton.hidden = true;
@@ -133,6 +139,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
   }
   function putBack(): void {
+    const inUse = document.activeElement;
+    if (beside.contains(writing) && writing.contains(inUse)) (inUse as HTMLElement).blur(); // Comes back here. Moved while in use, it would do so in the middle of the move.
     if (!beside.contains(writing)) return;
     changeButton.hidden = false;
     panel.insertBefore(writing, few);
@@ -165,6 +173,9 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       if (beside.hidden) putBack();
       if (!shape) return;
       if (form.value !== shape.form) form.value = shape.form;
+      byDateRow.hidden = shape.form !== "arrow";
+      if (byDate.checked !== isByDate(choices)) byDate.checked = isByDate(choices);
+      noDates.hidden = !isByDate(choices) || photoCount < 2 || !arrowDates.hasNone(choices);
       const words = shape.words ?? "";
       const [says, written] = changeButton.children as unknown as [HTMLElement, HTMLElement];
       says.textContent = words ? "Change " : "Your number or letters";
@@ -178,7 +189,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;
       few.hidden = photoCount === 0 || photoCount >= figures * FEW_PHOTOS;
       if (!few.hidden) few.textContent = shape.form === "letters" ? `This is easier to read with more photos: about ${FEW_PHOTOS} for each character, so ${figures * FEW_PHOTOS} or more.` : `This is easier to recognize with ${FEW_PHOTOS} photos or more.`;
-      const { width, height } = canvasOf(choices.size);
+      const { width, height } = insideOf(choices);
       const filled = width === height ? 1 : filledByShape(choices, photoCount);
       offer.hidden = 1 - filled < MUCH_EMPTY || filledByShape({ ...choices, size: "Square" }, photoCount) < filled + CLEARLY_MORE;
     },

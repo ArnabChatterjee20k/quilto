@@ -10,9 +10,13 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
+import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
+import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
+import type { ArrowDates } from "./arrow-dates.ts";
 import { createShapePanel, shapeToStart } from "./shape-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -71,8 +75,8 @@ const PART_MS = 10;
 
 /** The settings panel. `onLayout` runs when another layout or size was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, arrowDates: ArrowDates, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void, collageInLight: CollageInLight,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -115,12 +119,17 @@ export function createSettings(
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas, onLayout);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
-  changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(count, "Rows or columns", (value) => {
+    const { layout } = editing.choices;
+    return { layout: layout.kind === "grid" ? { ...layout, columns: value || "auto" } : layouts[layout.kind].withCount(value || "auto") };
+  });
   changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(lastLarge.at, largeSizeAt(value)) }));
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
-  const shapePanel = createShapePanel(editing, otherCanvas);
+  const shapePanel = createShapePanel(editing, otherCanvas, arrowDates);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags);
   const adjustPanel = createAdjustPanel(editing, joinDrags, changesInDrags);
+  const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
+  const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -174,7 +183,8 @@ export function createSettings(
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
-      const { name, counts } = layouts[choices.layout.kind];
+      const { name, counts: usualCounts } = layouts[choices.layout.kind];
+      const counts = choices.layout.kind === "grid" && choices.layout.strips ? "Strips" : usualCounts;
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
       if (layoutInSight !== shownLayout) showLayoutInRow(); // Also the one just pressed, which can be cut by the end of the row.
@@ -252,6 +262,8 @@ export function createSettings(
       summarize("photo-style", mosaic ? "None" : frameName(choices.photoStyle.frame?.kind));
       photoStylePanel.show(choices, shape, isCut);
       adjustPanel.show(choices, photoCount, placements, shape);
+      collageFramePanel.show(choices);
+      lightAndShadowPanel.show(choices);
       backgroundPanel.show(choices);
     },
   };

@@ -876,11 +876,13 @@ button.kept-collage:hover {
 
 #stage {
   position: relative;
+  isolation: isolate; /* The shadow only darkens what is in here. */
   container-type: size;
   overflow: clip;
 }
 
 #collage {
+  position: relative; /* Over the checkerboard. */
   display: block;
   width: var(--drawn-width, 100%);
   height: var(--drawn-height, 100%);
@@ -1283,6 +1285,15 @@ button.kept-collage:hover {
   display: none;
 }
 
+/* Like the one on the canvas, but under it. */
+#checkerboard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: repeating-conic-gradient(#e0e0e0 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  pointer-events: none;
+}
+
 /* Only on screen, and only when the background is nearly as dark as the page. */
 #collage-edge {
   position: absolute;
@@ -1303,6 +1314,11 @@ button.kept-collage:hover {
   opacity: 0;
   transition: opacity 0.15s;
   pointer-events: none;
+}
+
+/* Something can measure the page before this file is there, such as an extension. It would then fade out from its look without styles. */
+[data-opening] #covered-by-apps {
+  display: none;
 }
 
 #covered-by-apps[data-shown] {
@@ -1458,9 +1474,11 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#collage-frame,
 #captions,
 #upper-captions,
 #texts,
+#light-and-shadow,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -1798,16 +1816,24 @@ ui-progress-indicator {
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round, #removed) {
-  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  --lifted-by: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  bottom: var(--lifted-by);
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
-#skipped[data-is-long]:not([data-has-reason]) #skipped-summary {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
-  white-space: normal;
+/* As high as it needs to be, but a name can have 255 characters, and must not cover the collage. Half a line shows that there is more. */
+#skipped-summary {
+  max-height: max(2.5lh, min(var(--most-lines, 6.5lh), 100cqh - var(--lifted-by, 8px) - 72px)); /* The rest is for the buttons. */
+  overflow: auto;
   overflow-wrap: anywhere;
+}
+
+/* A picked photo stays in sight. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped:not([data-covers-nothing]) {
+  --most-lines: 4.5lh;
+}
+
+#skipped[data-covers-nothing] {
+  --most-lines: 14lh;
 }
 
 #saving {
@@ -1859,6 +1885,12 @@ ui-progress-indicator {
   white-space: nowrap;
 }
 
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
+  display: block;
+  overflow: auto;
+  white-space: normal;
+}
+
 #skipped[data-has-reason] #skipped-summary {
   padding-block: 6px;
 }
@@ -1878,12 +1910,12 @@ details.names summary {
 }
 
 /* Opens upward, over the collage, only when asked for. */
-details.names ul {
+details.names > :is(ul, div) {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
   left: 0;
-  max-height: 220px;
+  max-height: min(220px, 100cqh - 100% - var(--lifted-by, 14px) - 16px); /* Below the header. */
   margin: 0;
   padding: 12px 16px;
   overflow: auto;
@@ -1893,6 +1925,25 @@ details.names ul {
   list-style: none;
   color: var(--soft);
   overflow-wrap: anywhere;
+}
+
+/* What is wrong with the files below it. */
+details.names > div {
+  & p {
+    margin: 0 0 2px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & ul + p {
+    margin-top: 12px;
+  }
 }
 
 #stage {
@@ -2379,6 +2430,15 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+#by-date-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+
 /* One line, and still as high as a finger needs. */
 #shape-offer:not([hidden]),
 #cut-by-shape:not([hidden]) {
@@ -2565,7 +2625,7 @@ ui-checkbox svg {
   gap: 14px;
 }
 
-#size .tiles > span {
+:is(#size, #collage-frame-kind) .tiles > span {
   grid-column: 1 / -1;
   color: var(--quiet);
 }
@@ -2717,6 +2777,83 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+#light-and-shadow {
+  mix-blend-mode: hard-light;
+}
+
+#light-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#light-controls[hidden] {
+  display: none;
+}
+
+#light-kind canvas {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#light-kind ui-segmented-control-item {
+  justify-content: flex-start;
+  padding: 4px 4px 8px;
+}
+
+#light-from-row {
+  align-items: center;
+}
+
+#light-reset {
+  justify-self: end;
+}
+
+#collage-frame[data-faded] {
+  opacity: 0.35;
+}
+
+#collage-frame-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#collage-frame-controls[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part {
+  display: grid;
+  gap: 14px;
+}
+
+#collage-frame-words-part[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part > div {
+  display: grid;
+  gap: 6px;
+}
+
+#collage-frame-kind {
+  display: grid;
+  gap: 18px;
+}
+
+#collage-frame-kind canvas {
+  width: 66px;
+  height: 50px;
+  border-radius: 6px;
+  background: #cfcac1;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#collage-frame-kind ui-segmented-control-item {
+  justify-content: flex-start;
 }
 
 /* What is around the picture of each frame. */
@@ -3325,6 +3462,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#collage-frame-words-part input,
 #shape-words,
 #sticker-words {
   flex: 1;
@@ -4369,6 +4507,19 @@ body[data-keyboard] {
     padding: 0 8px 0 0;
   }
 
+  /* What is wrong, and most of the name. */
+  #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    @container (width < 22.5rem) {
+      -webkit-line-clamp: 3;
+    }
+  }
+
   #photo-round {
     flex-wrap: wrap;
     justify-content: center;
@@ -4459,7 +4610,7 @@ body[data-keyboard] {
     padding: 0 8px 0 0;
   }
 
-  #skipped:not([data-has-reason]) #skipped-summary {
+  #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;

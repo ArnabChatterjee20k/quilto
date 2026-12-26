@@ -1,7 +1,12 @@
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { wholeCanvas } from "@quilto/engine";
 import { drawCaptions, placeCaptions } from "./captions.ts";
+import { drawFrameAround, loadFrame, openCollage, viewIn } from "./collage-frame.ts";
+import { laterFrameDrawings } from "./later-frame-drawings.ts";
 import { loadStickers } from "./later-stickers.ts";
+import { shadeCanvas } from "./light-and-shadow.ts";
+import type { DrawnLight } from "./light-and-shadow.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { drawnScale } from "./picture-background.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -28,6 +33,8 @@ export interface VideoRequest {
   readonly memory: keyof typeof savingMemory;
   readonly fontFiles: ReadonlyMap<string, string>;
   readonly stickersUrl: string | undefined;
+  /** Unset without light and shadow. */
+  readonly shade: DrawnLight | undefined;
 }
 
 export type VideoNews =
@@ -64,15 +71,16 @@ addEventListener("message", async ({ data }: MessageEvent<VideoRequest>) => {
   }
 }, { once: true });
 
-async function makeVideo({ picture, seconds, kinds, memory, fontFiles, stickersUrl }: VideoRequest): Promise<Blob> {
+async function makeVideo({ picture, seconds, kinds, memory, fontFiles, stickersUrl, shade }: VideoRequest): Promise<Blob> {
   await readFontFiles(fontFiles).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
   });
   await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
   });
+  await loadFrame(picture.frame, async () => laterFrameDrawings);
   tell({ progress: 0 });
-  const drawing = await openDrawing(picture, kinds[0]!, memory);
+  const drawing = await openDrawing(picture, kinds[0]!, memory, shade);
   try {
     for (const [i, kind] of kinds.entries()) {
       const config = await videoConfig(kind);
@@ -135,7 +143,7 @@ interface Drawing {
 }
 
 /** Draws with the screen's renderer, which has all photos on the graphics card. `size` is the largest that will be asked for. */
-async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory): Promise<Drawing> {
+async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, shade: DrawnLight | undefined): Promise<Drawing> {
   const { collage, photos, placements, angles, crops, adjustments, effects, tints, backgroundPhoto } = picture;
   const { background, canvas } = collage;
   const element = new OffscreenCanvas(size.width, size.height);
@@ -175,6 +183,10 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   const captions = placeCaptions(picture);
   const hasTexts = captions.length > 0 || picture.stickers.length > 0 || picture.texts.length > 0;
   let above: OffscreenCanvas | undefined;
+  /** With a frame around the collage: what is outside of it, and the frame. Both stand still. */
+  let around: OffscreenCanvas | undefined, frame: OffscreenCanvas | undefined;
+  /** Light and shadow, to be laid over everything: half gray changes nothing, darker multiplies and lighter adds light. */
+  let light: OffscreenCanvas | undefined;
   /** The finished collage, from the first picture on. */
   let whole: OffscreenCanvas | undefined;
   let now = size;
@@ -185,9 +197,18 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     context.globalAlpha = 1;
     context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
     context.fillRect(0, 0, now.width, now.height);
+    if (around) context.drawImage(around, 0, 0);
+    const closeCollage = openCollage(context, collage, viewIn(collage, now));
     context.drawImage(element, 0, 0);
     context.globalAlpha = still.textOpacity;
     if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
+    context.globalAlpha = 1;
+    closeCollage();
+    if (frame) context.drawImage(frame, 0, 0);
+    if (!light) return;
+    context.globalCompositeOperation = "hard-light";
+    context.drawImage(light, 0, 0);
+    context.globalCompositeOperation = "source-over";
   };
   return {
     hasTexts,
@@ -196,11 +217,26 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
       whole = undefined;
       for (const one of [element, flat]) [one.width, one.height] = [size.width, size.height];
       renderer.resize(size.width, size.height, 1);
+      const view = viewIn(collage, size);
+      if (picture.frame) {
+        renderer.setView(viewFor(picture, size, 1));
+        renderer.setCollage(collage, [], new Float32Array());
+        renderer.draw();
+        const outside = layerOf(size), onTop = layerOf(size);
+        outside.drawImage(element, 0, 0);
+        drawFrameAround(onTop, picture.frame, collage, view);
+        [around, frame] = [outside.canvas, onTop.canvas];
+      }
+      if (shade) {
+        const context = layerOf(size);
+        context.fillStyle = "rgb(128 128 128)";
+        context.fillRect(0, 0, size.width, size.height);
+        shadeCanvas(context, shade);
+        light = context.canvas;
+      }
       if (!hasTexts) return;
-      above = new OffscreenCanvas(size.width, size.height);
-      const context = above.getContext("2d", { willReadFrequently: true });
-      if (!context) throw new RangeError("No memory for the texts");
-      const view = viewFor(picture, size, 1);
+      const context = layerOf(size);
+      above = context.canvas;
       drawCaptions(context, captions, picture.captionFont, view);
       drawStickers(context, picture.stickers, canvas, view);
       drawTexts(context, picture.texts, canvas, view);
@@ -258,6 +294,12 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   }
 }
 
+function layerOf({ width, height }: PictureSize): OffscreenCanvasRenderingContext2D {
+  const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RangeError("No memory for the canvas");
+  return context;
+}
+
 /** Closes the original. Never larger than that. */
 function shrunk(original: ImageBitmap, scale: number): ImageBitmap {
   const sideOf = (side: number) => Math.max(1, Math.round(side * Math.min(1, scale)));
@@ -268,8 +310,13 @@ function shrunk(original: ImageBitmap, scale: number): ImageBitmap {
   }
 }
 
-/** The collage fills the picture, also where rounding made that a little wider or higher. */
+/** The collage fills the picture, or its place in the frame, also where rounding made that a little wider or higher. */
 function viewFor({ collage }: Picture, size: PictureSize, zoom: number): Parameters<Renderer["setView"]>[0] {
-  const scale = drawnScale(collage, size) * zoom;
-  return { scale, offsetX: (size.width - collage.canvas.width * scale) / 2, offsetY: (size.height - collage.canvas.height * scale) / 2 };
+  const { canvas, within } = collage, whole = wholeCanvas(collage);
+  const scale = drawnScale(collage, size);
+  return {
+    scale: scale * zoom,
+    offsetX: (size.width - whole.width * scale) / 2 + ((within?.x ?? 0) + (canvas.width * (1 - zoom)) / 2) * scale,
+    offsetY: (size.height - whole.height * scale) / 2 + ((within?.y ?? 0) + (canvas.height * (1 - zoom)) / 2) * scale,
+  };
 }

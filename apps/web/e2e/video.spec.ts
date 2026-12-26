@@ -23,8 +23,23 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-test("a video begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before", async ({ page }) => {
+for (const isRich of [false, true]) test(`a video ${isRich ? "with a frame, a shadow, a title and a sticker " : ""}begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
+  if (isRich) {
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type("SUMMER");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.locator("#sticker-section > summary").click();
+    await page.getByRole("button", { name: "Add heart", exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
+    await page.locator(`#${section}-section > summary`).click();
+    await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
+    await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
+  }
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -41,7 +56,7 @@ test("a video begins and ends as the saved picture, with the photos flying in be
   await expect(page.locator("#saving")).toContainText("Making your video");
   await expect(page.locator("#saving")).toContainText("Keep Quilto open.");
   const video = await saving;
-  expect(video.suggestedFilename()).toMatch(/^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
+  expect(video.suggestedFilename()).toMatch(isRich ? /^SUMMER\.mp4$/ : /^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
   await expect(page.locator("#saving-result")).toContainText("Your video is now in");
 
   const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
@@ -60,7 +75,7 @@ test("a video begins and ends as the saved picture, with the photos flying in be
     /** The part of the pixels that differ clearly, and how much the others differ on average. */
     const differenceAt = async (second: number) => {
       await new Promise((resolve) => {
-        video.onseeked = resolve;
+        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
         video.currentTime = second;
       });
       const now = pixels(video);
@@ -77,7 +92,7 @@ test("a video begins and ends as the saved picture, with the photos flying in be
   expect(seen).toMatchObject({ width: 1080, height: 270 });
   expect(seen.seconds).toBeCloseTo(5, 1);
   // Three of eight photos are there.
-  expect(seen.start.different).toBeGreaterThan(0.2);
+  expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2);
   expect(seen.start.different).toBeLessThan(0.9);
   expect(seen.middle.different).toBeLessThan(seen.start.different);
   for (const { different, others } of [seen.first, seen.last, seen.end]) {
