@@ -1,0 +1,175 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import type { FileChooser, Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+const MAIN = /\/assets\/index-[^/]*\.js$/;
+const photos = (page: Page) => generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
+
+/** The main script comes once the returned function is called. */
+async function holdMain(page: Page): Promise<() => void> {
+  let letGo = () => {};
+  const isLetGo = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(MAIN, async (route) => {
+    await isLetGo;
+    await route.continue();
+  });
+  return letGo;
+}
+
+/** The names of the photos in the only collage that is kept, in its order. */
+function keptPhotoNames(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const ask = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const database = await ask(indexedDB.open("quilto"));
+    const [collage] = (await ask(database.transaction("collages").objectStore("collages").getAll())) as [{ data: Blob | Uint8Array<ArrayBuffer> }];
+    database.close();
+    return (JSON.parse(await new Response(collage.data).text()) as { photoNames: string[] }).photoNames;
+  });
+}
+
+test("photos can be chosen before the scripts are there, and are added right after", async ({ page }) => {
+  const letGo = await holdMain(page);
+  const files = await photos(page);
+  await page.goto("/", { waitUntil: "commit" });
+  const button = page.getByRole("button", { name: "Choose photos" });
+  await expect(button).toBeVisible();
+  await expect(page.locator("#before-start")).toBeHidden();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles(files);
+  await expect(page.locator("#before-start")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
+  await expect(page.locator("#status")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
+  letGo();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#before-start")).toBeEmpty();
+  // And once more, now that all is there. The choice opens once.
+  let count = 0;
+  page.on("filechooser", () => count++);
+  const [another] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#add-photos").click()]);
+  await another.setFiles((await generatePhotos(page, [{ name: "4.jpg", width: 500, height: 500, color: "#888822" }])));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  expect(count).toBe(1);
+});
+
+test("everything chosen, dropped and pasted before the scripts are there is added, each once and in order", async ({ page, browserName }) => {
+  const letGo = await holdMain(page);
+  const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    await page.goto("/", { waitUntil: "commit" });
+    const choose = async (button: string, files: Parameters<FileChooser["setFiles"]>[0]) => {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: button }).click()]);
+      await chooser.setFiles(files);
+    };
+    await choose("Choose photos", all.slice(0, 3));
+    await choose("Choose photos", all.slice(3, 5));
+    const give = (type: string, photo: (typeof all)[number]) => page.evaluate(({ type, bytes, name }) => {
+      const given = new DataTransfer();
+      given.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
+      const init = { bubbles: true, cancelable: true };
+      if (type === "drop") return document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: given, ...init }));
+      // Firefox leaves the files out of one that a page makes.
+      return document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", init), "clipboardData", { value: given }));
+    }, { type, bytes: photo.buffer.toString("base64"), name: photo.name });
+    expect(await give("drop", all[5]!)).toBe(false); // The browser doesn't open it itself.
+    expect(await give("paste", all[6]!)).toBe(false);
+    let count = 7;
+    if (browserName === "chromium") {
+      await mkdir(join(folder, "trip"));
+      await writeFile(join(folder, "trip", "7.jpg"), all[7]!.buffer);
+      await writeFile(join(folder, "trip", ".hidden.jpg"), all[7]!.buffer);
+      const session = await page.context().newCDPSession(page);
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) await session.send("Input.dispatchDragEvent", { type, x: 600, y: 300, data: { items: [], files: [join(folder, "trip")], dragOperationsMask: 1 } });
+      await expect.poll(() => page.evaluate(() => window.earlyFiles!.given.length)).toBe(5);
+      count = 8;
+    }
+    await expect(page.locator("#before-start")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
+    letGo();
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+    await page.waitForTimeout(500);
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+    await expect(page.locator("#before-start")).toBeEmpty();
+    // Their order is the one of the collage that is kept.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    expect(await keptPhotoNames(page)).toEqual(all.slice(0, count).map(({ name }) => name));
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a chosen folder and Ctrl+O also work before the scripts are there", async ({ page }) => {
+  const letGo = await holdMain(page);
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const files = await photos(page);
+    for (const [i, name] of ["10.jpg", "9.jpg", ".hidden.jpg"].entries()) await writeFile(join(folder, name), files[i]!.buffer);
+    await page.goto("/", { waitUntil: "commit" });
+    await page.locator("#choose-folder").setInputFiles(folder);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Control+O")]);
+    expect(chooser.isMultiple()).toBe(false);
+    letGo();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    expect(await keptPhotoNames(page)).toEqual(["9.jpg", "10.jpg"]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a collage file can be chosen before the scripts are there", async ({ page }) => {
+  const letGo = await holdMain(page);
+  await page.goto("/", { waitUntil: "commit" });
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Open a collage file" }).click()]);
+  await chooser.setFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("no collage") });
+  await expect(page.locator("#before-start")).toBeVisible();
+  letGo();
+  await expect(page.getByRole("dialog").filter({ hasText: "Holiday" })).toBeVisible();
+});
+
+test("the start screen doesn't flash before the last collage", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  const letGo = await holdMain(page);
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.locator("#empty")).toBeAttached();
+  await page.waitForTimeout(500);
+  await expect(page.locator("#empty")).toBeHidden();
+  letGo();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#empty")).toBeHidden();
+});
+
+for (const isBack of [false, true])
+  test(`scripts that don't arrive are said ${isBack ? "also to someone who was here before" : "on a first visit"}`, async ({ page }) => {
+    if (isBack) await page.addInitScript(() => localStorage.setItem("last-open-collage", "1"));
+    await page.route(MAIN, (route) => route.abort());
+    await page.goto("/");
+    await expect(page.locator("#before-start")).toHaveText("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
+    await expect(page.locator("#before-start")).toBeVisible();
+    if (isBack) return;
+    // It stays true for someone who chooses photos now.
+    await page.locator("#choose-photos").setInputFiles(await photos(page));
+    await expect(page.locator("#before-start")).toHaveText("Quilto couldn’t be loaded completely. Check your connection, then load the page again and choose your files once more.");
+  });
+
+test("photos are added also when what opens them couldn't be loaded ahead", async ({ page }) => {
+  let count = 0;
+  const isTried = new Promise<void>((resolve) => void page.context().route(/photo-worker/, (route) => {
+    if (count++ > 0) return route.continue();
+    resolve();
+    return route.abort();
+  }));
+  await page.goto("/");
+  await isTried;
+  await page.waitForTimeout(500);
+  await page.locator("#choose-photos").setInputFiles((await photos(page)).slice(0, 1));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await expect(page.locator("#status")).toHaveText("Added 1 photo");
+});

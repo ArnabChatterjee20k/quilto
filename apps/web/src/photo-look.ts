@@ -1,3 +1,4 @@
+import { whenReadable } from "./kept-originals.ts";
 import type { LargePhoto, LookRequest } from "./look-worker.ts";
 import { noteFailures } from "./new-version.ts";
 import { isBeyondDetail, isEnough, largestFactor, LEAST_LARGEST_FACTOR, neededPart, placeInArea, WHOLE, zoomed } from "./photo-zoom.ts";
@@ -224,7 +225,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
         if (failed !== undefined) receive({ photoId: failed });
       };
     }
-    worker.postMessage({ photoId, file: photos.fileOf(photoId), area: room, zoom } satisfies LookRequest);
+    const asked = worker;
+    whenReadable(photos.fileOf(photoId), (file) => asked.postMessage({ photoId, file, area: room, zoom } satisfies LookRequest));
   }
 
   function receive({ photoId, read }: LargePhoto): void {

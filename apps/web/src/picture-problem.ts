@@ -5,8 +5,6 @@ export type PictureProblem =
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
   | { readonly kind: "graphics stopped" }
-  /** The website has other files now, and saving needs one that this page hadn't read yet. */
-  | { readonly kind: "new version" }
   /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size. */
   | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean };
 

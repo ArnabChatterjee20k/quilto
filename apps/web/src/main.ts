@@ -11,7 +11,7 @@ import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
-import { listenForFiles } from "./chosen-files.ts";
+import { listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
@@ -32,10 +32,11 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
+import { readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
-import { listenForNewVersion } from "./new-version.ts";
+import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
@@ -121,6 +122,8 @@ const skipped = element("skipped");
 const removed = element("removed");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
+/** The names of files that were chosen with the photos that are being opened. */
+let noPhotosChosen: readonly string[] = [];
 const withoutRoom = element("without-room");
 /** From when the graphics came back until the thumbnails are. */
 let isBringingBack = false;
@@ -151,8 +154,8 @@ let cropsChanged = false;
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
 let savingRowHeight = 0;
-/** How far the message about the kept collage reaches up from the bottom. */
-let keptNoteTop = 0;
+/** How far the lowest message reaches up from the bottom. */
+let otherMessagesTop = 0;
 let roundNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
@@ -169,8 +172,6 @@ let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 const SAY_MOSAIC_DUE_AFTER = 1000;
 /** What Undo or Redo said, until something else is said or changed. */
 let stepSaid: string | undefined;
-/** How long it says that a folder has no photos. */
-const FOLDER_NOTE_MS = 5000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -712,40 +713,39 @@ const dropTargets: DropTargets = {
   show: (photoId) => picking.showDropTarget(photoId),
 };
 const folderNote = element("folder-note");
-let folderNoteTimer: ReturnType<typeof setTimeout> | undefined;
-function showFolderNote(text: string): void {
-  clearTimeout(folderNoteTimer);
-  folderNote.textContent = text;
-  folderNote.hidden = false;
-  announce(text);
-}
 let foldersBeingRead = 0;
-listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
+listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
   askBeforeLosing();
   if (isFolder) {
     foldersBeingRead++;
-    showFolderNote("Reading the folder…");
+    folderNote.hidden = false;
+    announce(folderNote.textContent!);
   }
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+  const [chosen] = await Promise.all([reading, comeBack]).finally(() => {
     choicesBeingRead--;
     askBeforeLosing();
   });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
-  if (chosen.length === 0) {
-    if (!isFolder || foldersBeingRead > 0) return;
-    showFolderNote("There are no photos in the folder");
-    folderNoteTimer = setTimeout(() => (folderNote.hidden = true), FOLDER_NOTE_MS);
+  if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
+  const files = chosen.filter(mayBePhoto);
+  // Folders are full of other files, and nobody meant those.
+  const noPhotos = isFolder ? [] : chosen.filter((file) => !mayBePhoto(file)).map(({ name }) => name);
+  if (files.length === 0) {
+    if (noPhotos.length > 0) announce(showSkipped([], noPhotos));
+    else if (isFolder && foldersBeingRead === 0) announce(showFilesNote("There are no photos in the folder"));
     return;
   }
-  if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
-  const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
+  const { completedIds, others } = library.complete(files, [...photoIds, ...behind]);
   if (others.length === 1 && droppedOn && photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
   else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
+  if (noPhotos.length === 0) return;
+  if (library.isImporting) noPhotosChosen = noPhotos;
+  else announce(showSkipped([], noPhotos));
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
 const dialogClosedBy = (id: string, button: string) => {
@@ -773,16 +773,22 @@ for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]]
 });
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
-listenForNewVersion(() => {
-  element("new-version").hidden = false;
-  announce(element("new-version").querySelector("span")!.textContent!);
+const newVersion = element("new-version");
+listenForNewVersion((failure) => {
+  // Everything that couldn't be loaded comes here, and what the person asked for counts most.
+  if (failure === undefined && !newVersion.hidden && newVersion.hasAttribute("data-is-new")) return;
+  const text = `${failure ? `${failure} ` : ""}There is a new version of Quilto. Load the page again, ${failure ? "then try once more" : "or some things won’t work"}.`;
+  newVersion.querySelector("span")!.textContent = text;
+  newVersion.toggleAttribute("data-is-new", failure !== undefined);
+  newVersion.hidden = false;
+  announce(text);
 });
 element("load-again").addEventListener("click", () => void leave(() => {
   isLeaving = true; // The person was asked already.
   askBeforeLosing();
   location.reload();
 }));
-element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
+element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
@@ -816,14 +822,19 @@ const noteResize = () => {
 };
 new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
+/** Without the one about adding photos, which comes and goes: the collage would jump right after its first frame. */
+const otherMessages = [...stage.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar], #import-progress)")].filter((message) => !savingMessages.includes(message));
+const isWithSaving = (message: HTMLElement) => message === newVersion && newVersion.hasAttribute("data-is-new");
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
-  const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  const height = Math.max(...[...savingMessages, ...otherMessages.filter(isWithSaving)].map((message) => message.offsetHeight)); // 0 while hidden.
   const roundHeight = element("photo-round").offsetHeight;
   savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
   roundNoteHeight = roundHeight;
-  keptNoteTop = Math.max(...["kept-note", "added-twice", "everybody-note"].map((id) => (isShown(element(id)) ? stage.clientHeight - element(id).offsetTop : 0)));
+  // However many lines they have. The way through photos has room of its own. Above the buttons of what is picked there is no more room to make.
+  const others = whatIsPicked() ? [] : otherMessages.filter((message) => !isWithSaving(message) && message.id !== "photo-round" && isShown(message));
+  otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -834,7 +845,7 @@ listenForPress((nowPressed) => {
   alikePhotos.goOn();
   makeRoomForMessages();
 });
-for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice"), element("everybody-note")]) messageSizes.observe(message);
+for (const message of [...savingMessages, ...otherMessages]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -871,7 +882,9 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   showKeptWithoutGraphics();
   askBeforeLosing();
 });
+readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
+decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
@@ -894,6 +907,7 @@ async function bringBack(): Promise<void> {
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
+  element("before-start").textContent = "";
   if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
   bringBackOpened(opened, hasSaidSo);
 }
@@ -1042,7 +1056,7 @@ function startRenderer(): Renderer {
 function addPhotos(files: readonly File[]): void {
   isComingBack = false;
   keepingNotes.hideOpened();
-  keepFocus(() => (skipped.hidden = true));
+  hideFilesNote();
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   const newIds = library.add(files);
   photosAddedTwice.noteAdding(newIds);
@@ -1067,7 +1081,7 @@ function hideRemoved(): void {
 function replacePhoto(photoId: string, file: File): void {
   isComingBack = false;
   keepingNotes.hideOpened();
-  keepFocus(() => (skipped.hidden = true));
+  hideFilesNote();
   for (const [newId, goneId] of replacements) if (goneId === photoId) replacements.delete(newId); // Another choice for the same place.
   replacements.set(library.add([file])[0]!, photoId);
   loadPhotos();
@@ -1246,7 +1260,7 @@ function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   const { clientWidth: width, clientHeight: height } = stage;
   // On a phone some messages take several lines.
-  return width < 600 ? Math.max(72, Math.min(keptNoteTop + 8, height / 2)) : 88;
+  return width < 600 ? Math.max(72, Math.min(otherMessagesTop + 8, height / 2)) : 88;
 }
 
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -1693,17 +1707,19 @@ function takeBroughtBack(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): void {
+function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
-  if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
+  if (!isComingBack || unreadableIds.length + untriedIds.length + keptIds.length > 0) picking.stopCropping();
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
-  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  if (unreadableIds.length + noPhotosChosen.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name), noPhotosChosen));
+  noPhotosChosen = [];
+  if (untriedIds.length > 0) void tellUntried(untriedIds.length);
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
-  for (const id of unreadableIds) replacements.delete(id);
-  editing.forgetPhotos(unreadableIds);
+  for (const id of [...unreadableIds, ...untriedIds]) replacements.delete(id);
+  editing.forgetPhotos([...unreadableIds, ...untriedIds]);
   keeping.notePlaces();
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
@@ -1756,7 +1772,8 @@ function placeAll(): void {
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED.slice(0, -1) : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isReady && hasFailed) void hasNewVersion().then((isNew) => isNew && tellNewVersion("The photomosaic couldn’t be made."));
   keepFocus(showScreen);
 }
 
@@ -1907,11 +1924,19 @@ function showWithoutRoom(): void {
   shownWithoutRoom = count;
 }
 
-/** Names the files that could not be opened, and returns the summary. */
-function showSkipped(names: readonly string[]): string {
-  const summary = names.length === 1 ? "1 photo couldn’t be opened" : `${numbers.format(names.length)} photos couldn’t be opened`;
+/** Names the chosen files that aren't in the collage, and returns the summary. */
+function showSkipped(unreadable: readonly string[], noPhotos: readonly string[]): string {
+  const summary = [
+    unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
+    noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
+  ].filter(Boolean).join(", and ");
+  return showFilesNote(summary, [...unreadable, ...noPhotos]);
+}
+
+/** Everything about files that were chosen is said here, one thing after the other. It stays until the next ones or until it is dismissed, so it can be read after a dialog. */
+function showFilesNote(summary: string, names: readonly string[] = []): string {
   element("skipped-summary").textContent = names.length === 1 ? `${summary}: ${names[0]}` : summary;
-  element("skipped-list").hidden = names.length === 1;
+  element("skipped-list").hidden = names.length < 2;
   element("skipped-list").querySelector("ul")!.replaceChildren(
     ...names.map((name) => {
       const item = document.createElement("li");
@@ -1919,10 +1944,26 @@ function showSkipped(names: readonly string[]): string {
       return item;
     }),
   );
+  skipped.toggleAttribute("data-has-reason", names.length === 0); // Its few lines are read as a whole, and the collage makes room.
   skippedDuring = whatIsPicked();
   skipped.toggleAttribute("data-is-new", skippedDuring !== undefined);
   skipped.hidden = false;
   return summary;
+}
+
+/** There is nothing wrong with these photos. */
+async function tellUntried(count: number): Promise<void> {
+  const failure = `${photoCountText(count)} ${count === 1 ? "wasn’t" : "weren’t"} added.`;
+  if (await hasNewVersion()) return tellNewVersion(failure);
+  announce(showFilesNote(`${failure} A part of Quilto couldn’t be loaded. Check your connection, then choose ${count === 1 ? "it" : "them"} again.`));
+}
+
+function hideFilesNote(): void {
+  noPhotosChosen = [];
+  keepFocus(() => {
+    skipped.hidden = true;
+    if (newVersion.hasAttribute("data-is-new")) newVersion.hidden = true; // What failed before is tried again.
+  });
 }
 
 /** The photo, text or sticker whose buttons show now, and whether it is being cropped. */
