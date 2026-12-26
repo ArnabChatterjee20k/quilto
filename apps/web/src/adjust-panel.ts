@@ -6,7 +6,7 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { hidesShadows, lightness, shadowStrength, widestUsefulFrame, widened, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
+import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
@@ -33,6 +33,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
   const choices = () => editing.choices;
   let photoCount = 0;
+  let scaleFor = (kind: PhotoFrame["kind"]) => frameScaleFor(kind, new Float32Array(), 1000, "rectangle");
   /** The last border, whose color a new one has. */
   let lastBorder: PhotoFrame | undefined;
 
@@ -45,7 +46,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   // A photomosaic has its own, so the other layouts keep theirs.
   const padding = adjustment("margin", "Padding", (margin) => ({ margin }), () => spacesAgain({ margin: usual().margin }));
   const gap = adjustment("gap", "Gap", (gap) => inPhotomosaic({ gap }) ?? { gap }, () => inPhotomosaic({ gap: 0 }) ?? spacesAgain({ gap: usual().gap }));
-  const border = adjustment("frame-width", "Border", (width) => ({ photoStyle: withBorder(width) }), () => {
+  const border = adjustment("frame-width", "Border", (number) => ({ photoStyle: withBorder(number) }), () => {
     const { frame } = usual().photoStyle;
     return { photoStyle: { ...withoutFrame(choices().photoStyle), ...(frame && { frame }) } };
   });
@@ -131,12 +132,17 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   }
 
   /** At 0 there is none. Within one drag the same frame comes back, also a wide one of paper. */
-  function withBorder(width: number): PhotoStyle {
+  function withBorder(number: number): PhotoStyle {
     const { photoStyle, background } = choices();
-    if (width === 0) return withoutFrame(photoStyle);
-    const from = photoStyle.frame ? photoStyle : editing.history.gesture?.state.photoStyle;
+    if (number === 0) return withoutFrame(photoStyle);
+    const before = editing.history.gesture?.state.photoStyle;
+    const from = photoStyle.frame ? photoStyle : before;
     const style = from?.frame ? from : withFrame(photoStyle, "border", background, lastBorder);
-    return { ...style, frame: widened(style.frame!, width) };
+    // From where the drag began, or many small steps would add up to another border.
+    const frame = before?.frame?.kind === style.frame!.kind ? before.frame : style.frame!, scale = scaleFor(frame.kind);
+    // At a number that it had before, the border is again as it was.
+    const same = [frame, usual().photoStyle.frame].find((one) => one?.kind === frame.kind && scale.numberOf(one) === number);
+    return { ...style, frame: { ...(same ?? scale.withNumber(frame, number)), ...("color" in style.frame! && { color: style.frame.color }) } as PhotoFrame };
   }
 
   return {
@@ -161,7 +167,11 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       padding.show(drawnMargin, most.margin, usualMargin, drawnMargin === usualMargin);
       gap.show(drawnGap, most.gap, usualGap, drawnGap === usualGap);
       const { canvas } = collageFrom(shown, count);
-      border.show(frame?.width ?? 0, widestUsefulFrame(frame?.kind ?? "border", placements, canvas.width), usual.photoStyle.frame?.width ?? 0, isSame(frame, usual.photoStyle.frame));
+      const outline = shape === "Hexagons" ? "hexagon" : shape === "Circles" ? "circle" : "rectangle";
+      scaleFor = (kind) => frameScaleFor(kind, placements, canvas.width, outline);
+      const scale = scaleFor(frame?.kind ?? "border"), usualFrame = usual.photoStyle.frame;
+      const drawnBorder = scale.numberOf(frame);
+      border.show(drawnBorder, scale.most, usualFrame ? (usualFrame.kind === frame?.kind ? scale : scaleFor(usualFrame.kind)).numberOf(usualFrame) : 0, isSame(frame, usualFrame));
       corners.show(drawnCorners, most.corners, usualCorners, drawnCorners === usualCorners);
       shadow.show(strength, 100, shadowStrength(usual.photoStyle), isSame(falling, usual.photoStyle.shadow));
 
@@ -182,7 +192,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       shadowNote.textContent = mosaic ? "Shadows and borders would hide the picture that these photos form, so they are left out here."
         : isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A border lifts the photos more.";
 
-      const values = [[padding, drawnMargin], [gap, drawnGap], [border, frame?.width ?? 0], [corners, drawnCorners], [shadow, strength]] as const;
+      const values = [[padding, drawnMargin], [gap, drawnGap], [border, drawnBorder], [corners, drawnCorners], [shadow, strength]] as const;
       reset.hidden = all.every(({ row, isUsual }) => row.hidden || isUsual);
       // The line can be cut off, so what the preset didn't set comes first.
       const inSight = values.filter(([{ row }, value]) => !row.hidden && value !== 0);

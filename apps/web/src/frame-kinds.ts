@@ -5,7 +5,7 @@ export interface FrameWords {
   /** Frames that have the same one share its words, so another frame of the kind keeps them. */
   readonly id: "title" | "address" | "second" | "third" | "month";
   readonly label: string;
-  /** Shown in the empty field. It is never on the frame. */
+  /** Shown in the empty field. It is never in the saved picture. */
   readonly example: string;
   readonly font: TextFont;
 }
@@ -23,6 +23,8 @@ export interface FrameKind {
   /** One color, or a light and a dark one with a switch between them. Without any, it is dark or light, whichever is easier to see on the background. */
   readonly color?: Color | { readonly light: Color; readonly dark: Color };
   readonly words?: readonly FrameWords[];
+  /** Nobody would recognize it without words, so the examples are on it, on the screen only, until somebody writes some. */
+  readonly needsWords?: boolean;
   /** All corners of the photos are like the upper ones, also when the frame is far wider below. */
   readonly isRoundInside?: boolean;
   /** Fonts of what stands on every one of them, which has only plain Latin letters and digits. */
@@ -103,12 +105,12 @@ export const collageFrameKinds = {
     words: [line("title", "Player", "Team Lisbon", "courier-prime")], sides: (width, canvas) => ({ side: width * 0.45, above: tallOf(width, canvas) * 1.4, below: width * 0.45 }),
   },
   magazine: {
-    name: "Magazine cover", group: "paper", width: 72, corners: 2, shadow: 0.6, space: 45, leastWidth: 46, color: color(250, 247, 241), isLater: true,
-    words: [line("title", "Name of the magazine", "Summer", "fraunces"), line("second", "First line", "Seven days in Lisbon", "oswald"), line("third", "Second line", "With all photos of the trip", "montserrat")],
+    name: "Magazine cover", group: "paper", width: 72, corners: 2, shadow: 0.6, space: 45, leastWidth: 46, color: color(250, 247, 241), isLater: true, needsWords: true,
+    words: [line("title", "Name of the magazine", "Our summer", "fraunces"), line("second", "First line", "Days to remember", "oswald"), line("third", "Second line", "With all of our photos", "montserrat")],
     sides: (width, canvas) => ({ side: width * 0.36, above: tallOf(width, canvas) * (isWide(canvas) ? 1.95 : 2.5), below: tallOf(width, canvas) * 1.45 }),
   },
   newspaper: {
-    name: "Newspaper", group: "paper", isSquare: true, width: 68, corners: 0, shadow: 0.45, space: 45, leastWidth: 46, color: color(240, 236, 226), isLater: true,
+    name: "Newspaper", group: "paper", isSquare: true, width: 68, corners: 0, shadow: 0.45, space: 45, leastWidth: 46, color: color(240, 236, 226), isLater: true, needsWords: true,
     words: [line("title", "Name of the newspaper", "The Family Post", "fraunces"), line("second", "Date", "12 July 2026", "fraunces"), line("third", "Headline", "Everybody was there", "fraunces")],
     sides: (width, canvas) => ({ side: width * 0.42, above: tallOf(width, canvas) * (isWide(canvas) ? 1.95 : 2.05), below: tallOf(width, canvas) * (isWide(canvas) ? 1.4 : 2.3) }),
   },
@@ -128,13 +130,13 @@ export const collageFrameKinds = {
     sides: (width, canvas) => ({ side: width, above: width, below: tallOf(width, canvas) * 1.9 }),
   },
   card: {
-    name: "Trading card", group: "paper", width: 62, corners: 36, shadow: 0.6, space: 45, leastWidth: 44, color: color(233, 182, 62), isLater: true,
-    words: [line("title", "Name", "Mia", "oswald"), line("second", "What is special", "Finds every ice cream shop", "montserrat")],
+    name: "Trading card", group: "paper", width: 62, corners: 36, shadow: 0.6, space: 45, leastWidth: 44, color: color(233, 182, 62), isLater: true, needsWords: true,
+    words: [line("title", "Name", "Our star", "oswald"), line("second", "What is special", "Always there for everybody", "montserrat")],
     sides: (width, canvas) => ({ side: width * 0.56, above: tallOf(width, canvas) * 1.5, below: tallOf(width, canvas) * 1.75 }),
   },
   notebook: {
-    name: "Spiral notebook", group: "paper", width: 66, corners: 18, shadow: 0.5, space: 52, leastWidth: 40, color: color(253, 252, 247), isLater: true,
-    words: [line("title", "Words on the page", "What a day", "caveat"), line("second", "Second line", "with everybody by the sea", "caveat")],
+    name: "Spiral notebook", group: "paper", width: 66, corners: 18, shadow: 0.5, space: 52, leastWidth: 40, color: color(253, 252, 247), isLater: true, needsWords: true,
+    words: [line("title", "Words on the page", "What a day", "caveat"), line("second", "Second line", "with everybody together", "caveat")],
     sides: (width, canvas) => ({ side: width * 0.42, above: tallOf(width, canvas) * 1.1, below: tallOf(width, canvas) * 2.1 }),
   },
   cassette: {

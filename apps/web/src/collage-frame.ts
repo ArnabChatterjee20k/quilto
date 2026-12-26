@@ -34,9 +34,14 @@ export interface DrawnFrame extends CollageFrame {
   readonly color: Color;
   /** Only those that this kind has. */
   readonly words: WordsOnFrame;
+  /** Drawn paler, where the person has written nothing. Only on the screen. */
+  readonly suggested?: WordsOnFrame;
   /** Which marks over the photos are left out, because somebody's face is there: places in what the drawing gives as its `marks`. */
   readonly hiddenMarks?: readonly number[];
 }
+
+/** How strong words are that are only suggested. */
+const SUGGESTED = 0.5;
 
 /** What the numbers can be. */
 export const frameLimits = { width: { min: 1, max: 140 }, corners: { min: 0, max: 200 }, space: { min: 0, max: 150 }, shadow: { min: 0, max: 1 } } as const;
@@ -55,9 +60,18 @@ export function drawnFrame(frame: CollageFrame, words: WordsOnFrame, background:
   return { ...frame, color, words: Object.fromEntries(lines.flatMap(({ id }) => (words[id] ? [[id, words[id]]] : []))) };
 }
 
+/** For the screen: the same frame with its examples, as long as it has no words and needs some. Such a frame is never saved. */
+export function withSuggestions(frame: DrawnFrame): DrawnFrame {
+  const { needsWords, words = [] } = kindOf(frame);
+  return needsWords && Object.keys(frame.words).length === 0 ? { ...frame, suggested: Object.fromEntries(words.map(({ id, example }) => [id, example])) } : frame;
+}
+
 /** For what loads the fonts. */
 export const frameAsText = (frame: DrawnFrame | undefined): { readonly font: TextFont; readonly words: string }[] =>
-  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => (frame.words[id] ? [{ font, words: `${frame.words[id]}…` }] : [])), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
+  (frame ? [...(kindOf(frame).words ?? []).flatMap(({ id, font }) => {
+    const words = frame.words[id] ?? frame.suggested?.[id];
+    return words ? [{ font, words: `${words}…` }] : [];
+  }), ...(kindOf(frame).printed ?? []).map((font) => ({ font, words: "0" }))] : []);
 
 /** For someone who can't see it. */
 export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(frame).words || []).flatMap(({ id }) => (id === "month" ? monthOf(frame!.words).name : frame!.words[id] ?? [])).join(", ");
@@ -353,9 +367,10 @@ export function createMarksBesideFaces(photos: PhotosBelowMarks): (frame: DrawnF
  * Draws the frame. On the screen and in a file it is the same drawing: `context` has the canvas's pixels as its units, and `pixels` is
  * how many of its own one of them takes.
  */
-export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number, noteWords?: NoteWords): void {
-  const drawing = drawingOf(frame);
+export function drawCollageFrame(context: Context, chosen: DrawnFrame, canvas: CanvasSize, pixels: number, zoom = 1, end?: number, noteWords?: NoteWords): void {
+  const drawing = drawingOf(chosen);
   if (!drawing) return;
+  const frame = chosen.suggested ? { ...chosen, words: { ...chosen.suggested, ...chosen.words } } : chosen;
   const place = onWholePixels(context, placeOf(frame, canvas, zoom), frame.space === 0 ? end : undefined);
   const { inside, insideRadius, outside, outsideRadius } = place;
   const unit = (Math.min(canvas.width, canvas.height) / 1000) * zoom;
@@ -409,7 +424,11 @@ export function drawCollageFrame(context: Context, frame: DrawnFrame, canvas: Ca
     },
     write(id, where) {
       const words = frame.words[id];
-      if (words) tools.print(words, kindOf(frame).words!.find((line) => line.id === id)!.font, where, id);
+      if (!words) return;
+      const { font } = kindOf(frame).words!.find((line) => line.id === id)!, { globalAlpha } = context;
+      if (!chosen.words[id]) context.globalAlpha = globalAlpha * SUGGESTED;
+      tools.print(words, font, kindOf(frame).isLater ? { leastSize: where.size * 0.75, ...where } : where, id);
+      context.globalAlpha = globalAlpha;
     },
     print(words, font, where, id) {
       const area = writeWords(context, words, font, where);

@@ -6,13 +6,14 @@ import type { Background } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { frameIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { drawCollageFrame, drawnFrame, frameLimits, monthNames, kindOf, loadLaterFrames, placeOf, startingFrame } from "./collage-frame.ts";
-import type { CollageFrame } from "./collage-frame.ts";
+import { drawCollageFrame, drawnFrame, frameAsText, frameLimits, monthNames, kindOf, loadLaterFrames, placeOf, startingFrame, withSuggestions } from "./collage-frame.ts";
+import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
 import { slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
+import { loadTextFonts } from "./text-fonts.ts";
 
 export interface CollageFramePanel {
   show(choices: CollageChoices): void;
@@ -50,7 +51,9 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     const collageFrame = kind === "none" ? null : earlier.get(kind) ?? startingFrame(kind, editing.choices.background);
     const { frameWords } = editing.choices;
     const needsMonth = collageFrame && !frameWords.month && kindOf(collageFrame).words?.some(({ id }) => id === "month");
-    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(needsMonth && { frameWords: { ...frameWords, month: monthNow() } }) });
+    const title = collageFrame && kindOf(collageFrame).needsWords && !frameWords.title ? titleOf(editing.choices) : undefined;
+    const added = { ...(needsMonth && { month: monthNow() }), ...(title && { title }) };
+    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(Object.keys(added).length > 0 && { frameWords: { ...frameWords, ...added } }) });
   });
   for (const [name, label] of [["width", "Width of the collage frame"], ["corners", "Corners of the collage frame"], ["shadow", "Shadow of the collage frame"], ["space", "Space outside the collage frame"]] as const) {
     const scale = name === "shadow" ? 100 : 1;
@@ -177,6 +180,9 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     loadLaterFrames().then(() => {
       areMissing.hidden = true;
       draw(true);
+      // Drawn again with the right letters.
+      const written = previews.flatMap(({ kind }) => (kindOf({ kind }).needsWords ? frameAsText(previewFrame(startingFrame(kind, PAPER))) : []));
+      loadTextFonts(written).then(() => draw(true), () => undefined);
     }, () => {
       areMissing.hidden = arePreviewsDrawn = false;
     });
@@ -209,6 +215,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       showFields(words);
       wordsPart.hidden = !words;
       for (const { id, show } of fields) show(choices.frameWords[id] ?? "");
+      element("words-hint").hidden = !withSuggestions(frame).suggested;
     },
     startTyping(id) {
       section.open = true;
@@ -219,6 +226,9 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     },
   };
 }
+
+/** What the person wrote as the title of the collage, in one line. */
+const titleOf = ({ texts }: Pick<CollageChoices, "texts">) => usableCaption((texts.find(({ titleAt }) => titleAt)?.words ?? "").replace(/\s+/g, " "));
 
 function monthNow(): string {
   const now = new Date();
@@ -241,5 +251,12 @@ function drawPreview(picture: HTMLCanvasElement, frame: CollageFrame | undefined
   context.fillRect(inside.x, inside.y, inside.width, inside.height);
   context.fillStyle = "#35566b";
   context.fillRect(inside.x, inside.y + inside.height * 0.58, inside.width, inside.height * 0.42);
-  if (larger) drawCollageFrame(context, drawnFrame(larger, {}, PAPER), canvas, pixels, PREVIEW_ZOOM);
+  if (!larger) return;
+  drawCollageFrame(context, previewFrame(larger), canvas, pixels, PREVIEW_ZOOM);
+}
+
+/** With its examples as strong as real words, when it needs some. */
+function previewFrame(frame: CollageFrame): DrawnFrame {
+  const drawn = withSuggestions(drawnFrame(frame, {}, PAPER));
+  return { ...drawn, words: drawn.suggested ?? {} };
 }

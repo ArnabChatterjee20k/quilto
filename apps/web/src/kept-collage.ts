@@ -1,5 +1,5 @@
-import { arrangementOf, collagePresets, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Color, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -11,6 +11,7 @@ import type { CollageFrame } from "./collage-frame.ts";
 import { isCorner, isShadeKind, lightLimits } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
+import { patternSizes } from "./pattern-choices.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
 
@@ -34,6 +35,8 @@ export const SHAPE_FORMAT = 8;
 export const CIRCLE_FORMAT = 9;
 /** The shape is an arrow, which came later still. */
 export const ARROW_FORMAT = 10;
+/** Has a pattern on its background. Older versions would leave it out, and keep the collage without it. */
+export const PATTERN_ON_TOP_FORMAT = 11;
 /** Has a frame around the whole collage. Older versions would leave it out, and keep the collage without it. */
 export const COLLAGE_FRAME_FORMAT = 13;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
@@ -42,9 +45,11 @@ export const MORE_PRESETS_FORMAT = 14;
 export const LIGHT_AND_SHADOW_FORMAT = 12;
 /** There were ten frames around the collage before. */
 export const UNUSUAL_FRAMES_FORMAT = 16;
-export const NEWEST_FORMAT = UNUSUAL_FRAMES_FORMAT;
-/** Lower ones for things that this version doesn't know: a pattern on top and the second ten presets. */
-const OTHERS_FORMATS: readonly number[] = [11, 15];
+/** Has a border that older versions would draw and keep thinner. */
+export const WIDE_BORDER_FORMAT = 22;
+export const NEWEST_FORMAT = WIDE_BORDER_FORMAT;
+/** Lower ones for things that this version doesn't know: more presets, matched photos, and more. */
+const OTHERS_FORMATS: readonly number[] = [15, 17, 18, 19, 20, 21];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -64,10 +69,12 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 }
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, collageFrame, lightAndShadow } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   if (collageFrame && (collageFrameKinds[collageFrame.kind] as FrameKind).isLater) return UNUSUAL_FRAMES_FORMAT;
+  if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
+  if (photoStyle?.frame?.kind === "border" && photoStyle.frame.most !== undefined) return WIDE_BORDER_FORMAT;
   if (lightAndShadow) return LIGHT_AND_SHADOW_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
@@ -232,6 +239,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
+  patternOnTop: (value) => (value === null ? null : patternOnTop(value)),
   texts: (value, noteRepair) => {
     const { texts, problems } = parseTexts(value);
     if (problems.length > 0) noteRepair();
@@ -344,6 +352,15 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     nameOf,
     isRepaired: isRepaired || isBehindGone,
   };
+}
+
+function patternOnTop(value: unknown): ChosenPattern {
+  const { pattern: chosen, colors, strength, size, angle } = fieldsOf(value) ?? {};
+  const pattern = topPatterns.find((one) => one === chosen);
+  if (!pattern) throw new Unreadable();
+  const isUsable = Array.isArray(colors) && colors.length === colorCountOf(pattern) && colors.every((color) => typeof color === "string" && /^#[0-9a-f]{6}$/.test(color));
+  if (colors !== "auto" && !isUsable) throw new Unreadable();
+  return { pattern, colors: colors as ChosenPattern["colors"], strength: number(strength, 0, 1), size: number(size, patternSizes.min, patternSizes.max), angle: number(angle, 0, 360) };
 }
 
 /** A side that is broken costs only itself. */
@@ -518,18 +535,29 @@ function ownSize(value: unknown): OwnSize {
   return size;
 }
 
+/** Without one that can be read, the photos fill their space again. */
+function fit(value: unknown): { readonly fit?: Fit } {
+  try {
+    const { photos, shape, width, height } = fieldsOf(value) ?? {};
+    return { fit: { photos: wholeNumber(photos, 1, MOST_PHOTOS), shape: number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER), width: number(width, 0.1, 1), height: number(height, 0.1, 1) } };
+  } catch {
+    return {};
+  }
+}
+
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, fit: made } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
+  const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }) };
-    case "masonry": return { kind, columns: count(columns) };
-    case "justified": return { kind, rows: count(rows) };
-    case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...fitting };
+    case "masonry": return { kind, columns: count(columns), ...fitting };
+    case "justified": return { kind, rows: count(rows), ...fitting };
+    case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), ...fitting };
     case "feature":
       if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
-      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }), ...fitting };
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {
@@ -547,7 +575,8 @@ function layout(value: unknown): Layout {
         ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
-    case "scatter": case "honeycomb": case "circles": return { kind };
+    case "scatter": return { kind, ...fitting };
+    case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
 }
