@@ -305,7 +305,7 @@ test("the small things of a preset go from a closed page with the surface they l
   await page.locator("details:has(> summary #background-summary) > summary").click();
   await page.getByRole("radio", { name: "Gradient", exact: true }).click();
   await page.locator("#background-choices label").first().click();
-  await expect(things).toHaveText("1 sticker");
+  await expect(things).toHaveText("Pencil");
   await pagesOf(page).nth(1).click();
   await expect(things).toHaveText("None");
 });
