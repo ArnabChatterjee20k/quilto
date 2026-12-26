@@ -8,6 +8,7 @@ import type { Editing } from "./editing.ts";
 import { loadSmallShade, shadeSheet } from "./later-shades.ts";
 import { drawnLight, lightLimits, shadeCanvas, shadeNames, startingLight } from "./light-and-shadow.ts";
 import type { Corner, LightAndShadow, ShadeKind } from "./light-and-shadow.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { lightFor } from "./shade-place.ts";
@@ -117,7 +118,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   /** What lies over the photos isn't in the previews. */
   const areOutdated = () => !previewsShow || (previewsShow !== editing.choices && !differsOnlyOverPhotos(editing.choices, previewsShow));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  section.addEventListener("toggle", () => section.open && void drawPreviews());
+  onOpenOrClose(section, () => section.open && void drawPreviews());
 
   /** Each shadow over a small picture of this collage. */
   async function drawPreviews(): Promise<void> {

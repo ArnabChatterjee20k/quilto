@@ -12,10 +12,11 @@ const FRAMED: PhotoFrame = { kind: "framed", width: 14, color: [0, 1, 0, 1] };
 const FILM: PhotoFrame = { kind: "film", width: 14 };
 const STAMP: PhotoFrame = { kind: "stamp", width: 10 };
 const TAPE: PhotoFrame = { kind: "tape", width: 10, color: [0, 1, 0, 1] };
+const MAGNET: PhotoFrame = { kind: "magnet", width: 10, color: [0, 1, 0, 1] };
 const TORN: PhotoFrame = { kind: "torn", width: 10 };
 /** The background shows through these. */
 const GAPS: ReadonlySet<string> = new Set(["double", "film", "stamp", "tape", "torn"]);
-const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, TORN];
+const LATER_FRAMES = [DOUBLE, FRAMED, FILM, STAMP, TAPE, MAGNET, TORN];
 const LIGHT: Collage["background"] = [1, 1, 1, 1];
 
 function show(
@@ -332,6 +333,10 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
       expectNear(tape.findIndex(isTape) / 10, edge * 0.26, 1.6, "where the tape begins");
       if (!tape.slice(Math.ceil((edge * 2 + 1.5) * 10)).every(([red, green]) => red > 250 && green < 5)) throw new Error("something covers the photo below the tape");
       expectEqual(isBackground(along(TAPE, 200, 140, angle, [12, edge / 2], [14, edge / 2])[200]!), true, "the background beside the tape");
+      const underMagnet = along(MAGNET, 200, 140, angle, [100, -4], [100, 36]), paper = photoArea(200, 140, 0, MAGNET, "rectangle").x;
+      if (!underMagnet.some(isTape)) throw new Error(`no magnet turned ${angle}`);
+      if (!underMagnet.slice(0, 30).every((color) => isBackground(color) || color.every((value) => value > 200))) throw new Error("the magnet reaches past its paper");
+      if (!underMagnet.slice(Math.ceil((4 + paper * 3 + 1.5) * 10)).every(([red, green]) => red! > 250 && green! < 5)) throw new Error("the magnet reaches over the photo");
       if (changesIn(along(TORN, 200, 140, angle, [4, 3], [196, 3])) < 6) throw new Error(`the torn edge turned ${angle} is straight`);
     }
     for (const outline of ["circle", "hexagon"] as const) {
@@ -474,6 +479,27 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
         }
       }
     }
+  },
+
+  async "each photo keeps the color of its magnet wherever it lies, until one is chosen for all"() {
+    const stage = openStage(400, 100);
+    const names = Array.from({ length: 12 }, (_, i) => `photo ${i}`);
+    for (const id of names) await stage.set(id, plain(RED));
+    /** The colors at the magnets, by photo. */
+    const colors = (frame: PhotoFrame, shown: readonly string[]) => {
+      const pixels = show(stage, { frame }, shown.flatMap((_, i) => [(i % 12) * 33, 0, 32, 90]), {}, undefined, [...shown]);
+      return new Map(shown.map((id, i) => {
+        const { x } = photoArea(32, 90, 0, frame, "rectangle");
+        const at = (Math.floor(x * 1.9) * 400 + i * 33 + 16) * 4;
+        return [id, pixels.slice(at, at + 3).join()] as const;
+      }));
+    };
+    const mixed: PhotoFrame = { kind: "magnet", width: 80 };
+    const before = colors(mixed, names);
+    if (new Set(before.values()).size < 3) throw new Error(`the magnets have only the colors ${[...new Set(before.values())].join(" and ")}`);
+    const after = colors(mixed, [...names].reverse());
+    for (const id of names) expectEqual(after.get(id), before.get(id), `the magnet of ${id}`);
+    expectEqual(new Set(colors({ ...mixed, color: [0, 0, 1, 1] }, names).values()).size, 1, "colors when one is chosen");
   },
 
   async "a photo shown whole goes past its frame and the canvas, and its frame and shadow stay at its tile"() {
