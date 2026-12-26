@@ -807,6 +807,52 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-summary")).toHaveText("Mia");
   });
 
+  test("zoomed in, a new title is in sight above the keyboard while it is typed, and the view goes back after that", async ({ page }) => {
+    const ring = page.locator("#text-ring");
+    const viewNow = () => page.locator("#collage-edge").evaluate((edge) => [edge.style.transform, edge.style.width].join());
+    const zoomIn = async () => {
+      const { x, y, width, height } = (await page.locator("#stage").boundingBox())!;
+      await page.mouse.move(x + width / 2, y + height * 0.8);
+      await page.keyboard.down("Control");
+      for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -10);
+      await page.keyboard.up("Control");
+    };
+    const isAboveKeyboard = async () => {
+      const [words, stage] = [(await ring.boundingBox())!, (await page.locator("#stage").boundingBox())!];
+      return words.x >= stage.x && words.x + words.width <= stage.x + stage.width && words.y >= stage.y && words.y + words.height <= stage.y + stage.height;
+    };
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await zoomIn();
+    const zoomedIn = await viewNow();
+    await page.locator("#add-title").tap();
+    await openKeyboard(page, 290);
+    await page.keyboard.type("Summer");
+    await expect.poll(isAboveKeyboard).toBe(true);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("by the sea");
+    await expect.poll(isAboveKeyboard).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("title.png") });
+    await pressWithFinger(page, page.locator("#stop-typing"));
+    await openKeyboard(page, 0);
+    await expect.poll(async () => (await viewNow()).split(",").at(-1)).toBe(zoomedIn.split(",").at(-1));
+    expect(await isAboveKeyboard()).toBe(false);
+
+    // Whoever moves the view meanwhile stays there.
+    await page.locator("#text-toolbar [data-text=edit]").tap();
+    await openKeyboard(page, 290);
+    await expect.poll(isAboveKeyboard).toBe(true);
+    await page.mouse.move(195, 150);
+    await page.mouse.wheel(0, 40);
+    await expect.poll(isAboveKeyboard).toBe(false);
+    const own = await viewNow();
+    await page.keyboard.type("!");
+    await page.waitForTimeout(300);
+    await pressWithFinger(page, page.locator("#stop-typing"));
+    await openKeyboard(page, 0);
+    await page.waitForTimeout(300);
+    expect((await viewNow()).split(",").at(-1)).toBe(own.split(",").at(-1));
+  });
+
   test("colors from the photos follow them while the presets are hidden", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
     await removeAllPhotos(page);

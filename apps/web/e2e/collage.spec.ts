@@ -2002,6 +2002,19 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
+test("the keys remove one photo after the other, also before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectPhotoColors(page, colors.slice(0, 4));
+  await page.locator("#collage").evaluate((canvas) => {
+    for (const key of ["Enter", "Delete", "Enter", "Delete"]) canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expectPhotoColors(page, colors.slice(2, 4));
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
 test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
@@ -3143,7 +3156,8 @@ for (const [size, smallest] of [[{ width: 320, height: 568 }, 110], [{ width: 36
     await openSection(page, "Size");
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest * 0.6);
-    await settings.press("ArrowLeft");
+    await settings.press("ArrowLeft"); // To the filters.
+    await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("button", { name: "Shuffle" })).toBeInViewport({ ratio: 1 });
     await expect(preset(page, "Gallery")).toBeInViewport({ ratio: 1 });
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest);
@@ -6545,6 +6559,11 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 }
 
 async function openSection(page: Page, title: string): Promise<void> {
+  const tabs = page.locator("#panel-choice");
+  if (title === "Photo style" && (await tabs.isVisible())) {
+    await tabs.getByRole("radio", { name: "Filters" }).click();
+    return page.locator("#filter-parts").getByRole("radio", { name: "Frames" }).click();
+  }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();
 }
