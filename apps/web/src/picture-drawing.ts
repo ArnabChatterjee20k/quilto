@@ -1,5 +1,5 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, speckSize, stripUnder } from "@quilto/engine";
-import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, speckSize, stripUnder } from "@quilto/engine";
+import type { AdjustmentAmounts, Figure, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
@@ -8,9 +8,11 @@ import { photoShape } from "./photo-shape.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
 import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
+import { cutToShape } from "./shape-cutting.ts";
+import type { ShapeCut } from "./shape-cutting.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
-import { readableOnes } from "./silent-files.ts";
+import { FEW, unlessSilent } from "./silent-files.ts";
 import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -30,16 +32,16 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  wanted: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
   openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
-  const picture = await withReadableFiles(wanted);
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
   const firstOf = picture.photos.map(({ file }) => firstWith.get(file)!);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(memory.bandPixels / size.width)));
-  const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
+  const figures = figuresOf(picture.collage);
+  const boxes = picture.photos.map((_, i) => boxOf(picture, i, size, figures));
   const toDecode = toDecodeFor(picture, boxes, memory);
   const bands = Array.from({ length: Math.ceil(size.height / bandRows) }, (_, band) => {
     const top = band * bandRows;
@@ -153,6 +155,8 @@ interface PhotoBox {
   /** Cosine and sine of the clockwise turn around the center. */
   readonly turn: readonly [number, number];
   readonly speckPx: number;
+  /** Only when a shape cuts this photo. */
+  readonly cut?: ShapeCut | undefined;
   /** All pixels it can touch. */
   readonly left: number;
   readonly right: number;
@@ -160,7 +164,7 @@ interface PhotoBox {
   readonly bottom: number;
 }
 
-function boxOf({ collage, placements, angles }: Picture, index: number, size: PictureSize): PhotoBox | undefined {
+function boxOf({ collage, placements, angles }: Picture, index: number, size: PictureSize, figures?: readonly Figure[]): PhotoBox | undefined {
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
   // Shadows and frames have one scale, and the photo has to fit them.
   const { shadow, frame } = drawnPhotoStyle(collage);
@@ -176,11 +180,13 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   if (!(width > 0 && height > 0)) return undefined;
   const outline = outlineOf(collage);
   let cornerRadius = cornerRadiusOf(collage);
+  let cut = figures && { figures, scale: scaleX, inset: 0 };
   if (frame) {
     const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, index));
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
     middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
     middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
+    if (cut) cut = { ...cut, inset: (width - area.width * scaleX) / 2 };
     [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
   }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
@@ -194,8 +200,10 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
     if (!(width > 0 && height > 0)) return undefined;
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
+  // Most photos are far enough inside.
+  if (cut && outsideFigures(cut.figures, middleX / scaleX, middleY / scaleX) * scaleX + cut.inset < -Math.hypot(width, height) / 2 - 1) cut = undefined;
   return {
-    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, speckPx: speckSize(collage.canvas) * scaleX,
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, cut, speckPx: speckSize(collage.canvas) * scaleX,
     reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
     radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
@@ -252,7 +260,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     on.imageSmoothingQuality = smoothingFor(timesSmaller);
     drawShrunk(bitmap, timesSmaller, (source, scale) => on.drawImage(source, ...scaled(crop, scale), x, y, width, height));
   };
-  const isPlain = !amounts && !tint && fillsWholePixels;
+  const isPlain = !amounts && !tint && !box.cut && fillsWholePixels;
   if (isPlain && !isKept) return void drawWhole(context);
   // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
   // large on a canvas of its own, and the shape is cut out of it.
@@ -328,6 +336,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     } else shape.roundRect(-width / 2, -height / 2, width, height, radius);
     shape.fill();
   }
+  if (box.cut) cutToShape(shape, left, top, box.cut);
   context.drawImage(cutOut, left, top);
   if (isKept) return { canvas: cutOut, left, top };
   free({ canvas: cutOut });
@@ -404,9 +413,28 @@ async function inOrder(photos: readonly PhotoToDecode[], mostPixels: number, mos
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }
 
-/** From the kept file when the chosen one went away since the picture was begun. */
+/** Files that answered when the picture was begun, and then no more. A photo can be decoded again for the next band. */
+const silent = new Set<File>();
+let onSilent = (_file: File) => {};
+
+/** `tell` gets each file that falls silent, so that the next save doesn't ask it again. */
+export function whenSilent(tell: (file: File) => void): void {
+  onSilent = tell;
+}
+
+/** From the kept file when the chosen one went away or fell silent since the picture was begun. After a few silent ones, the kept file comes first. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
-  return (await decodeFile({ photo, by })) ?? (photo.kept && decodeFile({ photo: { ...photo, file: photo.kept }, by }));
+  for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
+    if (!file || silent.has(file)) continue;
+    const decoding = decodeFile({ photo: { ...photo, file }, by });
+    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined);
+    if (bitmap === "silent") {
+      if (!silent.has(file)) onSilent(file);
+      silent.add(file);
+      void decoding.then((late) => late?.close(), () => {});
+    } else if (bitmap) return bitmap;
+  }
+  return undefined;
 }
 
 /** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
@@ -426,23 +454,4 @@ async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | u
   if (bitmap.width === width && bitmap.height === height) return bitmap;
   bitmap.close();
   return undefined;
-}
-
-/**
- * Takes the kept file of each photo whose chosen one can't be read or doesn't answer soon. Before any work is done, so that all
- * photos of which there is neither can be named at once. A chosen file without a kept one gets more time.
- */
-async function withReadableFiles(picture: Picture): Promise<Picture> {
-  const { photos, backgroundPhoto } = picture;
-  const keptOf = new Map([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file, kept }) => [file, kept]));
-  const chosen = [...keptOf.keys()];
-  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), { hurries: true }), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
-  const gone = chosen.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
-  if (gone.length === 0) return picture;
-  const { readable: readableKept } = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), { hurries: true, areStored: true });
-  const unreadable = gone.filter((file) => !readableKept.has(keptOf.get(file)!));
-  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
-  const areGone = new Set(gone);
-  const readable = (photo: PhotoToDraw): PhotoToDraw => (areGone.has(photo.file) ? { ...photo, file: photo.kept!, kept: undefined } : photo);
-  return { ...picture, photos: photos.map(readable), backgroundPhoto: backgroundPhoto && readable(backgroundPhoto) };
 }

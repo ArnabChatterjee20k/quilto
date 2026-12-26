@@ -55,7 +55,7 @@ function createPart(address: string, type: string): Part {
   })();
   return {
     get url() {
-      return held ?? (isAtHand() ? new URL(address, import.meta.url).href : undefined); // A worker made from a part that is held here knows no other site for it.
+      return held ?? (areAtHand ? new URL(address, import.meta.url).href : undefined); // A worker made from a part that is held here knows no other site for it.
     },
     async load() {
       if (this.url) return this.url;
@@ -65,8 +65,11 @@ function createPart(address: string, type: string): Part {
   };
 }
 
-/** The desktop app brings its files along and runs no others. While Quilto is developed, a file asks for more files. */
-const isAtHand = () => import.meta.env.DEV || window.saveFile !== undefined;
+/**
+ * The desktop app brings its files along and runs no others. While Quilto is developed, a file asks for more files.
+ * It is the same for all parts, because one that is held can't find another by its address.
+ */
+const areAtHand = import.meta.env.DEV || globalThis.window?.saveFile !== undefined;
 
 /** A page can come instead of it. */
 const isFile = (answer: Response) => answer.ok && !answer.headers.get("content-type")?.startsWith("text/html");

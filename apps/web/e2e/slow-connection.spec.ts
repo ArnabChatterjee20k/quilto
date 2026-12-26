@@ -226,32 +226,98 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
   await expect(page.getByRole("dialog").filter({ hasText: "It is no collage that was saved with Quilto." })).toBeVisible();
 });
 
-test("the start screen doesn't flash before the last collage", async ({ page }) => {
+test("someone who comes back reads that their collage is coming before the scripts are there, and sees no start screen", async ({ page, context }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await photos(page));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const letGo = await holdMain(page);
   await page.reload({ waitUntil: "commit" });
-  await expect(page.locator("#empty")).toBeAttached();
-  await page.waitForTimeout(500);
+  await expect(page.locator("#opening")).toBeVisible({ timeout: 5000 });
+  await expect(page.locator("#status")).toHaveText("Opening your collage…");
   await expect(page.locator("#empty")).toBeHidden();
   letGo();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#opening")).toBeHidden();
   await expect(page.locator("#empty")).toBeHidden();
+
+  // Beside this tab, a new one starts without.
+  const other = await context.newPage();
+  await holdMain(other);
+  await other.goto("/", { waitUntil: "commit" });
+  await expect(other.locator("#opening")).toBeAttached();
+  await other.waitForTimeout(1000);
+  await expect(other.locator("#opening")).toBeHidden();
+  await other.close();
+
+  // Without photos, there is nothing to wait for.
+  for (const left of ["2 photos", "1 photo", "0 photos"]) {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText(left);
+  }
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("last-collage-with-photos"))).toBe(null);
+  const letGoAgain = await holdMain(page);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
+  await expect(page.locator("#opening")).toBeHidden();
+  letGoAgain();
 });
 
 for (const isBack of [false, true])
-  test(`scripts that don't arrive are said ${isBack ? "also to someone who was here before" : "on a first visit"}`, async ({ page }) => {
-    if (isBack) await page.addInitScript(() => localStorage.setItem("last-open-collage", "1"));
-    await page.route(MAIN, (route) => route.abort());
+  test(`when the scripts don't arrive, the page says so instead and offers to try again, ${isBack ? "also to someone with a collage, which is safe" : "also after photos were chosen"}`, async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("#before-start")).toHaveText("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
-    await expect(page.locator("#before-start")).toBeVisible();
-    if (isBack) return;
-    // It stays true for someone who chooses photos now.
-    await page.locator("#choose-photos").setInputFiles(await photos(page));
-    await expect(page.locator("#before-start")).toHaveText("Quilto couldn’t be loaded completely. Check your connection, then load the page again and choose your files once more.");
+    const files = await photos(page);
+    if (isBack) {
+      await page.locator("#choose-photos").setInputFiles(files);
+      await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    }
+    let breakOff = () => {};
+    const isBroken = new Promise<void>((resolve) => (breakOff = resolve));
+    await page.route(MAIN, async (route) => {
+      await isBroken;
+      await route.abort();
+    });
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.locator(isBack ? "#opening" : "#empty")).toBeVisible();
+    if (!isBack) {
+      await page.locator("#choose-photos").setInputFiles(files);
+      await expect(page.locator("#before-start")).toBeVisible();
+    }
+    breakOff();
+    const message = page.getByRole("alert");
+    await expect(message.getByRole("heading")).toHaveText("Quilto couldn’t be loaded completely");
+    await expect(message.getByText("Your collage is still on this device.")).toBeVisible({ visible: isBack });
+    await expect(message.getByText("After that, choose your files once more.")).toBeVisible({ visible: !isBack });
+    await expect(page.locator("#empty")).toBeHidden();
+    await expect(page.locator("#opening")).toBeHidden();
+    await page.unroute(MAIN);
+    await message.getByRole("button", { name: "Try again" }).click();
+    if (isBack) await expect(page.locator("#photo-count")).toHaveText("3 photos");
+    else await expect(page.locator("body")).not.toHaveAttribute("data-opening");
+    await expect(message).toBeHidden();
   });
+
+test("a connection that stops is no dead end: after 20 seconds the page offers to try again, until the scripts are there", async ({ page }) => {
+  await page.clock.install();
+  const letGo = await holdMain(page);
+  await page.goto("/", { waitUntil: "commit" });
+  const stillLoading = page.locator("#still-loading");
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
+  await page.clock.runFor(15_000);
+  await expect(stillLoading).toBeHidden();
+  await page.clock.runFor(6000);
+  await expect(stillLoading).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
+  const isLoadedAgain = page.waitForEvent("framenavigated");
+  await stillLoading.getByRole("button", { name: "Try again" }).click();
+  await isLoadedAgain;
+  letGo();
+  await expect(page.locator("body")).not.toHaveAttribute("data-opening");
+  await expect(stillLoading).toBeHidden();
+});
 
 test("photos are added also when what opens them couldn't be loaded ahead", async ({ page }) => {
   let count = 0;

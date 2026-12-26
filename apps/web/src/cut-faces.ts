@@ -1,4 +1,4 @@
-import { coverCrop, cornerRadiusOf, isInOutline, outlineOf, photoArea, stripUnder, tilesOverlap, turned, visiblePhotoStyle } from "@quilto/engine";
+import { coverCrop, cornerRadiusOf, figuresOf, isInOutline, outlineOf, outsideFigures, photoArea, stripUnder, tilesOverlap, turned, visiblePhotoStyle } from "@quilto/engine";
 import type { Collage, FaceBox, Outline, PhotoCrop, Placements, Point, Tile } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
 
@@ -158,12 +158,18 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
     const [x, y, width, height] = placements.subarray(place * 4, place * 4 + 4) as unknown as [number, number, number, number];
     return { x: x + width / 2, y: y + height / 2, width, height, angle: angles?.[place] || 0 };
   };
+  const figures = figuresOf(collage);
   const { width: canvasWidth, height: canvasHeight } = collage.canvas;
   const boxes = boxesAround(placements.length / 4, tileOf);
   const tilesOver = tilesOnTop(boxes, tileOf, outline);
   const isOverEdge = (place: number) => Math.min(boxes.left[place]!, boxes.top[place]!, canvasWidth - boxes.right[place]!, canvasHeight - boxes.bottom[place]!) < -TOUCHING;
   /** Nothing outside the tile itself hides a part of it. */
-  const isApart = (place: number) => !isOverEdge(place) && tilesOver(place).length === 0;
+  const isApart = (place: number) => {
+    if (isOverEdge(place) || tilesOver(place).length > 0) return false;
+    if (!figures) return true;
+    const { x, y, width, height } = tileOf(place);
+    return outsideFigures(figures, x, y) <= -Math.hypot(width, height) / 2;
+  };
 
   /** Tells whether someone's face is cut off, covered or over the canvas's edge in this place. `smallest` is in canvas pixels. */
   function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number): boolean {
@@ -192,7 +198,13 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
       const { x, y } = onCanvas(at);
       return x >= 0 && y >= 0 && x <= canvasWidth && y <= canvasHeight;
     };
-    const isShown = (at: Point) => isInside(at.x, at.y, width, height, cornerRadius, outline) && (!isOver || isOnCanvas(at));
+    // Where a shape cuts the photo, its frame goes along the cut.
+    const isInShape = (at: Point) => {
+      if (!figures) return true;
+      const { x, y } = onCanvas(at);
+      return outsideFigures(figures, x, y) <= (width - tile.width) / 2;
+    };
+    const isShown = (at: Point) => isInside(at.x, at.y, width, height, cornerRadius, outline) && (!isOver || isOnCanvas(at)) && isInShape(at);
     const isCovered = (at: Point, other: PlacedTile) => {
       const from = fromTile(at, other);
       return isInside(from.x, from.y, other.width, other.height, Math.min(tileRadius, other.width / 2, other.height / 2), outline);
@@ -208,7 +220,7 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
         return Math.abs(from.x) < other.width / 2 + reach && Math.abs(from.y) < other.height / 2 + reach;
       });
       // Nothing between corners that are seen is cut off, but another photo can cover it.
-      if (near.length === 0 && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
+      if (near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
       const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))
         .filter(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1); // The rest is cut off by the photo itself.
       const isSeen = ({ x, y }: Point) => {

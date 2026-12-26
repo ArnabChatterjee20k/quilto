@@ -29,6 +29,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
     pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
     pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
+    pattern("Festive dots", "dots", 74, 0.17, 24, "#ffd166", "#24635f"),
     pattern("Little hearts", "hearts", 46, 0.42, 0, "#e58a97", "#fdeeee"),
     pattern("Red hearts", "hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"),
     pattern("Little stars", "stars", 48, 0.42, 0, "#e7b95a", "#fbf6ea"),
@@ -198,18 +199,22 @@ export const WHITE: Color = [1, 1, 1, 1];
 /** As in a new text. */
 export const INK: Color = [0.106, 0.106, 0.11, 1];
 
-/** Dots that cover less of the background than this take little from letters. */
-const FEW_DOTS = 0.15;
+/** Shapes of a pattern that cover less of it than this take little from letters. */
+export const LITTLE_COVERED = 0.15;
+const singleShapes: readonly PatternShape[] = ["dots", "hearts", "stars", "confetti"];
+export const coveredPart = ({ shape, size }: Extract<Background, { kind: "pattern" }>): number => (singleShapes.includes(shape) ? size ** 2 : size);
 
-/** Its colors, but not that of small dots. */
-export function colorsPastSmallDots(background: Background): readonly Color[] {
-  const hasFewDots = background.kind === "pattern" && background.shape === "dots" && (Math.PI / 4) * background.size ** 2 < FEW_DOTS;
-  return hasFewDots ? [background.color] : colorsOf(background);
+/** Its colors, but not that of shapes which cover little of it. */
+export function colorsPastSmallShapes(background: Background): readonly Color[] {
+  return background.kind === "pattern" && coveredPart(background) < LITTLE_COVERED ? [background.color] : colorsOf(background);
 }
 
 /** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
-export function clearestOn(background: Background, isPastSmallDots = false): Color {
-  const behind = isPastSmallDots ? colorsPastSmallDots(background) : colorsOf(background);
+export function clearestOn(background: Background): Color {
+  return clearestOnColors(colorsOf(background));
+}
+
+export function clearestOnColors(behind: readonly Color[]): Color {
   const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
   return least(WHITE) > least(INK) ? WHITE : INK;
 }
