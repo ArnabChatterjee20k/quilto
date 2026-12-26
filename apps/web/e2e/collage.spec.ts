@@ -3179,7 +3179,8 @@ for (const [size, smallest] of [[{ width: 320, height: 568 }, 110], [{ width: 36
     await openSection(page, "Size");
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest * 0.6);
-    await settings.press("ArrowLeft");
+    await settings.press("ArrowLeft"); // To the filters.
+    await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("button", { name: "Shuffle" })).toBeInViewport({ ratio: 1 });
     await expect(preset(page, "Gallery")).toBeInViewport({ ratio: 1 });
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest);
@@ -6617,6 +6618,11 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 }
 
 async function openSection(page: Page, title: string): Promise<void> {
+  const tabs = page.locator("#panel-choice");
+  if (title === "Photo style" && (await tabs.isVisible())) {
+    await tabs.getByRole("radio", { name: "Filters" }).click();
+    return page.locator("#filter-parts").getByRole("radio", { name: "Frames" }).click();
+  }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();
 }

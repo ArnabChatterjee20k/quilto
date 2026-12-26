@@ -52,6 +52,9 @@ function website(): Plugin {
   };
 }
 
+/** Also writes 1.0 as 1. and 0.5 as .5. `a - -b` keeps its spaces, and so do lines with `#define`, where they have a meaning. Such a line also stays one of its own. */
+const shorterLine = (line: string) => line.replace(/ ([-+*/=<>?:&|]+) (?![-+])/g, "$1").replace(/, /g, ",").replace(/\b(\d+)\.0\b/g, "$1.").replace(/\b0\.(?=\d)/g, ".");
+
 /** The browser gets the shaders' text as it is written, so what is only for reading them is left out. */
 function shorterShaders(): Plugin {
   return {
@@ -59,8 +62,8 @@ function shorterShaders(): Plugin {
     apply: "build",
     enforce: "pre",
     transform: {
-      filter: { id: /packages\/renderer\/src\/(background-shaders|shaders|photo-adjusting)\.ts$/ },
-      handler: (code) => ({ code: code.replace(/^\s*\/\*\*?[^]*?\*\/\n/gm, "").replace(/\s*\/\/[^`\n]*/g, "").replace(/^\s+/gm, ""), map: null }),
+      filter: { id: /packages\/renderer\/src\/(background-shaders|shaders|photo-adjusting|photo-effects)\.ts$/ },
+      handler: (code) => ({ code: code.replace(/^\s*\/\*\*?[^]*?\*\/\n/gm, "").replace(/\s*\/\/[^`\n]*/g, "").replace(/^\s+/gm, "").replace(/^(?!#).+$/gm, shorterLine).replace(/^([^#\n]*[;{}])\n(?=[\w}])/gm, "$1"), map: null }),
     },
   };
 }
