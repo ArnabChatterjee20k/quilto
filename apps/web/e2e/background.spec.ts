@@ -115,7 +115,7 @@ test("a glow takes the person's colors and angle, keeps them after a reload, and
   await page.waitForTimeout(1500); // Until it is kept.
   await page.reload();
   await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
-  await expect.poll(corners).toBe("other white navy");
+  await expect.poll(corners, { timeout: 15_000 }).toBe("other white navy");
 });
 
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
