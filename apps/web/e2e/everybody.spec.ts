@@ -914,19 +914,22 @@ test("a sticker over a face is said although nobody answered who is cut off, and
   await expect(note(page)).toContainText("3 photos", FACE_WAIT);
   await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
-  await page.getByLabel("Sticker size").press("End");
+  await focusSize(page);
+  await page.keyboard.press("End");
   const { x, y } = await ring(page);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 12, y + 12, { steps: 4 }); // Put there by the person.
   await page.mouse.up();
   await page.locator("[data-text=done]").click();
+  await expect(page.locator("#text-toolbar")).toBeHidden(); // It hides the messages.
 
   const asks = page.locator("#covering-note");
   for (const preset of ["Gallery", "Snapshots"]) {
     await choosePreset(page, preset);
     await page.waitForTimeout(1_500); // Both have looked by then.
   }
+  await expect(asks).toBeVisible();
   await expect(asks).toContainText("A sticker covers a face.");
   await expect(note(page)).toBeHidden();
   await asks.getByRole("button", { name: "Dismiss" }).click();
