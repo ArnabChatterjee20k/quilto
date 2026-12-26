@@ -1513,9 +1513,9 @@ function isDragging(): boolean {
 /** The same object until a strip changes. Each step of a drag asks for them many times. */
 function captionStripsNow(): CaptionStrips | undefined {
   const choices = shownChoices();
-  const { captions, photoStyle, background } = choices;
+  const { captions, captionLook, photoStyle, background } = choices;
   if (!canHaveStrips() || !captionsGoUnder(choices) || Object.keys(captions).length === 0) return (stripsMade = undefined);
-  const madeFrom = [captions, drawn, captionFontNow(), photoStyle, background, loadedFileCount()];
+  const madeFrom = [captions, drawn, captionFontNow(), captionLook?.size, photoStyle, background, loadedFileCount()];
   const before = stripsMade;
   if (before && !(before.staysInPlace && !isDragging()) && madeFrom.every((value, i) => value === before.madeFrom[i])) return before.strips;
   const staysInPlace = isDragging() && before?.madeFrom[0] === captions && isSame(before.ids, drawn.ids);

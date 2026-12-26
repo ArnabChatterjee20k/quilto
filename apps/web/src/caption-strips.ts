@@ -28,8 +28,12 @@ const LEAST_FREE = 0.08;
 const PARTS = { small: [0.075, 0.0225], medium: [0.1, 0.03], large: [0.14, 0.042] } as const;
 /** The least size of those, which can be read in the picture and in a small print. On tiny photos it is this part of their short side instead, or no word would fit. */
 const [READABLE, MOST_OF_PHOTO] = [0.0165, 0.16];
+/** Smaller letters can't be read. As a share of the canvas's side if it were a square. In a print of 10 × 15 cm, capital letters are 1 mm high then. */
+export const HARD_TO_READ = 0.0115;
 /** The largest of the photos that share a size has no side longer than this many times that of the smallest. */
 const ABOUT_THE_SAME = 1.3;
+/** Smaller than the least size, but still to be read, for captions that can be whole with it. As a share of the canvas's side if it were a square. */
+const WHOLE_FROM = 0.013;
 /** The part of its photo's height that a caption with a chosen size can take. */
 const MOST_OF_HEIGHT = 0.4;
 const SMALLER = 0.92;
@@ -70,22 +74,27 @@ export function sizeInDrag(photos: CaptionsOfPhotos, index: number, tile: Placed
 const leastIn = (photos: CaptionsOfPhotos, index: number) =>
   photos.captionSize ? Math.min(READABLE * sideOf(photos.collage.canvas), MOST_OF_PHOTO * shortSide(photos, index)) : leastSize(photos.collage.canvas);
 
-/** A caption with a chosen size: in one line, or else in two, or else in smaller letters, and only when the least ones are too large with its end left out. */
+/**
+ * A caption with a chosen size: in one line, or else in two, or else in smaller letters. When even `WHOLE_FROM` is too large for all of
+ * its words, its end is left out, and then the letters are no smaller than the least ones.
+ */
 export function lettersOf(photos: CaptionsOfPhotos, index: number, words: string, wanted: number, isUnder: boolean): { readonly lines: readonly CaptionLine[]; readonly size: number } {
-  const { placements, captionFont: font } = photos;
-  const least = Math.min(wanted, leastIn(photos, index));
+  const { placements, captionFont: font, collage } = photos;
+  const [least, smallest] = [Math.min(wanted, leastIn(photos, index)), sideOf(collage.canvas) * WHOLE_FROM];
   const mostHigh = placements[index * 4 + 3]! * MOST_OF_HEIGHT - (isUnder ? bothRims(photos, index) : 0);
-  for (let size = wanted; ; size = Math.max(least, size * SMALLER)) {
-    const halves = halvesOf(words, font);
-    const canHaveTwo = halves.length > 1 && linesHeight(halves, size, font) <= mostHigh;
-    const roomFor = (lines: readonly CaptionLine[]) => (isUnder ? areaIn(photos, index).width : roomOnPhoto(photos, index, size, lines)) * (1 + 1e-6);
-    const inOne = [lineOf(words, font)];
-    if (widthOf(inOne, size) <= roomFor(inOne)) return { lines: inOne, size };
-    if (canHaveTwo && widthOf(halves, size) <= roomFor(halves)) return { lines: halves, size };
-    if (size > least) continue;
-    const letters = (roomFor(canHaveTwo ? halves : inOne) * EM) / size - PADDING * 2;
-    return { lines: canHaveTwo ? shortenedInTwo(words, font, letters) : [shortened(words, font, letters)], size };
+  const [inOne, halves] = [[lineOf(words, font)], halvesOf(words, font)];
+  const canHaveTwo = (size: number) => halves.length > 1 && linesHeight(halves, size, font) <= mostHigh;
+  const roomFor = (lines: readonly CaptionLine[], size: number) => (isUnder ? areaIn(photos, index).width : roomOnPhoto(photos, index, size, lines)) * (1 + 1e-6);
+  const fitting = (size: number) => [inOne, ...(canHaveTwo(size) ? [halves] : [])].find((lines) => widthOf(lines, size) <= roomFor(lines, size));
+  for (let size = wanted; ; size = Math.max(size > least ? least : smallest, size * SMALLER)) {
+    const lines = fitting(size);
+    if (lines) return { lines, size };
+    if (size <= Math.min(least, smallest)) break;
   }
+  const all = canHaveTwo(least) ? halves : inOne;
+  const room = roomFor(all, least);
+  const letters = (room * EM) / least - PADDING * 2;
+  return { lines: all === halves ? shortenedInTwo(words, font, letters) : [shortened(words, font, letters)], size: least };
 }
 
 function roomOnPhoto({ collage, placements, angles, captionFont }: CaptionsOfPhotos, index: number, size: number, lines: readonly CaptionLine[]): number {

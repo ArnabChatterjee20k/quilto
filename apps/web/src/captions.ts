@@ -5,7 +5,7 @@ import type { CanvasSize, CaptionPlace, CaptionStrips, Collage, CollageText, Out
 import { clearestOn, WHITE as WHITE_LETTERS } from "./background-choices.ts";
 import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
-import { alone, evenInRows, linesHeight, linesInStrip, rimsIn, lettersOf, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
+import { alone, evenInRows, HARD_TO_READ, lettersOf, linesHeight, linesInStrip, rimsIn, sizeInDrag, sizeOf, sizesWanted, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
 import type { CaptionStrip } from "./caption-strips.ts";
 import { textsOf } from "./collage-choices.ts";
 import type { CaptionSize, CollageChoices } from "./collage-choices.ts";
@@ -64,8 +64,6 @@ export interface PlacedCaption extends CaptionPlace {
 
 /** Smaller letters can't be read on a screen. In CSS pixels. */
 export const SMALLEST_LETTERS = 5;
-/** As a share of the canvas's side if it were a square. In a print of 10 × 15 cm, capital letters are 1 mm high then. */
-const HARD_TO_READ = 0.0115;
 /** A side is taken when no more than this part of what is hidden in the middle is hidden there. */
 const WORTH_A_SIDE = 0.7;
 /** In heights of the box. A free place at a side is taken when the one in the middle is higher than that above it, where it would float over a small person. */
@@ -254,7 +252,7 @@ export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, ti
 const isCut = (lines: readonly CaptionLine[], words: string) => lines.at(-1)!.words.endsWith("…") && !words.endsWith("…");
 
 /** Whether letters are too small to read in the picture, whatever is done with it. */
-export const isTooSmall = ({ size }: PlacedCaption, { width, height }: CanvasSize): boolean => size < Math.sqrt(width * height) * HARD_TO_READ;
+export const isTooSmall = ({ size }: PlacedCaption, { width, height }: CanvasSize): boolean => size < Math.sqrt(width * height) * HARD_TO_READ * (1 - 1e-6);
 
 /** Corners of a photo in canvas pixels. Round ones have many. */
 export function cornersOf({ x, y, width, height, angle }: PlacedTile, outline: Outline): readonly (readonly [number, number])[] {
