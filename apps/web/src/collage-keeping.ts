@@ -5,6 +5,7 @@ import { pictureIdsOf, withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
 import { answerStarts } from "./open-tabs.ts";
+import { countTogether } from "./silent-files.ts";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import type { FindKept } from "./kept-originals.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
@@ -78,6 +79,8 @@ export interface CollageKeeping {
   addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
+  /** All photos of the collage whose files don't answer. They count as kept meanwhile. */
+  noteSilent(files: ReadonlyMap<string, File>): void;
   /** What is kept of these chosen files, as far as it is all of them. Soon, or nothing. `areNeeded` when the chosen ones can't be read. */
   originalsOf: FindKept;
   /** Asks for thumbnails from the small copies. Returns false when that can't be answered. */
@@ -118,10 +121,13 @@ export interface CollageKeeping {
   readonly isUnkept: boolean;
 }
 
-/** The collage as a file. `incomplete` are the names of photos that aren't in it in full. */
+/** The collage as a file. `absent` are the names of photos that aren't in it because they haven't arrived, `incomplete` of those of which it has only a small copy. */
 export interface PackedCollageFile {
   readonly file: Blob;
+  readonly absent: readonly string[];
   readonly incomplete: readonly string[];
+  /** Whether files of some of the latter didn't answer yet, such as in a cloud. */
+  readonly areStillComing: boolean;
   /** Call it when the file is where the person wanted it. */
   noteSaved(): void;
 }
@@ -137,6 +143,8 @@ export interface ReadableCollageFile {
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
   const worker = IS_WEBKIT ? runInFrame(new URL(keepingUrl, location.href).href) : new Worker(keepingUrl, { type: "module" });
   let requestCount = 0;
+  /** The worker has their files. */
+  let silentIds: ReadonlySet<string> = new Set();
   const ask = (request: KeepingRequest) => {
     requestCount++;
     if (!hasGivenUp) worker.postMessage(request);
@@ -250,6 +258,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   answerStarts(() => collageId);
+  const noteUnanswered = countTogether((count) => worker.postMessage({ task: "note unanswered", count } satisfies KeepingRequest));
 
   // The first can still be a tab in the background, the second is the last sign of life.
   document.addEventListener("visibilitychange", () => {
@@ -436,6 +445,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("copied" in data) onCopied(data.copied);
         else if ("settled" in data) onKept();
+        else if ("unanswered" in data) noteUnanswered(data.unanswered);
         else if ("isReadyToClose" in data) onReadyToClose();
         else if (!isLettingGo) show(data.state, data.knows);
       };
@@ -484,6 +494,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       void navigator.storage?.persist?.().catch(() => {});
     },
     addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
+    noteSilent(files) {
+      ask({ task: "note silent", ids: [...files.keys()], files: new Map([...files].filter(([id]) => !silentIds.has(id))) }); // Handing over a file takes a moment.
+      silentIds = new Set(files.keys());
+    },
     addOriginal(id, file) {
       idOf.set(file, id);
       ask({ task: "keep original", id, file });

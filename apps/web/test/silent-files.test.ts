@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+<<<<<<< HEAD
 import { createFileChecks, unlessSilent } from "../src/silent-files.ts";
+=======
+import { countTogether, createFileChecks } from "../src/silent-files.ts";
+>>>>>>> origin/phase2/silent-joined
 import type { FileChecks } from "../src/silent-files.ts";
 
 type Answer = "at once" | "never" | "gone";
@@ -24,13 +28,13 @@ function file(answer: Answer): Blob {
 const files = (count: number, answer: Answer) => Array.from({ length: count }, () => file(answer));
 
 /** As the worker does: looks at all again after each news. Returns when each was known, in seconds. */
-function follow(all: readonly Blob[], hurries = false): { readonly checks: FileChecks; readonly knownAt: Map<Blob, number> } {
+function follow(all: readonly Blob[], how: Parameters<typeof createFileChecks>[1] = {}): { readonly checks: FileChecks; readonly knownAt: Map<Blob, number> } {
   const knownAt = new Map<Blob, number>();
   const start = Date.now();
   const look = () => {
-    for (const one of all) if (checks.check(one) !== undefined && !knownAt.has(one)) knownAt.set(one, (Date.now() - start) / 1000);
+    for (const one of checks.areManySilent ? [...all].reverse() : all) if (checks.check(one) !== undefined && !knownAt.has(one)) knownAt.set(one, (Date.now() - start) / 1000);
   };
-  const checks = createFileChecks(look, hurries);
+  const checks = createFileChecks(look, how);
   look();
   return { checks, knownAt };
 }
@@ -39,7 +43,18 @@ beforeEach(() => {
   vi.useFakeTimers();
   askedCount = 0;
 });
-afterEach(() => vi.useRealTimers());
+afterEach(async () => {
+  // They count for all.
+  while (answerLater.size > 0) {
+    for (const [one, answer] of answerLater) {
+      answerLater.delete(one);
+      answer();
+    }
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  await vi.advanceTimersByTimeAsync(200);
+  vi.useRealTimers();
+});
 
 test("tells which files can be read, and asks each once", async () => {
   const all = [...files(20, "at once"), file("gone")];
@@ -71,18 +86,67 @@ test("behind many silent files the good ones are known soon, and all are done af
   expect(Math.max(...silent.map((one) => knownAt.get(one)!))).toBeLessThanOrEqual(30);
 });
 
-test("never waits for more than 100, and goes on with the rest when they answer", async () => {
+test("behind 80 silent files, others are held up but not called silent, and are asked when these answer", async () => {
   const silent = files(300, "never");
-  const { checks, knownAt } = follow(silent);
+  const { checks } = follow(silent);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(askedCount).toBe(100);
-  expect(Math.max(...silent.map((one) => knownAt.get(one)!))).toBeLessThanOrEqual(31);
-  for (let i = 0; i < 300; i++) {
-    answerLater.get(silent[i]!)!();
+  expect(askedCount).toBeLessThanOrEqual(82);
+  expect(silent.filter((one) => checks.isSilent(one))).toHaveLength(askedCount);
+  expect(silent.filter((one) => checks.isHeldUp(one))).toHaveLength(300 - askedCount);
+  while (answerLater.size > 0) {
+    const [one, answer] = [...answerLater][0]!;
+    answerLater.delete(one);
+    answer();
     await vi.advanceTimersByTimeAsync(0);
-    expect(checks.check(silent[i]!)).toBe(true);
+    expect(checks.check(one)).toBe(true);
   }
-  expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+  expect(silent.every((one) => checks.check(one) === true)).toBe(true);
+  expect(askedCount).toBe(300);
+});
+
+test("files that can be read are found behind any number of silent ones, also when they come later", async () => {
+  const all = [...files(300, "never"), ...files(30, "at once")];
+  const { checks } = follow(all);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(all.slice(300).every((one) => checks.check(one) === true)).toBe(true);
+  for (let i = 0; i < 5; i++) {
+    const added = files(5, "at once");
+    all.push(...added);
+    for (const one of [...added].reverse()) checks.check(one);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(added.every((one) => checks.check(one) === true)).toBe(true);
+  }
+});
+
+test("never waits for more than 100, however many come and whoever asks", async () => {
+  const all = files(200, "never");
+  follow(all);
+  for (let i = 0; i < 30; i++) {
+    const { checks } = follow([...all, ...files(20, "never")], { hurries: true });
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(checks.isHeldUp(all[150]!)).toBe(true);
+  }
+  expect(askedCount).toBeLessThanOrEqual(100);
+  const stored = files(50, "at once");
+  const { checks } = follow(stored, { areStored: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stored.every((one) => checks.check(one) === true)).toBe(true);
+});
+
+test("the page and its worker count together, and neither takes all places from the other", async () => {
+  const tell = vi.fn<(count: number) => void>();
+  const noteOthers = countTogether(tell);
+  noteOthers(100);
+  const silent = files(50, "never"), good = files(30, "at once");
+  const { checks } = follow([...silent, ...good]);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(good.every((one) => checks.check(one) === true)).toBe(true);
+  expect(askedCount).toBeLessThanOrEqual(30 + 2);
+  expect(tell).toHaveBeenLastCalledWith(askedCount - 30);
+  noteOthers(0);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(askedCount).toBe(80);
+  expect(tell).toHaveBeenLastCalledWith(50);
 });
 
 test("a late answer counts", async () => {
@@ -98,7 +162,7 @@ test("a late answer counts", async () => {
 
 test("in a hurry each gets only a few seconds", async () => {
   const one = file("never");
-  const { knownAt } = follow([one], true);
+  const { knownAt } = follow([one], { hurries: true });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(knownAt.get(one)).toBe(3);
 });

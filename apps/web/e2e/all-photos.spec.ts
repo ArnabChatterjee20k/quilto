@@ -2056,9 +2056,23 @@ test("when the dates can't be read, the list says so, and tries again after anot
   for (const [width, height] of [[1200, 800], [900, 700], [360, 640], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
     await expect(note).toBeInViewport({ ratio: 1 });
+    expect(await note.innerText()).toBe("No dates could be read. Switch the order to try again.");
     expect(await note.evaluate((text) => [text.scrollWidth - text.clientWidth, text.scrollHeight - text.clientHeight])).toEqual([0, 0]); // Nothing is cut off.
+    // The names are drawn over the list.
+    const placeOf = (id: string) => page.locator(id).evaluate((box) => [box.getBoundingClientRect().top, box.getBoundingClientRect().height]);
+    expect(await placeOf("#photo-names")).toEqual(await placeOf("#photo-list"));
+    await page.waitForTimeout(700);
     await page.screenshot({ path: test.info().outputPath(`dates-${width}.png`) });
   }
+  // On a phone, the first tick moves nothing.
+  const listTop = () => page.locator("#photo-list").evaluate((list) => list.getBoundingClientRect().top);
+  const before = await listTop();
+  await page.mouse.click(31, before + 18);
+  await expect(page.locator("#ticked-photos")).toBeVisible();
+  expect(await listTop()).toBe(before);
+  await page.screenshot({ path: test.info().outputPath("dates-ticked.png") });
+  await page.locator("#untick-photos").click();
+  await page.waitForTimeout(450); // Until then it counts as a second tap.
   await page.context().unroute(isWorker);
   await page.getByRole("radio", { name: "As in the collage" }).click();
   await expect(note).toBeHidden();
