@@ -406,8 +406,9 @@ const freeform = createFreeform(editing, layoutPlaces, {
 /** Also of a collage that isn't shown yet. */
 const otherCanvas = createOtherCanvas((choices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  return choices.isFreeform && choices.arrangement ? placeTiles(freeform.arrangement, canvasOf(choices.size)) : layoutPlaces.place(photos, choices);
-});
+  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, choices);
+  return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, canvasOf(choices.size));
+}, freeform);
 let backgroundPanel: BackgroundPanel;
 let photomosaicPanel: PhotomosaicPanel;
 const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {

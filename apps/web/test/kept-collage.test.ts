@@ -272,6 +272,21 @@ describe("readCollage", () => {
       }
   });
 
+  it("keeps what an arrangement was made from in another size, and opens without that if it is broken or without end", () => {
+    const plain = choices.arrangement!;
+    const from = (first: unknown) => ({ ...plain, width: 1600, madeFrom: { first, tiles: plain.tiles } });
+    const opened = (arrangement: unknown) => read({ ...stored, choices: { ...choices, arrangement } }).choices.arrangement;
+    for (const arrangement of [from(plain), from(from(from(plain)))]) expect(opened(arrangement)).toEqual(arrangement);
+    for (const madeFrom of [1, null, {}, { first: plain }, { first: { ...plain, width: 0 }, tiles: plain.tiles }, { first: plain, tiles: [...plain.tiles, ...plain.tiles] }])
+      expect(opened({ ...plain, madeFrom })).toEqual(plain);
+    let deep: unknown = plain;
+    for (let i = 0; i < 1000; i++) deep = from(deep);
+    expect(JSON.stringify(opened(deep)).length).toBeLessThan(JSON.stringify(plain).length * 8);
+    const endless: Record<string, unknown> = { ...plain };
+    endless.madeFrom = { first: endless, tiles: plain.tiles };
+    expect(opened(endless)).toMatchObject({ tiles: plain.tiles });
+  });
+
   it("keeps how the photos of an arrangement are cut out", () => {
     for (const outline of ["hexagon", "circle"] as const) {
       const arrangement = { ...choices.arrangement!, outline };

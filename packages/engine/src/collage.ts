@@ -224,6 +224,8 @@ export interface Arrangement {
   readonly outline?: Outline;
   /** In stacking order, the bottom tile first. */
   readonly tiles: readonly Tile[];
+  /** For one that was arranged anew for this canvas: what it was made from, and its own tiles as they were then. The way back starts from there. */
+  readonly madeFrom?: { readonly first: Arrangement; readonly tiles: readonly Tile[] };
 }
 
 /** An arrangement or a layout on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
