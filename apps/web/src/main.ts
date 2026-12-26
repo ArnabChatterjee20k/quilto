@@ -355,6 +355,7 @@ const preparation = createGraphicsPreparation([
   },
   () => renderer.prepareBackgrounds(),
   () => renderer.prepareGlow(),
+  () => renderer.prepareShapes(),
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
@@ -362,6 +363,9 @@ const preparation = createGraphicsPreparation([
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
+/** Once photos have changed colors. */
+const shapesPreparation = createGraphicsPreparation([() => renderer.prepareShapes()], () => !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
+() => sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS, () => isPressed || !searchPause.isQuiet);
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 let isTurningPage = false;
@@ -2262,6 +2266,7 @@ function drawCollageFrame(): void {
     preparation.goOn();
     setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   }
+  if (renderer.isShapeDue) shapesPreparation.startAgain();
   showWithoutRoom();
   finishReplacing();
   if (whatIsPicked() || allPhotoIds().length === 0) allPhotos.close(); // The panels and the export can pick, too.
