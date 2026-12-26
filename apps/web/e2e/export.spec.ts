@@ -1269,8 +1269,9 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
-test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context, browserName }) => {
+  const canReadClipboard = browserName === "chromium"; // Others can't be told to allow it.
+  if (canReadClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // While it decodes the photos.
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
@@ -1283,13 +1284,14 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. This device couldn’t make the picture. Close other tabs and apps, then try again.");
   await expect.poll(() => storedPictures(page)).toBe(0);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
+  if (!canReadClipboard) return;
   // For a report: each try, and never a name.
   await page.getByRole("button", { name: "Copy details" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const details = await page.evaluate(() => navigator.clipboard.readText());
   expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
-  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 /** A device that has no memory for a canvas with more pixels than this. */
