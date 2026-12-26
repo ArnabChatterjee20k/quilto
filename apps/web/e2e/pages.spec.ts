@@ -1,0 +1,292 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { holdFaceFinder } from "./face-finder.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
+
+const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
+const pagesOf = (page: Page) => page.locator("#page-strip li button");
+const labelsOf = (page: Page) => pagesOf(page).evaluateAll((pages) => pages.map(({ ariaLabel }) => ariaLabel!.replace(/^Page \d+ of \d+, /, "")));
+const openPage = (page: Page) => page.locator("#page-strip [aria-current=page] span");
+
+/** `count` photos, taken on as many days as there are in `perDay`. */
+async function start(page: Page, perDay: readonly number[], size = { width: 1280, height: 800 }): Promise<void> {
+  await page.setViewportSize(size);
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 300 : 200, height: i % 2 ? 200 : 300, color, topColor: colors[(i + 2) % 6]! })));
+  const files = perDay.flatMap((count, day) => Array.from({ length: count }, (_, i) => taken({ ...drawn[(day * 2 + i) % 6]!, name: `day-${day}-${i}.jpg` }, `2026:07:${10 + day} 1${i % 10}:00:00`)));
+  await page.setInputFiles("#choose-photos", files);
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await expect(page.locator("#export")).toBeEnabled();
+}
+
+async function spread(page: Page, count: number): Promise<void> {
+  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#size-section")!.open = true));
+  if ((page.viewportSize()?.width ?? 0) < 480) await page.locator("#panel-choice [value=settings]").click();
+  const thumb = page.locator("#page-count input");
+  await thumb.focus();
+  await page.keyboard.press("Home");
+  for (let i = 2; i < count; i++) await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#page-plan")).toContainText(`${count} pages by date`);
+  await expect(page.locator("#page-plan")).not.toContainText("reading");
+  await page.locator("#spread-photos").click();
+  await expect(pagesOf(page)).toHaveCount(count);
+}
+
+const middleOf = async (target: Locator) => {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+};
+
+test("photos are spread over pages by date in one step, and Undo has them on one page again", async ({ page }) => {
+  await start(page, [3, 2, 4]);
+  await expect(page.locator("#page-strip")).toBeHidden();
+  await spread(page, 3);
+  expect(await labelsOf(page)).toEqual(["3 photos", "2 photos", "4 photos"]);
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 3 of 9 photos");
+  await pagesOf(page).nth(2).click();
+  await expect(page.locator("#photo-count")).toHaveText("Page 3 of 3, 4 of 9 photos");
+  for (let i = 0; i < 3; i++) await expect(pagesOf(page).nth(i).locator("img")).toBeVisible();
+  await page.locator("#undo").click();
+  await expect(page.locator("#page-strip")).toBeHidden();
+  await expect(page.locator("#photo-count")).toHaveText("9 photos");
+  await page.locator("#redo").click();
+  expect(await labelsOf(page)).toEqual(["3 photos", "2 photos", "4 photos"]);
+});
+
+test("pages change their order with the mouse, a finger and keys", async ({ page, context, browserName }) => {
+  await start(page, [1, 2, 3, 4]);
+  await spread(page, 4);
+  const [first, third] = [await middleOf(pagesOf(page).nth(0)), await middleOf(pagesOf(page).nth(2))];
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 20, first.y);
+  await page.mouse.move(third.x, third.y, { steps: 5 });
+  await page.mouse.up();
+  expect(await labelsOf(page)).toEqual(["2 photos", "3 photos", "1 photo", "4 photos"]);
+  await expect(openPage(page)).toHaveText("3"); // The same one is still open.
+  await pagesOf(page).nth(2).focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  expect(await labelsOf(page)).toEqual(["2 photos", "1 photo", "3 photos", "4 photos"]);
+  await expect(pagesOf(page).nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(openPage(page)).toHaveText("3");
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  expect(await labelsOf(page)).toEqual(["1 photo", "2 photos", "3 photos", "4 photos"]);
+  if (browserName !== "chromium") return;
+  const touches = await context.newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: readonly { x: number; y: number }[]) => touches.send("Input.dispatchTouchEvent", { type, touchPoints: [...points] });
+  await touch("touchStart", [first]);
+  await expect(page.locator("#page-strip [data-carried]")).toHaveCount(1);
+  for (const part of [0.3, 0.7, 1]) await touch("touchMove", [{ x: first.x + (third.x - first.x) * part, y: first.y }]);
+  await touch("touchEnd", []);
+  expect(await labelsOf(page)).toEqual(["2 photos", "3 photos", "1 photo", "4 photos"]);
+});
+
+test("Page Up and Page Down go through the pages, and stop at the first and the last", async ({ page }) => {
+  await start(page, [3, 2, 4]);
+  await spread(page, 3);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("PageUp");
+  await expect(openPage(page)).toHaveText("1");
+  await page.keyboard.press("PageDown");
+  await expect(openPage(page)).toHaveText("2");
+  await expect(page.locator("#status")).toHaveText("Page 2 of 3, 2 photos");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("PageDown");
+  await expect(openPage(page)).toHaveText("3");
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.locator("#page-count input").focus();
+  await page.keyboard.press("PageUp"); // The slider's own.
+  await expect(openPage(page)).toHaveText("3");
+});
+
+test("a picked photo moves to another page, and Undo brings it back", async ({ page }) => {
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await page.locator("#move-to-page").click();
+  await pagesOf(page).nth(1).click();
+  expect(await labelsOf(page)).toEqual(["2 photos", "3 photos"]);
+  await expect(openPage(page)).toHaveText("1");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await page.locator("#undo").click();
+  expect(await labelsOf(page)).toEqual(["3 photos", "2 photos"]);
+});
+
+test("on a phone 320 px wide, a finger reaches every page while one is chosen for a photo", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium can be given a finger that scrolls.");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, [2, 1, 1, 1, 1, 1, 1, 1]);
+  await spread(page, 8);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#move-to-page").click();
+  const client = await context.newCDPSession(page);
+  const list = (await page.locator("#page-strip ol").boundingBox())!;
+  const scroll = (by: number) => client.send("Input.synthesizeScrollGesture", { x: list.x + list.width / 2, y: list.y + list.height / 2, xDistance: by, gestureSourceType: "touch", speed: 1000 });
+  /** Whether a tap in its middle would reach it. */
+  const isReached = (index: number) => pagesOf(page).nth(index).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
+  const reached = new Set<number>();
+  for (let step = 0; step < 12 && reached.size < 8; step++) {
+    for (let i = 0; i < 8; i++) if (await isReached(i)) reached.add(i);
+    await scroll(-60);
+  }
+  expect([...reached].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  const last = await middleOf(pagesOf(page).nth(7));
+  await page.mouse.click(last.x, last.y);
+  expect(await labelsOf(page)).toEqual(["1 photo", ...Array.from({ length: 6 }, () => "1 photo"), "2 photos"]);
+});
+
+test("a new page is empty, says why it can't be exported, and takes the next photos", async ({ page }) => {
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  await page.locator("#add-page").click();
+  await expect(openPage(page)).toHaveText("2");
+  await expect(page.locator("#empty")).toBeHidden();
+  await expect(page.locator("#fill-page button")).toBeVisible();
+  await page.locator("#export").click();
+  await expect(page.locator("#page-note")).toHaveText("This page has no photos yet. To export a page, open one that has some.");
+  const [photo] = await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#446688" }]);
+  await page.setInputFiles("#choose-photos", [photo!]);
+  await expect(page.locator("#fill-page")).toBeHidden();
+  expect(await labelsOf(page)).toEqual(["3 photos", "1 photo", "2 photos"]);
+});
+
+test("the next visit has all pages, and the list shows how many there are", async ({ page }) => {
+  await start(page, [3, 2, 4]);
+  await spread(page, 3);
+  await pagesOf(page).nth(1).click();
+  await expect(page.locator("#keeping")).toContainText("Kept");
+  await page.waitForTimeout(1500); // Which page is open is written a moment later.
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 9 photos");
+  expect(await labelsOf(page)).toEqual(["3 photos", "2 photos", "4 photos"]);
+  for (let i = 0; i < 3; i++) await expect(pagesOf(page).nth(i).locator("img")).toBeVisible();
+  await page.locator("#new-collage").click();
+  await expect(page.locator("#kept-collages li .note").first()).toContainText("9 photos, 3 pages");
+});
+
+test("a saved picture has the number of its page in its name", async ({ page }) => {
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  await pagesOf(page).nth(1).click();
+  await page.locator("#show-all-photos").click();
+  await expect(page.locator("#page-strip")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#page-strip")).toBeVisible();
+  await page.locator("#export").click();
+  await expect(page.getByRole("dialog", { name: "Export page 2 of 2" })).toBeVisible();
+  await expect(page.locator("#export-page")).toHaveText("Saves page 2 of 2, not the other pages.");
+  await expect(page.locator("#save-picture")).toHaveText("Save page 2");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+});
+
+test("a preset shows in the small pictures of all pages, and then nothing is drawn any more", async ({ page }) => {
+  await start(page, [2, 2, 2, 2]);
+  await spread(page, 4);
+  const sources = () => pagesOf(page).locator("img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src));
+  await expect.poll(async () => (await sources()).filter((source) => source !== "").length, { timeout: 30_000 }).toBe(4);
+  const before = await sources();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Darkroom", exact: true }).click();
+  await expect.poll(async () => (await sources()).filter((source, i) => source === before[i]).length, { timeout: 30_000 }).toBe(0);
+  await page.waitForTimeout(3000); // Faces can still be found.
+  const after = await sources();
+  await page.waitForTimeout(3000);
+  expect(await sources()).toEqual(after);
+});
+
+for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
+  test(`with 48 photos at ${width} px, a line offers pages and covers nothing`, async ({ page }) => {
+    await start(page, [12, 12, 12, 12], { width, height });
+    const [note, collage] = [page.locator("#pages-note"), page.locator("#collage")];
+    await expect(note).toContainText("48 photos are small");
+    await expect(page.locator("#status")).toHaveText("Added 48 photos. 48 photos are small on one page. You can spread them over 5 pages");
+    const [line, area] = [(await note.boundingBox())!, (await collage.boundingBox())!];
+    expect(area.y + area.height).toBeLessThanOrEqual(line.y + 1);
+    for (const id of ["pages-note-text", "spread-many", "dismiss-pages-note"]) {
+      const { x, width: wide, y, height: high } = (await page.locator(`#${id}`).boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + wide).toBeLessThanOrEqual(width);
+      expect(y).toBeGreaterThanOrEqual(line.y);
+      expect(y + high).toBeLessThanOrEqual(line.y + line.height);
+    }
+    await page.locator("#show-all-photos").click();
+    await expect(note).toBeHidden(); // It would go once a photo is large, and everything would jump.
+    await page.keyboard.press("Escape");
+    await expect(note).toBeVisible();
+    await page.locator("#dismiss-pages-note").click();
+    await expect(note).toBeHidden();
+    await expect.poll(async () => (await collage.boundingBox())!.height).toBeGreaterThan(area.height + 40); // In the next frame.
+  });
+
+test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
+  await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 390, height: 844 });
+  await spread(page, 8);
+  const [first, list] = [await middleOf(pagesOf(page).nth(0)), (await page.locator("#page-strip ol").boundingBox())!];
+  const scrolled = () => page.locator("#page-strip ol").evaluate((element) => element.scrollLeft);
+  const most = await page.locator("#page-strip ol").evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(most).toBeGreaterThan(50);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(list.x + list.width - 8, first.y, { steps: 5 });
+  await expect.poll(scrolled).toBeGreaterThan(most - 2);
+  await page.mouse.move(list.x + list.width - 6, first.y);
+  await page.mouse.up();
+  expect((await labelsOf(page)).at(-1)).toBe("2 photos");
+});
+
+test("faces that are found later move nothing on a page that isn't open any more", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color, topColor: colors[(i + 2) % 6]!, face: [0.5, 0.75, 0.3] as const })));
+  await page.setInputFiles("#choose-photos", [0, 1].flatMap((day) => drawn.map((photo, i) => taken({ ...photo, name: `${day}-${i}.jpg` }, `2026:07:1${day} 1${i}:00:00`))));
+  await expect(page.locator("#export")).toBeEnabled();
+  await spread(page, 2);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Spotlight", exact: true }).click();
+  await pagesOf(page).nth(1).click();
+  const firstPage = async () => {
+    await page.waitForTimeout(1500); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    return page.evaluate(() => new Promise<string>((resolve, reject) => {
+      const opening = indexedDB.open("quilto");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+        asked.onsuccess = async () => {
+          opening.result.close();
+          const { data } = asked.result[0] as { data: Blob | Uint8Array<ArrayBuffer> }; // The latter in WebKit.
+          const { choices, photoNames } = JSON.parse(await new Response(data).text()) as { choices: { pages: { before: unknown[] } }; photoNames: string[] };
+          resolve(JSON.stringify([choices.pages.before, photoNames]));
+        };
+      };
+    }));
+  };
+  const before = await firstPage();
+  expect(before).toContain("0-0.jpg");
+  bringFaceFinder();
+  await page.waitForTimeout(8000);
+  expect(await firstPage()).toBe(before);
+});
+
+test("what is wrong with added photos is said first, and only then a line offers pages", async ({ page }) => {
+  await page.goto("/");
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 120, height: 80, color })));
+  await page.setInputFiles("#choose-photos", [...Array.from({ length: 48 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })), { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") }]);
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#export")).toBeEnabled();
+  await expect(page.locator("#pages-note")).toBeHidden();
+  const before = await page.locator("#collage").boundingBox();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator("#skipped")).toBeHidden();
+  await expect(page.locator("#pages-note")).toBeVisible();
+  expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
+});
