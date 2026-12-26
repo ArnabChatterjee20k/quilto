@@ -2182,3 +2182,22 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
   await send("touchStart", 100, tapAt);
   await send("touchEnd", 60);
 }
+
+test("ZZ chosen color beside photos stays with another layout", async ({ page }) => {
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const preset = (name: string) => page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).click();
+  await addText(page, "With love");
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp");
+  await page.keyboard.up("ArrowUp");
+  await look(page, "Handwritten").click();
+  await nextFrame(page);
+  const seen: unknown[] = [(await ink(page))!.colors];
+  await page.locator("#text-colors").getByRole("radio", { name: "White", exact: true }).click();
+  await nextFrame(page);
+  seen.push((await ink(page))!.colors);
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  for (const name of ["Gallery"]) { await preset(name); await nextFrame(page); await page.waitForTimeout(500); seen.push(name, (await ink(page))!.colors); }
+  await page.locator("#undo").click(); await nextFrame(page); seen.push("undo", (await ink(page))!.colors);
+  console.log("SEEN", JSON.stringify(seen));
+});
