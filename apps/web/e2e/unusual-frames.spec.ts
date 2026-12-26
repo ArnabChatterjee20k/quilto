@@ -170,7 +170,7 @@ test("a first name with a surname is whole in every size, on the magazine, besid
     await kind(page, name).click();
     await page.getByLabel(field, { exact: true }).fill(words);
     await page.keyboard.press("Enter");
-    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     for (const size of ["Square", "Post 4:5", "Story 9:16", "Photo 3:2", "Banner 2:1"]) {
       await page.evaluate(() => ((window as unknown as { drawnWords: string[] }).drawnWords.length = 0));
       await page.locator("#size").getByRole("radio", { name: size }).click();
@@ -184,7 +184,7 @@ test("a first name with a surname is whole in every size, on the magazine, besid
 test("the calendar page has every month with its year in a story, also beside words", async ({ page }) => {
   await noteDrawnWords(page);
   await start(page);
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await openSection(page);
   await kind(page, "Calendar page").click();

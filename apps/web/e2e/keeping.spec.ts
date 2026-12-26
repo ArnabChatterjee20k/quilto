@@ -3503,7 +3503,7 @@ for (const [size, presses, shown, height] of [["Photo 3:2", 12, "13", 489.1], ["
     await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
     await expect(page.locator("#status")).toHaveText("Added 7 photos");
     await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
-    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     await page.locator(`ui-segmented-control-item[value="${size}"]`).click();
     await page.locator("#text-section > summary").click();
     await page.locator("#add-title").click();
