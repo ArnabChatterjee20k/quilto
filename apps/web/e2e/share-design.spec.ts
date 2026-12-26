@@ -1,0 +1,230 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+const undo = (page: Page) => page.locator("#undo");
+const undoTitle = (page: Page, label: string) => expect(undo(page)).toHaveAttribute("title", `Undo: ${label}`);
+const layout = (page: Page, name: string) => page.locator("#layout").getByRole("radio", { name, exact: true });
+const withText = async (page: Page) => (await page.locator("#text-summary").textContent())!.includes("Grandma");
+const start = (page: Page) => page.getByRole("heading", { name: "Somebody shared a design with you" });
+const question = (page: Page) => page.getByRole("dialog", { name: "Use this design?" });
+const sheet = (page: Page) => page.locator("#share-dialog ui-dialog-content");
+const copyButton = (page: Page) => page.locator("#copy-link");
+const DAMAGED = "This link is cut off or changed, so its design can’t be opened. Ask for it again.";
+
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  // Not every browser lets a test read the clipboard.
+  await page.addInitScript(() => {
+    const copied: string[] = ((window as unknown as { copied: string[] }).copied = []);
+    if (!navigator.clipboard) return; // An empty page has none.
+    navigator.clipboard.write = async (items) => void copied.push(await (await items[0]!.getType("text/plain")).text());
+    navigator.clipboard.writeText = async (text) => void copied.push(text);
+  });
+  await page.goto("/");
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+
+async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${color.slice(1)}-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+/** Circles, with a text. */
+async function makeDesign(page: Page): Promise<void> {
+  await addPhotos(page, ["#c03030", "#30a050", "#3060d0"]);
+  await layout(page, "Circles").click();
+  await page.locator("#text-section > summary").click(); // This closes the layouts.
+  await page.getByRole("button", { name: "Add text", exact: true }).click();
+  await page.keyboard.type("Grandma");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#text-summary")).toContainText("Grandma");
+  await page.locator("#layout-section > summary").click();
+}
+
+async function designLink(page: Page, withTexts = false): Promise<string> {
+  await page.getByRole("button", { name: "Share the design" }).click();
+  await expect(sheet(page).getByRole("heading")).toHaveText("Link copied");
+  if (withTexts) {
+    await page.locator("#share-texts").click();
+    await copyButton(page).click();
+    await expect(copyButton(page)).toHaveText("Copy again");
+  }
+  return (await copied(page)).at(-1)!;
+}
+
+/** Another person, who has nothing from before. */
+async function friendWith(page: Page, link: string): Promise<Page> {
+  const friend = await (await page.context().browser()!.newContext()).newPage();
+  friend.on("pageerror", (error) => pageErrors.push(error));
+  await friend.goto(link);
+  return friend;
+}
+
+test("Share copies a link without the texts, asks nobody else, and only a press copies one with them", async ({ page }) => {
+  await makeDesign(page);
+  await page.waitForLoadState("networkidle");
+  const requests: string[] = [], address = page.url();
+  // Parts of the page itself may still come.
+  page.on("request", (request) => (request.method() !== "GET" || !request.url().startsWith(new URL("assets/", address).href)) && requests.push(`${request.method()} ${request.url()}`));
+  expect(await copied(page)).toEqual([]);
+  const first = await designLink(page);
+  expect(first.startsWith(`${address}#design=`)).toBe(true);
+  expect(first.length).toBeLessThan(700);
+  await expect(copyButton(page)).toHaveText("Copy again");
+
+  await page.locator("#share-texts").click();
+  await expect(sheet(page).getByRole("heading")).toHaveText("Share");
+  await expect(copyButton(page)).toHaveText("Copy link with texts");
+  expect(await copied(page)).toHaveLength(1);
+  await copyButton(page).click();
+  await expect(sheet(page).getByRole("heading")).toHaveText("Link copied");
+  const all = await copied(page);
+  expect(all).toHaveLength(2);
+  expect(all[1]!.length).toBeGreaterThan(all[0]!.length);
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await expect(sheet(page)).toBeHidden();
+  expect(page.url()).toBe(address);
+  expect(requests).toEqual([]);
+});
+
+test("whoever opens the link sees that a design waits, and gets it with their photos in one step", async ({ page }) => {
+  test.slow();
+  await makeDesign(page);
+  const friend = await friendWith(page, await designLink(page, true));
+  await expect(start(friend)).toBeVisible();
+  await friend.reload(); // It is still in the address.
+  await expect(start(friend)).toBeVisible();
+  await addPhotos(friend, ["#d0a030", "#8020c0"]);
+  await expect(layout(friend, "Circles")).toBeChecked();
+  expect(await withText(friend)).toBe(true);
+  expect(new URL(friend.url()).hash).toBe("");
+  await undoTitle(friend, "Design from a link");
+  await undo(friend).click();
+  await expect(layout(friend, "Rows")).toBeChecked();
+  expect(await withText(friend)).toBe(false);
+  await friend.context().close();
+
+  const other = await friendWith(page, (await copied(page))[0]!);
+  await other.getByRole("button", { name: "Start without it" }).click();
+  await expect(other.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
+  expect(new URL(other.url()).hash).toBe("");
+  await addPhotos(other, ["#d0a030", "#8020c0"]);
+  await expect(layout(other, "Rows")).toBeChecked();
+  await other.context().close();
+});
+
+test("with a collage there, the design is offered, and one Undo brings back how it was", async ({ page }) => {
+  test.slow();
+  await makeDesign(page);
+  const { hash } = new URL(await designLink(page));
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await layout(page, "Grid").click();
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(question(page)).toBeVisible();
+  await page.locator("#leave-design").click();
+  await expect(layout(page, "Grid")).toBeChecked();
+  expect(new URL(page.url()).hash).toBe("");
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.goto("about:blank");
+  await page.goto(`/${hash}`);
+  await page.locator("#use-design").click({ timeout: 30_000 });
+  await expect(layout(page, "Circles")).toBeChecked();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  expect(await withText(page)).toBe(true); // Their own.
+  await undoTitle(page, "Design from a link");
+  await undo(page).click();
+  await expect(layout(page, "Grid")).toBeChecked();
+});
+
+test("a link that is cut off, changed or far too long says so, and nothing else happens", async ({ page }) => {
+  await makeDesign(page);
+  const link = await designLink(page), { hash } = new URL(link);
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  for (const broken of [hash.slice(0, -12), `${hash}!`, `#design=${"A".repeat(20_000)}`, "#design="]) {
+    await page.evaluate((hash) => (location.hash = hash), broken);
+    await expect(page.locator("#design-text")).toHaveText(DAMAGED);
+    await expect(page.locator("#use-design")).toBeHidden();
+    await page.locator("#leave-design").click();
+    await expect(page.locator("#design-text")).toBeHidden();
+    await expect(layout(page, "Circles")).toBeChecked();
+  }
+  const friend = await friendWith(page, link.slice(0, -12));
+  await expect(friend.locator("#before-start")).toHaveText(DAMAGED);
+  await expect(friend.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
+  await friend.context().close();
+});
+
+test("nothing that a stranger wrote in a link is run or fetched", async ({ page }) => {
+  const markup = "<img src=https://example.com/a.png onerror=document.title=1>";
+  const hash = await page.evaluate(async (markup) => {
+    const text = { id: "t", words: markup, x: 0.5, y: 0.5, width: 0.5, size: 0.05, angle: 0, align: "left", font: "montserrat", color: [1, 1, 1, 1], backing: { kind: "none" } };
+    const design = { format: 1, withWords: true, choices: { layout: { kind: "grid", columns: 2 }, margin: 1e300, texts: [text, { ...text, font: "url(https://example.com/f.woff2)" }], background: { kind: "image", imageId: "https://example.com/b.png", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } } };
+    const bytes = await new Response(new Blob([JSON.stringify(design)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+    return `#design=${btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+  }, markup);
+  const strange: string[] = [];
+  page.on("request", (request) => new URL(request.url()).hostname.endsWith("example.com") && strange.push(request.url()));
+  await page.evaluate((hash) => (location.hash = hash), hash);
+  await expect(start(page)).toBeVisible();
+  await expect(page.locator("#design-waits-note")).toContainText("can’t use its");
+  await addPhotos(page, ["#c03030", "#30a050", "#3060d0"]);
+  await expect(layout(page, "Grid")).toBeChecked();
+  await expect(page.locator("#text-summary")).toContainText("<img src=");
+  expect([await page.title(), await page.locator("img[src*=example]").count(), strange]).toEqual([expect.stringContaining("Quilto"), 0, []]);
+});
+
+test("a browser that doesn't let the page copy shows the link to copy by hand", async ({ page }) => {
+  await makeDesign(page);
+  await page.evaluate(() => {
+    navigator.clipboard.write = navigator.clipboard.writeText = () => Promise.reject(new DOMException("No", "NotAllowedError"));
+  });
+  await page.getByRole("button", { name: "Share the design" }).click();
+  await expect(sheet(page).getByRole("heading")).toHaveText("Share");
+  const field = page.locator("#design-link");
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((input: HTMLInputElement) => [input.value.includes("#design="), input.selectionEnd! - input.selectionStart! === input.value.length])).toEqual([true, true]);
+  await expect(page.locator("#share-note")).toContainText("copy the link from here");
+});
+
+test("a phone shares the collage file with its photos itself", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete window.showSaveFilePicker;
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }: ShareData = {}) => void ((window as unknown as { shared: string }).shared = files![0]!.name);
+  });
+  await page.reload();
+  await makeDesign(page);
+  await designLink(page);
+  await expect(page.locator("#share-photos")).toContainText("To send your photos too, use the collage file.");
+  const button = page.locator("#send-with-photos");
+  await expect(button).toHaveText("Send with photos…");
+  await button.click();
+  await page.getByRole("button", { name: "Share", exact: true }).click({ timeout: 40_000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string }).shared)).toMatch(/\.quilto$/);
+});
+
+for (const width of [320, 390])
+  test.describe(`${width} px wide`, () => {
+    test.use({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
+
+    test("the header, the sheet and the start page fit", async ({ page }) => {
+      await addPhotos(page, ["#c03030", "#30a050", "#3060d0"]);
+      const fits = (selector: string) => page.locator(selector).evaluateAll((all, width) => all.map((one) => one.getBoundingClientRect()).filter(({ left, right, height }) => left < 0 || right > width || height < 44).length, width);
+      expect(await fits("header button:visible")).toBe(0);
+      const link = await designLink(page);
+      expect(await fits("#share-dialog ui-dialog-content button:visible")).toBe(0);
+      const inside = await page.evaluate(() => ["#share-dialog ui-dialog-content", "#send-with-photos"].map((id) => document.querySelector(id)!.getBoundingClientRect().bottom));
+      expect(inside[0]! - inside[1]!).toBeGreaterThanOrEqual(12);
+      const friend = await page.context().browser()!.newContext({ viewport: { width, height: 700 } }).then((context) => context.newPage());
+      await friend.goto(link);
+      await expect(start(friend)).toBeVisible();
+      expect(await friend.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await friend.context().close();
+    });
+  });

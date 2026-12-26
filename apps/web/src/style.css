@@ -521,6 +521,12 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   overflow-wrap: anywhere; /* A file name can be one long word. */
 }
 
+/* What is in them stands as if they weren't there. */
+#start-usual:not([hidden]),
+#start-with-design:not([hidden]) {
+  display: contents;
+}
+
 #share-text,
 #share-note,
 #share-photos p,
@@ -578,7 +584,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 16px;
+  padding-block: 16px 20px;
   border-top: 1px solid var(--edge);
 }
 
