@@ -7,6 +7,8 @@ import { lookFile, lookToSave } from "../src/saved-looks.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 
+type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
 const looks = (page: Page) => page.locator("#preset-strip ui-segmented-control-item[value^=mine-]");
 const look = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
 const group = (page: Page, name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
@@ -227,6 +229,59 @@ test("For you and Mine stay apart, and a saved look doesn't change what is sugge
   await expect(shown.first()).toHaveAccessibleName("Our week");
   await expect(shown.nth(1)).toHaveAccessibleName("Gallery");
 });
+
+for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1280, height: 800 }])
+  test(`at ${size.width}x${size.height}, Edit and the button for letters are both in reach beside the row`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await look(page, "Paper number").click();
+    if (await group(page, "Mine").isVisible()) await group(page, "Mine").click();
+    else await page.locator("#preset-group").selectOption("Mine");
+    await page.locator("#save-look").click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#edit-look")).toBeVisible();
+    await page.locator("#edit-look").click({ trial: true }); // Nothing lies on them.
+    await page.locator("#change-letters").click({ trial: true });
+    const [edit, button] = [(await page.locator("#edit-look").boundingBox())!, (await page.locator("#change-letters").boundingBox())!];
+    expect(Math.abs(edit.y + edit.height / 2 - button.y - button.height / 2)).toBeLessThan(10);
+    expect(edit.x + edit.width <= button.x || button.x + button.width <= edit.x).toBe(true);
+    expect(Math.max(edit.x + edit.width, button.x + button.width)).toBeLessThanOrEqual(size.width);
+    await expect(looks(page).first()).toBeInViewport({ ratio: 0.5 });
+  });
+
+for (const words of ["MIA", "মা", "प्रे"])
+  test(`a look made with ${words} keeps no words, opens from its file and gives a new collage the example, with its button beside the row`, async ({ page, browser }) => {
+    test.slow();
+    await look(page, "Paper number").click();
+    await group(page, "Mine").click();
+    const before = await places(page), change = page.locator("#change-letters");
+    await change.click();
+    await page.getByLabel("Your number or letters").fill(words);
+    await expect(change).toHaveText(`Change ${words}`, { timeout: 20_000 });
+    await save(page, "Letters");
+    await expect(change).toBeVisible();
+    const [row, edit, button] = await Promise.all([page.locator("#preset-strip"), page.locator("#edit-look"), change].map(async (each) => (await each.boundingBox())!)) as [Box, Box, Box];
+    for (const box of [edit, button]) expect(Math.abs(box.y + box.height / 2 - row.y - row.height / 2)).toBeLessThan(10);
+    expect(row.x + row.width).toBeLessThanOrEqual(edit.x + 1);
+    expect(edit.x + edit.width).toBeLessThanOrEqual(button.x + 1);
+    expect(button.width).toBeLessThan(150);
+    expect(await places(page)).toEqual(before);
+
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Share", exact: true }).click()]);
+    const written = await readFile((await download.path())!, "utf8");
+    expect(written).not.toContain(words);
+    expect(written.length).toBeLessThan(5000);
+
+    const other = await browser.newPage();
+    await other.goto(page.url());
+    await other.locator("#choose-collage-file").setInputFiles({ name: "Letters.quilto-look.txt", mimeType: "text/plain", buffer: Buffer.from(written) });
+    await expect(other.locator("#before-start")).toHaveText("“Letters” is in your presets now. Choose photos to use it.");
+    await addPhotos(other, ["#208080", "#802080", "#c0a020"]);
+    await expect(look(other, "Letters")).toBeChecked();
+    await expect(other.locator("#layout [value=shape]")).toHaveAttribute("data-checked", "");
+    await expect(other.locator("#change-letters")).toHaveText("Your number or letters");
+    await other.close();
+  });
 
 /** A palm leaf, blue light and Match photos. */
 async function nightFile(): Promise<{ readonly name: string; readonly mimeType: string; readonly buffer: Buffer }> {
