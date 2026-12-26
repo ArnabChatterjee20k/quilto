@@ -49,6 +49,8 @@ export interface PresetStrip {
   drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
+  /** These choices with the photos where choosing a preset would put them now. */
+  placedWell(choices: CollageChoices): CollageChoices;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
   drawNext(): void;
   /** Draws those out of sight. Call it when nobody does anything. */
@@ -65,6 +67,8 @@ export interface PresetStrip {
 
 /** Previews this far beside those in sight are drawn as soon as they, so that a little scrolling finds them there. In CSS pixels. */
 const NEAR = 240;
+/** Width over height from which a canvas is clearly wide. */
+const WIDE = 1.2;
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
@@ -91,7 +95,7 @@ export function createPresetStrip(
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
-  mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
+  mosaicsMade: () => number, onLook: (by: "preset" | "shuffle") => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
   titles: TitleCommands,
@@ -220,7 +224,10 @@ export function createPresetStrip(
   /** The mark went elsewhere without a press on the row, such as when a collage opens again or by Undo. Its place may not be known yet, so the next frame brings it into sight. */
   let isMarkNew = false;
 
-  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => {
+    const { width, height } = canvasOf(editing.choices.size);
+    return { ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors, isWide: width > height * WIDE };
+  };
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
@@ -248,6 +255,12 @@ export function createPresetStrip(
   /** The same, with wide places for groups in a grid. */
   const widePart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: inWidePlaces({ ...editing.choices, ...chosen }).layout } : chosen);
 
+  function placedWell(choices: CollageChoices): CollageChoices {
+    if (choices.keepLayout) return choices;
+    const inWide = inWidePlaces(choices);
+    return isEverybodyWanted() ? { ...inWide, ...changesFor(inWide) } : { ...inWide, layout: fitted(inWide) };
+  }
+
   let lastChosen = { presetId: "", at: 0 };
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
@@ -267,7 +280,7 @@ export function createPresetStrip(
     }
     editing.change("Preset", { ...(!choices.keepLayout && isEverybodyWanted() ? { ...look, ...changesFor(withOwnLetters({ ...choices, ...look })) } : chosen), presetId });
     lastChosen = { presetId, at: performance.now() };
-    onLook();
+    onLook("preset");
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
     isMarkNew = false;
@@ -332,7 +345,7 @@ export function createPresetStrip(
     }
     editing.change("Shuffle", next);
     const isDateOrderOff = isByDate(choices) && choices.keepLayout && !isByDate(editing.choices);
-    onLook();
+    onLook("shuffle");
     if (!keep.background) onBackground();
     if (isDateOrderOff) sayBeside(DATE_ORDER_OFF);
     else announce("Shuffled");
@@ -607,6 +620,7 @@ export function createPresetStrip(
   return {
     show,
     noteFaces: () => show(editing.choices),
+    placedWell,
     drawAllAgain,
     noteBackgroundPicture() {
       if (editing.choices.keepBackground) drawAllAgain();
