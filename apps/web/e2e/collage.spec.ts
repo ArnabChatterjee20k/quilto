@@ -4542,7 +4542,9 @@ test("the second half of a double click never says that a preset changes nothing
 
 for (const { layout, count, isFreeform, from, keepsBackground = true } of [
   { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
-  { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" }, { layout: "Rows", count: 1, isFreeform: true, from: "Daydream" },
+  { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" },
+  // Not Daydream: on a background made of a photo in one color, its corners can't be seen.
+  { layout: "Rows", count: 1, isFreeform: true, from: "Blush" },
   // The photo hides the background.
   { layout: "Rows", count: 1, isFreeform: true, from: "Edge to edge", keepsBackground: false },
 ])
