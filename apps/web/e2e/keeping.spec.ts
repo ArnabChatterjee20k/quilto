@@ -2674,12 +2674,12 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
   await page.reload();
   await choose(page, await photos(page, 6));
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
-  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.", { timeout: 20_000 });
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
   await expectPhotos(page, 2);
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();

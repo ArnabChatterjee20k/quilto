@@ -4600,6 +4600,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.locator("#collage").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("#photo-note")).toBeHidden(); // Until then it covers the middle of the photo.
   await expectPhotoColors(page, colors.slice(0, 4));
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Lock photo");
 });
