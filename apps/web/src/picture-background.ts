@@ -1,4 +1,4 @@
-import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle } from "@quilto/engine";
+import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle, wholeCanvas } from "@quilto/engine";
 import type { Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, turnOf } from "@quilto/renderer";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -27,7 +27,8 @@ export interface PictureBackground {
  * Pixels of the file per canvas pixel for what the graphics card draws. The file's sides are rounded to whole pixels, so
  * the canvas is scaled to cover both. A little more, because a rounding error would leave the last pixels faintly see-through.
  */
-export function drawnScale({ canvas }: Collage, size: PictureSize): number {
+export function drawnScale(collage: Collage, size: PictureSize): number {
+  const canvas = wholeCanvas(collage);
   return Math.max(size.width / canvas.width, size.height / canvas.height) * (1 + 1e-6);
 }
 
@@ -46,7 +47,7 @@ export async function createPictureBackground(
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
   const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
-  const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
+  const isPlain = !collage.patternOnTop && (background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0));
   if (isPlain && !isStyled) {
     const [red, green, blue, opacity] = background.kind === "solid" ? background.color : [0, 0, 0, 0];
     return {
@@ -87,7 +88,7 @@ export async function createPictureBackground(
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
     const spare = deviation * 4 + distance + 2 / scale;
     const reachX = (width * cos + height * sin) / 2 + spare, reachY = (width * sin + height * cos) / 2 + spare;
-    const middleX = x + width / 2, middleY = y + height / 2;
+    const middleX = (collage.within?.x ?? 0) + x + width / 2, middleY = (collage.within?.y ?? 0) + y + height / 2;
     (boxesOf[level] ??= []).push({ left: (middleX - reachX) * scale, right: (middleX + reachX) * scale, top: (middleY - reachY) * scale, bottom: (middleY + reachY) * scale });
   });
   return {

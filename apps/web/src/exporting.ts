@@ -1,6 +1,7 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
+import { wholeCanvas } from "@quilto/engine";
 import type { CanvasSize } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
@@ -28,6 +29,7 @@ import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
+import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
@@ -46,6 +48,8 @@ export interface ExportedCollage {
   readonly fileSize: number;
   /** How many photos a collage file would only have as small copies. */
   readonly smallCopyCount: number;
+  /** Whether the next visit has all of it. */
+  readonly isKept: boolean;
   /** Photos that never arrived. Only their places are in the file. */
   readonly absentCount: number;
   /** How often the device's graphics have stopped since the start. */
@@ -165,10 +169,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
-  /** The same for the file type, once the person picked it. A picture for messages, or with many pixels and not for paper, is a JPEG until then. */
-  const chosenFormats: { message?: PictureFormat; other?: PictureFormat } = {};
+  /** The file type that the person picked last, for all sizes. Until then a picture for messages, or with many pixels and not for paper, is a JPEG. */
+  let chosenFormat: PictureFormat | undefined;
   const zoomOf = (picture: Picture) => sizeOfZoom(picture, collage.size);
-  const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](picture.collage.canvas, zoomOf(picture).scale);
+  const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](wholeCanvas(picture.collage), zoomOf(picture).scale);
   const isForMessages = () => scale.value === "quick-share";
   const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
   const saving = element("saving");
@@ -231,7 +235,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const useFormatForScale = () => {
     const picture = kindOfSize() === "print" ? undefined : collage.picture();
     const pixels = picture ? pixelsIn(pictureSize(picture.collage, scaleOf(picture, scale.value as PictureScale))) : 0;
-    format.value = chosenFormats[isForMessages() ? "message" : "other"] ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
+    format.value = chosenFormat ?? ((isForMessages() || pixels > MOST_PIXELS_AS_PNG) && !isSeeThrough() ? "jpeg" : "png");
     showForFormat();
   };
   const showForFormat = () => {
@@ -353,7 +357,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     for (const name of scaleOrder[kind]) {
       const item = scaleItems[name];
       item.firstElementChild!.textContent = purposeOf(collage.size, name, scaleOf(picture, name));
-      item.hidden = !isOffered(name, picture.collage.canvas, zoomOf(picture).scale);
+      item.hidden = !isOffered(name, wholeCanvas(picture.collage), zoomOf(picture).scale);
       item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
     }
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
@@ -375,7 +379,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     });
   });
   format.addEventListener("valuechange", ({ detail }) => {
-    chosenFormats[isForMessages() ? "message" : "other"] = detail.value as PictureFormat;
+    chosenFormat = detail.value as PictureFormat;
     queueMicrotask(showForFormat);
   });
   element("save-picture").addEventListener("click", () => saveAsChosen(false));
@@ -430,7 +434,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const { forSharing } = choices;
     const picture = collage.picture();
     if (!picture) return sayWhatItWaitsFor();
-    const { canvas } = picture.collage;
+    const canvas = wholeCanvas(picture.collage);
     const { format } = choices;
     const fileFor = (scale: PictureScale) => {
       const factor = scaleOf(picture, scale);
@@ -450,7 +454,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }
-    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
     const stopsBefore = collage.graphicsStops;
     const saveAt = (scale: PictureScale) => {
       const { factor, dpi, name } = fileFor(scale);
@@ -717,7 +721,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function failureOf(problem: Parameters<typeof explanationOf>[0]): string {
     if (isOfEarlierCollage) return `${whatFailed()} To try again, bring it back with Undo or Redo.`;
-    return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
+    return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined, collage.isKept)}`;
   }
 
   function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize }: PictureReady): string {
@@ -851,7 +855,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 /** Asks the website, so only after a problem that can come from a missing file. */
 const needsNewVersion = async ({ kind }: { readonly kind: string }) => ["unknown", "no font", "no sticker", "missing part"].includes(kind) && await hasNewVersion();
 
-function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
+function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined, isKept: boolean): string {
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
     case "unreadable photos": {
@@ -862,7 +866,7 @@ function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | Picture
     }
     case "held up photos": {
       const { names } = problem;
-      return `${names.length === 1 ? `The file ${names[0]} doesn’t` : `The files of ${names.length} photos don’t`} answer. Quilto may not be able to read ${names.length === 1 ? "it" : "them"} before the photos that haven’t arrived yet are here. If those don’t come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, then export.`;
+      return `${names.length === 1 ? `The file ${names[0]} doesn’t` : `The files of ${names.length} photos don’t`} answer. Quilto may not be able to read ${names.length === 1 ? "it" : "them"} before the photos that haven’t arrived yet are here. If those don’t come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, then export.${isKept ? ` Your collage is kept on this device${window.saveFile ? "" : ", unless this is a private window"}.` : ""}`;
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
@@ -871,6 +875,8 @@ function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | Picture
     case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "missing part": return "A part of Quilto couldn’t be loaded. Check your connection, then try again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
-    case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
+    case "unknown":
+      if (problem.undecoded !== undefined) return `The photo ${problem.undecoded} couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.`;
+      return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
 }

@@ -37,7 +37,7 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   const before = await collage(page);
 
   // Trying presets adds nothing by itself.
-  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Year in review", "2024"]] as const) {
+  for (const [name, words] of [["Birthday", "Happy birthday"], ["Travel", "Travel"], ["Diwali", "Happy Diwali"], ["Year in review", "2024"]] as const) {
     await preset(page, name).click();
     await expect(offer(page)).toHaveAccessibleName(`Add title: ${words}`);
     await expect(preset(page, name)).toBeInViewport({ ratio: 0.9 });
@@ -78,6 +78,28 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   await preset(page, "Birthday").click();
   await expect(offer(page)).toBeHidden();
   await expect(texts(page)).toContainText("Mia & Ben");
+});
+
+test("right after a title is added, typing replaces its words", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.keyboard.type("Zoe");
+  await expect(texts(page)).toHaveText(/^\s*Text\s*Zoe\s*$/);
+});
+
+test("another offered title keeps a font that was chosen by hand", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const font = (name: string) => page.locator("#text-font").getByRole("radio", { name, includeHidden: true });
+  await font("Oswald").click();
+  await expect(font("Oswald")).toBeChecked();
+  await preset(page, "Love").click();
+  await offer(page).click();
+  await expect(texts(page)).toContainText("With love");
+  await expect(font("Oswald")).toBeChecked();
 });
 
 test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {

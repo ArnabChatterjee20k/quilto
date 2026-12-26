@@ -226,11 +226,11 @@ export function createPhotoPicking(
     return box && handleAt(box, at, reach, canvas);
   }
 
-  /** Dragging in Freeform. A finger that didn't rest moves the view, except from the picked photo. */
+  /** Dragging in Freeform. While the whole collage is in sight, moving that would show nothing new, so every pull is for the photo. */
   function pickUpTile(at: Point, source: DragSource): ReturnType<PhotoCommands["pickUp"]> {
     const handle = handleOfPicked(at, reachOf(source));
     const id = handle ? picked : shown.idAt(at);
-    if (!id || (source === "finger" && (id !== picked || isLocked(id)))) return "moves view";
+    if (!id || (source === "finger" && isLocked(id))) return "moves view";
     if (!handle && isForView(id, source)) return "moves view";
     if (isLocked(id)) {
       sayLocked(id);

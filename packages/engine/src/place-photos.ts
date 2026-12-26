@@ -10,6 +10,7 @@ import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
+import { placeStrips } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
@@ -70,14 +71,25 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
  * pauses after each part. What is found stays for the next search and for layouts, as long as it is about the same photos.
  */
 export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Generator<undefined, readonly number[]> {
-  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage)) : [0];
+  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage, photos.length)) : [0];
+}
+
+/** The space can change this much, up or down, before a fit means nothing. So a slider for the margin doesn't end it at once. */
+const MOST_OTHER_SHAPE = 1.2;
+
+function fitted(area: Area, { layout, margin }: Collage, count: number): Area {
+  if (!("fit" in layout) || !layout.fit || !(margin > 0)) return area; // Without a margin, the photos are meant to reach the edges.
+  const { photos, shape, width, height } = layout.fit;
+  if (photos !== count || !(width > 0 && width <= 1 && height > 0 && height <= 1) || !(Math.abs(Math.log(area.width / area.height / shape)) <= Math.log(MOST_OTHER_SHAPE))) return area;
+  return { x: area.x + (area.width * (1 - width)) / 2, y: area.y + (area.height * (1 - height)) / 2, width: area.width * width, height: area.height * height };
 }
 
 /** `shape` is the width over height that the photos are arranged for, and `untitledShape` what it would be without a title. */
-function roomFor(collage: Collage) {
+function roomFor(collage: Collage, count: number) {
   const shapeOf = ({ width, height }: Area) => arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
-  const area = areaForPhotos(collage);
-  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(areaForPhotos({ ...collage, titleRoom: undefined })) : shapeOf(area) };
+  const untitled = areaForPhotos({ ...collage, titleRoom: undefined });
+  const area = fitted(areaForPhotos(collage), collage, count);
+  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(fitted(untitled, collage, count)) : shapeOf(area) };
 }
 
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
@@ -85,7 +97,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const room = roomFor(collage);
+  const room = roomFor(collage, count);
   const { x: margin, y: top, width, height, shape } = room;
   const requestedGap = lengthOrZero(collage.gap);
 
@@ -108,6 +120,8 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
+
+  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
 
   const requested = layout.columns;
   const columns =
