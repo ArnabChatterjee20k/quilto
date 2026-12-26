@@ -28,8 +28,12 @@ export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
 /** Has a pattern on its background. Older versions would leave it out, and keep the collage without it. */
-export const PATTERN_ON_TOP_FORMAT = 10;
+export const PATTERN_ON_TOP_FORMAT = 11;
 export const NEWEST_FORMAT = PATTERN_ON_TOP_FORMAT;
+/** Given to what isn't in this version: an arrow of photos. Whoever brings it takes it out. */
+const OTHERS_FORMATS: readonly number[] = [10];
+/** This version would leave something out, and keep the collage without it. */
+export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
@@ -233,7 +237,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && isTooNew(format)) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;

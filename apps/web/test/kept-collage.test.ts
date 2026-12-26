@@ -256,7 +256,7 @@ describe("readCollage", () => {
   });
 
   it("leaves a newer format alone", () => {
-    expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [NEWEST_FORMAT + 1, 10]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" }); // 10 is an arrow of photos, which isn't here yet.
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
