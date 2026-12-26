@@ -1,7 +1,7 @@
 import { drawnPatterns, type TopPattern, type CanvasSize, type DrawnPattern, type PatternDrawings, type PatternOnTop, type PatternPart } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
 import { MEASURED_SIDE, MEASURING_FRAGMENT_SHADER, patternFragmentShader } from "./pattern-shaders.ts";
-import { createTexture, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
+import { createTexture, outside, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
 let drawings: PatternDrawings | undefined;
@@ -87,14 +87,10 @@ export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
       const { program } = programFor(onTop.pattern);
       const steps: WarmUp[] = built.has(onTop.pattern) ? [] : [{
         program,
-        draw() {
-          // With the scissor nothing of it is seen.
-          gl.enable(gl.SCISSOR_TEST);
-          gl.scissor(0, 0, 0, 0);
+        draw: outside(gl, () => {
           built.add(onTop.pattern);
           paint(onTop, { width: 1, height: 1 }, { scale: 1, offsetX: 0, offsetY: 0 }, 1);
-          gl.disable(gl.SCISSOR_TEST);
-        },
+        }),
       }];
       return needsDrawings(onTop) && !measured.has(onTop.pattern) && drawings ? [...steps, ...measuringSteps(onTop.pattern, drawings[onTop.pattern])] : steps;
     },

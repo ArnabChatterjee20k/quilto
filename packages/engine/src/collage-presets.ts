@@ -205,6 +205,18 @@ const order = [
 /** As they are shown. Photo pile isn't: it was Snapshots with cut edges. Kept collages still have it. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
 
+/** Under Occasions, what people need most often comes first, then the festivals. */
+const occasions = [
+  "birthday", "sweetheart", "love", "love-notes", "wedding", "anniversary", "our-day", "baby", "graduation",
+  "festival-of-colors", "diwali", "holidays", "lunar-new-year", "eid", "new-year",
+  "best-friends", "party", "travel", "my-pet", "big-number", "year-in-review", "garden", "team", "gold-initials",
+];
+/** The presets of a group, as they are shown there. */
+export function presetsIn(group: PresetGroup): readonly CollagePreset[] {
+  const those = presetsInOrder.filter((preset) => preset.group === group);
+  return group === "Occasions" ? those.toSorted((one, other) => occasions.indexOf(one.id) - occasions.indexOf(other.id)) : those;
+}
+
 /** What people get ready for: from July on, the next year. */
 export function comingYear(now = new Date()): string {
   return String(now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0));
