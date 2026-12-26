@@ -4,7 +4,7 @@ import { photoIdsOfAllPages } from "./collage-choices.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { choicesOfPage, pageCount, spreadByDate, withoutPage, openPageIndex } from "./pages.ts";
+import { choicesOfPage, pageCount, pagesToFill, spreadByDate, withoutPage, withPagesFilled, openPageIndex } from "./pages.ts";
 import type { PhotoDates } from "./photo-dates.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 
@@ -32,6 +32,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   const joinButton = element<HTMLButtonElement>("join-pages");
   const removeButton = element<HTMLButtonElement>("remove-page");
   const note = element("pages-note");
+  const fillButton = element<HTMLButtonElement>("fill-pages");
   /** What there is to say about the added photos themselves comes first, so that there is one message at a time. The line keeps its room, or the collage would move. */
   const firstMessages = [element("skipped"), element("added-twice")];
   const seesMessages = new MutationObserver(() => show(editing.choices));
@@ -59,6 +60,9 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   function show(choices: CollageChoices): void {
     const photoCount = photosNow().length;
     showOffer(choices, photoCount);
+    const toFill = pagesToFill(choices);
+    if (toFill > 0) setText(fillButton, `Spread photos over ${toFill === pageCount(choices) ? "all " : ""}${toFill} pages`);
+    if (fillButton.hidden !== (toFill === 0)) keepFocus(() => (fillButton.hidden = toFill === 0));
     if (!section.open) return;
     if (isInSight) dates.find(photosNow());
     const pages = pageCount(choices);
@@ -90,14 +94,30 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     });
   }
 
+  async function findDates(): Promise<void> {
+    isSpreading = true;
+    dates.find(photosNow());
+    if (dates.isReading) announce("Reading when the photos were taken");
+    while (dates.isReading) await new Promise((resolve) => setTimeout(resolve, 50));
+    isSpreading = false;
+  }
+
+  /** Fills the open page, which is empty. */
+  async function fill(): Promise<void> {
+    if (isSpreading) return;
+    await findDates();
+    const count = pagesToFill(editing.choices);
+    if (count === 0) return; // Another page was opened meanwhile, or the photos were removed.
+    editing.change("Spread over pages", withPagesFilled(choicesNow(), takenAt));
+    chosen = undefined;
+    onSpread();
+    announce(count === pageCount(editing.choices) ? `The photos are on all ${count} pages now` : `The photos are on ${count} pages now. The pages that you arranged by hand stay as they were.`);
+  }
+
   async function spread(count: number): Promise<void> {
     if (isSpreading) return;
     if (count > 1) {
-      isSpreading = true;
-      dates.find(photosNow());
-      if (dates.isReading) announce("Reading when the photos were taken");
-      while (dates.isReading) await new Promise((resolve) => setTimeout(resolve, 50));
-      isSpreading = false;
+      await findDates();
       if (photosNow().length < 2) return; // They were removed meanwhile.
     }
     editing.change(count > 1 ? "Spread over pages" : "All on one page", spreadByDate(choicesNow(), count, takenAt));
@@ -112,6 +132,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   });
   onOpenOrClose(section, () => section.open && show(editing.choices));
   spreadButton.addEventListener("click", () => void spread(countNow()));
+  fillButton.addEventListener("click", () => void fill());
   joinButton.addEventListener("click", () => void spread(1));
   removeButton.addEventListener("click", () => {
     const { photoIds } = editing.choices;

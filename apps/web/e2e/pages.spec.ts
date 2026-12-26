@@ -125,13 +125,33 @@ test("a new page is empty, says why it can't be exported, and takes the next pho
   await page.locator("#add-page").click();
   await expect(openPage(page)).toHaveText("2");
   await expect(page.locator("#empty")).toBeHidden();
-  await expect(page.locator("#fill-page button")).toBeVisible();
+  await expect(page.locator("#fill-page").getByRole("button", { name: "Add photos" })).toBeVisible();
   await page.locator("#export").click();
   await expect(page.locator("#page-note")).toHaveText("This page has no photos yet. To export a page, open one that has some.");
   const [photo] = await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#446688" }]);
   await page.setInputFiles("#choose-photos", [photo!]);
   await expect(page.locator("#fill-page")).toBeHidden();
   expect(await labelsOf(page)).toEqual(["3 photos", "1 photo", "2 photos"]);
+});
+
+for (const width of [320, 390]) test(`an empty page takes its part of the photos in one tap at ${width} px, and Undo has it empty again`, async ({ page }) => {
+  await start(page, [3, 2, 4], { width, height: 700 });
+  await spread(page, 3);
+  await pagesOf(page).nth(2).click();
+  await page.locator("#add-page").click();
+  const fill = page.getByRole("button", { name: "Spread photos over all 4 pages" });
+  const [button, stage] = [(await fill.boundingBox())!, (await page.locator("#collage").boundingBox())!];
+  expect(button.y + button.height).toBeLessThanOrEqual(stage.y + stage.height);
+  await fill.click();
+  await expect(openPage(page)).toHaveText("4");
+  await expect(page.locator("#fill-page")).toBeHidden();
+  const counts = (await labelsOf(page)).map((label) => Number.parseInt(label, 10));
+  expect(counts).toHaveLength(4);
+  for (const count of counts) expect(count).toBeGreaterThan(0); // And not "no photos yet".
+  expect(counts.reduce((sum, count) => sum + count)).toBe(9);
+  await page.locator("#undo").click();
+  expect(await labelsOf(page)).toEqual(["3 photos", "2 photos", "4 photos", "no photos yet"]);
+  await expect(fill).toBeVisible();
 });
 
 test("the next visit has all pages, and the list shows how many there are", async ({ page }) => {
