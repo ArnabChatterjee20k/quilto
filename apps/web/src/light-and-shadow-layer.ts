@@ -128,6 +128,7 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
       drawing ??= startDrawing(gl);
       drawing.draw(light, sheet, collage, view, isClear);
       drawnFor = next;
+      canvas.toggleAttribute("data-coarse", !isFinal(sheet)); // The fine drawing is still to come.
     },
   };
 }

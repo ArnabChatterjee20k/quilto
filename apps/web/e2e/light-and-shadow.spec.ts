@@ -90,7 +90,7 @@ test("the saved picture has the same shadow as the screen, also over a frame", a
   await choose(page, "Monstera");
   await strength(page).press("End");
   await expect(page.locator("#light-summary")).toHaveText("Monstera");
-  await page.waitForTimeout(3000); // Until the finer drawing is there.
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 40_000 });
   const onScreen = await seen(page);
   const { greens: saved } = await save(page, "PNG");
   const differences = onScreen.map((value, i) => Math.abs(value - saved[i]!));
