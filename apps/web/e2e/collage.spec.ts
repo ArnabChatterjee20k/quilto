@@ -70,7 +70,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await importFinished(page, "12 photos");
   await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
-  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Patchwork", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
+  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Patchwork", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb", isCentered: true }], ["Circles", { kind: "circles", isCentered: true }]] as const) {
     await page.getByRole("radio", { name, exact: true }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
@@ -4521,15 +4521,15 @@ test("two quick taps at one place, on two presets, are no double tap", async ({ 
   await importFinished(page, "3 photos");
   await preset(page, "Backdrop").click();
   await keepBoth(page);
-  // Picnic only differs in what stays as it is. The row brings it to where Darkroom was tapped.
-  await preset(page, "Darkroom").scrollIntoViewIfNeeded();
-  const { x, y, width, height } = (await preset(page, "Darkroom").boundingBox())!;
+  // Quiet only differs in what stays as it is. The row brings it to where Edge to edge was tapped.
+  await preset(page, "Edge to edge").scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await preset(page, "Edge to edge").boundingBox())!;
   const counts = await page.evaluateHandle(() => {
     const taps: number[] = [];
     const strip = document.querySelector("#preset-strip")!;
     strip.addEventListener("click", (event) => {
       taps.push((event as MouseEvent).detail);
-      const [from, to] = ["Darkroom", "Picnic"].map((name) => [...strip.children].find((item) => item.textContent!.trim() === name)!.getBoundingClientRect().left);
+      const [from, to] = ["Edge to edge", "Quiet"].map((name) => [...strip.children].find((item) => item.textContent!.trim() === name)!.getBoundingClientRect().left);
       if (taps.length === 1) strip.scrollLeft += to! - from!;
     });
     return taps;
@@ -4542,7 +4542,7 @@ test("two quick taps at one place, on two presets, are no double tap", async ({ 
     await page.waitForTimeout(wait);
   }
   await expect.poll(() => counts.jsonValue()).toEqual([1, 2]);
-  await expect(preset(page, "Darkroom")).toBeChecked();
+  await expect(preset(page, "Edge to edge")).toBeChecked();
   await expect(page.locator("#nothing-new-note")).toBeVisible();
   await page.close();
 });
