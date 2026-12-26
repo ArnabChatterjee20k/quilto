@@ -75,6 +75,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     return undefined;
   }
 
+  (globalThis as any).zzCut = (c: CollageChoices) => photosCuttingFaces(placedIn(c, undefined)).length;
   return {
     showEverybody(choices, mostMs = USUAL_MS) {
       const start = performance.now();
