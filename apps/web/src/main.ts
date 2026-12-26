@@ -13,6 +13,8 @@ import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
 import { sortOut } from "./sorting-out.ts";
 import type { SortGroup } from "./sorting-out.ts";
+import { smallPictureOf } from "./small-picture.ts";
+import { createPeopleComparison } from "./people-comparison.ts";
 import { createSortingNote } from "./sorting-note.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { createArrowDates } from "./arrow-dates.ts";
@@ -294,10 +296,10 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
   keeping.addFaces(photoId, faces);
   keepFacesWithCopy(library.fileOf(photoId), faces);
   presetStrip.goOnSuggesting();
-  sortingNote.noteFaces();
+  noteFacesToSort();
 }, () => {
   useFacesSoon();
-  sortingNote.noteFaces(); // The last ones can have failed.
+  noteFacesToSort(); // The last ones can have failed.
 }, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
   loadPhotos();
   layoutChanged = true;
@@ -389,6 +391,17 @@ let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
 let layAgain: (() => CollageChoices) | undefined;
 /** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
+/** Faces are still to be looked for in one of them, or their people to be compared. */
+const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
+const people = createPeopleComparison((id) => library.foundFacesOf(id) as readonly FaceBox[], async (id) => {
+  const photo = photoOf(id);
+  return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
+}, noteFacesToSort);
+/** What sorting out waited for is known now. */
+function noteFacesToSort(): void {
+  sortingNote.noteFaces();
+  allPhotos.noteFaces();
+}
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
@@ -760,6 +773,7 @@ const allPhotos = createAllPhotos(renderer, {
     return library.photosOf(editing.choices.photoIds);
   },
   isChosen: isChosenPhoto,
+  areFacesToCome,
   get lockedIds() {
     return editing.choices.lockedPhotoIds;
   },
@@ -958,7 +972,7 @@ const sortingNote = createSortingNote({
     return editing.choices.photoIds;
   },
   look: (groups) => allPhotos.openGroups(groups),
-  areFacesToCome: (photoIds) => photoIds.some((id) => library.foundFacesOf(id) === "to come"),
+  areFacesToCome,
   findFacesSooner: library.findFacesSooner,
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
@@ -2236,15 +2250,16 @@ function takeBroughtBack(): void {
 let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
 /** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
 function isChosenPhoto(id: string): boolean {
-  const { choices: { lockedPhotoIds, largePhotoIds, crops }, history } = editing;
+  const { choices: { lockedPhotoIds, largePhotoIds, crops, captions, ownAdjustments, background }, history } = editing;
   if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
-  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
+  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in captions || id in ownAdjustments || (background.kind === "photo" && background.photoId === id)
+    || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
 }
 
-/** The photos that are alike, blurry or very dark, as far as they are compared. */
-function sortedOut(): SortGroup[] {
-  const ids = library.photosOf(editing.choices.photoIds).map(({ id }) => id);
-  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
+/** Those of these photos that are alike, blurry or very dark, as far as they are compared. */
+function sortedOut(photoIds = editing.choices.photoIds): SortGroup[] {
+  const ids = library.photosOf(photoIds).map(({ id }) => id);
+  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, showSamePeople: people.showSame, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

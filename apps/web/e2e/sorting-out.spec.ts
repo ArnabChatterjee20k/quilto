@@ -180,6 +180,50 @@ test("a photo that somebody made large isn't ticked", async ({ page }) => {
   await expect(page.locator("#remove-ticked")).toBeHidden();
 });
 
+test("a photo with a caption isn't ticked", async ({ page }) => {
+  test.slow();
+  await add(page, (await photosToSort(page)).slice(0, 2));
+  await expect(note(page)).toBeVisible(LATER);
+  for (let i = 0; i < 2; i++) {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    if (i === 1) await page.keyboard.press("ArrowRight");
+    await page.locator("#photo-toolbar").getByRole("button", { name: "Caption" }).click();
+    await page.locator("#caption-words").fill(`Beach ${i}`);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  }
+  await look(page);
+  await expect(title(page)).toHaveText("Alike");
+  await expect(page.locator("#remove-ticked")).toBeHidden();
+});
+
+test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  const size = { width: 1200, height: 800 }, two = [[0.2, 0.4, 0.05], [0.8, 0.4, 0.05]] as const;
+  await add(page, await generatePhotos(page, [
+    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two })),
+    { ...size, name: "taller-0.jpg", color: "#2050d0", scene: { place: 5 }, faces: two }, { ...size, name: "taller-1.jpg", color: "#2050d0", scene: { place: 5 }, faces: [two[0], [0.8, 0.27, 0.05]] },
+  ]));
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(title(page)).toHaveText("Alike");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText("the best of 2 alike. Looking for faces, nothing is ticked yet");
+
+  bringFaceFinder();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo", LATER);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText(/Photo 1 of 4: same-\d.jpg, (the best|1) of 2 alike(, File|, ticked|$)/);
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
+  await expect(status(page)).toContainText("Different people, so nothing is ticked", LATER);
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+});
+
 test("photos of other things bring no line", async ({ page }) => {
   const others = await generatePhotos(page, Array.from({ length: 8 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: "#4080c0", scene: { place: i + 20 } })));
   await page.evaluate(() => {
