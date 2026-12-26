@@ -29,6 +29,7 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeTh
   const { photoIds, placements, angles } = one.tiles;
   const { canvas, background } = one.collage;
   const outline = outlineOf(one.collage);
+  if (!isSame(one.collage.within, other.collage.within)) return true;
   if (canvas.width !== other.collage.canvas.width || canvas.height !== other.collage.canvas.height || outline !== outlineOf(other.collage)) return true;
   if (!isSame(figuresOf(one.collage), figuresOf(other.collage))) return true;
   if (photoIds.length !== other.tiles.photoIds.length || photoIds.some((id, i) => id !== other.tiles.photoIds[i])) return true;

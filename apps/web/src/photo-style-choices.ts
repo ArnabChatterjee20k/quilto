@@ -1,4 +1,4 @@
-import { frameMaterial, widestBorder, widestFrame } from "@quilto/engine";
+import { frameMaterial, photoStyleLimits, widestBorder, widestFrame } from "@quilto/engine";
 import type { Background, Color, Outline, PhotoFrame, PhotoShadow, PhotoStyle, Placements } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 
@@ -45,7 +45,7 @@ export function withFrame(style: PhotoStyle, choice: FrameChoice, background: Ba
   if (choice === "none") return { ...(shadow && { shadow }) };
   const isOnLight = lightnessOf(background) > 0.8;
   const width = earlier?.kind === choice ? earlier.width : startingWidths[choice];
-  const most = earlier?.kind === "border" ? earlier.most : undefined;
+  const { most = undefined, edge = undefined } = earlier?.kind === "border" ? earlier : {};
   const before = earlier?.kind === choice && "color" in earlier ? earlier.color : undefined;
   const frame = ((): PhotoFrame => {
     switch (choice) {
@@ -54,7 +54,7 @@ export function withFrame(style: PhotoStyle, choice: FrameChoice, background: Ba
       case "border":
       case "double": {
         const color = before && Math.abs(lightness(before) - lightnessOf(background)) > 0.15 ? before : isOnLight ? INK : WHITE;
-        return choice === "border" ? { kind: choice, width, color, ...(most !== undefined && { most }) } : { kind: choice, width, color };
+        return choice === "border" ? { kind: choice, width, color, ...(edge !== undefined && { edge }), ...(most !== undefined && { most }) } : { kind: choice, width, color };
       }
       default: return { kind: choice, width };
     }
@@ -107,13 +107,13 @@ export function frameScaleFor(kind: PhotoFrame["kind"], placements: Placements, 
       if (frame.kind !== "border") return frame;
       const { kind, width, color } = frame;
       const length = number / perThousandth;
+      const times = length / (drawn(width, mostOf(frame)) || width);
+      // The edge along a shape grows with it.
+      const edge = frame.edge === undefined || width === 0 ? undefined : Math.min(photoStyleLimits.maxFrameWidth, frame.edge * times);
+      const rest = { color, ...(edge !== undefined && { edge }) };
       // One that is thinner on small photos gets wider and thinner on all of them alike, so that nothing jumps.
-      const now = mostOf(frame) < AS_ON_LARGE_ONES && !isThin(width) ? drawn(width, mostOf(frame)) : 0;
-      if (now > 0) {
-        const times = length / now;
-        return { kind, width: width * times, color, most: Math.min(AS_ON_LARGE_ONES, mostOf(frame) * times) };
-      }
-      return { kind, width: length, color, ...(!isThin(length) && { most: AS_ON_LARGE_ONES }) };
+      if (width > 0 && mostOf(frame) < AS_ON_LARGE_ONES && !isThin(width)) return { kind, width: width * times, ...rest, most: Math.min(AS_ON_LARGE_ONES, mostOf(frame) * times) };
+      return { kind, width: length, ...rest, ...(!isThin(length) && { most: AS_ON_LARGE_ONES }) };
     },
   };
 }

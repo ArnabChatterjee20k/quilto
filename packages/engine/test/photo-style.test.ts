@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverCrop, frameKinds, frameMaterial, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
+import { coverCrop, frameKinds, frameMaterial, paperArea, edgeAlongShape, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, tileCornerRadiusOf, wholePhotoPlacement } from "../src/index.ts";
 import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -118,6 +118,18 @@ describe("photoArea", () => {
       expect([empty.width, empty.height, empty.cornerRadius]).toEqual([0, 0, 0]);
     }
   });
+});
+
+it("makes a border wider along a shape, but never narrower than between the photos, nor so wide that little is left of a photo", () => {
+  const border = (edge?: number) => ({ kind: "border", width: 4, color: [0, 0, 0, 1], ...(edge !== undefined && { edge }) }) as const;
+  expect(edgeAlongShape(300, 200, border())).toBe(4);
+  expect(edgeAlongShape(300, 200, border(15))).toBe(15);
+  expect(edgeAlongShape(300, 200, border(1))).toBe(4);
+  expect(edgeAlongShape(30, 50, border(15))).toBe(6);
+  expect(edgeAlongShape(300, 200, { kind: "print", width: 7 })).toBe(7);
+  expect(parsePhotoStyle({ frame: border(15) })).toEqual({ ok: true, photoStyle: { frame: border(15) } });
+  expect(parsePhotoStyle({ frame: border(-1) }).ok).toBe(false);
+  expect(parsePhotoStyle({ frame: { ...border(), edge: "wide" } }).ok).toBe(false);
 });
 
 describe("photoInTile", () => {

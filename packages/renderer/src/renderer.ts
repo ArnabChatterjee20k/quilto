@@ -1,5 +1,5 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
   type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
@@ -76,6 +76,7 @@ export interface Renderer {
    * it again then.
    */
   setBackgroundPicture(picture: BackgroundPicture | undefined): boolean;
+  /** Of the collage's own canvas. A frame and the background around it are outside of that. */
   setView(view: View): void;
   /**
    * The sharper copies missing at the current view, the largest first. Lets go of the ones no longer needed.
@@ -669,7 +670,7 @@ export function createRenderer(
     if (disposed) return;
     const startedAt = performance.now();
     drawCalls = 0;
-    if (collage) backgroundDrawing.prepare(background, collage.canvas, apart !== undefined);
+    if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
     const { width: widthPx, height: heightPx } = apart ?? element;
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
@@ -678,10 +679,13 @@ export function createRenderer(
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     if (collage) {
       const scale = view.scale * pixelRatio;
-      const offsetX = view.offsetX * pixelRatio;
-      const offsetY = view.offsetY * pixelRatio;
-      const right = offsetX + collage.canvas.width * scale;
-      const bottom = offsetY + collage.canvas.height * scale;
+      const place = { scale, offsetX: view.offsetX * pixelRatio, offsetY: view.offsetY * pixelRatio };
+      // The background is also around a frame.
+      const outer = wholeCanvas(collage);
+      const offsetX = place.offsetX - (collage.within?.x ?? 0) * scale;
+      const offsetY = place.offsetY - (collage.within?.y ?? 0) * scale;
+      const right = offsetX + outer.width * scale;
+      const bottom = offsetY + outer.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
@@ -696,12 +700,12 @@ export function createRenderer(
         gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
         gl!.clear(gl!.COLOR_BUFFER_BIT);
       } else {
-        backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, heightPx, checkerPx);
+        backgroundDrawing.draw(background, outer, { scale, offsetX, offsetY }, heightPx, checkerPx);
         drawCalls++;
       }
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
-      const used = photoCount > 0 ? preparePhotos(collage, photoCount, { scale, offsetX, offsetY }) : undefined;
+      const used = photoCount > 0 ? preparePhotos(collage, photoCount, place) : undefined;
       if (used) {
         // Firefox on a Mac leaves out some shadows and frames with a scissor. So what hangs over is cleared afterwards.
         gl!.disable(gl!.SCISSOR_TEST);
@@ -846,7 +850,7 @@ export function createRenderer(
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
-  function preparePhotos({ canvas, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
+  function preparePhotos({ canvas, gap, within }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
     const { shadow, frame } = photoStyle;
     const hasStyle = shadow !== undefined || frame !== undefined;
     if (!hasStyle && levelToDraw !== undefined) return undefined;
@@ -867,6 +871,7 @@ export function createRenderer(
     gl!.uniform2f(uniforms.elementPx, (apart ?? element).width, (apart ?? element).height);
     gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
     gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
+    gl!.uniform2fv(uniforms.canvasCorners, within?.corners ?? [-1, -1]);
     gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
     // Two antialiased edges that touch would let the background through as a thin line.
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
@@ -889,6 +894,7 @@ export function createRenderer(
         const { color, isPaper, secondColor } = frameMaterial(frame, collage!.captionStrips?.color);
         gl!.uniform4fv(uniforms.secondColor, premultiplied(secondColor));
         gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
+        gl!.uniform1f(uniforms.edgeAlongShape, frame.kind === "border" ? frame.edge ?? 0 : 0);
         gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
       }
     }
@@ -987,13 +993,14 @@ export function createRenderer(
     return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
   };
 
-  function drawInto(width: number, height: number, { canvas }: Collage): Promise<ImageData | undefined> {
+  function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
     gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
     gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, width, height);
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
-    view = { scale: width / canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
+    const scale = width / wholeCanvas(nextCollage).width / pixelRatio;
+    view = { scale, offsetX: (nextCollage.within?.x ?? 0) * scale, offsetY: (nextCollage.within?.y ?? 0) * scale };
     apart = { framebuffer, width, height };
     draw();
     apart = undefined;
@@ -1356,6 +1363,7 @@ function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, pl
   gl.uniform2f(uniforms.elementPx, WARM_UP_SIZE, WARM_UP_SIZE);
   gl.uniform3f(uniforms.viewPx, 1, 0, 0);
   gl.uniform2f(uniforms.canvasSize, WARM_UP_SIZE, WARM_UP_SIZE);
+  gl.uniform2f(uniforms.canvasCorners, -1, -1);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, stylingBuffer ? VERTICES.styled : VERTICES.plain, 1);
@@ -1396,6 +1404,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
     showsOutside: gl.getUniformLocation(program, "showsOutside"),
+    canvasCorners: gl.getUniformLocation(program, "canvasCorners"),
     hexagonReach: gl.getUniformLocation(program, "hexagonReach"),
     shapeFigureCount: gl.getUniformLocation(program, "shapeFigureCount"),
     shapeFigures: gl.getUniformLocation(program, "shapeFigures"),
@@ -1404,6 +1413,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
+    edgeAlongShape: gl.getUniformLocation(program, "edgeAlongShape"),
     frameColor: gl.getUniformLocation(program, "frameColor"),
     frameShape: gl.getUniformLocation(program, "frameShape"),
     secondColor: gl.getUniformLocation(program, "secondColor"),

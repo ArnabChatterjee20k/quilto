@@ -169,4 +169,21 @@ describe("the Border slider", () => {
     expect(frameScaleFor("border", new Float32Array(), 1000, "rectangle").numberOf(wide)).toBe(14);
     expect(frameScaleFor("paper", even(130, 75, 50), 1000, "rectangle").numberOf({ kind: "paper", width: 14 })).toBe(2.5);
   });
+
+  it("widens the edge along a shape in step with the border", () => {
+    const placements = even(20, 110, 80), scale = frameScaleFor("border", placements, 1000, "rectangle");
+    let frame: PhotoFrame = { kind: "border", width: 2, edge: 12, color };
+    for (const number of [0.5, 9, 3.5, scale.most, 1, 5]) {
+      frame = scale.withNumber(frame, number);
+      if (frame.kind === "border") expect(frame.edge! / frame.width).toBeCloseTo(6, 6);
+      expect(scale.numberOf(frame)).toBe(number);
+    }
+    expect(scale.withNumber({ kind: "border", width: 1, edge: 900, color }, 9)).toHaveProperty("edge", 1000);
+    expect(scale.withNumber({ kind: "border", width: 2, color }, 9)).not.toHaveProperty("edge");
+  });
+
+  it("brings the edge along a shape back with the border that was there last", () => {
+    const neon: PhotoFrame = { kind: "border", width: 2, edge: 12, color: [1, 0, 0, 1] };
+    expect(withFrame({}, "border", solid("#0b0614"), neon).frame).toEqual(neon);
+  });
 });
