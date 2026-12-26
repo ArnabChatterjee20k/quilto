@@ -24,8 +24,9 @@ it("fills the other canvas like the layout, with what was moved, turned and resi
         const label = `${count} photos, ${canvas.width}x${canvas.height}`;
         for (const tile of after.tiles) if (!["1", "3"].includes(tile.photoId)) expect(tileOf(anew, tile.photoId), label).toEqual(tile);
         const [turned, larger] = [tileOf(anew, "1"), tileOf(anew, "3")];
-        expect(turned, label).toMatchObject({ angle: 12, y: tileOf(after, "1").y });
-        expect(turned.x, label).toBeGreaterThan(tileOf(after, "1").x);
+        expect(turned.angle, label).toBe(12);
+        expect(Math.abs(turned.y - tileOf(after, "1").y), label).toBeLessThan(turned.height / 10); // It moves in when a turned corner would be over the edge.
+        if (partsOver(tileOf(byHand, "1"), square).every((part) => part === 0) && Math.max(...partsOver({ ...turned, x: turned.x + 1 }, canvas)) === 0) expect(turned.x, label).toBeGreaterThan(tileOf(after, "1").x);
         const shape = ({ width, height }: Tile) => width / height;
         expect(shape(larger) / shape(tileOf(byHand, "3")), label).toBeCloseTo(1, 6);
         expect((larger.width * larger.height) / (tileOf(after, "3").width * tileOf(after, "3").height), label).toBeCloseTo(1.44, 1);
@@ -98,6 +99,57 @@ it("leaves every photo at least half of what was in sight of it, or gives nothin
     for (const [id, part] of seen) expect(part, `photo ${id} of collage ${i}, from ${seenBefore.get(id)}`).toBeGreaterThanOrEqual(seenBefore.get(id)! * 0.5 - 0.01);
   }
   expect(filled).toBeGreaterThan(20);
+});
+
+/** The box around a photo as it is turned. */
+function boxOf({ width, height, angle }: Tile): [number, number] {
+  const [cos, sin] = [Math.abs(Math.cos((angle * Math.PI) / 180)), Math.abs(Math.sin((angle * Math.PI) / 180))];
+  return [width * cos + height * sin, width * sin + height * cos];
+}
+const fits = (tile: Tile, canvas: CanvasSize) => boxOf(tile)[0] <= canvas.width && boxOf(tile)[1] <= canvas.height;
+/** How far a photo is over the left, right, top and bottom edge, as a part of the box around it. */
+function partsOver(tile: Tile, canvas: CanvasSize): number[] {
+  const [across, down] = boxOf(tile);
+  return [[-tile.x, across, canvas.width], [tile.x, across, canvas.width], [-tile.y, down, canvas.height], [tile.y, down, canvas.height]].map(([at, size, room]) => Math.max(0, (at! + size! / 2 - room! / 2) / size!));
+}
+
+it("keeps a photo whole on the canvas that was whole on it, and one over an edge as far over it, also on the way back", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let [whole, over] = [0, 0];
+  for (const layout of [undefined, { kind: "grid", columns: "auto" }, { kind: "scatter" }] as const)
+    for (const [from, to] of [[square, story], [square, banner], [story, banner], [banner, story]] as const)
+      for (let i = 0; i < 60; i++) {
+        const [before, after] = [laidOut(12, from, layout), laidOut(12, to, layout)];
+        const id = `${i % 12}`;
+        const byHand = changed(before, id, ({ x, y, width, height }) => {
+          const larger = i % 3 ? 1 : 0.8 + random() * 0.6;
+          return { x: x + (random() - 0.5) * width * 1.6, y: y + (random() - 0.5) * height * 1.6, width: width * larger, height: height * larger, ...(i % 4 === 3 && { angle: random() * 60 - 30 }) };
+        });
+        const label = `photo ${id}, ${layout?.kind ?? "rows"}, ${from.width}x${from.height} to ${to.width}x${to.height}, ${i}`;
+        const check = (one: Tile, canvas: CanvasSize, other: Tile, otherCanvas: CanvasSize) => {
+          if (Math.abs(one.x) > canvas.width / 2 || Math.abs(one.y) > canvas.height / 2) return; // Shown with its middle on the canvas.
+          if (!fits(other, otherCanvas)) return;
+          const [first, second] = [partsOver(one, canvas), partsOver(other, otherCanvas)];
+          first.some((part) => part > 0) ? over++ : whole++;
+          first.forEach((part, side) => {
+            if (part >= 0.15 && first[side ^ 1] === 0) expect(second[side], `side ${side} of ${label}`).toBeCloseTo(part, 5);
+            else expect(second[side], `side ${side} of ${label}`).toBeLessThanOrEqual(part + 1e-5);
+          });
+        };
+        const there = arrangedAnew(byHand, before, after);
+        if (!there) continue;
+        check(tileOf(byHand, id), from, tileOf(there, id), to);
+        const larger = changed(there, id, ({ width, height }) => ({ width: width * 1.3, height: height * 1.3 }));
+        const back = arrangedAnew(larger, there, byHand, true)!;
+        const isWhole = partsOver(tileOf(larger, id), to).every((part) => part === 0) && partsOver(tileOf(byHand, id), from).every((part) => part === 0);
+        const [hand, other] = [tileOf(byHand, id), tileOf(there, id)];
+        const times = Math.max(hand.width / other.width, hand.height / other.height) * 1.3;
+        const canBeWhole = fits({ ...hand, width: other.width * times, height: other.height * times }, from); // At its largest.
+        if (isWhole && canBeWhole) for (const part of partsOver(tileOf(back, id), from)) expect(part, `back: ${label}`).toBeCloseTo(0, 5);
+      }
+  expect(whole).toBeGreaterThan(200);
+  expect(over).toBeGreaterThan(100);
 });
 
 it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
