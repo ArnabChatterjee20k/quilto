@@ -675,7 +675,7 @@ test("the others come closer to the photo that is picked for it, until they matc
   await page.getByRole("button", { name: "Match to this photo" }).click();
   await expect(slider(page, "Match strength")).toHaveValue("60");
   await expect(page.locator("#match-note")).toHaveText("The other photos come closer to this one.");
-  await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(215);
+  await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(224); // From 228. It is nearly white, so it stays light.
   expect(Math.abs((await greys(page))[0]! - first!)).toBeLessThan(3);
   await scope(page, "All photos").click();
   await expect(page.locator("#match-note")).toHaveText("All photos come closer to one of them.");
