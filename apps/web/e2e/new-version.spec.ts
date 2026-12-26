@@ -153,6 +153,14 @@ test("photos are never blamed for a part of the page that can't be loaded", asyn
   await page.locator("#choose-photos").setInputFiles(photos);
   await expect(page.locator("#skipped-summary")).toHaveText("2 photos weren’t added. A part of Quilto couldn’t be loaded. Check your connection, then choose them again.");
   await expect(page.locator("#skipped-list")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles([...photos, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") }]);
+  await expect(page.locator("#skipped-summary")).toHaveText("2 photos weren’t added. A part of Quilto couldn’t be loaded. Check your connection, then choose them again. 1 file isn’t a photo.");
+  await page.locator("#skipped-list").getByText("Show names").click();
+  await expect(page.locator("#skipped li")).toHaveText(["notes.txt"]);
+  for (const [width, height] of [[1280, 800], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: test.info().outputPath(`left-out-${width}.png`) });
+  }
   await publishAnother(page);
   await page.locator("#choose-photos").setInputFiles(photos.slice(0, 1));
   await expect(page.locator("#new-version span")).toHaveText("1 photo wasn’t added. There is a new version of Quilto. Load the page again, then try once more.");
