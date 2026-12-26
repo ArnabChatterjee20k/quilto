@@ -1321,6 +1321,31 @@ test("on a very wide canvas, details that grow onto the photos get a box, and lo
   await expect(behind("Outline")).toBeChecked();
 });
 
+test("photos that a preset puts under a text give it a box, in the same undo step, and take it away with the next one", async ({ page }) => {
+  await chooseSize(page, 4000, 1000);
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "Saturday 14 March, 7 pm");
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const choose = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+  await expect(behind("Nothing")).toBeChecked();
+  await choose("Edge to edge");
+  await expect(behind("Box")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await expect(page.locator("#undo")).toHaveAttribute("title", /^Undo: (Add|Edit) text/);
+  await page.locator("#redo").click();
+  await expect(behind("Box")).toBeChecked();
+  await choose("Quiet");
+  await expect(behind("Nothing")).toBeChecked();
+
+  // What the person chose stays.
+  await behind("Outline").click();
+  await choose("Edge to edge");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  await expect(behind("Outline")).toBeChecked();
+});
+
 test("Nothing behind a new text on the photos stays when somebody types on", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira turns 40");

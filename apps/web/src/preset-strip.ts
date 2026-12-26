@@ -7,6 +7,7 @@ import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { withCoveredTextsReadable } from "./covered-texts.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
@@ -381,14 +382,16 @@ export function createPresetStrip(
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
-      const texts = textsOf(choices);
+      let tiles: TilePlacements | undefined;
+      const placesNow = () => (tiles ??= isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices));
+      const texts = textsOf(withCoveredTextsReadable(choices, shown, (one) => (one === shown ? placed(shown).tiles : placesNow())));
       const { stickers } = choices;
       const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
-      drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
+      const placements = placesNow();
+      drawAndRead(collage, placements, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
           preview.drawnFor = "";
@@ -402,7 +405,7 @@ export function createPresetStrip(
         preview.picture.width = image.width;
         preview.picture.height = image.height;
         preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
-        if (behind) drawBehind(preview.picture, behind, placed, collage);
+        if (behind) drawBehind(preview.picture, behind, placements, collage);
         behind?.close();
         const view = { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 };
         if (stickers.length > 0) drawStickers(preview.picture.getContext("2d")!, stickers, collage.canvas, view);
