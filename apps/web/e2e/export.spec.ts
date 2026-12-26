@@ -254,7 +254,7 @@ test("texts are saved as they are on screen", async ({ page }) => {
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.008); // The edges of many small letters.
+  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
 });
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
