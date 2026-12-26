@@ -2,6 +2,7 @@ import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
 import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
+import { clipToCollage } from "./collage-frame.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -74,7 +75,10 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       if (layer.height !== height) layer.height = height;
       const context = layer.getContext("2d")!;
       context.clearRect(0, 0, width, height);
+      context.save();
+      clipToCollage(context, shown!.collage, inPixels);
       drawCaptions(context, captions, shown!.captionFont, inPixels, SMALLEST_LETTERS * devicePixelRatio);
+      context.restore();
       layer.style.transform = "";
     };
     const dragged = draggedIndex ?? Infinity;

@@ -2679,8 +2679,9 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await page.reload();
   await choose(page, await photos(page, 6));
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
-  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.", { timeout: 20_000 });
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.", { timeout: 20_000 });
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
+  await expect(page.locator("#skipped-list p")).toHaveCount(0); // All of one kind.
   await expectPhotos(page, 2);
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
@@ -2690,6 +2691,12 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#status")).toContainText("Added 2 photos. 4 photos haven’t arrived yet");
   await expectPhotos(page, 4);
   await expect(page.locator("#skipped li")).toHaveCount(4);
+  await choose(page, [{ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") }]);
+  await page.locator("#skipped-list summary").click();
+  await expect(page.locator("#skipped-list p")).toHaveText(["Couldn’t be opened", "Not arrived yet"]);
+  await expect(page.locator("#skipped-list ul").first()).toHaveText("broken.jpg");
+  await expect(page.locator("#skipped-list ul").last().locator("li")).toHaveCount(4);
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened. 4 photos haven’t arrived yet.");
   await page.locator("#dismiss-skipped").click();
   await choose(page, await photos(page, 1, "last"));
   await expectPhotos(page, 5);
@@ -2727,15 +2734,23 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
   const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
   await page.reload();
   await choose(page, await photos(page, 3, "cloud"));
-  await expect(page.locator("#skipped-summary")).toContainText("3 photos haven’t arrived yet");
+  const [summary, whatHelps] = [page.locator("#skipped-summary"), "If they don’t come, close the browser, open Quilto again, and add photos that are on this device."];
+  await expect(summary).toHaveText(`3 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do. ${whatHelps}`);
   const save = page.locator("#export");
   await expect(save).toBeHidden();
   await expect(page.locator("#empty")).toBeVisible();
   expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)).toBe(true); // Read as a whole.
   await page.screenshot({ path: test.info().outputPath("none.png") });
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator("#skipped")).toBeInViewport({ ratio: 1 });
+  expect(await summary.evaluate((text) => text.scrollHeight <= text.clientHeight + 1)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("none-320.png") });
+  await page.setViewportSize({ width, height });
   await arrive("cloud-0.jpg");
   await expectPhotos(page, 1);
   await expect(save).toBeEnabled();
+  await expect(summary).toHaveText("2 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.");
 
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -2888,6 +2903,13 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
       await expect(page.locator("#show-frame-color")).toBeVisible();
     }
+    // Only a pattern on top has a strength, a size and a turn.
+    await page.locator("#patterns-on-top label", { hasText: layout === "Columns" ? "Hearts" : "None" }).click();
+    await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
+    const shadow = layout === "Columns" ? "Blinds" : "None";
+    await page.locator("#light-kind").getByRole("radio", { name: shadow, exact: true }).click();
+    await expect(page.locator("#light-summary")).toHaveText(shadow, { timeout: 20_000 }); // It is drawn first.
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
     await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
     await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });
