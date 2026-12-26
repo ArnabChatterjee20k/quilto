@@ -1,9 +1,20 @@
 import type { CanvasSize, Color } from "@quilto/engine";
 
-export const shadeNames = {
+const firstNames = {
   palm: "Palm leaf", branch: "Branch", fern: "Fern", monstera: "Monstera", canopy: "Tree canopy", window: "Window", blinds: "Blinds", curtain: "Curtain", sill: "Plant on a sill",
 } as const;
-export type ShadeKind = keyof typeof shadeNames;
+/** An older Quilto doesn't know these. Their drawings are in a file of their own. */
+const laterNames = {
+  olive: "Olive branch", eucalyptus: "Eucalyptus", bamboo: "Bamboo", banana: "Banana leaf", wildflowers: "Wildflowers", cherry: "Cherry blossom",
+  arch: "Arched window", porthole: "Round window", shutters: "Shutters", lace: "Lace curtain", leafyWindow: "Leaves at the window",
+  water: "Water", disco: "Disco ball", glass: "Through glass", prism: "Rainbow prism", fairy: "Fairy lights", spotlight: "Spotlight",
+  cat: "Cat at the window", birds: "Birds on a wire", fence: "Garden fence", cane: "Woven cane",
+} as const;
+export const shadeNames = { ...firstNames, ...laterNames } as const;
+export type FirstShadeKind = keyof typeof firstNames;
+export type LaterShadeKind = keyof typeof laterNames;
+export type ShadeKind = FirstShadeKind | LaterShadeKind;
+export const isLaterShade = (kind: ShadeKind): kind is LaterShadeKind => Object.hasOwn(laterNames, kind);
 
 export const corners = { "top-left": "Top left", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" } as const;
 export type Corner = keyof typeof corners;
@@ -19,6 +30,11 @@ export interface LightAndShadow {
   readonly from: Corner;
   /** Clockwise degrees. */
   readonly turn: number;
+  /** How much light is added where the sun gets through, in percent. Unset, as little as in the first versions. */
+  readonly brightness?: number;
+  /** Unset, sunlight is a little warm and its shade a little cool. */
+  readonly lightColor?: Color;
+  readonly shadowColor?: Color;
 }
 
 export const lightLimits = { strength: { min: 5, max: 100 }, softness: { min: 0, max: 100 }, size: { min: 50, max: 200 }, turn: { min: -45, max: 45 } } as const;
@@ -28,6 +44,8 @@ export const startingLight = (kind: ShadeKind): LightAndShadow => ({ kind, stren
 export interface ShadeSheet {
   /** In pixels. */
   readonly side: number;
+  /** Red, green and blue light are covered differently, so each pixel has three numbers. */
+  readonly isColored?: boolean;
   /** The same with softer and softer edges, at the softness of `SOFTNESS_AT`. */
   readonly levels: readonly Uint8Array<ArrayBuffer>[];
 }
@@ -53,10 +71,15 @@ export const SHEET_UNITS = 1.4;
 export const sheetCorner = { x: 1.1, y: 0.3 } as const;
 const SHEET_MIDDLE = SHEET_UNITS / 2;
 /** How much of the collage's shape light through a window takes on. A plant in it must not get long and thin. */
-const stretch: Readonly<Partial<Record<ShadeKind, number>>> = { window: 0.6, blinds: 0.6, curtain: 0.6, sill: 0.35 };
-const hangsFromCorner: ReadonlySet<ShadeKind> = new Set(["palm", "branch", "fern", "monstera"]);
+const stretch: Readonly<Partial<Record<ShadeKind, number>>> = { window: 0.6, blinds: 0.6, curtain: 0.6, sill: 0.35, arch: 0.35, shutters: 0.6, lace: 0.6, leafyWindow: 0.6, cat: 0.2 };
+const hangsFromCorner: ReadonlySet<ShadeKind> = new Set(["palm", "branch", "fern", "monstera", "olive", "eucalyptus", "bamboo", "banana", "cherry"]);
+/** Growing out of the ground, or upright at least. Their light can only come from the left or from the right. */
+const standing: ReadonlySet<ShadeKind> = new Set(["wildflowers", "fence", "cat", "birds"]);
+export const isStanding = (kind: ShadeKind) => standing.has(kind);
+/** At the lower edge of the collage, whatever its shape. */
+const growing: ReadonlySet<ShadeKind> = new Set(["wildflowers", "fence"]);
 /** Goes on with its mirror image outside of the sheet, where the others go on as they are at the edge. */
-export const repeats = (kind: ShadeKind) => kind === "canopy";
+export const repeats = (kind: ShadeKind) => kind === "canopy" || kind === "water" || kind === "glass" || kind === "cane";
 
 /** From a point of the collage to its place on the sheet, both from 0 to 1: `[a, b, c, d, e, f]` gives ax + cy + e and bx + dy + f. */
 export type OnSheet = readonly [number, number, number, number, number, number];
@@ -73,12 +96,12 @@ export interface Swayed {
 const UNMOVED: Swayed = { x: 0, y: 0, turn: 0 };
 
 export function onSheet(light: LightAndShadow, { width, height }: CanvasSize, moved = UNMOVED): OnSheet {
-  const [mirrorX, mirrorY] = [light.from.endsWith("left") ? -1 : 1, light.from.startsWith("bottom") ? -1 : 1];
+  const [mirrorX, mirrorY] = [light.from.endsWith("left") ? -1 : 1, light.from.startsWith("bottom") && !isStanding(light.kind) ? -1 : 1];
   const isHung = hangsFromCorner.has(light.kind);
   const unit = (Math.sqrt(1.5 * width * height) * light.size) / 100;
   const longer = (width / height / 1.5) ** ((stretch[light.kind] ?? 0) / 2);
-  const [startX, startY] = isHung ? [mirrorX > 0 ? 1 : 0, mirrorY > 0 ? 0 : 1] : [0.5, 0.5];
-  const middle = isHung ? sheetCorner : { x: SHEET_MIDDLE, y: SHEET_MIDDLE };
+  const [startX, startY] = isHung ? [mirrorX > 0 ? 1 : 0, mirrorY > 0 ? 0 : 1] : growing.has(light.kind) ? [0.5, 1] : [0.5, 0.5];
+  const middle = isHung ? sheetCorner : { x: SHEET_MIDDLE, y: SHEET_MIDDLE + (growing.has(light.kind) ? 1 / 3 : 0) };
   const radians = (-(light.turn + moved.turn) * mirrorX * mirrorY * Math.PI) / 180;
   const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
   const [across, down] = [(mirrorX * width) / (unit * SHEET_UNITS), (mirrorY * height) / (unit * SHEET_UNITS)];
@@ -89,29 +112,51 @@ export function onSheet(light: LightAndShadow, { width, height }: CanvasSize, mo
 
 /** What deep shade leaves of red, green and blue in linear light, and what the sun adds: warm light, cool shade. */
 export interface ShadeColors {
+  /** What light of a color leaves where it falls. White light leaves everything. */
+  readonly light: readonly [number, number, number];
   readonly shade: readonly [number, number, number];
   readonly sun: readonly [number, number, number];
 }
 export const GAMMA = 1 / 2.4;
 
-export function shadeColors(strength: number): ShadeColors {
+/** Their light has colors, or is split into them. */
+const hasOwnColors: ReadonlySet<ShadeKind> = new Set(["disco", "glass", "prism", "fairy"]);
+/** How much of the other colors a chosen light takes away. More, and photos lose their own. */
+const TINT = 0.42;
+/** What the brightest light adds. */
+const MOST_ADDED = 0.42;
+
+export function shadeColors({ kind, strength, brightness, lightColor, shadowColor }: Pick<LightAndShadow, "kind" | "strength" | "brightness" | "lightColor" | "shadowColor">): ShadeColors {
   // Gentler towards the end, because nobody can see anything in full darkness.
   const amount = 0.35 * (strength / 35) ** 0.72;
   const left = 1 - amount;
-  return { shade: [left ** 2.16, left ** 2.02, left ** 1.83], sun: [amount * 0.16, amount * 0.125, amount * 0.05] };
+  const added = brightness === undefined ? amount * 0.16 : (brightness / 100) * MOST_ADDED;
+  const each = (value: (channel: 0 | 1 | 2) => number) => [value(0), value(1), value(2)] as const;
+  const tint = lightColor && purest(lightColor), dark = shadowColor && purest(shadowColor);
+  return {
+    light: each((i) => (tint ? 1 - TINT * (1 - tint[i]) : 1)),
+    shade: each((i) => left ** (dark ? 1.45 + 1.5 * (1 - dark[i]) : [2.16, 2.02, 1.83][i]!)),
+    sun: each((i) => added * (tint ?? (hasOwnColors.has(kind) ? [1, 1, 1] : brightness === undefined ? [1, 0.125 / 0.16, 0.05 / 0.16] : [1, 0.92, 0.76]))[i]!),
+  };
+}
+
+/** The color at its brightest: only what it is counts, not how dark. */
+function purest([red, green, blue]: Color): readonly [number, number, number] {
+  const most = Math.max(red, green, blue, 0.01);
+  return [red / most, green / most, blue / most];
 }
 
 /**
  * How bright a color comes out where so much of the sun is covered. Up to 1 the color is multiplied, and beyond that it gets lighter by the rest, so white stays white.
  * The shader and `shadeRows` do the same.
  */
-export const brightness = ({ shade, sun }: ShadeColors, channel: number, covered: number) => (1 - covered + covered * shade[channel]!) ** GAMMA + sun[channel]! * (1 - covered);
+export const brightnessAt = ({ light, shade, sun }: ShadeColors, channel: number, covered: number) => ((1 - covered) * light[channel]! + covered * shade[channel]!) ** GAMMA + sun[channel]! * (1 - covered);
 const lit = (value: number, brightness: number) => (brightness <= 1 ? value * brightness : 1 - (1 - value) * (2 - brightness));
 
 /** A color as it looks where so much of the sun is covered. */
 export function shaded([red, green, blue, alpha]: Color, strength: number, covered: number): Color {
   const colors = shadeColors(strength);
-  const [r, g, b] = [red, green, blue].map((value, channel) => lit(value, brightness(colors, channel, covered))) as [number, number, number];
+  const [r, g, b] = [red, green, blue].map((value, channel) => lit(value, brightnessAt(colors, channel, covered))) as [number, number, number];
   return [r, g, b, alpha];
 }
 
@@ -148,7 +193,7 @@ const STEPS = 4096;
 export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: number, { light, mask, side }: DrawnLight, moved = UNMOVED): void {
   const [a, b, c, d, e, f] = onSheet(light, picture, moved);
   const colors = shadeColors(light.strength);
-  const [reds, greens, blues] = [0, 1, 2].map((channel) => Float32Array.from({ length: STEPS + 1 }, (_, i) => brightness(colors, channel, i / STEPS))) as [Float32Array, Float32Array, Float32Array];
+  const [reds, greens, blues] = [0, 1, 2].map((channel) => Float32Array.from({ length: STEPS + 1 }, (_, i) => brightnessAt(colors, channel, i / STEPS))) as [Float32Array, Float32Array, Float32Array];
   const isRepeated = repeats(light.kind), { width, height } = picture;
   for (let i = 0, y = top; i < rgba.length; y++) {
     const down = (y + 0.5) / height;
