@@ -32,7 +32,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   const joinButton = element<HTMLButtonElement>("join-pages");
   const removeButton = element<HTMLButtonElement>("remove-page");
   const note = element("pages-note");
-  /** What there is to say about the added photos themselves comes first, so that there is one message at a time. */
+  /** What there is to say about the added photos themselves comes first, so that there is one message at a time. The line keeps its room, or the collage would move. */
   const firstMessages = [element("skipped"), element("added-twice")];
   const seesMessages = new MutationObserver(() => show(editing.choices));
   for (const message of firstMessages) seesMessages.observe(message, { attributeFilter: ["hidden"] });
@@ -76,11 +76,13 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
 
   function showOffer({ layout, isFreeform, pages }: CollageChoices, photoCount: number): void {
     // In these, many small photos are the point.
-    const isHelpful = isOffering && !hasAnswered && firstMessages.every(({ hidden }) => hidden) && !pages && photoCount >= MANY_PHOTOS && !isFreeform && layout.kind !== "photomosaic" && layout.kind !== "shape";
+    const isHelpful = isOffering && !hasAnswered && !pages && photoCount >= MANY_PHOTOS && !isFreeform && layout.kind !== "photomosaic" && layout.kind !== "shape";
     if (isHelpful) {
       setText(element("pages-note-text").firstElementChild!, `${photoCountText(photoCount)} are small`);
       setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);
     }
+    const isWaiting = firstMessages.some(({ hidden }) => !hidden);
+    if (note.hasAttribute("data-waits") !== isWaiting) keepFocus(() => note.toggleAttribute("data-waits", isWaiting));
     if (note.hidden === !isHelpful) return;
     keepFocus(() => {
       note.hidden = !isHelpful;
@@ -130,7 +132,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
       show(editing.choices);
     },
     get offered() {
-      return note.hidden ? undefined : `${note.firstElementChild!.textContent} You can spread them over ${usualPageCount(photosNow().length)} pages`;
+      return note.hidden || note.hasAttribute("data-waits") ? undefined : `${note.firstElementChild!.textContent} You can spread them over ${usualPageCount(photosNow().length)} pages`;
     },
   };
 }

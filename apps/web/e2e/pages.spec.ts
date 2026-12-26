@@ -284,7 +284,9 @@ test("what is wrong with added photos is said first, and only then a line offers
   await expect(page.locator("#skipped")).toBeVisible();
   await expect(page.locator("#export")).toBeEnabled();
   await expect(page.locator("#pages-note")).toBeHidden();
+  const before = await page.locator("#collage").boundingBox();
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(page.locator("#pages-note")).toBeVisible();
+  expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
 });
