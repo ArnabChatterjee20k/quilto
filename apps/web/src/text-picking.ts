@@ -52,7 +52,7 @@ const startingText: Omit<CollageText, "id"> = {
 };
 
 /** On the background instead of photos, so it needs no box. */
-const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: "with a shadow", clearOfApps: true };
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, withShadow: true, clearOfApps: true };
 
 /** A title in Freeform when there are other texts. */
 const NEXT_TITLE_SIZE = 0.06;
@@ -503,9 +503,9 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, followsBackground } = title;
-    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, backing, followsBackground };
-    if (!followsBackground) delete (details as { followsBackground?: unknown }).followsBackground;
+    const { font, color, backing, withShadow } = title;
+    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, ...(!withShadow && { backing }) };
+    for (const name of ["followsBackground", "withShadow"] as const) if (!title[name]) delete (details as { -readonly [Name in keyof CollageText]: CollageText[Name] })[name];
     return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
 
