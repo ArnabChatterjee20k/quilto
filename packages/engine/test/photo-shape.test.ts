@@ -7,7 +7,7 @@ import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/
 import type { ShapeForm } from "../src/shape-outline.ts";
 
 const letters = (words: string): ShapeForm => ({ form: "letters", words });
-const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
+const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
 const areas = [{ x: 30, y: 30, width: 840, height: 540 }, { x: 0, y: 40, width: 720, height: 720 }, { x: 20, y: 10, width: 500, height: 940 }];
 const nameOf = (form: ShapeForm) => (form.form === "letters" ? form.words : form.form);
 const photos = (count: number, hasPeople = (_: number) => false): Photo[] => Array.from({ length: count }, (_, i) => ({
@@ -49,6 +49,18 @@ it("fills the form, except for the space between photos", () => {
       }
       expect(filled / inForm, `${nameOf(form)}, ${count}`).toBeGreaterThan(0.985);
     }
+});
+
+it("makes a circle as large as fits, round on every canvas", () => {
+  for (const area of areas) {
+    const size = Math.min(area.width, area.height);
+    const figures = figuresIn({ form: "circle" }, area);
+    const { box } = figures[0]!;
+    expect(box.width).toBeCloseTo(size);
+    expect(box.height).toBeCloseTo(size);
+    for (let turn = 0; turn < 32; turn++) for (const far of [-20, 0, 20])
+      expect(outsideFigures(figures, box.x + size / 2 + Math.cos(turn / 5) * (size / 2 + far), box.y + size / 2 + Math.sin(turn / 5) * (size / 2 + far))).toBeCloseTo(far);
+  }
 });
 
 it("moves each row against the one above, so that a letter's straight parts have no grid", () => {
@@ -148,10 +160,10 @@ it("does with one photo and up what it can", () => {
 
 it("has no thin line of photo across an opening, and no crack in a stroke", () => {
   const found: string[] = [];
-  for (const letter of ["heart", "star", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
+  for (const letter of ["heart", "star", "circle", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
     // Not whole numbers, so that edges lie anywhere between the pixels.
     const canvas = { width: 301, height: 407 };
-    const layout: ShapeLayout = letter === "heart" || letter === "star" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
+    const layout: ShapeLayout = letter === "heart" || letter === "star" || letter === "circle" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
     const figures = figuresOf({ canvas, layout, gap: 0, margin: 13.3, cornerRadius: 0, background: [1, 1, 1, 1] })!;
     const far = Float32Array.from({ length: canvas.width * canvas.height }, (_, i) => outsideFigures(figures, (i % canvas.width) + 0.5, Math.floor(i / canvas.width) + 0.5));
     let [lines, cracks] = [0, 0];
@@ -167,4 +179,14 @@ it("has no thin line of photo across an opening, and no crack in a stroke", () =
     if (lines > 12 || cracks > 45) found.push(`${letter}: ${lines} in openings, ${cracks} in strokes`);
   }
   expect(found).toEqual([]);
+});
+
+it("the same places are found once for photos in any order, and anew when anything else is different", () => {
+  const [all, form, area] = [photos(60), forms[0]!, areas[0]!];
+  const places = placesInShape(all, form, area, 4);
+  expect(placesInShape([...all].reverse(), form, area, 4)).toBe(places);
+  const others: Parameters<typeof placesInShape>[] = [[all.slice(1), form, area, 4], [all.map((photo) => ({ ...photo, width: photo.width * 1.3 })), form, area, 4], [all, letters("AB"), area, 4], [all, letters("AC"), area, 4], [all, form, { ...area, x: area.x + 9 }, 4], [all, form, { ...area, width: area.width * 0.8 }, 4], [all, form, area, 5]];
+  for (const other of others) expect(placesInShape(...other)).not.toEqual(placesInShape(all, form, area, 4));
+  for (const example of ["A", "25"]) expect(placesInShape(all, { form: "letters", example }, area, 4)).not.toEqual(placesInShape(all, { form: "letters" }, area, 4));
+  expect(placesInShape(all, form, area, 4)).toEqual(places);
 });

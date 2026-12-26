@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -67,6 +67,8 @@ export interface CollageChoices {
   readonly spacesFrom: string | null;
   /** The same for the corners. */
   readonly cornersFrom: string | null;
+  /** The looks that the spaces, and the corners, the shadow and the frame came with last, also after the person changed them. So each can go back. */
+  readonly usuals: { readonly spaces: string; readonly style: string };
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
   /** Around the whole collage. Presets and Shuffle take it away, unless the background is kept. */
@@ -203,6 +205,7 @@ export const startingChoices: CollageChoices = {
   corners: 0,
   spacesFrom: "gallery",
   cornersFrom: "gallery",
+  usuals: { spaces: "gallery", style: "gallery" },
   photoStyle: {},
   collageFrame: null,
   frameWords: {},
@@ -544,7 +547,7 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
   if (!shape || after === before) return after;
-  const isSameShape = former?.form === shape.form && (former.words ?? "") === (shape.words ?? "");
+  const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length;
   if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;

@@ -1,4 +1,4 @@
-import { changeSticker, changeText } from "@quilto/engine";
+import { changeSticker, changeText, isSame } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
 import { insideOf, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -43,6 +43,15 @@ interface Origin extends Place {
 export interface OtherCanvas {
   /** The texts, the stickers and what was placed by hand, for a collage in another size. */
   move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement">;
+  /** Whether this size gave it back the place that it once had here, among the same photos. */
+  isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
+  /** It went on to another place in this size, but the other sizes still go by where it was in the first one. */
+  noteFound(before: CollageSticker, after: CollageSticker, canvas: CanvasSize): void;
+}
+
+interface KnownPlace extends Place {
+  /** As in `Known`, when it was there. */
+  readonly among: string;
 }
 
 interface Known {
@@ -50,7 +59,7 @@ interface Known {
   /** What it was moved among, see `surroundings`. */
   readonly among: string;
   /** The places that it had in other sizes, for the way back. */
-  readonly places: readonly Place[];
+  readonly places: readonly KnownPlace[];
 }
 
 /**
@@ -63,17 +72,27 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
   const knownThings = new Map<string, Known>();
   const keyOf = (thing: CollageText | CollageSticker, { width, height }: CanvasSize) =>
     JSON.stringify([thing.id, thing.x, thing.y, thing.size, "width" in thing && thing.width, thing.angle, width, height]);
+  const amongIn = (choices: CollageChoices) => surroundings(freeform ? { ...choices, arrangement: freeform.firstOf(choices.arrangement) } : choices);
 
   return {
+    isBack(sticker, choices) {
+      const canvas = insideOf(choices);
+      const known = knownThings.get(keyOf(sticker, canvas));
+      return known !== undefined && known.places.some((one) => one.among === amongIn(choices) && isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker)));
+    },
+    noteFound(before, after, canvas) {
+      const known = knownThings.get(keyOf(before, canvas));
+      if (known) knownThings.set(keyOf(after, canvas), known);
+    },
     move(before, size) {
       const [from, canvas] = [insideOf(before), insideOf({ ...before, size })];
       let { texts, stickers } = before;
-      const among = surroundings(freeform ? { ...before, arrangement: freeform.firstOf(before.arrangement) } : before);
+      const among = amongIn(before);
       const find = (thing: CollageText | CollageSticker) => knownThings.get(keyOf(thing, from));
-      const note = (moved: CollageText | CollageSticker, origin: Origin, places: readonly Place[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
+      const note = (moved: CollageText | CollageSticker, origin: Origin, places: readonly KnownPlace[]) => knownThings.set(keyOf(moved, canvas), { origin, among, places });
       const backIn = (places: readonly Place[]) => places.find((place) => isSameCanvas(place.canvas, canvas))?.place;
       for (const text of before.texts) {
-        const { origin, places } = find(text) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from }] };
+        const { origin, places }: Pick<Known, "origin" | "places"> = find(text) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from, among }] };
         const start = { ...text, ...origin.place };
         texts = changeText(texts, text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas));
         note(texts.find(({ id }) => id === text.id)!, origin, places);
@@ -91,7 +110,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
       const placed: TextFrame[] = [];
       for (const sticker of before.stickers) {
         const last = find(sticker);
-        const here = { place: placeOf(sticker), canvas: from };
+        const here = { place: placeOf(sticker), canvas: from, among };
         const isAsBefore = last?.among === among;
         const origin = isAsBefore ? last.origin : originOf(sticker, from, photosBefore, titleBefore);
         const places = [...(last?.places ?? []).filter((place) => isAsBefore || !isSameCanvas(place.canvas, from)), ...(isAsBefore ? [] : [here])];
