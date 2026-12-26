@@ -462,7 +462,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
 }, changesInDrags)), () => textPicking.letStickersFollow());
 const showing = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const laterSwaps = createLaterSwaps(editing, showing.showInParts, () => isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged, placeSwapped, () => everybodyNote.noteInterrupted());
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showing, laterSwaps.start, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) });
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showing, laterSwaps.start, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -569,6 +569,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
+  inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, (instead) => textPanel.startTyping(instead), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
@@ -1201,6 +1202,7 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -1820,6 +1822,7 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
+    textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;

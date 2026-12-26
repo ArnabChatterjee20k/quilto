@@ -205,6 +205,16 @@ describe("forgetPhotos", () => {
     expect(editing.choices).toMatchObject({ spacesFrom: "blush", cornersFrom: "blush" });
   });
 
+  test("remembers the look that the spaces and the style had last, after they were changed too", () => {
+    const editing = startEditing();
+    editing.change("Preset", { gap: 14, margin: 44, corners: 0, spacesFrom: "blush", cornersFrom: "blush" });
+    editing.change("Gap", { gap: 3 });
+    editing.change("Corners", { corners: 9 });
+    expect(editing.choices).toMatchObject({ spacesFrom: null, cornersFrom: null, usuals: { spaces: "blush", style: "blush" } });
+    for (let i = 0; i < 3; i++) editing.undo();
+    expect(editing.choices.usuals).toEqual(startingChoices.usuals);
+  });
+
   test("leaves an open drag open, with or without a change so far", () => {
     for (const gap of [14, 20]) {
       const editing = startEditing();
