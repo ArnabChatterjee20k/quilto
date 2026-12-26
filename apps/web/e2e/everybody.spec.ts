@@ -5,6 +5,7 @@ import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
+import { edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -42,6 +43,236 @@ async function choosePreset(page: Page, name: string): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
 }
+
+/** How many pixels of the faces' skin stickers and texts cover. */
+async function skinCovered(page: Page): Promise<number> {
+  await nextFrame(page);
+  const seen = async (hasThings: boolean) => {
+    await page.locator("#texts").evaluate((canvas: HTMLElement, hasThings) => (canvas.style.visibility = hasThings ? "" : "hidden"), hasThings);
+    return pixelsIn(page, await page.locator("#stage").screenshot(), [138, 90, 60]);
+  };
+  const free = await seen(false);
+  return free - (await seen(true));
+}
+
+/** Of the kept ones. */
+function photosWithFaces(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const all = await new Promise<unknown[]>((resolve) => {
+      const request = database.transaction("pictures").objectStore("pictures").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    const texts = await Promise.all(all.map((picture) => (picture instanceof Blob ? picture.text() : "")));
+    return texts.filter((text) => text.includes('"faces":[{')).length;
+  });
+}
+
+/** Necks and a chin can be below stickers. A hidden face or two have far more. */
+const FEW = 150;
+
+test.describe("on a phone, once faces are found", () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+  const tab = (page: Page, name: string) => page.locator("#panel-choice").getByText(name, { exact: true }).tap();
+  const shuffle = async (page: Page) => {
+    await page.locator("#shuffle").evaluate((button: HTMLElement) => button.click());
+    await nextFrame(page);
+  };
+  const placeOf = async (page: Page) => {
+    await tab(page, "Stickers");
+    await page.locator("#sticker-list button").first().tap();
+    const [{ x, y }, collage] = [await ring(page), await edge(page)];
+    await page.locator("[data-text=done]").tap();
+    return [(x - collage.x) / collage.width, (y - collage.y) / collage.height].map((share) => Math.round(share * 1000) / 1000);
+  };
+
+  test.beforeEach(async ({ page }) => {
+    // On these colors every face is found. One in each photo leaves room between them.
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo, i) => ({ ...photo, color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
+    await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
+    await tab(page, "Settings");
+    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.getByRole("radio", { name: "Story 9:16" }).tap();
+    await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(9);
+    await page.waitForTimeout(1500); // They are used after a quiet second.
+    await page.locator("#keep-background").evaluate((box: HTMLElement) => box.click()); // Wood has the color of skin.
+    await tab(page, "Stickers");
+  });
+
+  test("a sticker that nobody has moved keeps off faces after Shuffle, a preset and another layout, in the same step", async ({ page }) => {
+    for (const name of ["Add star", "Add rose"]) {
+      await page.getByRole("button", { name, exact: true }).tap();
+      await page.locator("[data-text=done]").tap();
+    }
+    expect(await skinCovered(page)).toBeLessThan(FEW);
+    const first = await placeOf(page);
+    const moves = [
+      ...Array.from({ length: 6 }, () => () => shuffle(page)),
+      () => page.locator("#preset-strip ui-segmented-control-item").nth(2).evaluate((item: HTMLElement) => item.click()),
+      ...['#layout [value="grid"]', '#layout [value="feature"]', '#large-at [value="center"]', '#large-at [value="corner"]'].map((item) => () => page.locator(item).evaluate((item: HTMLElement) => item.click())),
+    ];
+    let movedCount = 0;
+    let before = first;
+    for (const [i, move] of moves.entries()) {
+      await move();
+      expect(await skinCovered(page), `${i}`).toBeLessThan(FEW);
+      const now = await placeOf(page);
+      if (now.join() !== before.join()) movedCount++;
+      before = now;
+      await expect(page.locator("#covering-note")).toBeHidden();
+    }
+    expect(movedCount).toBeGreaterThan(0);
+    for (const _ of moves) if ((await page.locator("#undo").getAttribute("title")) !== "Undo: Add sticker") await page.locator("#undo").tap();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
+    expect(await placeOf(page)).toEqual(first);
+  });
+
+  test("a sticker that somebody moved stays there, and one line offers to move it off a face, only once", async ({ page }) => {
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    const start = await ring(page);
+    await swipe(page, start, { x: start.x + 21, y: start.y + 37 });
+    await page.locator("[data-text=done]").tap();
+    const put = await placeOf(page);
+    const asks = page.locator("#covering-note");
+    for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
+      await shuffle(page);
+      await page.waitForTimeout(400); // Until the photos were looked at.
+      if (await note(page).isVisible()) await page.locator("#dismiss-everybody-note").tap(); // It comes first.
+    }
+    await expect(asks).toBeVisible();
+    await expect(asks).toContainText("A sticker covers a face.");
+    const covered = await skinCovered(page);
+    await page.getByRole("button", { name: "Move it" }).tap();
+    await expect(asks).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    expect(await skinCovered(page)).toBeLessThanOrEqual(covered);
+    await page.locator("#undo").tap();
+    expect(await placeOf(page)).toEqual(put);
+    for (let i = 0; i < 12; i++) {
+      await shuffle(page);
+      await expect(asks).toBeHidden();
+    }
+    expect(await placeOf(page)).toEqual(put);
+  });
+
+  test("a sticker with a name that somebody put on it stays below it, and both go off a face together", async ({ page }) => {
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    await page.getByLabel("Sticker size").focus();
+    for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight"); // So that it covers a face sooner.
+    const star = await ring(page);
+    await page.locator("[data-text=done]").tap();
+    await tab(page, "Text");
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Ann");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    await swipe(page, await ring(page), star);
+    const name = await ring(page);
+    expect(Math.hypot(name.x - star.x, name.y - star.y)).toBeLessThan(star.width / 2);
+    await page.locator("[data-text=done]").tap();
+    const both = async () => {
+      const places = [await placeOf(page)];
+      await tab(page, "Text");
+      await page.locator("#text-list button").first().tap();
+      const [{ x, y }, collage] = [await ring(page), await edge(page)];
+      await page.locator("[data-text=done]").tap();
+      return [...places, [(x - collage.x) / collage.width, (y - collage.y) / collage.height]].flat() as [number, number, number, number];
+    };
+    const put = await both();
+    const asks = page.locator("#covering-note");
+    const presets = page.locator("#preset-strip ui-segmented-control-item");
+    for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
+      await (i % 2 ? shuffle(page) : presets.nth(i / 2 + 1).evaluate((item: HTMLElement) => item.click()));
+      await page.waitForTimeout(400);
+      if (await note(page).isVisible()) await page.locator("#dismiss-everybody-note").tap();
+      const now = await both();
+      for (const [j, at] of now.entries()) expect(at, `${i}`).toBeCloseTo(put[j]!, 2);
+    }
+    await expect(asks).toBeVisible();
+    const covered = await skinCovered(page);
+    await page.getByRole("button", { name: "Move it" }).tap();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    expect(await skinCovered(page)).toBeLessThanOrEqual(covered);
+    const moved = await both();
+    expect(Math.hypot(moved[0] - put[0], moved[1] - put[1])).toBeGreaterThan(0.01);
+    expect(moved[2] - moved[0]).toBeCloseTo(put[2] - put[0], 2);
+    expect(moved[3] - moved[1]).toBeCloseTo(put[3] - put[1], 2);
+    await page.locator("#undo").tap();
+    for (const [j, at] of (await both()).entries()) expect(at).toBeCloseTo(put[j]!, 2);
+  });
+
+  test("a sticker that nobody has moved keeps off faces in another size, and when photos are added, once their faces are found", async ({ page }) => {
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    await page.locator("[data-text=done]").tap();
+    const first = await placeOf(page);
+    await tab(page, "Settings");
+    const sizes = page.locator("#size ui-segmented-control-item");
+    const names = await sizes.allTextContents();
+    const [story, post] = ["Story 9:16", "Post 4:5"].map((name) => names.findIndex((one) => one.includes(name))) as [number, number];
+    const choose = async (index: number) => {
+      await sizes.nth(index).evaluate((item: HTMLElement) => item.click());
+      expect(await skinCovered(page), `${index}`).toBeLessThan(index === post ? 40 : FEW); // Only there is a place without a face.
+    };
+    for (let i = 0; i < 5; i++) if (i !== story) await choose(i);
+    await choose(story);
+    expect(await placeOf(page)).toEqual(first);
+
+    const more = Array.from({ length: 3 }, (_, i): PhotoSpec => ({ name: `more-${i}.jpg`, color: ["#a0c0e0", "#90b8a8"][i % 2]!, width: 600, height: 800, face: [0.5, 0.4, 0.12] }));
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, more));
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
+    await page.waitForTimeout(1500);
+    expect(await skinCovered(page)).toBeLessThan(40);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 3 photos");
+    await page.locator("#undo").tap();
+    expect(await placeOf(page)).toEqual(first);
+  });
+
+  test("a Shuffle that is undone at once moves no sticker", async ({ page }) => {
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    await page.getByLabel("Sticker size").focus();
+    for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight");
+    await page.locator("[data-text=done]").tap();
+    const put = await placeOf(page);
+    expect(await skinCovered(page)).toBeGreaterThan(FEW);
+    await page.evaluate(() => {
+      for (const id of ["shuffle", "undo"]) document.getElementById(id)!.click(); // Before the next picture.
+    });
+    expect(await placeOf(page)).toEqual(put);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Resize sticker");
+  });
+
+  test("a title that goes onto the photos keeps off faces, and one that somebody had put there goes back", async ({ page }) => {
+    await tab(page, "Text");
+    await page.locator("#add-title").tap();
+    await page.keyboard.type("What a night!");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const at = (name: string) => page.getByRole("radio", { name, exact: true });
+    for (const side of ["Top", "Bottom"]) {
+      if (side === "Bottom") await at(side).tap();
+      const step = await page.locator("#undo").getAttribute("title");
+      await at("On the photos").tap();
+      expect(await skinCovered(page), side).toBeLessThan(40);
+      await page.locator("#undo").tap();
+      await expect(page.locator("#undo")).toHaveAttribute("title", step!);
+      await expect(at(side)).toBeChecked();
+    }
+    await at("On the photos").tap();
+    const found = await ring(page);
+    await swipe(page, found, { x: found.x + 15, y: found.y - 90 });
+    const put = await ring(page);
+    expect(Math.abs(put.y - found.y)).toBeGreaterThan(60);
+    await at("Top").tap();
+    await at("On the photos").tap();
+    const back = await ring(page);
+    expect(back.x).toBeCloseTo(put.x, 0);
+    expect(back.y).toBeCloseTo(put.y, 0);
+  });
+});
 
 test("a caption goes off a face as soon as that is found, on screen and in the saved picture, unless it is wanted there", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
@@ -111,6 +342,19 @@ function mouthIn(page: Page, picture: Buffer): Promise<number> {
   }, picture.toString("base64"));
 }
 
+/** Of nearly this color. */
+function pixelsIn(page: Page, picture: Buffer, color: readonly [number, number, number]): Promise<number> {
+  return page.evaluate(async ({ base64, color }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (color.every((part, j) => Math.abs(part - data[i + j]!) < 14)) count++;
+    return count;
+  }, { base64: picture.toString("base64"), color });
+}
+
 async function savedPicture(page: Page): Promise<Buffer> {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
@@ -168,7 +412,152 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await note(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(note(page)).toBeHidden();
   await choosePreset(page, "Classic"); // Another photo is cut there as well.
-  await expect(note(page)).toContainText("3 photos don’t show everybody.");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(900);
+  await expect(note(page)).toBeHidden();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.locator("#faces-note")).toHaveText("3 photos don’t show everybody.");
+  await page.keyboard.press("Escape");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "later.jpg", color: "#405060", width: 600, height: 800 }]));
+  await expect(note(page)).toContainText("don’t show everybody.", FACE_WAIT);
+});
+
+test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(page.locator("#status")).toHaveText("Everybody is shown now");
+  const missing = async () => {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
+    const text = await page.locator("#faces-note").textContent();
+    await page.keyboard.press("Escape");
+    return text;
+  };
+  for (const name of ["Centerpiece", "Beehive"]) { // Hexagons are too narrow for three people.
+    await choosePreset(page, name);
+    await page.waitForTimeout(900);
+    await expect(note(page), name).toBeHidden();
+    await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+    expect(await missing(), name).toBe(name === "Beehive" ? "3 photos don’t show everybody." : "");
+  }
+});
+
+/** The photos in the collage's order, or where they are in Freeform, as that is kept. */
+function photoOrder(page: Page, what: "photoIds" | "arrangement" | "stickers" = "photoIds"): Promise<string> {
+  return page.evaluate(async (what) => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const [collage] = await new Promise<{ data: Blob }[]>((resolve) => {
+      const request = database.transaction("collages").objectStore("collages").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    return JSON.stringify(JSON.parse(await collage!.data.text()).choices[what]);
+  }, what);
+}
+
+/** Once they are kept in another order than before. */
+async function newOrder(page: Page, before: string): Promise<string> {
+  await expect.poll(() => photoOrder(page)).not.toBe(before);
+  return photoOrder(page);
+}
+/** A change is kept by then. */
+const KEPT_AFTER_MS = 1500;
+
+/** With the keyboard: the first photo and the one after it. */
+async function swapFirstTwo(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Swap" }).press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Swap photos");
+  await page.keyboard.press("Escape");
+}
+
+/** The order once a preset with this name is chosen and kept. */
+async function orderWith(page: Page, preset: string): Promise<string> {
+  await choosePreset(page, preset);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  return photoOrder(page);
+}
+
+test("photos swapped by hand after Show everybody stay there in the next preset, until that is undone", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  const before = await photoOrder(page);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  const everybodyShown = await newOrder(page, before);
+  await swapFirstTwo(page);
+  const swapped = await newOrder(page, everybodyShown);
+  expect(await orderWith(page, "Centerpiece")).toBe(swapped);
+  await expect(note(page)).toBeVisible(); // It can be answered again.
+  await undo(page).click();
+  await undo(page).click();
+  expect(await orderWith(page, "Centerpiece")).not.toBe(everybodyShown); // It swaps photos for everybody again.
+});
+
+test("after Dismiss, a preset swaps no photos, also when everybody was wanted before", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toContainText("The Rows layout shows everybody.");
+  await note(page).getByRole("button", { name: "Dismiss" }).click();
+  const dismissed = await photoOrder(page);
+  expect(await orderWith(page, "Snapshots")).toBe(dismissed);
+});
+
+test("with Keep layout on, a preset moves no photo, also in Freeform and when everybody is wanted", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click(); // Nothing can be swapped here.
+  await expect(note(page)).toContainText("The Rows layout shows everybody.");
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Scatter", exact: true }).click(); // Here it can, but only presets do it by themselves.
+  await page.locator("#keep-layout").click();
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const before = await photoOrder(page);
+  expect(await orderWith(page, "Classic")).toBe(before);
+
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await swapFirstTwo(page);
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const places = await photoOrder(page, "arrangement");
+  await choosePreset(page, "Gallery");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page, "arrangement")).toBe(places);
+});
+
+test("Show everybody lets stickers that nobody has moved follow in the same step, and the note still knows what is left", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await page.locator("#sticker-section > summary").click();
+  for (const name of ["Add star", "Add rose", "Add star", "Add rose"]) await page.getByRole("button", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight"); // A group. It is left where it is cut.
+  await expect(page.locator("#status")).toContainText("Photo 2 of 12");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Lock" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  const before = await photoOrder(page, "stickers");
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toContainText("1 photo doesn’t show everybody. It is locked. The Rows layout shows everybody.");
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page, "stickers")).not.toBe(before);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Show everybody");
+  await note(page).getByRole("button", { name: "Use Rows" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
+  await undo(page).click();
+  await undo(page).click();
+  await page.waitForTimeout(KEPT_AFTER_MS);
+  expect(await photoOrder(page, "stickers")).toBe(before);
 });
 
 test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {
@@ -215,6 +604,23 @@ test("one press takes the layout that shows everybody, and locked photos are nam
   await expect(note(page)).toContainText("The Rows layout shows everybody.");
 });
 
+test("a sticker goes off a face that is only found after Shuffle, in the same step", async ({ page }) => {
+  const find = await holdFaceFinder(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo) => ({ ...photo, color: "#a0c0e0" }))));
+  await expect(page.locator("#photo-count")).toHaveText("9 photos", { timeout: 15_000 });
+  await page.getByRole("checkbox", { name: "Keep background" }).click(); // Wood has the color of skin.
+  await page.locator("#sticker-section > summary").click();
+  await page.getByRole("button", { name: "Add star", exact: true }).click();
+  await page.locator("[data-text=done]").click();
+  const covered = () => skinCovered(page);
+  for (let i = 0; i < 40 && (await covered()) < 700; i++) await page.getByRole("button", { name: "Shuffle" }).click();
+  const before = await covered();
+  expect(before).toBeGreaterThanOrEqual(700);
+  find();
+  await expect.poll(covered, FACE_WAIT).toBeLessThan(before / 2);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Shuffle");
+});
+
 test("nothing moves when faces are found or a kept collage opens", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   await start(page, "Snapshots");
@@ -247,6 +653,55 @@ test("in a number, faces that are found while it is written bring their photos t
   await expect(page.locator("#shape-words")).toBeFocused(); // The person can go on writing.
   await expect(undo(page)).toHaveAttribute("title", /^Undo: (Edit letters|Preset)$/);
 });
+
+for (const [what, doIt] of [
+  ["a photo was locked", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Lock place" }).click();
+    await page.locator("[data-photo=done]").click();
+  }],
+  ["two photos were swapped", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-photo=swap]").press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(undo(page)).toHaveAttribute("title", "Undo: Swap photos");
+    await page.locator("[data-photo=done]").click();
+  }],
+  ["a kept collage was opened", async (page: Page) => {
+    await placesKept(page);
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  }],
+] as const) test(`in a number, all photos stay where they are when faces are found after ${what}`, async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Big number");
+  await page.locator("#change-letters").click();
+  await page.keyboard.type("2026");
+  await page.keyboard.press("Enter");
+  await doIt(page);
+  const before = await placesKept(page);
+  bringFaceFinder();
+  await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
+  await page.waitForTimeout(1_000);
+  expect(await placesKept(page)).toEqual(before);
+});
+
+/** What says which photo is where. */
+async function placesKept(page: Page) {
+  await page.waitForTimeout(1_000); // For the last change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  return page.evaluate(async () => {
+    const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
+    const database = await ask(indexedDB.open("quilto"));
+    const [collage] = await ask(database.transaction("collages").objectStore("collages").getAll()) as [{ data: Blob }];
+    database.close();
+    const { photoIds, layout, placesTaken, lockedPhotoIds } = JSON.parse(await collage.data.text()).choices;
+    return { photoIds, layout, placesTaken, lockedPhotoIds };
+  });
+}
 
 test("Shuffle leaves nobody out who could be shown", async ({ page }) => {
   await start(page, "Snapshots");

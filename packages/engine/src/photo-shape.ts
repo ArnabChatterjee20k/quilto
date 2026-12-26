@@ -1,7 +1,7 @@
 import type { Collage, Photo } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
-import { figuresIn, outsideFigures } from "./shape-outline.ts";
+import { figuresIn, lettersOf, outsideFigures } from "./shape-outline.ts";
 import type { Figure, ShapeForm } from "./shape-outline.ts";
 import { cellRatio } from "./slices.ts";
 
@@ -52,8 +52,11 @@ interface Piece {
   to: number;
 }
 
-/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. */
-export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): ShapePlace[] {
+/** One change asks for the same places several times, often only for photos in another order. With many photos, finding them takes as long as a frame or two. */
+let last: { readonly key: string; readonly places: readonly ShapePlace[] } | undefined;
+
+/** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. The order of the photos doesn't count. */
+export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): readonly ShapePlace[] {
   const steps = stepsInShape(photos, form, area, gap);
   let step = steps.next();
   while (!step.done) step = steps.next();
@@ -61,15 +64,24 @@ export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: A
 }
 
 /** The same, with a stop after every small part of the work, for somebody who has to let the page go on in between. */
-export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
+export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): Generator<undefined, readonly ShapePlace[]> {
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
+  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap]);
+  if (last?.key === key) return last.places;
+  const places = yield* findPlaces(photos.length, usual, form, area, gap);
+  last = { key, places };
+  return places;
+}
+
+/** `usual` is the average shape of the photos, width over height. */
+function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
   const figures = figuresIn(form, area);
   const coarse: Raster[] = [];
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
-  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / photos.length / usual);
+  const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [];
   for (const raster of coarse) {
     const lines = Math.min(MOST_LINES, Math.round((raster.figure.box.height / rowHeight) * LINES_PER_ROW));
@@ -79,7 +91,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   const fewest = figures.map(() => 1);
   let runs = figures.map((): Run[] => []);
   for (let round = 0; round <= figures.length; round++) {
-    const counts = shared(photos.length, sizes, fewest);
+    const counts = shared(count, sizes, fewest);
     runs = [];
     for (const [i, search] of searches.entries()) runs.push(yield* runsFor(search, counts[i]!));
     const short = runs.findIndex(({ length }, i) => length > counts[i]!);
