@@ -67,6 +67,8 @@ export interface DrawnLayout {
   readonly photoCount: number;
   readonly placements: Placements;
   readonly rowsOrColumns: number;
+  /** The choices have changed since, and the next frame has the new layout. */
+  readonly isOutdated?: boolean;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
   /** Every size of the large photos that there is room for, from small to large, found in parts, because all of it takes longer than a frame. */
@@ -185,7 +187,7 @@ export function createSettings(
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
-    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
+    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, isOutdated, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
       const { name, counts: usualCounts } = layouts[choices.layout.kind];
@@ -242,13 +244,14 @@ export function createSettings(
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
-        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
+        const number = isOutdated && chosen !== "auto" ? chosen : drawnCount; // The next press goes on from here.
+        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${number})` : "Auto") : `${number}`;
         countLabel.textContent = counts;
         count.querySelector("ui-slider-thumb")!.ariaLabel = counts;
         if (text !== shownCount) count.format = () => text;
         shownCount = text;
         count.disabled = false; // A disabled slider ignores a new value.
-        const value = chosen === "auto" ? 0 : drawnCount;
+        const value = chosen === "auto" ? 0 : number;
         showWithin(count, value, Math.max(2, Math.min(MOST_ROWS_OR_COLUMNS, Math.floor(photoCount / 2)), value));
         count.disabled = photoCount < 2;
       }

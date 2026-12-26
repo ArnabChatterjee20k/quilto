@@ -120,7 +120,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
   await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
   expect(await ink(page)).toBeTruthy();
@@ -404,7 +404,7 @@ test("a kept text that is drawn with more room for its words is moved and resize
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
   for (const [size, lineCount] of [["Photo 3:2", 10], ["Banner 2:1", 10], ["Banner 2:1", 25], ["Story 9:16", 30]] as const) {
-    if (!(await page.getByRole("radio", { name: size }).isVisible())) await page.locator("summary", { hasText: "Size" }).click();
+    if (!(await page.getByRole("radio", { name: size }).isVisible())) await page.locator("summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: size }).click();
     await addText(page, "");
     await page.locator("#text-words").fill(Array.from({ length: lineCount }, (_, i) => `Line ${i + 1}`).join("\n"));
@@ -670,7 +670,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
       await page.locator("#undo").click();
     }
     // The same text takes more of a flatter canvas's height.
-    await page.locator("summary", { hasText: "Size" }).click();
+    await page.locator("summary", { hasText: /^\s*Size/ }).click();
     await page.getByRole("radio", { name: "Banner 2:1" }).click();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
@@ -1069,7 +1069,7 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
   await nextFrame(page);
   expect((await ink(page))!.colors).toContain("#ffffff");
   await page.locator("#shuffle").click();
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
@@ -1112,7 +1112,7 @@ test("while a title is dragged in a story, the shaded parts say what they are", 
   for (const [width, height] of [[1280, 720], [390, 780]] as const) {
     await page.setViewportSize({ width, height });
     if (width === 1280) {
-      await page.locator("summary", { hasText: "Size" }).click();
+      await page.locator("summary", { hasText: /^\s*Size/ }).click();
       await page.getByRole("radio", { name: "Story 9:16" }).click();
       await addText(page, "Mira & Jonas");
       await page.keyboard.press("Escape");
@@ -1139,7 +1139,7 @@ test("while a title is dragged in a story, the shaded parts say what they are", 
 });
 
 test("a story shows what apps will cover, but only during a drag", async ({ page }) => {
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await addText(page, "Mira & Jonas");
   await page.keyboard.press("Escape");
@@ -1165,7 +1165,7 @@ test("a story shows what apps will cover, but only during a drag", async ({ page
   await page.mouse.up();
   await page.keyboard.press("Escape");
 
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Post 4:5" }).click();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
@@ -1174,7 +1174,7 @@ test("a story shows what apps will cover, but only during a drag", async ({ page
 });
 
 test("in Freeform, a new title in a story starts below what apps cover", async ({ page }) => {
-  await page.locator("summary", { hasText: "Size" }).click();
+  await page.locator("summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await page.locator("summary", { hasText: "Layout" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();

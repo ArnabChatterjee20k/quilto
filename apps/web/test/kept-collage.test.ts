@@ -32,7 +32,7 @@ const choices: CollageChoices = {
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
   matching: { strength: 0, photoId: null },
-  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
+  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat", size: "large" },
   collageFrame: null, frameWords: { title: "Lisbon שלום", address: "our-days" },
   lightAndShadow: null,
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
@@ -548,6 +548,7 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, captionLook: null } })).toMatchObject({ isRepaired: false, choices: { captionLook: null } });
     expect(read({ ...stored, choices: { ...older, captions: {} } }).choices.captionLook).toEqual(startingChoices.captionLook);
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "beside", font: "caveat" } } }).choices.captionLook).toEqual({ font: "caveat" });
+    expect(read({ ...stored, choices: { ...choices, captionLook: { size: "huge" } } }).choices.captionLook).toEqual({ size: "medium" });
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
   });
 

@@ -303,7 +303,19 @@ export function listenForFrames(run: () => void): void {
   onLoaded.push(run);
 }
 
-const readLaterDrawings = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings;
+const importLaterDrawings = () => import("./later-frame-drawings.ts");
+let tries = 0;
+/**
+ * A browser can remember that it couldn't import a file, and then never asks for it again until the page is loaded anew. So every further
+ * try has an address of its own. What the file is called on the website only stands in the built function.
+ */
+async function readLaterDrawings(): Promise<Drawings> {
+  const file = tries++ > 0 && /import\(\s*["'`]([^"'`]+)/.exec(String(importLaterDrawings))?.[1];
+  if (!file) return (await importLaterDrawings()).laterFrameDrawings;
+  const address = new URL(file, import.meta.url);
+  address.searchParams.set("again", `${tries}`);
+  return ((await import(/* @vite-ignore */ address.href)) as Awaited<ReturnType<typeof importLaterDrawings>>).laterFrameDrawings;
+}
 
 /** Reads the drawing of this frame, if it isn't there. Until then nothing of it is drawn. It fails when the file can't be read, and the next call asks again. */
 export async function loadFrame(frame: CollageFrame | undefined, load = readLaterDrawings): Promise<void> {
@@ -319,7 +331,7 @@ export async function loadLaterFrames(load = readLaterDrawings): Promise<void> {
   }).finally(() => (loading = undefined)));
 }
 
-/** For when the connection is back: what was asked for without it still fails, and is asked for again. */
+/** For when the connection is back or somebody chooses one: what was asked for before can still fail, and then it is asked for again. */
 export async function askAgainForLaterFrames(): Promise<void> {
   await loading?.catch(() => undefined);
   await loadLaterFrames();

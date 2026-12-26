@@ -7,7 +7,7 @@ export interface CoveringStickers {
   find(): StickersOnFaces;
   /** Another object after each change of the collage. */
   readonly choices: object;
-  /** Puts them where they cover nothing, as one step. Returns false when there is no such place. */
+  /** Puts them where they cover nothing, as one step, and keeps them off faces in the next looks. After Undo, `find` leaves them out. Returns false when there is no such place. */
   moveAway(stickerIds: readonly string[]): boolean;
   /** So small that they cover no face, as one step. Returns false when none of them can be. */
   makeSmaller(stickerIds: readonly string[]): boolean;
@@ -68,13 +68,14 @@ export function createCoveringNote(stickers: CoveringStickers, onShown: () => vo
     show(canMove ? ids : withoutPlace.filter((id) => !answeredSmaller.has(id)));
   };
   moveButton.addEventListener("click", () => {
-    answer();
     const { length } = shownIds;
     const done = canMove ? "moved" : "made smaller";
     if (canMove ? stickers.moveAway(shownIds) : stickers.makeSmaller(shownIds)) {
+      if (!canMove) answer(); // One that was moved can still come onto a face later, because a text lies on it.
       announce(length === 1 ? `Sticker ${done}` : `Stickers ${done}`);
       return showNext();
     }
+    answer();
     text.textContent = "There is no place without a face.";
     announce(text.textContent);
     keepFocus(() => (moveButton.hidden = true));

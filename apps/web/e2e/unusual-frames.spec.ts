@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
@@ -66,26 +66,36 @@ test("a calendar page begins with this month, and another can be chosen and undo
 
 test("without the drawings it says so, saves the rest, and they come with the connection", async ({ page, context }) => {
   test.slow();
-  await context.route(DRAWINGS, (route) => route.abort());
+  const drawings = await answerDrawings(context, "fail");
   await start(page);
   await openSection(page);
   const missing = page.locator("#collage-frame-missing");
   await expect(missing).toBeVisible();
   // One that was asked for before the connection was back only fails afterwards.
-  let fail = () => {};
-  await context.unroute(DRAWINGS);
-  await context.route(DRAWINGS, async (route) => {
-    await new Promise<void>((resolve) => (fail = resolve));
-    await route.abort();
-  }, { times: 1 });
-  const asked = page.waitForRequest(DRAWINGS);
+  drawings.answer = "wait";
   await kind(page, "Ticket").click();
-  await asked;
+  await expect.poll(() => drawings.waiting.length).toBeGreaterThan(0);
+  drawings.answer = "come";
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await page.waitForTimeout(300);
-  fail();
+  await drawings.failWaiting();
   await expect(missing).toBeHidden();
   await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
+});
+
+test("choosing a frame asks for the drawings again when an earlier request fails, also without a word about the connection", async ({ page, context }) => {
+  test.slow();
+  const drawings = await answerDrawings(context, "wait");
+  await start(page);
+  await openSection(page);
+  await expect.poll(() => drawings.waiting.length).toBeGreaterThan(0);
+  await kind(page, "Ticket").click();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Ticket");
+  await page.waitForTimeout(1000); // Everything that the page draws for it is drawn.
+  drawings.answer = "come";
+  await drawings.failWaiting();
+  await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
+  await expect(page.locator("#collage-frame-missing")).toBeHidden();
 });
 
 test("a save right after a reload has the frame, even while its drawings are on their way to the page", async ({ page, context }) => {
@@ -170,7 +180,7 @@ test("a first name with a surname is whole in every size, on the magazine, besid
     await kind(page, name).click();
     await page.getByLabel(field, { exact: true }).fill(words);
     await page.keyboard.press("Enter");
-    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
     for (const size of ["Square", "Post 4:5", "Story 9:16", "Photo 3:2", "Banner 2:1"]) {
       await page.evaluate(() => ((window as unknown as { drawnWords: string[] }).drawnWords.length = 0));
       await page.locator("#size").getByRole("radio", { name: size }).click();
@@ -184,7 +194,7 @@ test("a first name with a surname is whole in every size, on the magazine, besid
 test("the calendar page has every month with its year in a story, also beside words", async ({ page }) => {
   await noteDrawnWords(page);
   await start(page);
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await openSection(page);
   await kind(page, "Calendar page").click();
@@ -302,6 +312,19 @@ const marksOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas:
     return false;
   });
 });
+
+/** The page also asks for the drawings on its own when it is at rest, so what they are answered with changes in one place, without a moment in between. */
+async function answerDrawings(context: BrowserContext, answer: "fail" | "wait" | "come") {
+  const drawings = {
+    answer, waiting: [] as Route[],
+    failWaiting: () => Promise.all(drawings.waiting.splice(0).map((route) => route.abort())),
+  };
+  await context.route(DRAWINGS, (route) => {
+    if (drawings.answer === "wait") drawings.waiting.push(route);
+    else return drawings.answer === "fail" ? route.abort() : route.continue();
+  });
+  return drawings;
+}
 
 /** Notes all words that the page draws on the frame. */
 const noteDrawnWords = (page: Page) => page.addInitScript(() => {
