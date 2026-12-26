@@ -1,6 +1,6 @@
-import { drawnPatterns, type CanvasSize, type DrawnPattern, type PatternDrawings, type PatternOnTop, type PatternPart } from "@quilto/engine";
+import { drawnPatterns, type TopPattern, type CanvasSize, type DrawnPattern, type PatternDrawings, type PatternOnTop, type PatternPart } from "@quilto/engine";
 import type { CanvasPlace } from "./background-drawing.ts";
-import { MEASURED_SIDE, MEASURING_FRAGMENT_SHADER, PATTERN_FRAGMENT_SHADER, TOP_PATTERN_KINDS } from "./pattern-shaders.ts";
+import { MEASURED_SIDE, MEASURING_FRAGMENT_SHADER, patternFragmentShader } from "./pattern-shaders.ts";
 import { createTexture, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
@@ -18,17 +18,21 @@ export type PatternDrawing = ReturnType<typeof createPatternDrawing>;
 /** Draws patterns over a background, with one texture unit. Drawings are measured by the graphics once, and then drawn at any size with sharp edges. */
 export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
   const vertexArray = gl.createVertexArray();
-  let main: ProgramWithUniforms | undefined;
+  const programs = new Map<TopPattern, ProgramWithUniforms>();
+  const built = new Set<TopPattern>();
   let measuring: ProgramWithUniforms | undefined;
-  let isMainBuilt = false;
   const measured = new Map<DrawnPattern, { readonly texture: WebGLTexture; readonly count: number }>();
   /** Without them, distances are kept in bytes, which is less exact. */
   const hasFloats = Boolean(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
-  const startMain = () => (main ??= startBackgroundProgram(gl, PATTERN_FRAGMENT_SHADER));
+  function programFor(pattern: TopPattern): ProgramWithUniforms {
+    let program = programs.get(pattern);
+    if (!program) programs.set(pattern, program = startBackgroundProgram(gl, patternFragmentShader(pattern)));
+    return program;
+  }
   const setHowKept = ({ uniform }: ProgramWithUniforms) => gl.uniform2fv(uniform("howKept"), hasFloats ? [1, 0] : [2.5, 0.4]);
 
   function isReady(onTop: PatternOnTop): boolean {
-    return isMainBuilt && (!needsDrawings(onTop) || measured.has(onTop.pattern));
+    return built.has(onTop.pattern) && (!needsDrawings(onTop) || measured.has(onTop.pattern));
   }
 
   /** One drawing after the other, so that each can wait for the graphics. */
@@ -80,14 +84,14 @@ export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
     },
 
     warmUps(onTop: PatternOnTop): WarmUp[] {
-      const { program } = startMain();
-      const steps: WarmUp[] = isMainBuilt ? [] : [{
+      const { program } = programFor(onTop.pattern);
+      const steps: WarmUp[] = built.has(onTop.pattern) ? [] : [{
         program,
         draw() {
           // With the scissor nothing of it is seen.
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(0, 0, 0, 0);
-          isMainBuilt = true;
+          built.add(onTop.pattern);
           paint(onTop, { width: 1, height: 1 }, { scale: 1, offsetX: 0, offsetY: 0 }, 1);
           gl.disable(gl.SCISSOR_TEST);
         },
@@ -100,13 +104,13 @@ export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
 
     dispose(): void {
       for (const { texture } of measured.values()) gl.deleteTexture(texture);
-      for (const program of [main, measuring]) if (program) gl.deleteProgram(program.program);
+      for (const program of [...programs.values(), measuring]) if (program) gl.deleteProgram(program.program);
       gl.deleteVertexArray(vertexArray);
     },
   };
 
   function paint(onTop: PatternOnTop, canvas: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace, elementHeightPx: number): void {
-    const program = startMain();
+    const program = programFor(onTop.pattern);
     const { uniform } = program;
     const drawn = needsDrawings(onTop) ? measured.get(onTop.pattern) : undefined;
     program.use();
@@ -119,7 +123,6 @@ export function createPatternDrawing(gl: WebGL2RenderingContext, unit: number) {
     gl.uniform1f(uniform("elementHeightPx"), elementHeightPx);
     gl.uniform3f(uniform("viewPx"), scale, offsetX, offsetY);
     gl.uniform2f(uniform("canvasSize"), canvas.width, canvas.height);
-    gl.uniform1i(uniform("kind"), TOP_PATTERN_KINDS[onTop.pattern]);
     gl.uniform3fv(uniform("colors"), [0, 1, 2].flatMap((i) => onTop.colors[i % onTop.colors.length]!.slice(0, 3)));
     gl.uniform1f(uniform("strength"), onTop.strength);
     gl.uniform1f(uniform("spacing"), onTop.spacing);

@@ -48,5 +48,9 @@ it("Auto follows the edges of a picture, where the pattern is seen", () => {
   };
   expect(lightness(framed(0))).toBeGreaterThan(0.8);
   expect(lightness(framed(255))).toBeLessThan(0.45);
+  // A pale sky above dark trees: white would be seen only over the trees.
+  const sky: Thumbnail = { width: 24, height: 24, pixels: new Uint8ClampedArray(24 * 24 * 4) };
+  for (let i = 0; i < 24 * 24; i++) sky.pixels.set(i < 24 * 17 ? [178, 200, 222, 255] : [30, 45, 32, 255], i * 4);
+  expect(lightness(sky)).toBeLessThan(0.4);
   findSamplesWith(() => undefined);
 });

@@ -72,8 +72,9 @@ export function patternColors({ pattern, colors }: Pick<ChosenPattern, "pattern"
   if (colors !== "auto") return colors;
   const behind = seenBehind(background);
   const middle = mean(behind);
-  // White looks lighter on strong colors than dark does, so it is used as long as it is seen on most of the background.
-  const isDark = behind.filter((color) => contrast(WHITE, color) >= 1.75).length >= behind.length * 0.6;
+  // White looks lighter on strong colors than dark does, so it is used wherever it is seen well on most of the background.
+  const seenInWhite = seenShare(WHITE, behind);
+  const isDark = seenInWhite >= 0.8 || seenInWhite >= seenShare(deep(middle), behind);
   if (colorCountOf(pattern) === 1) {
     if (isDark && GLOWING.has(pattern) && contrast(WHITE, middle) > 9) return [GOLD];
     return [hexOf(isDark ? mixed(middle, WHITE, 0.92) : deep(middle))];
@@ -83,6 +84,9 @@ export function patternColors({ pattern, colors }: Pick<ChosenPattern, "pattern"
   const seen = palette.filter((hex) => behind.filter((color) => distance(colorOf(hex), color) < 0.3).length <= behind.length / 3);
   return [...seen, ...palette.filter((hex) => !seen.includes(hex))].slice(0, 3);
 }
+
+/** On how much of the background the color is seen well. */
+const seenShare = (color: Color, behind: readonly Color[]) => behind.filter((other) => contrast(color, other) >= 2).length / behind.length;
 
 /** How many areas along each side of a picture are looked at. */
 const AREAS = 6;
