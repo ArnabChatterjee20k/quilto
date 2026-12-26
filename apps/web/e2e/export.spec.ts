@@ -2388,3 +2388,17 @@ async function openSaved(page: Page, file: Buffer) {
     },
   };
 }
+
+test("trial: what the disk gets in this browser", async ({ page }) => {
+  page.on("console", (message) => message.text().includes("TRIAL") && console.log(message.text()));
+  await beforePictureWorker(page, `{
+    let written = 0;
+    const { write } = FileSystemSyncAccessHandle.prototype;
+    FileSystemSyncAccessHandle.prototype.write = function (bytes) { written += bytes.length; const taken = write.call(this, bytes); console.log("TRIAL wrote", bytes.length, "taken", taken, "sum", written); return taken; };
+    const { createSyncAccessHandle } = FileSystemFileHandle.prototype;
+    FileSystemFileHandle.prototype.createSyncAccessHandle = function (...asked) { return createSyncAccessHandle.apply(this, asked).then((handle) => (console.log("TRIAL disk opened"), handle), (error) => { console.log("TRIAL no disk", String(error)); throw error; }); };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  const file = await exportPicture(page, "PNG", "Full quality");
+  console.log("TRIAL file", file.length);
+});
