@@ -301,6 +301,7 @@ const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
   presetStrip.goOnSuggesting();
+  presetStrip.goOnDrawing();
   loadPartsSoon();
 });
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
