@@ -10,7 +10,7 @@ import type { PhotoColor } from "./photo-colors.ts";
 export interface PhotoFacts {
   readonly width: number;
   readonly height: number;
-  /** Unset while nobody has looked for them. */
+  /** Unset when nobody has looked for them. Then the others speak for this one. */
   readonly faces?: readonly FaceBox[];
   /** By the camera's clock, in milliseconds. A file's own date doesn't count, because copying changes it. */
   readonly takenAt?: number;
@@ -19,7 +19,7 @@ export interface PhotoFacts {
 /** Why a preset fits. Each says only what was found in the photos, so it is always true. */
 export type SuggestionReason =
   | { readonly kind: "faces" | "groups" | "dark" | "bright" | "own-colors" | "alike-color" | "upright" | "wide" | "mixed-shapes" | "same-shape" | "count" | "first-large" }
-  | { readonly kind: "day"; readonly from: number }
+  | { readonly kind: "day"; readonly from: number; readonly isEvening: boolean }
   | { readonly kind: "days"; readonly from: number; readonly to: number; readonly days: number }
   | { readonly kind: "months"; readonly from: number; readonly to: number };
 
@@ -37,6 +37,8 @@ const goodCounts: Readonly<Record<string, readonly [least: number, most: number]
   justified: [1, 500], masonry: [4, 500], grid: [2, 1000], mosaic: [5, 200], feature: [4, 40], scatter: [4, 45], honeycomb: [10, 400], circles: [7, 300],
   strips: [4, 60], heart: [25, 600], letters: [40, 1000], shape: [25, 600],
 };
+/** They can as well be a family, so it is never said first. */
+const notFirst = "best-friends";
 const DAY = 86_400_000;
 /** Better a reason twice than fewer to choose from. */
 const SAME_REASON = 0.7;
@@ -62,7 +64,7 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     let best: (typeof candidates)[number] | undefined;
     let bestFit = -Infinity;
     for (const candidate of candidates) {
-      if (chosen.some(({ preset }) => preset === candidate.preset)) continue;
+      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst)) continue;
       const fit = candidate.fit - chosen.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
       if (fit > bestFit) [best, bestFit] = [candidate, fit];
     }
@@ -91,6 +93,8 @@ interface Facts {
 
 function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): Facts {
   const share = (is: (photo: PhotoFacts) => boolean) => photos.filter(is).length / photos.length;
+  const searched = photos.flatMap(({ faces }) => faces ?? []).length > 0 ? photos.filter(({ faces }) => faces) : photos;
+  const shareOfSearched = (least: number) => searched.filter(({ faces }) => (faces?.length ?? 0) >= least).length / searched.length;
   const shapes = photos.map(({ width, height }) => Math.log(width / height)).sort((one, other) => one - other);
   const labs = colors.map(({ color: [red, green, blue], share }) => ({ lab: oklabFromSrgb(red, green, blue), share }));
   let a = 0, b = 0, colorful = 0;
@@ -98,8 +102,8 @@ function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): 
   const together = Math.hypot(a, b);
   return {
     count: photos.length,
-    withFaces: share(({ faces }) => (faces?.length ?? 0) > 0),
-    withGroups: share(({ faces }) => (faces?.length ?? 0) > 1),
+    withFaces: shareOfSearched(1),
+    withGroups: shareOfSearched(2),
     upright: share(({ width, height }) => height > width * 1.05),
     wide: share(({ width, height }) => width > height * 1.05),
     spread: shapes[Math.floor((shapes.length - 1) * 0.9)]! - shapes[Math.floor((shapes.length - 1) * 0.1)]!,
@@ -119,9 +123,9 @@ function whenTaken(photos: readonly PhotoFacts[]): Facts["when"] {
   const dayOf = (time: number) => new Date(time - DAY / 6).toDateString();
   const days = new Set(times.map(dayOf)).size;
   const [from, to] = [times[0]!, times.at(-1)!];
-  if (days === 1) return { kind: "day", from };
+  if (days === 1) return { kind: "day", from, isEvening: new Date(from).getHours() >= 17 };
   const span = (to - from) / DAY;
-  if (span <= 24 && days <= 22) return { kind: "days", from, to, days: new Set(times.map(dayOf)).size };
+  if (span <= 24 && days <= 22) return { kind: "days", from, to, days };
   const months = new Set(times.map((time) => new Date(time).getFullYear() * 12 + new Date(time).getMonth())).size;
   return months >= 4 ? { kind: "months", from, to } : undefined;
 }
@@ -132,8 +136,14 @@ interface Backdrop {
   readonly chroma: number;
 }
 
+/** Each is asked for hundreds of times. */
+const backdrops = new Map<CollagePreset["background"], Backdrop>();
 /** The background at a glance: the middle of its colors. */
 function backdropOf(background: CollagePreset["background"]): Backdrop {
+  if (!backdrops.has(background)) backdrops.set(background, findBackdrop(background));
+  return backdrops.get(background)!;
+}
+function findBackdrop(background: CollagePreset["background"]): Backdrop {
   if (typeof background === "string") return { lab: undefined, chroma: 0.05 };
   const parts = colorsIn(background);
   const lab: [number, number, number] = [0, 0, 0];
@@ -197,7 +207,7 @@ function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionRe
   if (!lab) add({ kind: "own-colors" }, 0.85);
   if (hue && lab && chroma > 0.03 && (lab[1] * hue[1] + lab[2] * hue[2]) / chroma > 0.85) add({ kind: "alike-color" }, 0.9);
   if (upright > 0.75 && form === "masonry") add({ kind: "upright" }, 0.9);
-  if (spread > 0.45 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
+  if (spread > 0.45 && Math.min(upright, wide) >= 0.2 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
   if (spread < 0.1 && count >= 4 && (form === "grid" || form === "strips")) add({ kind: "same-shape" }, 0.8);
   if (wide > 0.75 && form === "justified") add({ kind: "wide" }, 0.8);
   const [least, most] = goodCounts[form] ?? [1, 0];

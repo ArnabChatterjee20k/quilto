@@ -49,6 +49,18 @@ describe("suggestPresets", () => {
     }
   });
 
+  it("can say Best friends for groups, but never first, and lets photos without a search count for neither", () => {
+    let isThere = false;
+    for (const count of [3, 5, 12, 40]) for (const colors of [colorful, night, pale, []]) {
+      const ids = suggestPresets(photos(count, () => ({ faces: people(3) })), colors).map(({ presetId }) => presetId);
+      expect(ids[0]).not.toBe("best-friends");
+      isThere ||= ids.includes("best-friends");
+    }
+    expect(isThere).toBe(true);
+    expect(kinds(photos(40, (i) => (i < 10 ? { faces: people(3) } : {})))).toContain("groups");
+    expect(kinds(photos(40, (i) => ({ faces: people(i < 10 ? 3 : 0) })))).not.toContain("groups");
+  });
+
   it("leaves out presets that aren't good enough", () => {
     const [first] = suggestPresets(photos(12), colorful);
     const others = suggestPresets(photos(12), colorful, { isGood: (id) => id !== first!.presetId });
@@ -61,7 +73,7 @@ describe("suggestPresets", () => {
     const dated = (count: number, when: (i: number) => number) => reasons(photos(count, (i) => ({ takenAt: when(i) })));
     expect(dated(12, (i) => on(5, 3 + (i % 5)))).toContainEqual({ kind: "days", days: 5, from: on(5, 3), to: on(5, 7) });
     // Until four in the morning, it is still the evening before.
-    expect(dated(12, (i) => on(6, 13, 18 + i % 9))).toContainEqual({ kind: "day", from: on(6, 13, 18) });
+    expect(dated(12, (i) => on(6, 13, 18 + i % 9))).toContainEqual({ kind: "day", from: on(6, 13, 18), isEvening: true });
     expect(dated(12, (i) => on(1 + i, 5))).toContainEqual({ kind: "months", from: on(1, 5), to: on(12, 5) });
     const isAboutDates = ({ kind }: { kind: string }) => ["day", "days", "months"].includes(kind);
     expect(reasons(photos(12, (i) => (i < 8 ? { takenAt: on(5, 3) } : {}))).some(isAboutDates)).toBe(false);
