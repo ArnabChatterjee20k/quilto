@@ -128,14 +128,14 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart" }, 8, 44, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
   preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
   preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
-  preset("neon-number", "Neon number", "Dark", letters("25"), 14, 40, 0, solid("#0b0614", 0.1), ["Dark"], { frame: border(14, "#ff4fd0") }),
-  preset("paper-number", "Paper number", "Handmade", letters("30"), 12, 60, 0, pattern("paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"), ["Neutral", "Warm"], { frame: border(12, "#fffdf8") }),
+  preset("neon-number", "Neon number", "Dark", letters("25"), 14, 40, 0, solid("#0b0614", 0.1), ["Dark"], { frame: { kind: "border", width: 2, edge: 12, color: colorFromHex("#ff4fd0") } }),
+  preset("paper-number", "Paper number", "Handmade", letters("30"), 14, 72, 0, pattern("paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"), ["Neutral", "Warm"], { frame: { kind: "border", width: 3, edge: 9, color: colorFromHex("#fffdf8") } }),
   preset("gold-initials", "Gold initials", "Occasions", letters("A&B"), 8, 76, 0, builtIn("linen"), ["Neutral"], { frame: { kind: "double", width: 12, color: colorFromHex("#a87a2a") } }),
-  preset("monogram", "Monogram", "Calm", letters("M"), 0, 84, 0, solid("#ffffff"), ["Neutral"], { frame: border(2, "#161616") }),
-  preset("pastel-name", "Pastel name", "Occasions", letters("MIA"), 10, 40, 0, pattern("dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"), ["Soft"]),
-  preset("new-year", "New Year", "Occasions", letters("2027"), 8, 50, 0, pattern("confetti", 40, 0.35, 0, "#f3c969", "#131a45"), ["Dark"], { frame: { kind: "double", width: 10, color: colorFromHex("#f3c969") } }),
+  preset("monogram", "Monogram", "Calm", letters("M"), 0, 46, 0, solid("#ffffff"), ["Neutral"], { frame: { kind: "border", width: 2, edge: 6, color: colorFromHex("#161616") } }),
+  preset("pastel-name", "Pastel name", "Calm", letters("MIA"), 10, 40, 0, pattern("dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"), ["Soft"]),
+  preset("new-year", "New Year", "Occasions", letters(comingYear()), 6, 50, 0, pattern("confetti", 40, 0.35, 0, "#f3c969", "#131a45"), ["Dark"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffd64f") } }),
   preset("this-way", "This way", "Handmade", { kind: "shape", form: "arrow" }, 8, 50, 0, pattern("grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"), ["Neutral", "Cool"], { frame: border(4, "#1f5f66") }),
-  preset("bright-star", "Bright star", "Colorful", { kind: "shape", form: "star" }, 8, 46, 0, solid("#ffc400"), ["Vivid"], { frame: border(8, "#ffffff") }),
+  preset("bright-star", "Bright star", "Colorful", { kind: "shape", form: "star" }, 8, 46, 0, solid("#ffc400"), ["Vivid"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffffff") } }),
   preset("party", "Party", "Occasions", { kind: "honeycomb" }, 24, 50, 0, pattern("confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"), ["Vivid", "Soft"], { frame: border(7, "#f7c948") }),
   preset("our-day", "Our day", "Occasions", rows, 22, 74, 0, pattern("linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"), ["Neutral", "Soft"], { frame: { kind: "double", width: 10, color: colorFromHex("#8f6d33") } }),
   preset("love-notes", "Love notes", "Occasions", mosaic(6), 20, 54, 0, pattern("hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"), ["Soft", "Neutral"], { frame: { kind: "torn", width: 12 }, shadow: shadow(0.35, 14, 4) }),
@@ -167,15 +167,20 @@ export const collagePresets: readonly CollagePreset[] = [
  * background, also when only one group shows, where the best come first as well. A new preset gets its place here on purpose.
  */
 const order = [
-  "gallery", "living-room", "spotlight", "our-day", "afterglow", "sweetheart", "snapshots", "postage", "year-in-review", "taped-up", "daydream", "big-number",
-  "blush", "big-letter", "beehive", "classic", "centerpiece", "photo-pile", "seaside", "edge-to-edge", "quiet", "theatre", "wedding", "sunday-lunch", "starry-night",
-  "magazine", "love-notes", "prints", "garden", "holidays", "love", "aurora", "travel", "scrapbook", "neon", "exhibition", "pebbles",
-  "notebook", "sunshine", "baby", "chalkboard", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet", "citrus", "picnic", "party",
-  "deckchair", "matinee", "carousel", "pop",
-  "neon-number", "paper-number", "gold-initials", "monogram", "pastel-name", "new-year", "this-way", "bright-star",
+  "gallery", "living-room", "spotlight", "our-day", "paper-number", "afterglow", "sweetheart", "snapshots", "postage", "pastel-name", "year-in-review", "taped-up",
+  "daydream", "big-number", "blush", "big-letter", "beehive", "classic", "centerpiece", "photo-pile", "seaside", "edge-to-edge", "quiet", "this-way",
+  "theatre", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "magazine", "love-notes", "prints", "bright-star", "garden", "holidays",
+  "love", "aurora", "gold-initials", "travel", "scrapbook", "neon", "exhibition", "pebbles", "monogram", "notebook", "sunshine", "baby",
+  "chalkboard", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet", "citrus", "picnic", "party", "deckchair", "matinee", "carousel",
+  "pop",
 ];
 /** As they are shown. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
+
+/** What people get ready for: from July on, the next year. */
+export function comingYear(now = new Date()): string {
+  return String(now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0));
+}
 
 function letters(example: string): Layout {
   return { kind: "shape", form: "letters", example };
