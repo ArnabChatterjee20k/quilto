@@ -1,23 +1,23 @@
 import { around, both, box, circle, ellipse, moved, polygon, starCorners, strip, without } from "./path-shapes.ts";
 import type { StickerDrawing, StickerPart, StickerTone } from "../src/sticker-drawing.ts";
 
-const fill = (tone: StickerTone, path: string): StickerPart => ({ tone, path });
-const line = (tone: StickerTone, width: number, path: string): StickerPart => ({ tone, path, line: width });
+export const fill = (tone: StickerTone, path: string): StickerPart => ({ tone, path });
+export const line = (tone: StickerTone, width: number, path: string): StickerPart => ({ tone, path, line: width });
 /** An area with a shade along its lower right edge. */
-const body = (path: string, depth = 6, tone: StickerTone = "color", shade: StickerTone = "dark"): StickerPart[] =>
+export const body = (path: string, depth = 6, tone: StickerTone = "color", shade: StickerTone = "dark"): StickerPart[] =>
   [fill(tone, path), fill(shade, without(path, moved(path, { right: -depth, down: -depth })))];
 /** The same for an area with corners that go in, where a shade inside would be restless. */
-const raised = (path: string): StickerPart[] => [fill("dark", moved(path, { right: 3, down: 5 })), fill("color", path)];
+export const raised = (path: string): StickerPart[] => [fill("dark", moved(path, { right: 3, down: 5 })), fill("color", path)];
 /** A line with a second one below it, so it looks as solid as the areas. */
-const solidLine = (width: number, path: string): StickerPart[] => [line("dark", width, moved(path, { right: 2.5, down: 4 })), line("color", width, path)];
-const mirrored = (path: string) => moved(path, { isMirrored: true });
+export const solidLine = (width: number, path: string): StickerPart[] => [line("dark", width, moved(path, { right: 2.5, down: 4 })), line("color", width, path)];
+export const mirrored = (path: string) => moved(path, { isMirrored: true });
 
-const heart = "M44.5 86 C20 68 5 51 5 32 C5 18 16 8 29 8 C38 8 46 13 50 21 C54 13 62 8 71 8 C84 8 95 18 95 32 C95 51 80 68 55.5 86 Q50 90 44.5 86 Z";
-const heartGleam = "M18 35 C17 27 22 21 30 20";
-const star = polygon(starCorners(50, 53, 5, 49, 25), 9);
+export const heart = "M44.5 86 C20 68 5 51 5 32 C5 18 16 8 29 8 C38 8 46 13 50 21 C54 13 62 8 71 8 C84 8 95 18 95 32 C95 51 80 68 55.5 86 Q50 90 44.5 86 Z";
+export const heartGleam = "M18 35 C17 27 22 21 30 20";
+export const star = polygon(starCorners(50, 53, 5, 49, 25), 9);
 const sparkle = "M50 4 C54 32 68 46 96 50 C68 54 54 68 50 96 C46 68 32 54 4 50 C32 46 46 32 50 4 Z";
 const balloon = "M50 6 C74 6 85 23 85 41 C85 61 67 76 50 81 C33 76 15 61 15 41 C15 23 26 6 50 6 Z";
-const balloonKnot = polygon([[50, 77], [58, 90], [42, 90]], 3);
+export const balloonKnot = polygon([[50, 77], [58, 90], [42, 90]], 3);
 const cone = "M44 20 Q50 10 56 20 L87 80 C70 93 30 93 13 80 Z";
 const crown = polygon([[14, 80], [6, 32], [31, 52], [50, 20], [69, 52], [94, 32], [86, 80]], 5);
 const flute = "M36 8 H64 L61 38 C59 54 41 54 39 38 Z";
@@ -29,7 +29,7 @@ const lowerWing = "M50 53 C30 50 13 62 19 78 C26 93 46 82 50 60 Z";
 const petal = ellipse(50, 23, 12, 19);
 const bubble = "M22 8 H98 Q114 8 114 24 V58 Q114 74 98 74 H56 L35 91 Q30 94 31 88 L33 74 H22 Q6 74 6 58 V24 Q6 8 22 8 Z";
 const thought = "M30 66 A18 18 0 0 1 22 33 A21 21 0 0 1 54 17 A24 24 0 0 1 92 22 A20 20 0 0 1 106 60 A17 17 0 0 1 82 69 A20 20 0 0 1 52 71 A17 17 0 0 1 30 66 Z";
-const leaf = "M17 83 C2 46 32 8 89 9 Q93 9 93 13 C94 68 52 99 17 83 Z";
+export const leaf = "M17 83 C2 46 32 8 89 9 Q93 9 93 13 C94 68 52 99 17 83 Z";
 const pin = "M46 93 C38 80 15 60 15 38 A35 35 0 0 1 85 38 C85 60 62 80 54 93 Q50 98 46 93 Z";
 const hull = "M11 68 H89 Q93 68 92 72 C89 86 78 92 66 92 H34 C22 92 11 86 8 72 Q7 68 11 68 Z";
 const car = "M5 68 V58 C5 50 10 47 19 45 L29 30 C31 27 34 25 38 25 H62 C67 25 70 27 73 30 L85 45 C93 47 97 51 97 59 V68 Q97 75 90 75 H12 Q5 75 5 68 Z";
@@ -235,7 +235,7 @@ export const drawings = {
     ],
   },
   "fir-tree": {
-    name: "Fir tree", group: "seasons", color: "#5aa860", box: [14.6, 0.8, 70.8, 97.3],
+    name: "Fir tree", group: "holidays", color: "#5aa860", box: [14.6, 0.8, 70.8, 97.3],
     parts: [
       fill("dark", box(42, 82, 16, 16, 4)), ...body(polygon([[50, 38], [88, 87], [12, 87]], 7), 5), ...body(polygon([[50, 22], [81, 64], [19, 64]], 7), 5), ...body(polygon([[50, 6], [73, 41], [27, 41]], 7), 5),
       fill("light", `${moved(star, { scale: 0.22, down: -40 })} ${circle(44, 33, 3.5)} ${circle(36, 55, 3.5)} ${circle(58, 53, 3.5)} ${circle(29, 78, 3.5)} ${circle(50, 74, 3.5)} ${circle(70, 78, 3.5)}`),
@@ -269,7 +269,7 @@ export const drawings = {
     ],
   },
   pumpkin: {
-    name: "Pumpkin", group: "seasons", color: "#f08a3c", box: [4, 6.5, 92, 85.5],
+    name: "Pumpkin", group: "holidays", color: "#f08a3c", box: [4, 6.5, 92, 85.5],
     parts: [
       line("dark", 9, "M50 30 C50 20 52 14 60 11"), fill("dark", `${ellipse(27, 60, 23, 28)} ${ellipse(73, 60, 23, 28)}`), fill("color", `${ellipse(36, 60, 20, 31)} ${ellipse(64, 60, 20, 31)}`), fill("light", ellipse(50, 60, 13, 32)),
       fill("color", ellipse(50, 60, 9.5, 32)),

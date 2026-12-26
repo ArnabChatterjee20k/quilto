@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, largeSizeLimits, lookOf, noAdjustments, photoFilters } from "@quilto/engine";
+import { collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, photoFilters } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -145,13 +145,38 @@ describe("readCollage", () => {
       expect(formatFor(usable, true)).toBe(KEPT_AS_BYTES_FORMAT);
     }
     const warmer = { ...noAdjustments, warmth: 20 };
-    for (const changed of [withColors("honey"), { ...choices, adjustments: { ...warmer, strength: 50 } }, { ...choices, adjustments: { ...warmer, tint: 1 } }, { ...choices, ownAdjustments: { "photo-12": { ...noAdjustments, highlights: -9 } } }])
+    for (const changed of [withColors("crisp"), { ...choices, adjustments: { ...noAdjustments, shadowTint: 9, skinKept: 100 } }, { ...choices, adjustments: { ...warmer, strength: 50 } }, { ...choices, adjustments: { ...warmer, tint: 1 } }, { ...choices, ownAdjustments: { "photo-12": { ...noAdjustments, highlights: -9 } } }])
       for (const isWebKit of [false, true]) {
         const packed = packCollage({ ...stored, choices: changed }, isWebKit);
         expect(packed.format).toBe(NEW_COLORS_FORMAT);
+        const withVignette = packCollage({ ...stored, choices: { ...changed, adjustments: { ...changed.adjustments, vignette: 5 } } }, isWebKit);
+        expect(withVignette.format).toBe(VIGNETTE_FORMAT);
         expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: changed });
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
+    expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
+    expect(formatFor(withColors("honey"))).toBe(VIGNETTE_FORMAT); // An older one would leave its colors out on skin.
+    // Kept by an older one, which can still open it.
+    const { skinKept, ...olds } = withColors("honey").adjustments;
+    expect(formatFor({ ...choices, adjustments: olds as never })).toBe(NEW_COLORS_FORMAT);
+  });
+
+  it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
+    for (const kind of frameKinds) for (const isWebKit of [false, true]) {
+      const framed = { ...choices, photoStyle: { frame: { kind, width: 9, ...(["border", "double", "framed", "tape"].includes(kind) && { color: [1, 0, 0, 1] }) } } } as CollageChoices;
+      const packed = packCollage({ ...stored, choices: framed }, isWebKit);
+      expect(packed.format, kind).toBe(["border", "print", "paper"].includes(kind) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : NEW_FRAMES_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: framed });
+    }
+  });
+
+  it("tells an older Quilto that it is too old for a new sticker, which it would leave out for good", async () => {
+    for (const isWebKit of [false, true]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, stickers: [sticker, { ...sticker, id: "s2", drawing: "candle" }] } }, isWebKit);
+      expect(packed.format).toBe(NEW_STICKERS_FORMAT);
+      expect(read(await unpackCollage(packed)).choices.stickers).toHaveLength(2);
+    }
+    expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
   it("leaves a newer format alone", () => {

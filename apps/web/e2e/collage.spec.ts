@@ -75,6 +75,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
     test.use({ viewport });
     test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => {
       await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+        if (window !== top) return; // In WebKit, the keeping has a frame of its own.
         const [canvas, edge] = [document.querySelector<HTMLCanvasElement>("#collage")!, document.querySelector<HTMLElement>("#collage-edge")!];
         const frames: string[] = [];
         // Observers are called when the app has drawn a frame and before it is on the screen.
@@ -271,6 +272,14 @@ test("only broken files leads back to the start", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss" }).press("Enter");
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(choosePhotos).toBeFocused();
+});
+
+test("a clicked button has the focus, also in a browser that gives it none", async ({ page }) => {
+  await page.evaluate(() => addEventListener("mousedown", (event) => (event.preventDefault(), (document.activeElement as HTMLElement).blur()))); // As Safari does it.
+  await choose(page, await solidPhotos(page, [[300, 200], [300, 200]]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("button", { name: "Undo" }).click(); // It goes away together with the photos.
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
 test("focus stays on something visible when the control that had it goes away", async ({ page }) => {
@@ -1251,6 +1260,7 @@ test("a photo that crashes its worker is listed, and the rest still import", asy
   await importFinished(page, "3 photos");
   await expect(page.locator("#skipped li")).toHaveText(["crash.jpg"]);
   await expectPhotoColors(page, colors.slice(0, 3));
+  pageErrors = pageErrors.filter(({ message }) => message !== "Crashed on purpose"); // WebKit tells errors of workers too.
 });
 
 test("originals decoded for sharper copies are closed, and so are the copies", async ({ page }) => {
@@ -1916,7 +1926,7 @@ test("a small copy of a dragged photo travels with the pointer", async ({ page }
   await expect(carried).toBeVisible();
   const box = (await carried.boundingBox())!;
   expect(Math.max(box.width, box.height)).toBeCloseTo(112, 0);
-  expect(box.x + box.width / 2).toBeCloseTo(second.x, 0);
+  expect(Math.abs(box.x + box.width / 2 - second.x)).toBeLessThan(1); // Some browsers have whole pixels only.
   // Four fifths of the photo's red over the dark window.
   await expectColors(page, [[{ x: second.x, y: y - 14 }, "#ab1e1f"]]);
   await page.mouse.up();
@@ -1995,7 +2005,9 @@ test("a photo that is being decoded isn't decoded again when more are added", as
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(3);
   await page.evaluate(() => window.letFilesDecode());
   await importFinished(page, "3 photos");
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 6, closed: 6 });
+  await expect.poll(() => sharperCopyCount(page)).toBe(3);
+  // Of each photo the original twice, the thumbnail and the sharper copy.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 12, closed: 12 });
 });
 
 test("a held key is one undo step, and an interrupted slider drag ends", async ({ page }) => {
@@ -2015,6 +2027,7 @@ test("a held key is one undo step, and an interrupted slider drag ends", async (
     await page.mouse.move(x + width * 0.3, y + height / 2);
     await page.mouse.down();
     await page.mouse.move(x + width * 0.6, y + height / 2, { steps: 3 });
+    await expect(gap).not.toHaveText("14"); // Not every browser has drawn it by now.
     const dragged = (await gap.textContent())!;
     await page.evaluate((type) => {
       dispatchEvent(type === "blur" ? new Event(type) : new PointerEvent(type, { pointerId: 1 }));
@@ -2234,7 +2247,7 @@ test("previews show the person's own photos, and only change when choosing one w
   await choose(page, await solidPhotos(page, [[100, 100]])); // So small that the collage needs no sharper copy.
   await importFinished(page, "1 photo");
   const drawn = await countPreviews(page);
-  expect(await previewColor(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
+  expect(await photoColorIn(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
   expect(await previewColor(page, "Gallery", 0.01, 0.01)).toBe("#ffffff");
   expect(await previewColor(page, "Sunshine", 0.01, 0.01)).toBe("#ffd447");
   const { opened } = await pictures(page);
@@ -2351,7 +2364,7 @@ test("previews still get drawn after the graphics card was gone for a moment", a
   await page.evaluate(() => (window as unknown as { lost: WEBGL_lose_context }).lost.restoreContext());
   await previewsDrawn(page);
   expect(await preset(page, "Exhibition").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
-  expect(await previewColor(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
+  expect(await photoColorIn(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
 });
 
 test("a preview that got lost with the graphics card is drawn again", async ({ page }) => {
@@ -2597,7 +2610,7 @@ test("previews with a kept photo background show that photo once it has arrived"
     }) as typeof createImageBitmap;
   });
   await page.locator("#background-choices input").first().click();
-  for (const name of ["Gallery", "Exhibition"]) await expect.poll(() => previewColor(page, name, 0.01, 0.01)).toBe(colors[0]);
+  for (const name of ["Gallery", "Exhibition"]) await expect.poll(() => photoColorIn(page, name, 0.01, 0.01)).toBe(colors[0]);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
 });
@@ -2972,9 +2985,10 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
   }
 });
 
-test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size or a wider font", async ({ playwright, baseURL }) => {
+test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size or a wider font", async ({ playwright, browserName, baseURL }) => {
   test.slow(); // More browsers, because only the start of one sets this.
   for (const [smallest, columns, letters] of [[0, [4, 5], ""], [16, [3, 4], ""], [20, [3, 3], ""], [16, [3, 4], "font-family: sans-serif; letter-spacing: 1px"]] as const) {
+    test.skip(browserName !== "chromium", "It is about a setting of Chromium.");
     const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", "--font-render-hinting=full", `--blink-settings=minimumFontSize=${smallest}`] });
     const page = await browser.newPage({ baseURL, viewport: { width: 320, height: 844 } });
     await page.goto("/");
@@ -3009,7 +3023,8 @@ test("on a phone, the names of the layouts don't touch when the browser has a la
 });
 
 for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
-  test(`on a computer, the names of the layouts have room in ${columns} columns with a smallest text size of ${smallest} px`, async ({ playwright, baseURL }) => {
+  test(`on a computer, the names of the layouts have room in ${columns} columns with a smallest text size of ${smallest} px`, async ({ playwright, browserName, baseURL }) => {
+    test.skip(browserName !== "chromium", "It is about a setting of Chromium.");
     const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", "--font-render-hinting=full", `--blink-settings=minimumFontSize=${smallest}`] });
     const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
     await page.goto("/");
@@ -3036,9 +3051,10 @@ for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
     await browser.close();
   });
 
-test("in a narrow window all layouts are in sight, also with large text", async ({ playwright, baseURL }) => {
+test("in a narrow window all layouts are in sight, also with large text", async ({ playwright, browserName, baseURL }) => {
   test.slow();
   for (const smallest of [0, 16, 18, 20, 22, 24]) {
+    test.skip(browserName !== "chromium", "It is about a setting of Chromium.");
     const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
     const page = await browser.newPage({ baseURL, viewport: { width: 480, height: 900 } });
     await page.goto("/");
@@ -5020,7 +5036,8 @@ test("a field keeps every sign that is typed, and takes the number that the text
     await width.fill("10");
     await width.press("Enter");
     await expect(width).toHaveValue("10");
-    await width.press("Control+a");
+    await width.focus();
+    await page.keyboard.press("Control+a");
     await page.keyboard.type(text);
     await expect(width).toHaveValue(text.replaceAll(",", "."));
     await width.press("Enter");

@@ -1,13 +1,14 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { MissingFont, problemOf } from "./picture-problem.ts";
+import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { pictureSize } from "./picture.ts";
 import { savingMemory } from "./saving-memory.ts";
+import { loadStickers } from "./later-stickers.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
@@ -56,6 +57,9 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
+  });
+  await loadStickers(picture.stickers).catch((cause: unknown) => {
+    throw new MissingSticker("A sticker can't be read", { cause });
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
