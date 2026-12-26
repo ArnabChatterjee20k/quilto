@@ -335,7 +335,7 @@ function seenOf({ columns, lines, above, figure: { box } }: Raster, piece: Piece
   return { top, bottom, width, height, seen: Math.min(1, cells / Math.max(1, (last - first) * (bottom - top))) };
 }
 
-/** The gap is taken from the sides where another photo is. */
+/** The gap is taken from the sides where another photo is, but never more than a quarter of the photo. */
 function placeOf(raster: Raster, piece: Piece, gap: number): ShapePlace {
   const { figure: { box }, columns, lines, above } = raster;
   const { top, bottom, seen } = seenOf(raster, piece);
@@ -344,39 +344,47 @@ function placeOf(raster: Raster, piece: Piece, gap: number): ShapePlace {
   const isBeside = (line: number) => Array.from({ length: last - first }, (_, i) => first + i).some((column) => isIn(line, column));
   const isNextTo = (column: number) => Array.from({ length: bottom - top }, (_, i) => top + i).some((line) => isIn(line, column));
   const [across, down] = [box.width / columns, box.height / lines];
-  const half = Math.min(gap / 2, ((bottom - top) * down) / 4, ((piece.to - piece.from) * across) / 4);
-  const x = box.x + piece.from * across + (isNextTo(first - 1) ? half : 0);
-  const y = box.y + top * down + (isBeside(top - 1) ? half : 0);
+  const [fullWidth, fullHeight] = [(piece.to - piece.from) * across, (bottom - top) * down];
+  const most = Math.min(gap / 2, fullHeight / 8, fullWidth / 8);
+  // A wide gap doesn't make a long photo a strip.
+  const [halfX, halfY] = [Math.min(most, Math.max(0, fullWidth - fullHeight / 3) / 2), Math.min(most, Math.max(0, fullHeight - fullWidth / 3) / 2)];
+  const x = box.x + piece.from * across + (isNextTo(first - 1) ? halfX : 0);
+  const y = box.y + top * down + (isBeside(top - 1) ? halfY : 0);
   return {
     x, y, seen,
-    width: box.x + piece.to * across - (isNextTo(last) ? half : 0) - x,
-    height: box.y + bottom * down - (isBeside(bottom) ? half : 0) - y,
+    width: box.x + piece.to * across - (isNextTo(last) ? halfX : 0) - x,
+    height: box.y + bottom * down - (isBeside(bottom) ? halfY : 0) - y,
   };
 }
 
-/** How much of a photo has to be in sight for people in it. */
-const WHOLE = 0.97;
+/** People fit well in a place with at least this much of it in sight. Less counts for one that is narrower than `NARROW`. */
+const WHOLE = 0.97, NARROW = 0.7;
 
 /**
  * Which photo goes to which place, so that people aren't cut by the outline: photos with faces that would be, trade places
- * with the nearest one without, whose place is whole. With too many faces, the ones that lose most go first.
+ * with the nearest one without, whose place is whole. When there is none left, with the one whose place shows most.
  */
 export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[]): number[] {
   const order = photos.map((_, i) => i);
+  const fits = places.map(({ seen, width, height }) => Math.min(WHOLE, seen * Math.min(1, width / height / NARROW)));
   const hasPeople = (at: number) => (photos[order[at]!]!.crop?.faces?.length ?? 0) > 0;
-  const middle = ({ x, y, width, height }: ShapePlace) => [x + width / 2, y + height / 2] as const;
-  const cut = order.filter((at) => places[at]!.seen < WHOLE && hasPeople(at)).sort((one, other) => places[one]!.seen - places[other]!.seen);
-  const free = new Set(order.filter((at) => places[at]!.seen >= WHOLE && !hasPeople(at)));
+  const free = new Set(order.filter((at) => !hasPeople(at)));
+  const cut = order.filter((at) => fits[at]! < WHOLE && hasPeople(at)).sort((one, other) => fits[one]! - fits[other]!);
   for (const at of cut) {
-    const [x, y] = middle(places[at]!);
-    let [nearest, least] = [-1, Infinity];
+    const [from, own] = [places[at]!, fits[at]!];
+    let nearest = -1, least = Infinity, most = Math.min(WHOLE, own + 0.05);
     for (const other of free) {
-      const [toX, toY] = middle(places[other]!);
-      const distance = Math.hypot(toX - x, toY - y);
-      if (distance < least) [nearest, least] = [other, distance];
+      if (fits[other]! < most) continue;
+      const to = places[other]!;
+      const distance = Math.hypot(to.x + to.width / 2 - from.x - from.width / 2, to.y + to.height / 2 - from.y - from.height / 2);
+      if (fits[other]! === most && distance >= least) continue;
+      nearest = other;
+      least = distance;
+      most = fits[other]!;
     }
-    if (nearest < 0) break;
+    if (nearest < 0) continue;
     free.delete(nearest);
+    free.add(at);
     [order[at], order[nearest]] = [order[nearest]!, order[at]!];
   }
   return order;
