@@ -188,6 +188,25 @@ export const textChecks: Record<string, () => Promise<void>> = {
       worker.terminate();
     }
   },
+  "texts: diagnosis": async () => {
+    const said: string[] = [];
+    const ask = (texts: readonly CollageText[]) => {
+      const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
+      return new Promise<Uint8ClampedArray>((resolve, reject) => {
+        worker.onmessage = ({ data }) => (worker.terminate(), resolve(data));
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage({ texts, canvas: CANVAS });
+      });
+    };
+    for (const font of ["montserrat", "fraunces", "cormorant-garamond", "courier-prime", "abril-fatface"] as const) for (const words of ["海辺の二週間", "海边的两个星期", "바닷가에서", "समुद्र तट", "ริมทะเล"]) {
+      const one = { ...mixedTexts[0]!, font, words, backing: { kind: "none" }, angle: 0 } as const;
+      for (const [name, text] of [["as is", one], ] as const) {
+        const count = different(await ask([text]), await drawn([text]), 40);
+        if (count > 0) said.push(`${one.font} ${one.backing.kind} ${one.words.slice(0, 6)} ${name}: ${count}`);
+      }
+    }
+    expect(false, said.join("; "));
+  },
   "texts: drawn in bands, they are the same as drawn at once": async () => {
     const whole = await drawn(mixedTexts);
     const rows = 100;
