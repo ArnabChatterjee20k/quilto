@@ -2679,7 +2679,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await page.reload();
   await choose(page, await photos(page, 6));
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
-  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.", { timeout: 20_000 });
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.", { timeout: 20_000 });
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
   await expect(page.locator("#skipped-list p")).toHaveCount(0); // All of one kind.
   await expectPhotos(page, 2);
@@ -2696,6 +2696,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#skipped-list p")).toHaveText(["Couldn’t be opened", "Not arrived yet"]);
   await expect(page.locator("#skipped-list ul").first()).toHaveText("broken.jpg");
   await expect(page.locator("#skipped-list ul").last().locator("li")).toHaveCount(4);
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened. 4 photos haven’t arrived yet.");
   await page.locator("#dismiss-skipped").click();
   await choose(page, await photos(page, 1, "last"));
   await expectPhotos(page, 5);
@@ -2734,7 +2735,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
   await page.reload();
   await choose(page, await photos(page, 3, "cloud"));
   const [summary, whatHelps] = [page.locator("#skipped-summary"), "If they don’t come, close the browser, open Quilto again, and add photos that are on this device."];
-  await expect(summary).toHaveText(`3 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later. ${whatHelps}`);
+  await expect(summary).toHaveText(`3 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do. ${whatHelps}`);
   const save = page.locator("#export");
   await expect(save).toBeHidden();
   await expect(page.locator("#empty")).toBeVisible();
@@ -2749,7 +2750,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
   await arrive("cloud-0.jpg");
   await expectPhotos(page, 1);
   await expect(save).toBeEnabled();
-  await expect(summary).toHaveText("2 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
+  await expect(summary).toHaveText("2 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.");
 
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();

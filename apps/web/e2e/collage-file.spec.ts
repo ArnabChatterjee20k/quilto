@@ -719,10 +719,7 @@ test("photos that haven't arrived are named, and their places stay for the same 
       return part;
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
-  });
+  await page.clock.install();
   await page.reload();
   const paths = await Promise.all((await photos(page, 5, "lake")).map(async ({ name, buffer }) => {
     const path = testInfo.outputPath(name);
@@ -730,6 +727,8 @@ test("photos that haven't arrived are named, and their places stay for the same 
     return path;
   }));
   await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#import-count")).toHaveText("3 of 5", { timeout: 40_000 });
+  await page.clock.fastForward(30_000); // Only now, so that a slow computer has time for the others.
   await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
   await kept(page);
   const willMiss = async (count: number, words: string) => {

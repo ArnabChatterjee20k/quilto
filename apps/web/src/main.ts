@@ -2187,14 +2187,17 @@ function showSkipped(unreadable: readonly string[], others: OtherFiles): string 
   const names = [...unreadable, ...unreadFolders, ...noPhotos, ...silent];
   const isNothingHere = silent.length > 0 && library.photosOf(editing.choices.photoIds).length === 0; // WebKit can't read any file while one doesn't answer.
   const summaryWith = (name: string) => {
-    const skippedOnes = [
+    const kinds = [
       unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
       unreadFolders.length > 0 && `${unreadFolders.length === 1 ? "1 folder" : `${numbers.format(unreadFolders.length)} folders`} couldn’t be read`,
       noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
-    ].filter(Boolean).join(", and ");
-    const [count, they, them] = [photoCountText(silent.length), silent.length === 1 ? "it doesn’t" : "they don’t", silent.length === 1 ? "it" : "them"];
+    ].filter((one) => one !== false);
+    const last = kinds.pop();
+    const skippedOnes = kinds.length > 0 ? `${kinds.join(", ")}, and ${last}` : last ?? "";
+    const [arrived, them, they] = silent.length === 1 ? ["hasn’t arrived", "it when it does", "it doesn’t"] : ["haven’t arrived", "them when they do", "they don’t"];
     const whatHelps = isNothingHere ? ` If ${they} come, close ${window.saveFile ? "Quilto" : "the browser"}, open Quilto again, and add photos that are on this device.` : "";
-    const silentOnes = `${count} ${silent.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${name}. Quilto goes on waiting, and adds ${them} later.${whatHelps}`;
+    // Beside the others it is short, so that a small phone with large letters has room for all of it.
+    const silentOnes = `${photoCountText(silent.length)} ${arrived} yet${skippedOnes ? "" : `, for example from a cloud${name}. Quilto adds ${them}`}.${whatHelps}`;
     const rest = silent.length === 0 ? skippedOnes + name : skippedOnes ? `${skippedOnes}. ${silentOnes}` : silentOnes;
     return reason && rest ? `${reason} ${rest}${silent.length === 0 ? "." : ""}` : reason || rest;
   };

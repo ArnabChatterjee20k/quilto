@@ -1758,17 +1758,15 @@ ui-progress-indicator {
   bottom: var(--lifted-by);
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
-#skipped[data-is-long]:not([data-has-reason]) #skipped-summary {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
-  white-space: normal;
+/* As high as it needs to be, but a name can have 255 characters, and must not cover the collage. Half a line shows that there is more. */
+#skipped-summary {
+  max-height: max(2.5lh, min(var(--most-lines, 6.5lh), 100cqh - var(--lifted-by, 8px) - 72px)); /* The rest is for the buttons. */
+  overflow: auto;
   overflow-wrap: anywhere;
 }
 
-#skipped[data-covers-nothing][data-is-long]:not([data-has-reason]) #skipped-summary {
-  -webkit-line-clamp: 14;
+#skipped[data-covers-nothing] {
+  --most-lines: 14lh;
 }
 
 #saving {
@@ -1812,6 +1810,12 @@ ui-progress-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
+  display: block;
+  overflow: auto;
+  white-space: normal;
 }
 
 #skipped[data-has-reason] #skipped-summary {
@@ -4268,7 +4272,7 @@ body[data-keyboard] {
     padding: 0 8px 0 0;
   }
 
-  #skipped:not([data-has-reason]) #skipped-summary {
+  #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
