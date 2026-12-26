@@ -160,12 +160,12 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
-  // The entries of these four are checked below, against the photos.
-  crops: (value) => entriesOf(value) as CollageChoices["crops"],
   matching: (value) => {
     const { strength, photoId: aim } = fieldsOf(value) ?? {};
     return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
   },
+  // The entries of these four are checked below, against the photos.
+  crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   captions: (value) => entriesOf(value) as CollageChoices["captions"],
   captionLook: (value) => (value === null ? null : captionLook(value)),

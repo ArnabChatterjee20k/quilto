@@ -29,7 +29,7 @@ const WAY = 0.9;
 const MOST_OFF_WHITE = 0.11;
 
 /** Measures a small copy of a photo, straight RGBA. */
-export function photoLight(pixels: Uint8ClampedArray, width: number, height: number, faces: readonly FaceBox[] = []): PhotoLight {
+export function photoLight(pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, faces: readonly FaceBox[] = []): PhotoLight {
   const lights: number[] = [], withFaces: number[] = [], greyA: number[] = [], greyB: number[] = [];
   const skinLights: number[] = [], skinA: number[] = [], skinB: number[] = [];
   const step = Math.max(1, Math.round(Math.sqrt((width * height) / MOST_COLORS)));

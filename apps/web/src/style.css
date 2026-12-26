@@ -2369,6 +2369,7 @@ body:has(#collage:focus-visible) #freeform-hints:not(:has(+ #tile-shape[hidden])
   display: none;
 }
 
+#match-switch,
 #freeform-settings label {
   display: flex;
   align-items: center;
@@ -2622,20 +2623,6 @@ ui-checkbox svg {
     --accent-from: min(50%, var(--place, 50%));
     --accent-to: max(50%, var(--place, 50%));
     background-image: linear-gradient(to right, transparent var(--accent-from), var(--accent) var(--accent-from) var(--accent-to), transparent var(--accent-to));
-  }
-}
-
-#match-photos .row {
-  align-items: center;
-
-  & button {
-    margin: -8px;
-    padding: 8px;
-  }
-
-  & button[aria-pressed="true"] {
-    background: none;
-    color: var(--accent);
   }
 }
 
@@ -3700,7 +3687,7 @@ body[data-keyboard] {
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
   :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
-  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength, #match-photos, #match-note, #match-to),
+  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength, #match-switch, #match-photos, #match-note, #match-to),
   #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength),
   #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
   #photo-effects-label,

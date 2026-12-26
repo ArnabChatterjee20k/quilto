@@ -18,7 +18,7 @@ export interface PhotoColorsPanel {
   readonly shownAsTheyWere: "all" | string | undefined;
 }
 
-/** What a tap on the name of the slider starts with. */
+/** What it starts with when somebody switches it on. */
 const USUAL_MATCH = 60;
 
 /** Longest side. A tile is under 90 wide, and screens have up to three pixels in one. */
@@ -121,19 +121,20 @@ export function createPhotoColorsPanel(
   // At strength 0 the photos are as they were, so a slider goes on from there.
   const goingOn = () => (shownNow().strength === 0 ? withEffectNow(noAdjustments) : shownNow());
   const match = slider("match-photos");
-  const matchName = match.querySelector("button")!, matchNote = section.querySelector<HTMLElement>("#match-note")!, matchTo = section.querySelector<HTMLButtonElement>("#match-to")!;
-  changesInDrags(match, "Match photos", (value) => ({ matching: { ...editing.choices.matching, strength: value } }));
-  matchName.addEventListener("click", () => {
-    const { matching } = editing.choices;
-    editing.change("Match photos", { matching: { ...matching, strength: matching.strength > 0 ? 0 : USUAL_MATCH } });
+  const matchSwitch = section.querySelector<HTMLElement>("#match-switch")!, matchOn = matchSwitch.querySelector<HTMLElementTagNameMap["ui-checkbox"]>("#match-on")!;
+  const matchNote = section.querySelector<HTMLElement>("#match-note")!, matchTo = section.querySelector<HTMLButtonElement>("#match-to")!;
+  changesInDrags(match, "Match strength", (value) => ({ matching: { ...editing.choices.matching, strength: value } }));
+  matchOn.addEventListener("checkedchange", ({ detail }) => {
+    editing.change("Match photos", { matching: { ...editing.choices.matching, strength: detail.value === true ? USUAL_MATCH : 0 } });
     show();
   });
+  match.addEventListener("focusout", () => requestAnimationFrame(show)); // At 0 it goes away, but not under somebody's finger.
   matchTo.addEventListener("click", () => {
     const { strength, photoId } = editing.choices.matching;
     const isAim = strength > 0 && photoId !== null && (!isForOne || photoId === picked);
     editing.change(isAim ? "Match to all photos" : "Match to this photo", { matching: { strength: strength || USUAL_MATCH, photoId: isAim ? null : picked! } });
     show();
-    if (matchTo.hidden) matchName.focus();
+    if (matchTo.hidden) matchOn.focus();
   });
   const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
     const control = slider(name === "grain" ? "photo-grain" : name);
@@ -201,11 +202,12 @@ export function createPhotoColorsPanel(
     seeOriginal.disabled = (matching.strength === 0 || photoIds.length < 2) && isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
     const isMatched = matching.strength > 0 && matching.photoId !== null;
     // One photo has none to come closer to.
-    match.hidden = matchNote.hidden = photoIds.length < 2;
+    matchSwitch.hidden = photoIds.length < 2;
+    match.hidden = matchNote.hidden = matchSwitch.hidden || (matching.strength === 0 && !match.contains(document.activeElement));
+    matchOn.checked = matching.strength > 0;
     showWithin(match, matching.strength, 100);
-    matchName.ariaPressed = String(matching.strength > 0);
     matchNote.textContent = isMatched ? (isForOne && matching.photoId === picked ? "The other photos come closer to this one." : "All photos come closer to one of them.") : "Brings light and colors of all photos closer together.";
-    matchTo.hidden = match.hidden || (!isForOne && !isMatched);
+    matchTo.hidden = matchSwitch.hidden || (!isForOne && !isMatched);
     matchTo.textContent = isMatched && (!isForOne || matching.photoId === picked) ? "Match to all photos" : "Match to this photo";
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;

@@ -616,15 +616,23 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
 });
 
 /** With the sliders. */
-test("Match photos brings dark and light photos together, by its name or as a slider, each in one undo step, and is there in the next visit", async ({ page }) => {
+test("Match photos brings dark and light photos together, switched on and off or by its slider, each in one undo step, and is there in the next visit", async ({ page }) => {
   test.slow();
   await useGreys(page);
-  const match = slider(page, "Match photos"), name = page.getByRole("button", { name: "Match photos" });
+  const match = slider(page, "Match strength"), isOn = page.getByRole("checkbox", { name: "Match photos" }), undo = page.getByRole("button", { name: "Undo" });
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await expect(page.locator("#match-note")).toBeHidden();
   const before = await greysApart(page);
   expect(before).toBeGreaterThan(90);
-  await name.click();
+  await isOn.click();
   await expect(match).toHaveValue("60");
-  await expect(name).toHaveAttribute("aria-pressed", "true");
+  await expect(isOn).toBeChecked();
+  await expect(page.locator("#match-note")).toHaveText("Brings light and colors of all photos closer together.");
+  await undo.click();
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeHidden();
+  await page.locator("label", { hasText: "Match photos" }).click();
   await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
   const usual = await greysApart(page);
   await match.press("End");
@@ -635,16 +643,27 @@ test("Match photos brings dark and light photos together, by its name or as a sl
   await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
   await page.mouse.up();
   await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await undo.click();
   await expect(match).toHaveValue("60");
   await expect(page.locator("#keeping")).toHaveText(/Kept/);
   await page.reload();
   await open(page);
   await expect(match).toHaveValue("60");
   await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
-  await name.click();
-  await expect(match).toHaveValue("0");
+  // All the way down is off, but the slider stays while somebody has it.
+  await match.press("Home");
+  await expect(isOn).not.toBeChecked();
+  await expect(match).toBeVisible();
+  await match.press("ArrowRight");
+  await expect(isOn).toBeChecked();
+  await match.press("Home");
+  await isOn.focus();
+  await expect(match).toBeHidden();
   await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await isOn.click();
+  await expect(match).toHaveValue("60");
+  await isOn.click();
+  await expect(match).toBeHidden();
 });
 
 test("the others come closer to the photo that is picked for it, until they match all again", async ({ page }) => {
@@ -654,7 +673,7 @@ test("the others come closer to the photo that is picked for it, until they matc
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   const [first] = await greys(page);
   await page.getByRole("button", { name: "Match to this photo" }).click();
-  await expect(slider(page, "Match photos")).toHaveValue("60");
+  await expect(slider(page, "Match strength")).toHaveValue("60");
   await expect(page.locator("#match-note")).toHaveText("The other photos come closer to this one.");
   await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(215);
   expect(Math.abs((await greys(page))[0]! - first!)).toBeLessThan(3);
@@ -668,8 +687,8 @@ test("the others come closer to the photo that is picked for it, until they matc
 test("the saved picture has the photos matched as on screen", async ({ page }) => {
   test.slow();
   await useGreys(page);
-  await page.getByRole("button", { name: "Match photos" }).click();
-  await slider(page, "Match photos").press("End");
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await slider(page, "Match strength").press("End");
   await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(85);
   const shown = await greys(page);
   await page.getByRole("button", { name: "Export" }).click();

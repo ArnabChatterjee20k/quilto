@@ -437,6 +437,7 @@ describe("readCollage", () => {
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],
+      matching: [null, 4, "60", { strength: -1, photoId: null }, { strength: 101, photoId: null }, { strength: 60, photoId: 3 }],
       captions: [null, 4, [], "Grandma"],
       captionLook: [4, [], "under"],
       texts: [null, "Hi", {}, { length: 1 }],
