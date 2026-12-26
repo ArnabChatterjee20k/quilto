@@ -22,9 +22,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          here=$(git rev-parse HEAD)
+          here=$(git rev-parse HEAD); cp apps/web/frames-now.ts $RUNNER_TEMP
           for v in old:08b0e1b0 main:7a145f6f new:$here; do
             git checkout -q -f ${v#*:}
             (cd apps/web && npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/${v%%:*} --emptyOutDir)
           done
-          cd apps/web && FR=$RUNNER_TEMP/fr NAMES="old main new" ROUNDS=4 GEN=./e2e/generated-photos.ts node frames-now.ts
+          git checkout -q -f $here; cd apps/web && FR=$RUNNER_TEMP/fr NAMES="old main new" ROUNDS=4 GEN=./e2e/generated-photos.ts node frames-now.ts
