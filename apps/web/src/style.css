@@ -1256,6 +1256,11 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+/* Something can measure the page before this file is there, such as an extension. It would then fade out from its look without styles. */
+[data-opening] #covered-by-apps {
+  display: none;
+}
+
 #covered-by-apps[data-shown] {
   opacity: 1;
 }

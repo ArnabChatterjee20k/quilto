@@ -766,6 +766,7 @@ const folderNote = element("folder-note");
 let foldersBeingRead = 0;
 listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
+  element("choose-again").hidden = false; // Only in sight when the storage's script doesn't arrive.
   askBeforeLosing();
   if (isFolder) {
     foldersBeingRead++;
@@ -963,7 +964,10 @@ async function bringBack(): Promise<void> {
       element("opening").hidden = false;
       if (!hasSaidOpening()) announce(OPENING);
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
-  }, openLate);
+  }, openLate, () => {
+    clearTimeout(timer);
+    return sayNotLoaded();
+  });
   clearTimeout(timer);
   const hasSaidSo = hasSaidOpening();
   element("opening").hidden = true;
@@ -978,6 +982,18 @@ async function bringBack(): Promise<void> {
 let hasBegun = false;
 /** Photos were only in this window for a while, and a message said so. */
 let saysWhenKept = false;
+
+/** As when another script doesn't arrive. Files that wait for the collage have to be chosen again, but it doesn't come over something that the person has begun. */
+function sayNotLoaded(): boolean {
+  const isOpening = document.body.hasAttribute("data-opening");
+  if (!isOpening && (hasBegun || choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0)) return false;
+  const openingFile = element<HTMLElementTagNameMap["ui-dialog"]>("open-file-dialog");
+  if (openingFile.open) element("choose-again").hidden = openingFile.open = false;
+  keepingNotes.hideWaiting();
+  element("is-still-kept").hidden = element("not-loaded").hidden = false;
+  askBeforeLosing();
+  return true;
+}
 
 /** The storage answered after all. What the person has begun meanwhile stays, and is kept from now on, beside the last collage. */
 function openLate(opened: OpenedWithPictures): (() => void) | undefined {
@@ -1980,7 +1996,7 @@ function askBeforeLosing(): void {
   noteWhatIsLost();
   const isAdding = choicesBeingRead > 0 || replacements.size > 0 || library.silentIds.length > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && element("not-loaded").hidden && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

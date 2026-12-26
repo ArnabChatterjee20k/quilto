@@ -67,8 +67,11 @@ export interface CollageKeeping {
    * answers after all. Then `onLate` gets what was opened. What it returns runs once changes are kept again, and
    * has to call `startAnew` first if that collage isn't shown, and `noteChange` for what is. Pictures that were added meanwhile are
    * kept after that. When it returns nothing, the page goes on without the storage.
+   *
+   * `onNotLoaded` is called when the script for the storage doesn't arrive, and there is a collage with photos. When it returns true, the page
+   * has said so and has to be loaded again: nothing is opened or kept any more.
    */
-  open(onComing: () => void, onLate: (opened: OpenedWithPictures) => (() => void) | undefined): Promise<StartedWith>;
+  open(onComing: () => void, onLate: (opened: OpenedWithPictures) => (() => void) | undefined, onNotLoaded: () => boolean): Promise<StartedWith>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   /** The person didn't do it when a photo can't be opened. */
   noteChange(choices: CollageChoices, isDragging: boolean, isByPerson: boolean): void;
@@ -353,7 +356,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   return {
-    open: (onComing, onLate) => new Promise((resolve) => {
+    open: (onComing, onLate, onNotLoaded) => new Promise((resolve) => {
       const nothing = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, pictures: [], isNewCopy: false };
       const goOnWithout = (isStillOpening: boolean) => {
         clearTimeout(waiting);
@@ -375,12 +378,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
       };
-      const breakDown = () => {
-        void hasNewVersion();
+      const breakDown = (event: Event) => {
         worker.terminate();
         missed = [];
         goOnWithout(false);
         onAnswered();
+        // Only then it has no message.
+        if (!(event instanceof ErrorEvent) && hasPhotosKept && !hasOpened && onNotLoaded()) return;
+        void hasNewVersion();
         show({ kind: "not kept" });
         resolve({ ...nothing, hasFailed: false });
       };
@@ -453,13 +458,15 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       let wantedId: string | undefined;
       let lastOpenId: string | undefined;
       let hasPhotosComing = false;
+      let hasPhotosKept = false;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
         newCopyId = sessionStorage.getItem(NEW_COPY_ID);
         sessionStorage.removeItem(NEW_COPY_ID);
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
-        hasPhotosComing = withPhotosId !== null && withPhotosId === (wantedId ?? lastOpenId);
+        hasPhotosKept = withPhotosId !== null;
+        hasPhotosComing = hasPhotosKept && withPhotosId === (wantedId ?? lastOpenId);
       } catch {}
       ask({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
     }),
