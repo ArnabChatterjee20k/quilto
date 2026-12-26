@@ -1,12 +1,12 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
-  type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
+  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { EFFECT_KINDS, SOFT_COLUMNS } from "./photo-effects.ts";
 import { premultiplied, startProgram, type WarmUp } from "./program.ts";
-import { FRAME_SHAPES, fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
+import { FRAME_SHAPES, fragmentShader, SHAPE_PART, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
@@ -241,6 +241,7 @@ export function createRenderer(
   } | undefined;
   let pictureRequestCount = 0;
   let outline: Outline = "rectangle";
+  let figures: readonly Figure[] | undefined;
   let cornerRadius = 0;
   let tileCornerRadius = 0;
   let photoIds: readonly string[] = [];
@@ -735,11 +736,13 @@ export function createRenderer(
         // All of the photo is a rectangle, whatever its tile is.
         gl!.uniform1f(uniforms.hexagonReach, 0);
         if (outline !== "rectangle") gl!.uniform1f(uniforms.cornerRadius, 0);
+        gl!.uniform1i(uniforms.shapeFigureCount, 0);
         gl!.disable(gl!.SCISSOR_TEST);
         drawInstances(used, tileInstanceCount, 1);
         gl!.uniform1i(uniforms.showsOutside, 0);
         gl!.uniform4f(uniforms.tileInWhole, 0, 0, 0, 0);
         gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
+        gl!.uniform1i(uniforms.shapeFigureCount, figures?.length ?? 0);
         gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
         gl!.uniform1i(uniforms.hasFrame, photoStyle.frame ? 1 : 0);
         gl!.uniform1i(uniforms.frameShape, frameShape());
@@ -868,6 +871,7 @@ export function createRenderer(
     // Two antialiased edges that touch would let the background through as a thin line.
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
+    cutInto(uniforms);
     if (adjustments || effects) {
       const speckPx = speckSize(canvas) * scale;
       gl!.uniform4f(uniforms.grainLevels, ...grainLevels(speckPx));
@@ -891,9 +895,21 @@ export function createRenderer(
     return used;
   }
 
-  /** Around circles and hexagons, film has no holes and nothing is taped. */
+  function cutInto(uniforms: Resources["uniforms"]): void {
+    gl!.uniform1i(uniforms.shapeFigureCount, figures?.length ?? 0);
+    if (!figures) return;
+    let first = 0;
+    const ranges = figures.flatMap(({ box, parts }) => [box.x, box.x + box.width, first, (first += parts.length)]);
+    const parts = figures.flatMap(({ parts }) => parts);
+    gl!.uniform4fv(uniforms.shapeFigures, ranges);
+    gl!.uniform4fv(uniforms.shapeParts, parts.flatMap(({ numbers }) => numbers));
+    gl!.uniform1iv(uniforms.shapeKinds, parts.map(({ kind, isHole, beginsGroup }) => (kind === "quad" ? SHAPE_PART.quad : 0) | (isHole ? SHAPE_PART.hole : 0) | (beginsGroup ? SHAPE_PART.beginsGroup : 0)));
+  }
+
+  /** Around circles and hexagons, film has no holes and nothing is taped. Along the cut of a shape, a stamp and torn paper would have no edge of their own either. */
   function frameShape(): number {
     const kind = photoStyle.frame?.kind;
+    if (figures && kind !== "double" && kind !== "framed") return 0;
     if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape"))) return 0;
     return FRAME_SHAPES[kind === "film" && collage!.captionStrips ? "filmWithCaption" : kind as keyof typeof FRAME_SHAPES];
   }
@@ -918,6 +934,7 @@ export function createRenderer(
     collage = nextCollage;
     background = asBackground(nextCollage.background);
     outline = outlineOf(nextCollage);
+    figures = figuresOf(nextCollage);
     cornerRadius = cornerRadiusOf(nextCollage);
     tileCornerRadius = tileCornerRadiusOf(nextCollage);
     photoIds = nextPhotoIds;
@@ -959,12 +976,12 @@ export function createRenderer(
 
   const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-    const before = { collage, background, outline, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
+    const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
-    ({ collage, background, outline, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
+    ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
     return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
@@ -1380,6 +1397,10 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     softEdges: gl.getUniformLocation(program, "softEdges"),
     showsOutside: gl.getUniformLocation(program, "showsOutside"),
     hexagonReach: gl.getUniformLocation(program, "hexagonReach"),
+    shapeFigureCount: gl.getUniformLocation(program, "shapeFigureCount"),
+    shapeFigures: gl.getUniformLocation(program, "shapeFigures"),
+    shapeParts: gl.getUniformLocation(program, "shapeParts"),
+    shapeKinds: gl.getUniformLocation(program, "shapeKinds"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),

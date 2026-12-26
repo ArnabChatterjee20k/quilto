@@ -57,3 +57,19 @@ test("files that answer are used themselves, and those without a kept copy are n
   await vi.advanceTimersByTimeAsync(40_000);
   expect(await failing).toMatchObject({ names: ["alone.jpg"] });
 });
+
+test("photos that don't answer behind others are told from those that are gone", async () => {
+  const [silent, other, gone] = [file("silent.jpg", true), file("other.jpg", true), new File(["x"], "gone.jpg")];
+  gone.slice = () => Object.assign(new Blob(), { arrayBuffer: () => Promise.reject(new DOMException("", "NotFoundError")) });
+  const { withReadableFiles } = await open(new Map());
+  const { createFileChecks } = await import("../src/silent-files.ts");
+  const save = async (files: readonly File[]) => {
+    const failing = withReadableFiles(pictureOf(files)).catch((error: Error) => error.constructor.name);
+    await vi.advanceTimersByTimeAsync(80_000);
+    return failing;
+  };
+  expect(await save([silent])).toBe("UnreadablePhotos");
+  createFileChecks(() => {}).check(other); // It is being added.
+  expect(await save([silent])).toBe("HeldUpPhotos");
+  expect(await save([silent, gone])).toBe("UnreadablePhotos"); // Waiting wouldn't bring this one.
+});

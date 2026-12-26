@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import * as backgroundShaders from "../src/background-shaders.ts";
 import { fragmentShader, vertexShader } from "../src/shaders.ts";
 
 test("the photo's textures are looked up in one place of each shader, because every further one makes compiling much slower", () => {
@@ -14,6 +15,12 @@ test("the photo's textures are looked up in one place of each shader, because ev
 test("whole numbers have 32 bits in every shader, or a photo's place among the thumbnails is lost and it stays black", () => {
   for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true])
     expect(fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects })).toMatch(/^precision highp int;/m);
+});
+
+test("backgrounds are calculated with whole numbers of 32 bits, and read colors with more than 8", () => {
+  const shaders = Object.entries(backgroundShaders).filter(([name]) => name.endsWith("FRAGMENT_SHADER"));
+  expect(shaders.length).toBeGreaterThan(3);
+  for (const [name, code] of shaders) for (const type of ["int", "sampler2D"]) expect(code, name).toMatch(new RegExp(`^precision highp ${type};`, "m"));
 });
 
 /** How many rows of four these take at most: whole numbers, flat values and those between the corners each in their own, the longest first. */

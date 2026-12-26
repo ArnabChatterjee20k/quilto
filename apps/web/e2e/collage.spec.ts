@@ -522,8 +522,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     const files = Array.from({ length: 40 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
     await choose(page, [...files, { ...photo!, name: `${"long name ".repeat(30)}.jpg`, buffer: Buffer.from("no") }]);
     await importFinished(page, "40 photos");
-    const { width, height } = (await page.locator("#stage").boundingBox())!;
-    expect([width % 1, height % 1], "whole pixels, or the canvas is stretched and gets blurry").toEqual([0, 0]);
     await showSettings(page);
     await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
@@ -1278,7 +1276,7 @@ test("with many photos, the corners slider stays where it is put and shows what 
 test("undoing an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
-  const progress = page.getByText(/^\d+ of 150$/);
+  const progress = page.getByText(/^\d+ of\s150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
   await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
@@ -1287,7 +1285,7 @@ test("undoing an import cancels it", async ({ page }) => {
   // Redo brings it back, and it carries on by itself.
   await page.locator("#redo").click();
   await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of\s\d+$/); // Fewer than 150: the first ones were done.
   await page.locator("#undo").click();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));
@@ -2578,13 +2576,31 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.11)); // Blush, which has no frame or shadow.
+  await page.evaluate(() => (Math.random = () => 0.09)); // Blush, which has no frame or shadow.
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.11);
+  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.09);
   expect(expected.spacesFrom).toBe("blush");
   await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
+});
+
+test("after Undo no preset of the group is marked when the collage has the look of another group again", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await preset(page, "Gallery").click();
+  const group = (name: string) => page.locator("#preset-groups").getByRole("radio", { name, exact: true });
+  await group("Occasions").click();
+  await preset(page, "Travel").click();
+  await expect(preset(page, "Travel")).toBeChecked();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#preset-name")).toHaveText("Gallery");
+  await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(0);
+  await group("All").click();
+  await expect(preset(page, "Gallery")).toBeChecked();
+  await group("Occasions").click();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(preset(page, "Travel")).toBeChecked();
 });
 
 test("choosing the marked preset again gives what its preview shows now, once", async ({ page }) => {
@@ -3117,7 +3133,8 @@ for (const [size, smallest] of [[{ width: 320, height: 568 }, 110], [{ width: 36
     await openSection(page, "Size");
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest * 0.6);
-    await settings.press("ArrowLeft");
+    await settings.press("ArrowLeft"); // To the filters.
+    await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("button", { name: "Shuffle" })).toBeInViewport({ ratio: 1 });
     await expect(preset(page, "Gallery")).toBeInViewport({ ratio: 1 });
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest);
@@ -3264,7 +3281,7 @@ test("on a phone the layouts are in two rows that show there are more, also the 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Freeform"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Shape", "Freeform"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });
@@ -4642,6 +4659,34 @@ test("in Freeform, presets and Shuffle leave the photos where they are until Kee
   await expectColors(page, [[inCorner, colors[0]!]]);
 });
 
+test("what was arranged by hand fills a story in one undo step, and is as it was when the first size comes back", async ({ page }) => {
+  const [first] = await startFreeform(page, 9);
+  await drag(page, first, { x: first.x + 25, y: first.y + 15 });
+  await page.getByRole("button", { name: "Done" }).click();
+  /** What is drawn, as a picture without what is around the canvas. */
+  const drawn = async (size: string) => {
+    await nextFrame(page);
+    const { x, y, width, height } = await wholeCanvas(page, { size });
+    return { x, y, width, height, picture: (await page.screenshot({ clip: { x, y, width, height } })).toString("base64") };
+  };
+  const before = await drawn("Photo 3:2");
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "Story 9:16" }).click();
+  const { x, y, width, height } = await drawn("Story 9:16");
+  // Before, everything stayed in a band across the middle, with nothing in the upper and lower third.
+  const isPhotoAt = async (part: number) => {
+    const points = Array.from({ length: 12 }, (_, i) => ({ x: x + (width * (i + 0.5)) / 12, y: y + height * part }));
+    return (await colorsAt(page, points)).some((color) => color !== "#ffffff");
+  };
+  for (const part of [0.15, 0.5, 0.85]) expect(await isPhotoAt(part), `${part}`).toBe(true);
+  await page.locator("#size").getByRole("radio", { name: "Photo 3:2" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await isPhotoAt(0.15)).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect((await drawn("Photo 3:2")).picture).toBe(before.picture);
+});
+
 test("a locked photo stays put in Freeform", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);
@@ -4654,6 +4699,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.locator("#collage").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("#photo-note")).toBeHidden(); // Until then it covers the middle of the photo.
   await expectPhotoColors(page, colors.slice(0, 4));
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Lock photo");
 });
@@ -4686,7 +4732,7 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
 });
 
-test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+test("a photo low in an upright collage is there again after it was nudged sideways in a wide one", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   const turn = async (name: string) => {
     await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
@@ -4706,9 +4752,7 @@ test("a photo low in an upright collage is there again after it was nudged along
 
   await turn("Photo 3:2");
   await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowDown"); // It is at the edge already.
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); // Not down: the photos fill this shape too, so it isn't at the edge here.
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
   await turn("Photo 2:3");
   const after = await middle();

@@ -9,6 +9,7 @@ export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lin
 const PRECISION = `#version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2D; // Without this a device may round the colors of gradients to 8 bits, which shows as bands.
 `;
 
 const LINEAR_LIGHT = `

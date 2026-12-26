@@ -1,0 +1,129 @@
+import { expect, it } from "vitest";
+import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos } from "@quilto/engine";
+import type { Photo } from "@quilto/engine";
+import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { photosCuttingFaces } from "../src/cut-faces.ts";
+import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
+import { looksDifferent } from "../src/visible-change.ts";
+
+const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-${i}`);
+/** Every third one shows somebody at its side. */
+const photosOf = ({ photoIds }: Pick<CollageChoices, "photoIds">): Photo[] => photoIds.map((id) => {
+  const i = Number(id.slice(6));
+  return { id, width: [900, 600, 700][i % 3]!, height: 700, ...(i % 3 === 0 && { crop: { zoom: 1, faces: [{ x: 0.05, y: 0.2, width: 0.2, height: 0.3 }] } }) };
+});
+const grid: CollageChoices = { ...startingChoices, photoIds: idsOf(30), layout: { kind: "grid", columns: "auto" } };
+const inShape = (before: CollageChoices, changes: Partial<CollageChoices>) => withShapeOrder({ ...before, ...changes }, before, photosOf);
+const heart = inShape(grid, { layout: { kind: "shape", form: "heart" } });
+const orderOf = ({ layout }: CollageChoices) => (layout.kind === "shape" ? layout.order : undefined);
+/** Which photo each place has. */
+const placesOf = (choices: CollageChoices) => (orderOf(choices) ?? choices.photoIds.map((_, i) => i)).map((i) => choices.photoIds[i]);
+
+it("asks for the order once, and then everybody stays", () => {
+  expect(orderOf(heart)!.toSorted((a, b) => a - b)).toEqual(heart.photoIds.map((_, i) => i));
+  expect(inShape(heart, {})).toEqual(heart);
+  for (const changes of [{ gap: 20 }, { margin: 90 }, { adjustments: { ...noAdjustments, brightness: 9 } }, { lockedPhotoIds: ["photo-4"] }] as Partial<CollageChoices>[]) expect(orderOf(inShape(heart, changes))).toEqual(orderOf(heart));
+  // Faces are found later than photos are added.
+  const without = withShapeOrder({ ...grid, layout: { kind: "shape", form: "heart" } }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
+  expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
+});
+
+it("leaves the locked photos where they are when the shape changes", () => {
+  const lockedPhotoIds = ["photo-3", "photo-17", "photo-28"];
+  const before = placesOf({ ...heart, lockedPhotoIds });
+  const star = placesOf(inShape({ ...heart, lockedPhotoIds }, { layout: { ...heart.layout, form: "star" } as CollageChoices["layout"] }));
+  expect(star.toSorted()).toEqual(before.toSorted());
+  const own = placesOf(inShape({ ...grid, lockedPhotoIds }, { layout: { kind: "shape", form: "star" } }));
+  for (const id of lockedPhotoIds) expect(own.indexOf(id)).toBe(grid.photoIds.indexOf(id));
+});
+
+it("leaves the locked photos where they are when the canvas gets another size", () => {
+  const letters = inShape(grid, { layout: { kind: "shape", form: "letters", words: "50" } });
+  const before = placesOf(letters);
+  for (const size of ["Square", "Story 9:16", "Banner 2:1"] as const) {
+    // The ones that would move.
+    const lockedPhotoIds = before.filter((id, i) => id !== placesOf(inShape(letters, { size }))[i]).slice(0, 3) as string[];
+    expect(lockedPhotoIds.length, size).toBeGreaterThan(0);
+    const after = placesOf(inShape({ ...letters, lockedPhotoIds }, { size }));
+    for (const id of lockedPhotoIds) expect(after.indexOf(id), size).toBe(before.indexOf(id));
+  }
+});
+
+it("keeps the order of the photos that are left when others come or go", () => {
+  const left = heart.photoIds.filter((_, i) => i % 5 !== 0);
+  const order = placesOf(heart).filter((id) => left.includes(id!));
+  expect(placesOf(withSpacesFor(heart, left))).toEqual(order);
+  const more = [...heart.photoIds, "photo-90", "photo-91"];
+  expect(placesOf(withSpacesFor(heart, more)).slice(0, 30)).toEqual(placesOf(heart));
+});
+
+it("swaps two photos and no other one", () => {
+  const swapped = placesOf(inShape(heart, photosSwapped(heart, "photo-2", "photo-21")));
+  expect(swapped).toEqual(placesOf(heart).map((id) => (id === "photo-2" ? "photo-21" : id === "photo-21" ? "photo-2" : id)));
+});
+
+it("is the same look with other words and in another order, and another one as a star", () => {
+  const letters: CollageChoices = { ...grid, layout: { kind: "shape", form: "letters" } };
+  expect(hasSameLook(letters, { ...letters, layout: { kind: "shape", form: "letters", words: "7", order: [1, 0] } })).toBe(true);
+  expect(hasSameLook(letters, heart)).toBe(false);
+});
+
+it("draws no shadow in a shape, and has less room for a gap than rows have", () => {
+  const withShadow: CollageChoices = { ...heart, photoStyle: { shadow: { strength: 0.4, softness: 20, distance: 5 } } };
+  expect(collageFrom(withShadow, 30).photoStyle?.shadow).toBeUndefined();
+  expect(collageFrom({ ...withShadow, isFreeform: true }, 30).photoStyle?.shadow).toBeDefined();
+  expect(mostSpacing(heart, 400).gap).toBeLessThan(mostSpacing(grid, 400).gap);
+});
+
+it("reads a kept shape, and takes only what it can use", () => {
+  const read = (layout: unknown) => {
+    const result = readCollage({ format: KEPT_FORMAT, changedAt: 5, choices: { ...grid, photoIds: ["photo-0", "photo-1"], layout }, photoNames: ["a", "b"] }, new Set(grid.photoIds));
+    if (result.kind !== "collage") throw new Error();
+    return result;
+  };
+  for (const layout of [{ kind: "shape", form: "heart" }, { kind: "shape", form: "letters", words: "7♥", order: [1, 0] }]) expect(read(layout)).toMatchObject({ isRepaired: false, choices: { layout } });
+  expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BE55" });
+  for (const words of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", words }).choices.layout).toEqual({ kind: "shape", form: "letters" });
+  for (const wrong of [{ form: "cat" }, {}, { form: "heart", order: "10" }, { form: "heart", order: [0.5] }, { form: "heart", order: [NaN] }, { form: "heart", order: { length: 1e9 } }]) {
+    const { isRepaired, choices } = read({ kind: "shape", ...wrong });
+    expect(isRepaired).toBe(true);
+    expect(choices.layout.kind).toBe("justified");
+  }
+  // Numbers that fit no photo, or one twice, still give every photo one place.
+  for (const order of [[7, 0], [0, 0], [-1, 1], [1], Array(100_000).fill(0)]) {
+    const { choices } = read({ kind: "shape", form: "heart", order });
+    const placements = placePhotos(photosOf(choices), collageFrom(choices, 2));
+    expect(placements).toHaveLength(8);
+    expect(placements.every(Number.isFinite)).toBe(true);
+    expect([...placements.subarray(0, 4)]).not.toEqual([...placements.subarray(4)]);
+  }
+});
+
+it("notices a face that the shape cuts off, and not one that it leaves", () => {
+  const collage = collageFrom(heart, 30), placements = placePhotos(photosOf(heart), collage), figures = figuresOf(collage)!;
+  const isCutAt = (spot: (outside: number) => boolean) => {
+    for (let i = 0; i < 30; i++) for (let part = 0.1; part < 0.95; part += 0.1) {
+      const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+      if (!spot(outsideFigures(figures, x + width * part, y + height / 2))) continue;
+      // As large as the tile, so that only the shape can cut it.
+      const size = { width, height }, face = { x: part - 0.05, y: 0.45, width: 0.1, height: 0.1 };
+      return photosCuttingFaces({ collage, placements, angles: undefined, photos: Array(30).fill(size).map((one, k) => (k === i ? one : { width: 100, height: 100 })), crops: Array.from({ length: 30 }, (_, k) => (k === i ? { zoom: 1, faces: [face] } : undefined)) }).includes(i);
+    }
+    throw new Error("no such place");
+  };
+  expect(isCutAt((outside) => outside > 60)).toBe(true);
+  expect(isCutAt((outside) => outside < -200)).toBe(false);
+});
+
+it("can be seen when only the outline changes, and shows the background around it", () => {
+  const picture = (choices: CollageChoices) => {
+    const collage = { ...collageFrom(choices, 30), margin: 0, gap: 0 };
+    return { collage, tiles: placeLayout(photosOf(grid), { ...collage, layout: grid.layout }) };
+  };
+  const [one, other] = [picture(heart), picture({ ...heart, layout: { kind: "shape", form: "star" } })];
+  expect(looksDifferent(one, one)).toBe(false);
+  expect(looksDifferent(one, other)).toBe(true);
+  // The photos fill the canvas, so only the shape lets the background be seen.
+  expect(looksDifferent(one, { ...one, collage: { ...one.collage, background: [0, 0, 0, 1] } })).toBe(true);
+});
