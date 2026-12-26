@@ -148,6 +148,8 @@ export interface ShapeLayout {
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
   readonly order?: readonly number[];
+  /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
+  readonly byDate?: "due" | "done";
 }
 
 export type Layout =
