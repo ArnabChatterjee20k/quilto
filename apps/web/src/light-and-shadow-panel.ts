@@ -35,8 +35,8 @@ const PREVIEW = { width: 102, height: 68 };
 const PREVIEW_PART = 0.72;
 /** The shadows have to be told from each other this small. */
 const PREVIEW_STRENGTH = 65;
-/** A choice shows at once, also where drawing is slow. Until it is known better, the collage is as dark as it last was. */
-const MOST_WAIT_MS = 400;
+/** A choice comes soon, also where drawing is slow. Until it is known better, the collage is as dark as it last was. */
+const MOST_WAIT_MS = 1500;
 /** How bright a collage is in the middle, from 0 to 255, below which a shadow hardly shows on it. */
 const DARK = 72;
 const TILE_SIZES: Readonly<Partial<Record<ShadeKind, number>>> = { fairy: 170, disco: 150, water: 130, spotlight: 75, lace: 140, arch: 90, porthole: 100 };
@@ -44,6 +44,11 @@ const TILE_SIZES: Readonly<Partial<Record<ShadeKind, number>>> = { fairy: 170, d
 const FIRST_KIND: ShadeKind = "window";
 /** After the last change, so that a drag isn't held up. */
 const PREVIEWS_WAIT_MS = 700;
+
+/** Without colors that it had before, as noon has none. */
+function atTime({ lightColor: _, shadowColor: _shadow, ...light }: LightAndShadow, time: Partial<LightAndShadow>): LightAndShadow {
+  return { ...light, ...time };
+}
 
 /** Stronger than on the collage, and what is spread over it is larger. */
 function inTile(kind: ShadeKind, isDark: boolean): LightAndShadow {
@@ -80,14 +85,16 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     if (kind === "none") return editing.change("Light and shadow", { lightAndShadow: null });
     begin(kind, "Light and shadow");
   });
+  const darknessOrSoon = () => Promise.race([noteDarkness(), new Promise((resolve) => setTimeout(resolve, MOST_WAIT_MS))]);
   /** Chooses a kind as it starts on this collage, or as it was before. */
   function begin(kind: ShadeKind, label: string, time?: Partial<LightAndShadow>): void {
     const light = current(), changed = time ?? (light && times.find(({ set }) => isOfTime(light, set))?.set); // The time of day stays.
     awaited = kind;
-    Promise.all([loadSmallShade(kind), Promise.race([noteDarkness(), new Promise((resolve) => setTimeout(resolve, MOST_WAIT_MS))])]).then(([sheet]) => {
+    Promise.all([loadSmallShade(kind), darknessOrSoon()]).then(([sheet]) => {
       if (awaited !== kind) return;
       awaited = undefined;
-      editing.change(label, { lightAndShadow: { ...earlier.get(kind) ?? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, changed?.from ?? ownFrom), ...changed } });
+      const started = earlier.get(kind) ?? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, changed?.from ?? ownFrom);
+      editing.change(label, { lightAndShadow: changed ? atTime(started, changed) : started });
     }, () => {
       if (awaited !== kind) return;
       awaited = undefined;
@@ -104,8 +111,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     button.addEventListener("click", () => {
       const light = current();
       if (!light) return begin(FIRST_KIND, name, set);
-      const { lightColor: _, shadowColor: _shadow, ...rest } = light;
-      editing.change(name, { lightAndShadow: { ...rest, ...set } });
+      editing.change(name, { lightAndShadow: atTime(light, set) });
     });
     return { button, set };
   });
@@ -128,11 +134,12 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     ownFrom = detail.value as Corner;
     editing.change("Side of the shadow", withChanged({ from: ownFrom }));
   });
-  reset.addEventListener("click", () => {
+  reset.addEventListener("click", async () => {
+    section.querySelector("summary")!.focus(); // The button goes away.
+    await darknessOrSoon();
     const light = usual();
     if (!light) return;
     ownFrom = undefined;
-    section.querySelector("summary")!.focus(); // The button goes away.
     editing.change("Reset", { lightAndShadow: light });
   });
 
@@ -144,7 +151,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
 
   function showReset(): void {
     const start = usual();
-    reset.hidden = !start || isSame(start, current());
+    reset.hidden = !isLooked || !start || isSame(start, current());
   }
 
   const previews = (["none", ...shadeKinds] as const).map((kind) => {
@@ -183,6 +190,8 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   const drawnGroups = new Set<ShadeGroup>();
   /** On something dark, light has to do the work. */
   let isDark = false;
+  /** Until then nobody can say how a light would start here. */
+  let isLooked = false;
   /** What lies over the photos isn't in the previews. */
   const areOutdated = () => !previewsShow || (previewsShow !== editing.choices && !differsOnlyOverPhotos(editing.choices, previewsShow));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -221,10 +230,15 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     const scale = (Math.max(PREVIEW.width / canvas.width, PREVIEW.height / canvas.height) * sharpness) / PREVIEW_PART;
     const image = await collage.drawSmall(Math.max(1, Math.round(canvas.width * scale)), Math.max(1, Math.round(canvas.height * scale)));
     if (previewsShow !== choices) return noteDarkness();
-    if (!image) return void (previewsShow = undefined);
+    isLooked = true;
+    if (!image) {
+      previewsShow = undefined;
+      return void showReset();
+    }
     small = image;
     const brightness = Array.from({ length: image.data.length / 4 }, (_, i) => 0.2126 * image.data[i * 4]! + 0.7152 * image.data[i * 4 + 1]! + 0.0722 * image.data[i * 4 + 2]!).sort((one, other) => one - other);
     isDark = brightness[brightness.length >> 1]! < DARK;
+    showReset();
     return image;
   }
 

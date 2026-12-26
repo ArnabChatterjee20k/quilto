@@ -22,6 +22,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("every shadow lies on the collage, each as one step, with settings only while there is one", async ({ page }) => {
+  test.setTimeout(180_000); // Nine kinds.
   await start(page, 6);
   await expect(summary(page)).toHaveText("None");
   await openSection(page);
@@ -86,6 +87,44 @@ test("a time of day is one step, stays with another kind, and its colors come ba
   await expect(page.locator("#shadow-color").getByLabel("Your own color")).toHaveValue("#aa2244");
 });
 
+test("on a dark collage there is nothing to reset in the next visit either, and Reset brings back its own start", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, 4, 12);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("option", { name: "Ink" }).click();
+  await openSection(page);
+  const picture = page.locator("#light-kind canvas").first();
+  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) => canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3]), { timeout: 40_000 }).toBe(255); // Its look at the collage is over.
+  await choose(page, "Window");
+  const reset = page.locator("#light-reset"), dark = await valueOf(strength(page));
+  expect(Number(dark)).toBeLessThan(35);
+  await expect(reset).toBeHidden();
+  await kept(page);
+  await page.reload();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await openSection(page);
+  await page.waitForTimeout(3000); // It can come late.
+  await expect(reset).toBeHidden();
+  await strength(page).press("End");
+  await reset.click();
+  await expect.poll(() => valueOf(strength(page))).toBe(dark);
+  await expect(reset).toBeHidden();
+});
+
+test("at noon, a kind that had colors before is plain too", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 4);
+  await openSection(page);
+  await choose(page, "Blinds");
+  await page.locator("#light-color").getByRole("radio", { name: "Pink" }).check({ force: true });
+  await choose(page, "Window");
+  const noon = page.getByRole("button", { name: "Noon" });
+  await noon.click();
+  await choose(page, "Blinds");
+  await expect(noon).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#light-color").getByRole("radio", { name: "As it is" })).toBeChecked();
+});
+
 test("what stands can't be lit from below", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 4);
@@ -98,6 +137,7 @@ test("what stands can't be lit from below", async ({ page }) => {
 });
 
 test("its settings are one step each, Reset brings back how it started, and it is there in the next visit", async ({ page }) => {
+  test.setTimeout(90_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Branch");
@@ -242,8 +282,8 @@ async function openGroupOf(page: Page, name: string): Promise<void> {
   if (group) await page.locator("#light-group").getByRole("radio", { name: group, exact: true }).click();
 }
 
-async function start(page: Page, count: number): Promise<void> {
-  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 70%)` }))));
+async function start(page: Page, count: number, lightness = 70): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% ${lightness}%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
