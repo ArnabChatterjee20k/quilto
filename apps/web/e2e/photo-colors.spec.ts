@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { photoFilters } from "@quilto/engine";
+import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -478,7 +478,7 @@ test("opening the section gets the graphics ready for the first change of the co
   const programs = () => page.evaluate(() => Number(document.body.dataset.programs));
   const before = await programs();
   await open(page);
-  await expect.poll(programs).toBe(before + 1); // It draws shadows and frames too, as the previews need it.
+  await expect.poll(programs).toBe(before + 2); // One for colors, which draws shadows and frames too, as the previews need it, and one for effects.
   const afterChange = await page.evaluate(async () => {
     const { renderer } = window;
     const { draw } = renderer;
@@ -491,7 +491,7 @@ test("opening the section gets the graphics ready for the first change of the co
     document.querySelectorAll<HTMLElement>("#photo-looks [role=radio]")[2]!.click();
     return drawn;
   });
-  expect(Number(afterChange)).toBe(before + 1);
+  expect(Number(afterChange)).toBe(before + 2);
   await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
   // One photo's own colors are drawn with the same programs, also after all others are as they were.
   await pickFirst(page);
@@ -501,8 +501,66 @@ test("opening the section gets the graphics ready for the first change of the co
   await look(page, "Original").click();
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  expect(await programs()).toBe(before + 1);
+  expect(await programs()).toBe(before + 2);
 });
+
+test("an effect lies over all photos, stays with every filter, and goes with None", async ({ page }) => {
+  test.slow();
+  const summary = page.locator("#photo-colors-summary"), undo = page.getByRole("button", { name: "Undo" });
+  await expect(slider(page, "Effect strength")).toBeHidden();
+  await effect(page, "Two colors").click();
+  await expect(summary).toHaveText("Two colors");
+  await expect(slider(page, "Effect strength")).toHaveValue("70");
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).not.toEqual(["red", "green", "blue"]);
+  await choose(page, "Warm");
+  await expect(summary).toHaveText("Warm, Two colors");
+  await expect(effect(page, "Two colors")).toBeChecked();
+  await slider(page, "Effect strength").press("ArrowRight");
+  await expect(slider(page, "Effect strength")).toHaveValue("71");
+  await undo.click();
+  await expect(slider(page, "Effect strength")).toHaveValue("70");
+  await effect(page, "None").click();
+  await expect(summary).toHaveText("Warm");
+  await look(page, "Original").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["red", "green", "blue"]);
+});
+
+test("one photo can have its own effect, also after the page is opened again", async ({ page }) => {
+  test.slow();
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await effect(page, "Two colors").click();
+  const isOnlyFirst = async () => (await colorsOf(page)).slice(-2).join() === "green,blue" && !(await colorsOf(page)).includes("red");
+  await expect.poll(isOnlyFirst, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect.poll(isOnlyFirst, { timeout: 30_000 }).toBe(true);
+  await open(page);
+  await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
+  await expect(effect(page, "None")).toBeChecked();
+});
+
+for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }])
+  test(`at ${size.width}x${size.height}, every effect can be reached and its strength is in sight`, async ({ page }) => {
+    test.slow();
+    await resizeWindow(page, size);
+    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    for (const { name } of photoEffects) {
+      await effect(page, name).click();
+      await expect(effect(page, name)).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator("#effect-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
+      const room = await effect(page, name).evaluate((item) => {
+        const words = document.createRange();
+        words.selectNodeContents(item.lastChild!);
+        const [text, box] = [words.getBoundingClientRect(), item.getBoundingClientRect()];
+        return Math.min(text.left - box.left, box.right - text.right);
+      });
+      expect(room, name).toBeGreaterThanOrEqual(4);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+  });
 
 /** With the sliders. */
 async function open(page: Page): Promise<void> {
@@ -510,6 +568,7 @@ async function open(page: Page): Promise<void> {
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
 }
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
+const effect = (page: Page, name: string) => page.locator("#photo-effects").getByRole("radio", { name, exact: true });
 const group = (page: Page, name: string) => page.locator("#filter-groups").getByRole("radio", { name, exact: true });
 async function choose(page: Page, name: string): Promise<void> {
   await group(page, photoFilters.find((filter) => filter.name === name)!.group.replace(/^./, (first) => first.toUpperCase())).click();

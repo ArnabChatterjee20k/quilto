@@ -94,6 +94,17 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await expectSavedAsShown(page, 0.002);
 });
 
+test("effects are in the saved picture as on the screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01);
+  });
+});
+
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));

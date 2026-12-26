@@ -234,11 +234,12 @@ export function createPhotoLibrary(
   }
 
   function giveThumbnail(photoId: string, bitmap: ImageBitmap, size: { readonly width: number; readonly height: number }): void {
-    let hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+    const sample = library.get(photoId)?.sample;
+    let hasRoom = renderer.setThumbnail(photoId, bitmap, size, sample);
     const unneeded = hasRoom ? [] : spares();
     if (unneeded.length > 0) {
       for (const id of unneeded) freeThumbnail(id);
-      hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+      hasRoom = renderer.setThumbnail(photoId, bitmap, size, sample);
     }
     (hasRoom ? withThumbnail : withoutRoom).add(photoId);
   }
@@ -569,11 +570,11 @@ export function createPhotoLibrary(
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
         const { width, height } = result;
+        entry.sample = result.sample ?? entry.sample;
         giveThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
-        entry.sample = result.sample ?? entry.sample;
       }
       arrivals.splice(0, taken);
       findFaces();

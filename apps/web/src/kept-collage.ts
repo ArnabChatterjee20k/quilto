@@ -33,7 +33,8 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
-  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
+  // An older Quilto shows the photos without an effect, so that needs no higher one.
+  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, effect: _, effectStrength: _strength, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
   return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
 }
 
