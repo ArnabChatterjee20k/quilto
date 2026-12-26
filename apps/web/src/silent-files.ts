@@ -3,7 +3,7 @@ import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 /** A file in a cloud may have to be fetched first. */
 const LONGEST_MS = 30_000;
 /** Once a few didn't answer in that time, the others get only this long: most likely they are in the same place. */
-const FEW = 3;
+export const FEW = 3;
 const SHORT_MS = 3000;
 /** So many at a time, but one that takes longer than `SLOW_MS` doesn't hold up the next. */
 const AT_ONCE = 6;
@@ -14,7 +14,11 @@ const SLOW_MS = 1000;
  * adds photos, and its worker, which keeps them, count together, but each has its own single ones: neither can use up all places.
  */
 const MANY_UNANSWERED = 80;
-const MOST_SINGLES = 20;
+/** The worker needs few, because the page asks a file first. */
+const MOST_SINGLES = "WorkerGlobalScope" in globalThis ? 10 : 30;
+/** Good files can be anywhere between silent ones. So it goes on by itself, but leaves this many for files that come later. */
+const SINGLES_FOR_LATER = 5;
+const SINGLES_AT_ONCE = 5;
 const TELL_AFTER_MS = 100;
 
 /** All that are awaited here, whoever asked. A file is never asked again before it answers. */
@@ -89,7 +93,7 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
   const asked = new Map<Blob, number>();
   const seen = new WeakSet<Blob>();
   let silentCount = hurries ? FEW : 0;
-  /** One more behind many silent ones is worth asking after an answer, or when there is a new file. */
+  /** One of those left for later is worth asking after an answer, or when there is a new file. */
   let isWorthAsking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -133,7 +137,10 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
 
   function canAsk(file: Blob): boolean {
     if (unanswered.has(file)) return true;
-    if (!areStored && areMany()) return asked.size === 0 && isWorthAsking && singles.size < MOST_SINGLES;
+    if (!areStored && areMany()) {
+      if (asked.size === 0 && isWorthAsking) return singles.size < MOST_SINGLES;
+      return !hurries && asked.size < SINGLES_AT_ONCE && singles.size < MOST_SINGLES - SINGLES_FOR_LATER && isOnlySingles();
+    }
     const now = Date.now();
     return [...asked.values()].filter((since) => now - since < SLOW_MS).length < AT_ONCE;
   }
@@ -185,3 +192,27 @@ export async function readableOnes<File extends Blob>(files: readonly File[], op
 
 /** False when it doesn't answer soon. */
 export const canReadSoon = async (file: Blob): Promise<boolean> => (await readableOnes([file], { hurries: true })).readable.has(file);
+
+const PIECE_BYTES = 1_000_000;
+
+/**
+ * What comes of `reading` the file, or "silent" when the file answers no more. A large photo can take long on a slow phone. So after a
+ * while the file is read here too, piece by piece, and only one that gives no next piece is silent, or one of which
+ * nothing comes long after all was read. With `hurries`, a piece gets less time.
+ */
+export async function unlessSilent<Value>(file: Blob, reading: Promise<Value>, hurries: boolean): Promise<Value | "silent"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let isDone = false;
+  const done = reading.then(() => (isDone = true), () => (isDone = true));
+  const within = (answer: Promise<unknown>, time: number) => {
+    clearTimeout(timer);
+    return Promise.race([answer.then(() => true, () => true), new Promise<boolean>((resolve) => (timer = setTimeout(resolve, time, false)))]);
+  };
+  const untilSilent = async () => {
+    if (await within(done, SHORT_MS)) return reading;
+    for (let start = 0; start < file.size && !isDone; start += PIECE_BYTES)
+      if (!(await within(Promise.race([done, file.slice(start, start + PIECE_BYTES).arrayBuffer()]), hurries ? SHORT_MS : LONGEST_MS))) return "silent";
+    return (await within(done, LONGEST_MS)) ? reading : "silent";
+  };
+  return untilSilent().finally(() => clearTimeout(timer));
+}

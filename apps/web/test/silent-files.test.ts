@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { countTogether, createFileChecks } from "../src/silent-files.ts";
+import { countTogether, createFileChecks, unlessSilent } from "../src/silent-files.ts";
 import type { FileChecks } from "../src/silent-files.ts";
 
 type Answer = "at once" | "never" | "gone";
@@ -86,7 +86,7 @@ test("behind 80 silent files, others are held up but not called silent, and are 
   const silent = files(300, "never");
   const { checks } = follow(silent);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(askedCount).toBeLessThanOrEqual(82);
+  expect(askedCount).toBeLessThanOrEqual(80 + 25);
   expect(silent.filter((one) => checks.isSilent(one))).toHaveLength(askedCount);
   expect(silent.filter((one) => checks.isHeldUp(one))).toHaveLength(300 - askedCount);
   while (answerLater.size > 0) {
@@ -114,7 +114,19 @@ test("files that can be read are found behind any number of silent ones, also wh
   }
 });
 
-test("never waits for more than 100, however many come and whoever asks", async () => {
+test("most good files between many silent ones are found, without a long wait", async () => {
+  const all = Array.from({ length: 130 }, (_, i) => file(i % 13 < 2 ? "at once" : "never"));
+  const { checks } = follow(all);
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(all.filter((one) => checks.check(one) === true).length).toBeGreaterThanOrEqual(18);
+  expect(all.some((one) => checks.isHeldUp(one))).toBe(true); // So nobody waits for the rest.
+  const added = file("at once");
+  checks.check(added);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(checks.check(added)).toBe(true);
+});
+
+test("never waits for more than 110, however many come and whoever asks", async () => {
   const all = files(200, "never");
   follow(all);
   for (let i = 0; i < 30; i++) {
@@ -122,7 +134,7 @@ test("never waits for more than 100, however many come and whoever asks", async 
     await vi.advanceTimersByTimeAsync(40_000);
     expect(checks.isHeldUp(all[150]!)).toBe(true);
   }
-  expect(askedCount).toBeLessThanOrEqual(100);
+  expect(askedCount).toBeLessThanOrEqual(110);
   const stored = files(50, "at once");
   const { checks } = follow(stored, { areStored: true });
   await vi.advanceTimersByTimeAsync(0);
@@ -137,7 +149,7 @@ test("the page and its worker count together, and neither takes all places from 
   const { checks } = follow([...silent, ...good]);
   await vi.advanceTimersByTimeAsync(20_000);
   expect(good.every((one) => checks.check(one) === true)).toBe(true);
-  expect(askedCount).toBeLessThanOrEqual(30 + 2);
+  expect(askedCount).toBeLessThanOrEqual(30 + 25);
   expect(tell).toHaveBeenLastCalledWith(askedCount - 30);
   noteOthers(0);
   await vi.advanceTimersByTimeAsync(60_000);
@@ -161,4 +173,36 @@ test("in a hurry each gets only a few seconds", async () => {
   const { knownAt } = follow([one], { hurries: true });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(knownAt.get(one)).toBe(3);
+});
+
+/** Three pieces, of which only the first ones come, each after some seconds. */
+function largeFile(pieces: number, seconds: number): Blob {
+  const large = { size: 2_500_000, slice: (start: number) => ({ arrayBuffer: () => new Promise((resolve) => start / 1_000_000 < pieces && setTimeout(resolve, seconds * 1000)) }) };
+  return large as unknown as Blob;
+}
+
+/** What came of the reading, and after how many seconds. */
+async function read(file: Blob, seconds: number, hurries = false): Promise<unknown> {
+  vi.clearAllTimers();
+  const start = Date.now();
+  let outcome: unknown;
+  void unlessSilent(file, new Promise((resolve) => setTimeout(resolve, seconds * 1000, "read")), hurries).then((what) => (outcome = [what, (Date.now() - start) / 1000]));
+  await vi.advanceTimersByTimeAsync(200_000);
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(seconds > 200 ? 1 : 0);
+  return outcome;
+}
+
+test("a photo that takes long isn't taken for a silent one while its file goes on answering", async () => {
+  expect(await read(largeFile(0, 0), 2)).toEqual(["read", 2]);
+  expect(await read(largeFile(3, 2), 25, true)).toEqual(["read", 25]);
+  expect(await read(largeFile(3, 20), 80)).toEqual(["read", 80]);
+});
+
+test("a file that answers no more is silent, soon when there is another one", async () => {
+  expect(await read(largeFile(1, 1), 1000, true)).toEqual(["silent", 7]);
+  expect(await read(largeFile(1, 1), 1000)).toEqual(["silent", 34]);
+});
+
+test("a file that can be read, but of which nothing comes, is given up too", async () => {
+  expect(await read(largeFile(3, 1), 1000, true)).toEqual(["silent", 36]);
 });

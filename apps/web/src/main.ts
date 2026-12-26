@@ -638,12 +638,15 @@ const exporting = createExporting({
   get fileSize() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
-    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
+    return photoIds.reduce((sum, id) => sum + (library.isAbsent(id) ? 0 : library.fileOf(id).size + USUAL_PICTURE_BYTES), behind ?? 0);
+  },
+  get absentCount() {
+    return editing.choices.photoIds.filter(library.isAbsent).length;
   },
   get smallCopyCount() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
-    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
+    return photosKeptSmall().length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -1158,6 +1161,8 @@ function finishReplacing(): void {
   }
 }
 
+const photosKeptSmall = () => editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id)) && !library.isAbsent(id));
+
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
@@ -1167,7 +1172,8 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
+  const namesOf = (photoIds: readonly string[]) => photoIds.map((id) => library.fileOf(id).name);
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(editing.choices.photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall())));
 }
 
 /** Nobody knows whether a silent one ever comes. */
