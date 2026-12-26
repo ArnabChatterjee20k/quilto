@@ -10,6 +10,8 @@ import { chosenIn, pictureSize } from "./picture.ts";
 import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
 import { tryReadingSmaller } from "./smaller-decoding.ts";
+import { loadFrame } from "./collage-frame.ts";
+import { laterFrameDrawings } from "./later-frame-drawings.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
@@ -76,6 +78,7 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
   });
+  await loadFrame(picture.frame, async () => laterFrameDrawings);
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });

@@ -1426,6 +1426,7 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#collage-frame,
 #captions,
 #upper-captions,
 #texts,
@@ -2561,7 +2562,7 @@ ui-checkbox svg {
   gap: 14px;
 }
 
-#size .tiles > span {
+:is(#size, #collage-frame-kind) .tiles > span {
   grid-column: 1 / -1;
   color: var(--quiet);
 }
@@ -2713,6 +2714,50 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+#collage-frame[data-faded] {
+  opacity: 0.35;
+}
+
+#collage-frame-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#collage-frame-controls[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part {
+  display: grid;
+  gap: 14px;
+}
+
+#collage-frame-words-part[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part > div {
+  display: grid;
+  gap: 6px;
+}
+
+#collage-frame-kind {
+  display: grid;
+  gap: 18px;
+}
+
+#collage-frame-kind canvas {
+  width: 66px;
+  height: 50px;
+  border-radius: 6px;
+  background: #cfcac1;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#collage-frame-kind ui-segmented-control-item {
+  justify-content: flex-start;
 }
 
 /* What is around the picture of each frame. */
@@ -3321,6 +3366,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#collage-frame-words-part input,
 #shape-words,
 #sticker-words {
   flex: 1;

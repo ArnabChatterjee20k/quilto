@@ -5,7 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -18,7 +18,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withEverybodyInShape, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withEverybodyInShape, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -83,6 +83,8 @@ import { createCaptionPhoto } from "./caption-photo.ts";
 import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
+import { createCollageFrameLayer } from "./collage-frame-layer.ts";
+import { frameAsText, frameInWords, listenForFrames } from "./collage-frame.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
 import { stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
@@ -454,7 +456,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
 const otherCanvas = createOtherCanvas((choices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
   if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, choices);
-  return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, canvasOf(choices.size));
+  return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, insideOf(choices));
 }, freeform);
 let backgroundPanel: BackgroundPanel;
 let photomosaicPanel: PhotomosaicPanel;
@@ -573,6 +575,9 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get canvas() {
     return collageNow().canvas;
   },
+  get collage() {
+    return collageNow();
+  },
   get view() {
     return view;
   },
@@ -598,13 +603,19 @@ const textPicking = createTextPicking(canvas, editing, picking, {
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 const stickerPanel = createStickerPanel(editing, textPicking, settings.joinDrags, () => presetStrip.photoColors, textPanel.stopTyping, showPanel);
 
+const collageFrameLayer = createCollageFrameLayer(element("collage-frame"), () => canvas);
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame);
 
 listenForFontFiles((hasLettersIn) => {
   const { choices } = editing;
   const texts = textsOf(choices);
   const captions = captionsAsText({ captions: Object.values(choices.captions).map(({ words }) => words), captionFont: captionFontNow() });
-  if (hasLettersIn([...texts, ...captions, ...wordsOnStickers(choices.stickers)])) exporting.noteChange();
+  if (hasLettersIn([...texts, ...captions, ...frameAsText(frameIn(choices)), ...wordsOnStickers(choices.stickers)])) exporting.noteChange();
+  requestFrame();
+});
+
+listenForFrames(() => {
+  exporting.noteChange();
   requestFrame();
 });
 
@@ -690,7 +701,7 @@ const exporting = createExporting({
     if (isMosaicDue) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
+      collage: collageNow(), frame: frameIn(editing.choices), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
       effects: drawn.ids.map((id) => {
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
@@ -727,6 +738,7 @@ const exporting = createExporting({
   loadFonts() {
     textPicking.loadFonts();
     captionLayer.loadFont();
+    collageFrameLayer.loadFont();
   },
   blurBackground(blur) {
     const { background } = editing.choices;
@@ -826,7 +838,7 @@ const smallPhotos = photoRounds.add({
   find() {
     const { choices } = editing;
     const collage = collageNow();
-    const factor = pictureScales[smallFor](collage.canvas);
+    const factor = pictureScales[smallFor](wholeCanvas(collage));
     const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size), paperScaleOf(smallFor, factor)));
     const softIds = new Set(soft.map((index) => drawn.ids[index]!));
     return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
@@ -1353,7 +1365,7 @@ function keepPictureOfCollage(): Promise<void> {
     if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue) return undefined;
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
-    return collagePicture({ ...captionsNow(), collage, placements, angles }, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, frameIn(editing.choices), editing.choices.stickers, textsOf(editing.choices), (width, height) =>
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints));
   });
 }
@@ -1457,8 +1469,19 @@ function showNewLook(): void {
  */
 function fittedView(rowsHeight = heightOfRows()): View {
   const free = freeArea(roomForMessages(), rowsHeight);
-  const fitted = fitView(collageNow().canvas, free, 0);
-  return { scale: fitted.scale, offsetX: fitted.offsetX + free.x, offsetY: fitted.offsetY + free.y };
+  const { scale, offsetX, offsetY } = fitView(wholeCanvas(collageNow()), free, 0);
+  return fromWhole({ scale, offsetX: offsetX + free.x, offsetY: offsetY + free.y });
+}
+
+/** The view is of what a frame has inside. This is of the frame and all around it. */
+function ofWhole({ scale, offsetX, offsetY }: View): View {
+  const { x, y } = collageNow().within ?? { x: 0, y: 0 };
+  return { scale, offsetX: offsetX - x * scale, offsetY: offsetY - y * scale };
+}
+
+function fromWhole({ scale, offsetX, offsetY }: View): View {
+  const { x, y } = collageNow().within ?? { x: 0, y: 0 };
+  return { scale, offsetX: offsetX + x * scale, offsetY: offsetY + y * scale };
 }
 
 /** The part of the canvas area that no toolbar or message covers. */
@@ -1917,7 +1940,7 @@ function drawCollageFrame(): void {
   followTyping();
   view = viewIsFitted
     ? fittedView()
-    : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
+    : fromWhole(keepCanvasInView(ofWhole(view), wholeCanvas(collageNow()), { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART));
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
@@ -1950,6 +1973,8 @@ function showPicked(): void {
     picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId, isZoomedIn());
     photoColorsPanel.show(picking.pickedId);
+    collageFrameLayer.show(frameIn(shownChoices()), collageNow(), view);
+    element("collage-frame").toggleAttribute("data-faded", cropping.photoId !== undefined); // The whole photo is behind it.
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
     textPanel.show();
@@ -2117,7 +2142,7 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
 }
 
 function showEdge(): void {
-  const { canvas } = collageNow();
+  const canvas = wholeCanvas(collageNow());
   placeOverCollage(element("collage-edge"), canvas);
   const coveredParts = element("covered-by-apps");
   const covered = coveredByApps(canvas);
@@ -2130,7 +2155,8 @@ function showEdge(): void {
 function placeOverCollage({ style }: HTMLElement, { width, height }: CanvasSize): void {
   style.width = `${width * view.scale}px`;
   style.height = `${height * view.scale}px`;
-  style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
+  const { offsetX, offsetY } = ofWhole(view);
+  style.transform = `translate(${offsetX}px, ${offsetY}px)`;
 }
 
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
@@ -2145,7 +2171,8 @@ function showScreen(): void {
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
-  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
+  const words = frameInWords(frameIn(editing.choices));
+  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
