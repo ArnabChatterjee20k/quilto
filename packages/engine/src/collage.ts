@@ -171,6 +171,8 @@ export interface ShapeLayout {
   readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
+  /** How `words` look, when a font has to draw some of them. Kept with them, so that photos are in the same places in every browser. */
+  readonly drawn?: WordDrawing;
   /** The preset's own example. Without one it is "50". */
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
@@ -179,6 +181,18 @@ export interface ShapeLayout {
   readonly byDate?: "due" | "done";
   /** In a tall space a heart becomes taller, and letters stand in rows where that makes them larger. Unset in collages from before they could. */
   readonly isTall?: true;
+  /** Letters have rows that end where their strokes do, and gaps no wider than thin strokes bear. Unset in collages from before they had. */
+  readonly isNeat?: true;
+}
+
+/** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */
+export interface WordDrawing {
+  readonly columns: number;
+  readonly cells: string;
+  /** How many rows of letters are in it, each as high as the others. Unset in one row. */
+  readonly rows?: number;
+  /** The same word in rows, for a tall space. */
+  readonly inRows?: WordDrawing;
 }
 
 export type Layout =

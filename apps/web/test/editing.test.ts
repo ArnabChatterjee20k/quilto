@@ -49,7 +49,7 @@ test("undo brings a removed photo back to its place in a heart, a number and a g
   const photoIds = [..."abcdef"];
   for (const [layout, removed, lost] of [
     [{ kind: "shape", form: "heart", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
-    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true, isNeat: true }, { order: [4, 2, 3, 0, 1] }],
     [{ kind: "grid", columns: "auto", wide: [3, 5] }, { wide: [2, 4] }, { wide: [2, 4] }],
   ] as const) {
     const editing = startEditing();
