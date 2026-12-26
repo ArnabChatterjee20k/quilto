@@ -16,7 +16,7 @@ import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
-import { withOwnLetters } from "./shape-panel.ts";
+import { noteForFew, withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
@@ -260,6 +260,8 @@ export function createPresetStrip(
     isMarkNew = false;
     // Under a pointer it stays where it is, so that a double click is one on the same preset.
     if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
+    const few = choices.keepLayout ? undefined : noteForFew(editing.choices, choices.photoIds.length);
+    if (few) sayBeside(few);
     return true;
   }
   joinDrags(strip, "Preset");

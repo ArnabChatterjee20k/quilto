@@ -37,7 +37,7 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await expect(page.locator("#shape-note")).toContainText("Up to 4 letters");
   await page.keyboard.type("á9");
   await expect(field).toHaveValue("MI♥Á");
-  await expect(page.locator("#shape-few")).toContainText("so 20 or more");
+  await expect(page.locator("#shape-few")).toHaveText("“MI♥Á” looks best with 20 photos or more.");
   await page.keyboard.press("Enter");
   await expect(page.locator("#shape-note")).toBeHidden();
   const undo = page.getByRole("button", { name: "Undo" });
@@ -240,6 +240,25 @@ test.describe("on a phone", () => {
     await expect(change).toHaveText("Change 70");
     await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart" }).tap();
     await expect(change).toBeHidden();
+  });
+
+  test("with few photos, choosing a number, letters or a star says how many look best, and a heart or enough photos say nothing", async ({ page }) => {
+    await start(page, 5);
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+    const note = page.locator("#nothing-new-note");
+    for (const [name, says] of [["Monogram", "“M” looks best with 10 photos or more."], ["Pastel name", "“MIA” looks best with 15 photos or more."], ["Bright star", "A star looks best with 10 photos or more."]] as const) {
+      await preset(name).tap();
+      await expect(note).toHaveText(says);
+      await expect(note).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#status")).toHaveText(says);
+    }
+    await preset("Sweetheart").tap();
+    await expect(note).toBeHidden();
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 5 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: `hsl(${i * 60} 50% 40%)` }))));
+    await expect(page.locator("#photo-count")).toHaveText("10 photos");
+    await preset("Monogram").tap();
+    await expect(preset("Monogram")).toBeChecked();
+    await expect(note).toBeHidden();
   });
 
   test("a tap on the chosen preset opens the field too, and what was written stays from Big number to Big letter", async ({ page }) => {

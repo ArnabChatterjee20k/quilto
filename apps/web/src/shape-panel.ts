@@ -11,13 +11,27 @@ import { ignoreSecondTap } from "./second-tap.ts";
 import { isTyping } from "./text-panel.ts";
 
 /** With fewer photos for each heart, star or letter, it is hard to tell what they form. */
-const FEW_PHOTOS = 5;
+const PHOTOS_FOR_EACH = 5;
+/** A star or letters have narrow parts, where fewer photos become strips of faces. */
+const LEAST_WHERE_NARROW = 10;
 /** From this part of the space for photos on that stays empty, another size is offered. */
 const MUCH_EMPTY = 1 / 3;
 /** That much more of it must be filled then. */
 const CLEARLY_MORE = 0.15;
 
 const ALL_THAT_WORK = "Numbers, letters, & and ♥";
+
+/** From how many photos on a shape looks good. */
+export function photosFor(shape: ShapeLayout): number {
+  const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;
+  return Math.max(shape.form === "letters" || shape.form === "star" ? LEAST_WHERE_NARROW : 0, figures * PHOTOS_FOR_EACH);
+}
+
+/** What to say when there are fewer. */
+export function noteForFew({ layout }: Pick<CollageChoices, "layout">, photoCount: number): string | undefined {
+  if (layout.kind !== "shape" || photoCount === 0 || photoCount >= photosFor(layout)) return undefined;
+  return `${layout.form === "letters" ? `“${lettersOf(layout)}”` : `A${layout.form === "arrow" ? "n" : ""} ${layout.form}`} looks best with ${photosFor(layout)} photos or more.`;
+}
 
 /** What photos form together, in the Layout section. */
 export interface ShapePanel {
@@ -187,9 +201,9 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
       if (words !== field.value) leftOut = "";
       showWritten(words);
       heart.disabled = [...words].length >= MOST_LETTERS;
-      const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;
-      few.hidden = photoCount === 0 || photoCount >= figures * FEW_PHOTOS;
-      if (!few.hidden) few.textContent = shape.form === "letters" ? `This is easier to read with more photos: about ${FEW_PHOTOS} for each character, so ${figures * FEW_PHOTOS} or more.` : `This is easier to recognize with ${FEW_PHOTOS} photos or more.`;
+      const said = noteForFew(choices, photoCount);
+      few.hidden = !said;
+      if (said) few.textContent = said;
       const { width, height } = insideOf(choices);
       const filled = width === height ? 1 : filledByShape(choices, photoCount);
       offer.hidden = 1 - filled < MUCH_EMPTY || filledByShape({ ...choices, size: "Square" }, photoCount) < filled + CLEARLY_MORE;
