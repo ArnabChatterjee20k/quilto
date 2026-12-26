@@ -1,4 +1,4 @@
-import { wholeCanvas } from "@quilto/engine";
+import { cornerRadiusOf, outlineOf, wholeCanvas } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
@@ -8,12 +8,16 @@ import type { Picture, PictureSize } from "./picture.ts";
 import { drawnScale } from "./picture-background.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
-import type { MovingCollage, VideoStill } from "./video-looks.ts";
+import type { Back, MovingCollage, VideoStill } from "./video-looks.ts";
+
+const CARD_COLOR = "#f4efe6";
+const CARD_EDGE_COLOR = "#d9d0c0";
 
 /** Whether anything lies above the photos. */
 const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length > 0 || stickers.length > 0 || captions.some(Boolean);
 
 export const movingCollage = (picture: Picture, seconds: number): MovingCollage => ({
+  stops: picture.stops ?? [], captioned: new Set(picture.captions.flatMap((caption, i) => (caption ? [i] : []))), hasCards: hasCards(picture.collage),
   canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: hasTextsAbove(picture),
   ...(picture.light && { light: picture.light.kind }),
   focus: picture.focus ?? { left: 0, top: 0, right: picture.collage.canvas.width, bottom: picture.collage.canvas.height },
@@ -32,10 +36,27 @@ export function viewFor(collage: Collage, size: PictureSize, { zoom, fixed }: Pi
 /** Of its pixels across, for a shadow that moves. It has about as many pixels itself, and is drawn again each time. */
 const MOVING_SHARE = 0.5;
 
+const hasCards = (collage: Collage) => outlineOf(collage) !== "hexagon" && collage.layout.kind !== "shape";
+
+/** What belongs to each photo, from the lowest to the topmost one of a moment. */
+export function inDrawingOrder<Item>(items: readonly Item[], { order }: Pick<VideoStill, "order">): readonly Item[] {
+  return order ? order.map((i) => items[i]!) : items;
+}
+
+/** The same for lists with several numbers for each photo. */
+export function numbersInDrawingOrder(numbers: Float32Array, { order }: Pick<VideoStill, "order">, each: number): Float32Array {
+  if (!order) return numbers;
+  const ordered = new Float32Array(numbers.length);
+  order.forEach((from, to) => ordered.set(numbers.subarray(from * each, (from + 1) * each), to * each));
+  return ordered;
+}
+
 /** With the strips for captions as large as their photos are now. */
-export function collageAt(collage: Collage, { sizes }: Pick<VideoStill, "sizes">): Collage {
-  const { captionStrips } = collage;
-  return sizes && captionStrips ? { ...collage, captionStrips: { ...captionStrips, heights: captionStrips.heights.map((height, i) => height * sizes[i]!) } } : collage;
+export function collageAt(collage: Collage, still: Pick<VideoStill, "sizes" | "order">): Collage {
+  const { captionStrips } = collage, { sizes } = still;
+  if (!captionStrips || (!sizes && !still.order)) return collage;
+  const heights = sizes ? captionStrips.heights.map((height, i) => height * sizes[i]!) : captionStrips.heights;
+  return { ...collage, captionStrips: { ...captionStrips, heights: numbersInDrawingOrder(heights, still, 1), sizes: numbersInDrawingOrder(captionStrips.sizes, still, 1) } };
 }
 
 export interface VideoPictures {
@@ -89,6 +110,7 @@ export async function createVideoPictures(
     if (around) context.drawImage(around, 0, 0);
     const closeCollage = openCollage(context, collage, view);
     putPhotos(context);
+    for (const back of still.backs ?? []) drawBack(back);
     context.globalAlpha = still.textOpacity;
     if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
     context.globalAlpha = 1;
@@ -111,6 +133,26 @@ export async function createVideoPictures(
     movedLight ??= layer(() => {}, MOVING_SHARE);
     drawLight(movedLight.getContext("2d")!, still.light);
     layLight(movedLight);
+  }
+
+  /** The plain side of a card. */
+  function drawBack({ x, y, width, height, angle }: Back): void {
+    const { scale, offsetX, offsetY } = view, [wide, high] = [width * scale, height * scale];
+    context.save();
+    context.translate(offsetX + x * scale, offsetY + y * scale);
+    context.rotate((angle * Math.PI) / 180);
+    context.beginPath();
+    const round = Math.min(cornerRadiusOf(collage) * scale, wide / 2, high / 2);
+    // A circle seen from the side is an ellipse.
+    if (outlineOf(collage) === "circle") context.ellipse(0, 0, wide / 2, high / 2, 0, 0, 2 * Math.PI);
+    else context.roundRect(-wide / 2, -high / 2, wide, high, round);
+    context.fillStyle = CARD_COLOR;
+    context.fill();
+    context.clip();
+    context.lineWidth = Math.max(1, 0.035 * Math.min(high, wide));
+    context.strokeStyle = CARD_EDGE_COLOR;
+    context.stroke();
+    context.restore();
   }
 
   const { placements, angles = new Float32Array(placements.length / 4) } = picture;
