@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -706,24 +706,30 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
  * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, or the same shape is chosen again without an
  * order, people go where nothing cuts them. After that everybody stays. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
-export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
+export const withShapeOrder = (after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices => inOneGo(shapeOrderInSteps(after, before, photosOf));
+
+/** The same with a stop after every small part of the work, or without any when nobody has to move. */
+export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): Generator<void, CollageChoices> {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
   if (!shape || after === before) return after;
-  if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return withShapeOrder({ ...after, layout: withoutDates(shape) }, before, photosOf);
+  if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return yield* shapeOrderInSteps({ ...after, layout: withoutDates(shape) }, before, photosOf);
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
   if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;
   if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
-  return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
+  return yield* withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
 }
 
 /**
  * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, or that
  * don't say when they were taken keep their places. `takenAt` gives undefined for those.
  */
-export function withArrowByDate(choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
+export const withArrowByDate = (choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices => inOneGo(arrowByDateInSteps(choices, takenAt, photosOf));
+
+/** The same with a stop after every small part of the work. */
+export function* arrowByDateInSteps(choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): Generator<void, CollageChoices> {
   const shape = shapeIn(choices);
   if (shape?.form !== "arrow") return choices;
   const { photoIds, lockedPhotoIds } = choices;
@@ -733,7 +739,7 @@ export function withArrowByDate(choices: CollageChoices, takenAt: (photoId: stri
   const free = start.filter(isFree).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)! || one - other);
   if (free.length < 2) return { ...choices, layout: sorted };
   let next = 0;
-  return withPeopleWhole({ ...choices, layout: { ...sorted, order: start.map((photo) => (isFree(photo) ? free[next++]! : photo)) } }, photosOf, true);
+  return yield* withPeopleWhole({ ...choices, layout: { ...sorted, order: start.map((photo) => (isFree(photo) ? free[next++]! : photo)) } }, photosOf, true);
 }
 
 export const DATE_ORDER_OFF = "Order by date is off";
@@ -750,23 +756,28 @@ const isSameSetInOtherOrder = (one: readonly string[], other: readonly string[])
 const NEAR_IN_TIME = 0.1;
 
 /** With `isInOrder`, people who are cut only trade places with somebody near them, because others would be far from their time. */
-function withPeopleWhole(after: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], isInOrder = false): CollageChoices {
+function* withPeopleWhole(after: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], isInOrder = false): Generator<void, CollageChoices> {
   const { order, ...unordered } = after.layout as ShapeLayout;
   const photos = photosOf(after);
   if (photos.length < after.photoIds.length) return after; // Some are still on their way.
   const locked = new Set(after.lockedPhotoIds);
   const collage = collageFrom(after, photos.length);
-  const places = shapePlaces(photos, collage);
-  const next = orderInShape(photos, collage, new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))), places, isInOrder ? Math.max(2, photos.length * NEAR_IN_TIME) : undefined);
+  const places = yield* shapePlacesInSteps(photos, collage);
+  yield;
+  const next = yield* orderInShapeInSteps(photos, collage, new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))), places, isInOrder ? Math.max(2, photos.length * NEAR_IN_TIME) : undefined);
   const placed = { ...after, layout: next.every((photo, i) => photo === i) ? unordered : { ...unordered, order: next } };
-  return isInOrder ? placed : withEverybodyInShape(placed, () => photos, places);
+  if (isInOrder) return placed;
+  yield;
+  return yield* everybodyInShapeInSteps(placed, () => photos, places);
 }
 
 /** The places in a shape stay as they are, so what isn't found in so many rounds isn't there. */
 const MOST_ROUNDS = 8;
 
 /** Photos in a shape whose people are cut trade places with others, as long as that shows more people. The same choices when nothing helps. */
-export function withEverybodyInShape(choices: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], places?: readonly ShapePlace[]): CollageChoices {
+export const withEverybodyInShape = (choices: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices => inOneGo(everybodyInShapeInSteps(choices, photosOf));
+
+function* everybodyInShapeInSteps(choices: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], places?: readonly ShapePlace[]): Generator<void, CollageChoices> {
   const shape = shapeIn(choices);
   const photos = shape ? photosOf(choices) : [];
   if (!shape || photos.length < choices.photoIds.length || !photos.some(({ crop }) => crop?.faces?.length)) return choices;
@@ -790,7 +801,7 @@ export function withEverybodyInShape(choices: CollageChoices, photosOf: (choices
   };
   let roundsLeft = MOST_ROUNDS;
   const staying = new Set([...choices.lockedPhotoIds, ...Object.keys(choices.crops)]);
-  const swaps = inOneGo(swapsToShowFaces(placed(start), staying, (swaps) => placed(orderAfter(swaps)), () => roundsLeft-- > 0));
+  const swaps = yield* swapsToShowFaces(placed(start), staying, (swaps) => placed(orderAfter(swaps)), () => roundsLeft-- > 0);
   return swaps.length > 0 ? { ...choices, layout: { ...shape, order: orderAfter(swaps) } } : choices;
 }
 

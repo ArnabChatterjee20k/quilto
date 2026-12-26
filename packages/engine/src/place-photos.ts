@@ -5,7 +5,7 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, roughShapePlaces, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
@@ -36,6 +36,12 @@ export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage):
   if (collage.layout.kind !== "shape") return placeLayout(photos, collage);
   const places = yield* stepsInShape(photos, collage.layout, areaForPhotos(collage), lengthOrZero(collage.gap));
   return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
+}
+
+/** Like `placeLayout`, for a slider that would have to search the places in a shape anew at each step. Undefined where that is quick, or known already. */
+export function placeRoughly(photos: readonly Photo[], collage: Collage): TilePlacements | undefined {
+  const places = roughShapePlaces(photos, collage);
+  return places && collage.layout.kind === "shape" ? { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) } : undefined;
 }
 
 function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {

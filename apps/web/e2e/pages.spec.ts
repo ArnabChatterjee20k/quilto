@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { colors, pagesOf, spread, start } from "./spread-pages.ts";
@@ -119,7 +120,8 @@ test("on a phone 320 px wide, a finger reaches every page while one is chosen fo
   expect(await labelsOf(page)).toEqual(["1 photo", ...Array.from({ length: 6 }, () => "1 photo"), "2 photos"]);
 });
 
-test("a new page is empty, says why it can't be exported, and takes the next photos", async ({ page }) => {
+test("a new page is empty, doesn't keep the others from being exported, and takes the next photos", async ({ page }) => {
+  await page.addInitScript(() => delete window.showDirectoryPicker); // Nobody can answer it here.
   await start(page, [3, 2]);
   await spread(page, 2);
   await page.locator("#add-page").click();
@@ -127,7 +129,21 @@ test("a new page is empty, says why it can't be exported, and takes the next pho
   await expect(page.locator("#empty")).toBeHidden();
   await expect(page.locator("#fill-page").getByRole("button", { name: "Add photos" })).toBeVisible();
   await page.locator("#export").click();
-  await expect(page.locator("#page-note")).toHaveText("This page has no photos yet. To export a page, open one that has some.");
+  await expect(page.locator("#export-pages-note")).toContainText("Page 2 has no photos and is left out.");
+  await expect(page.locator("#export-scale [value=full-quality]")).toContainText("or larger");
+  const save = page.locator("#save-picture");
+  await expect(save).toBeEnabled();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await expect(page.locator("#export-pages-note")).toHaveText("Page 2 is open and has no photos, so there is nothing to save.");
+  await expect(save).toBeDisabled();
+  await page.getByRole("radio", { name: "All 3 pages" }).click();
+  await page.getByRole("radio", { name: "Video", exact: true }).click();
+  await expect(page.locator("#video-note")).toHaveText("Page 2 is open and has no photos, so there is nothing to save.");
+  await expect(save).toBeDisabled();
+  await page.getByRole("radio", { name: "Picture", exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), save.click()]);
+  expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  await expect(page.locator("#saving-result-text")).toContainText("Your 2 pictures are now in Downloads");
   const [photo] = await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#446688" }]);
   await page.setInputFiles("#choose-photos", [photo!]);
   await expect(page.locator("#fill-page")).toBeHidden();
@@ -180,8 +196,100 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await page.getByRole("radio", { name: "This page", exact: true }).click();
   await expect(page.locator("#save-picture")).toHaveText("Save page 2");
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
-  expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
+  expect(download.suggestedFilename()).toMatch(/^2 Quilto .+\.png$/);
   await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+});
+
+test("only another open page is no change: the collage file still has it all, and Make again takes the page that was saved", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    delete window.showSaveFilePicker; // Nobody can answer it here.
+    navigator.canShare = () => true;
+  });
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  const keeping = page.locator("#keeping");
+  const isKept = async (text: string) => {
+    await page.waitForTimeout(700); // A change is written half a second later.
+    await expect(keeping).toHaveText(text, { timeout: 20_000 });
+  };
+  await isKept("Kept on this device");
+  await page.locator("#export").click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save as a file…" }).click()]);
+  const path = `${await file.path()}.quilto`;
+  await file.saveAs(path);
+  await isKept("Kept on this device");
+  await pagesOf(page).nth(1).click();
+  await isKept("Kept on this device");
+  await page.reload();
+  await expect(pagesOf(page).nth(1)).toHaveAttribute("aria-current", "page"); // It is remembered.
+  await isKept("Kept on this device");
+  await page.locator("#export").click();
+  await expect(page.locator("#collage-file-is-earlier")).toBeHidden();
+
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+  await pagesOf(page).nth(0).click();
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+  await page.locator("#page-strip li button").nth(0).focus();
+  await page.evaluate(() => document.querySelector<HTMLDetailsElement>("#background-section, #text-section")!.open = true);
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Lake");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#saving-result-text")).toHaveText("Saved, but your collage has changed since");
+  await isKept("Kept on this device, not in your file");
+  const [again] = await Promise.all([page.waitForEvent("download"), page.locator("#remake-picture").click()]);
+  await expect(pagesOf(page).nth(1)).toHaveAttribute("aria-current", "page");
+  expect(again.suggestedFilename()).toBe(picture.suggestedFilename());
+});
+
+test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, [3, 2]);
+  await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Your own" }).click();
+  for (const [name, side] of [["Width", "2000"], ["Height", "500"]] as const) { // Few pixels, so that software makes it soon.
+    await page.getByRole("textbox", { name }).fill(side);
+    await page.keyboard.press("Enter");
+  }
+  await page.locator("#size-section > summary").click();
+  await spread(page, 2);
+  await pagesOf(page).nth(1).click();
+  await page.locator("#export").click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  await page.locator("#export").click();
+  await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+  await expect(page.locator("#save-picture")).toHaveText("Save page 2");
+  await page.locator("#video-look").getByRole("radio", { name: "Dealt out" }).click();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const saved = page.waitForEvent("download", { timeout: 180_000 });
+  await page.locator("#save-picture").click();
+  await expect(page.locator("#saving")).toContainText("Making your video");
+  await pagesOf(page).nth(0).click();
+  await expect(pagesOf(page).nth(0)).toHaveAttribute("aria-current", "page");
+  const video = await saved;
+  expect(video.suggestedFilename()).toMatch(/^2 Quilto .+\.mp4$/);
+  await expect(page.locator("#saving-result-text")).toContainText("The video of page 2 of 2 is now in Downloads");
+  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
+  const difference = await page.evaluate(async ([still, moving]) => {
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
+    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
+    await Promise.all([image.decode(), new Promise((resolve) => (video.onloadeddata = resolve))]);
+    await new Promise((resolve) => {
+      video.requestVideoFrameCallback(() => resolve(undefined));
+      video.currentTime = 4.5;
+    });
+    const [one, other] = [image, video].map((source) => {
+      const context = new OffscreenCanvas(80, 20).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, 80, 20);
+      return context.getImageData(0, 0, 80, 20).data;
+    });
+    return one!.reduce((sum, value, i) => sum + Math.abs(value - other![i]!), 0) / one!.length;
+  }, [still, moving] as [string, string]);
+  expect(difference).toBeLessThan(4);
 });
 
 test("a preset shows in the small pictures of all pages, and then nothing is drawn any more", async ({ page }) => {
