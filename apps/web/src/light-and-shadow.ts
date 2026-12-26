@@ -52,7 +52,7 @@ const onLight: Readonly<Partial<Record<ShadeKind, readonly [strength: number, br
   porthole: [27], arch: [32], cat: [38], water: [26, 55], disco: [34, 60], glass: [24, 55], prism: [28, 55], fairy: [44, 90], spotlight: [30, 25],
 };
 const onDark: Readonly<Partial<Record<ShadeKind, readonly [strength: number, brightness: number]>>> = {
-  window: [15, 55], blinds: [15, 55], curtain: [15, 60], sill: [17, 52], arch: [15, 58], porthole: [15, 58], shutters: [15, 58], lace: [15, 85], leafyWindow: [18, 52], cat: [22, 55],
+  window: [15, 55], blinds: [15, 55], curtain: [15, 60], sill: [17, 52], arch: [15, 58], porthole: [15, 58], shutters: [15, 58], lace: [15, 85], leafyWindow: [18, 52], cat: [32, 64],
   fence: [40, 35], water: [13, 80], disco: [15, 85], glass: [13, 75], prism: [15, 88], fairy: [15, 100], spotlight: [16, 55],
 };
 export function startingLight(kind: ShadeKind, isDark = false): LightAndShadow {

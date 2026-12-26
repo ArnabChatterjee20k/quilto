@@ -32,6 +32,33 @@ const STAGGER = 0.25;
 /** With fewer photos for each letter, all of them are needed to read the letters. Then a mark shows a part of the photo beside it, and has none of its own. */
 const ENOUGH_FOR_MARKS = 5;
 const ACCENTED = /[^A-Z0-9&♥]/;
+/** In neat letters, the widest gap as a part of a thin stroke, and as a part of the whole area the narrowest one that can be seen. */
+const GAP_IN_STROKE = 1 / 8, LEAST_GAP = 1 / 360;
+/** How many of a letter's cells are in strokes thinner than the one that counts. */
+const THIN = 0.15;
+const widestGap = (coarse: readonly Raster[], area: Area) => Math.max(Math.max(area.width, area.height) * LEAST_GAP, thinStroke(coarse) * GAP_IN_STROKE);
+
+/** A slider asks for it several times in one frame. */
+let lastWidest: { readonly key: string; readonly map: DistanceMap | undefined; readonly gap: number } | undefined;
+
+/** Where the gaps between photos stop getting wider in this shape, if they do. */
+export function widestGapIn(form: ShapeForm, area: Area): number | undefined {
+  if (form.form !== "letters" || !form.isNeat || !(area.width > 0 && area.height > 0)) return undefined;
+  const key = JSON.stringify([lettersOf(form), form.isTall, area]), map = form.drawn && mapOf(form.drawn);
+  if (lastWidest?.key !== key || lastWidest.map !== map) {
+    const coarse = figuresIn(form, area, true).map((figure) => {
+      const steps = rasterOf(figure, FEWEST_LINES);
+      let step = steps.next();
+      while (!step.done) step = steps.next();
+      return step.value;
+    });
+    lastWidest = { key, map, gap: widestGap(coarse, area) };
+  }
+  return lastWidest.gap;
+}
+
+/** A row's edge this near to the edge of a stroke along it, in rows, leaves a strip of the stroke in the wrong row, or cuts what hangs on the stroke. */
+const NEAR_STROKE = 0.4, STRIP_COSTS = 2.5, CUT_COSTS = 0.6;
 
 /** A figure as a raster. */
 interface Raster {
@@ -77,7 +104,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
-  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap]);
+  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap, form.isTall, form.isNeat]);
   const map = form.drawn && mapOf(form.drawn);
   if (last?.key === key && last.map === map) return last.places;
   let places = yield* findPlaces(photos.length, usual, form, area, gap);
@@ -94,14 +121,15 @@ const leastSeen = (places: readonly ShapePlace[]) => places.reduce((least, { see
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
   const figures = figuresIn(form, area, true);
-  const coarse: Raster[] = [];
+  const coarse: Raster[] = [], isNeat = form.form === "letters" && form.isNeat === true;
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
+  if (isNeat) gap = Math.min(gap, widestGap(coarse, area));
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [], sharesPhotos = form.form === "letters" && ACCENTED.test(lettersOf(form)) && count < figures.length * ENOUGH_FOR_MARKS;
   for (const raster of coarse) {
     const lines = Math.min(MOST_LINES, Math.round((raster.figure.box.height / rowHeight) * LINES_PER_ROW));
-    searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual, sharesPhotos));
+    searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual, sharesPhotos, isNeat));
   }
   // A letter can need more photos than its size gives it: one for each part of each row.
   const fewest = figures.map(() => 1);
@@ -114,7 +142,10 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
     if (short < 0) break;
     fewest[short] = runs[short]!.length;
   }
-  const places = searches.flatMap((search, i) => piecesOf(search, runs[i]!).map((piece) => placeOf(search.raster, piece, gap)));
+  const places = searches.flatMap((search, i) => {
+    const edgeOf = isNeat ? strokeEdgeNear(search.raster) : undefined;
+    return piecesOf(search, runs[i]!).map((piece) => placeOf(search.raster, piece, gap, edgeOf));
+  });
   if (form.form !== "arrow") return places;
   // The first photo is where the arrow begins, and the last one at its tip.
   const along = pointsUp(area) ? ({ y, height }: ShapePlace) => -y - height / 2 : ({ x, width }: ShapePlace) => x + width / 2;
@@ -154,6 +185,54 @@ function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> 
   return { columns, lines, figure, above, area, ...(figure.seam !== undefined && { seam: Math.round(((figure.seam - box.y) * lines) / box.height) }) };
 }
 
+/** How thick the thin strokes are, on the canvas: each cell is in a stroke as thick as the shorter way through the figure there. */
+function thinStroke(rasters: readonly Raster[]): number {
+  const thick: number[] = [];
+  for (const { columns, lines, above, figure: { box } } of rasters) {
+    const [across, down] = [box.width / columns, box.height / lines];
+    const isIn = (line: number, column: number) => above[(line + 1) * columns + column]! > above[line * columns + column]!;
+    const ways = new Float32Array(columns * lines);
+    for (let line = 0; line < lines; line++) for (let column = 0, from = 0; column <= columns; column++) {
+      if (column < columns && isIn(line, column)) continue;
+      ways.fill((column - from) * across, line * columns + from, line * columns + column);
+      from = column + 1;
+    }
+    for (let column = 0; column < columns; column++) for (let line = 0, from = 0; line <= lines; line++) {
+      if (line < lines && isIn(line, column)) continue;
+      for (let at = from; at < line; at++) thick.push(Math.min(ways[at * columns + column]!, (line - from) * down));
+      from = line + 1;
+    }
+  }
+  return thick.sort((one, other) => one - other)[Math.floor(thick.length * THIN)] ?? 0;
+}
+
+/** The raster is coarse, so a stroke that lies along a line of it can reach up to half a line over it. A row then ends where the stroke does. */
+function strokeEdgeNear({ columns, lines, above, figure }: Raster): (line: number) => number {
+  const { box } = figure, figures = [figure], found = new Map<number, number>();
+  const isIn = (line: number, column: number) => line >= 0 && line < lines && above[(line + 1) * columns + column]! > above[line * columns + column]!;
+  return (line) => {
+    let edge = found.get(line);
+    if (edge !== undefined) return edge;
+    edge = line;
+    const [starts, ends]: [number[], number[]] = [[], []];
+    if (line > 0 && line < lines) for (let column = 0; column < columns; column++) {
+      const isAbove = isIn(line - 1, column);
+      if (isAbove === isIn(line, column)) continue;
+      const x = box.x + ((column + 0.5) * box.width) / columns, outside = (at: number) => outsideFigures(figures, x, box.y + (at * box.height) / lines);
+      let [upper, lower] = [line - 0.5, line + 0.5];
+      for (let i = 0; i < 6; i++) {
+        const middle = (upper + lower) / 2;
+        if (outside(middle) <= 0 === isAbove) upper = middle;
+        else lower = middle;
+      }
+      (isAbove ? ends : starts).push((upper + lower) / 2);
+    }
+    if (starts.length + ends.length > 1) edge = starts.length > ends.length ? Math.min(...starts) : Math.max(...ends);
+    found.set(line, edge);
+    return edge;
+  };
+}
+
 interface Search {
   readonly raster: Raster;
   /** Where a row has to end, because the mark there has photos of its own. */
@@ -165,7 +244,7 @@ interface Search {
 }
 
 /** `sharesPhotos` is for a word with accents and few photos: a mark is in the same row as the part of the letter beside it. */
-function createSearch(raster: Raster, usual: number, sharesPhotos: boolean): Search {
+function createSearch(raster: Raster, usual: number, sharesPhotos: boolean, isNeat: boolean): Search {
   const { columns, lines, above } = raster;
   const seam = sharesPhotos ? undefined : raster.seam;
   /** How many lines the mark then takes at the top or at the bottom. */
@@ -213,6 +292,28 @@ function createSearch(raster: Raster, usual: number, sharesPhotos: boolean): Sea
     return cost;
   }
 
+  /** What each line costs as the edge of a row, for rows about as high as this. */
+  function edgeCosts(height: number): Float64Array {
+    const costs = new Float64Array(lines + 1);
+    if (!isNeat) return costs;
+    const near = Math.max(1, height * NEAR_STROKE), wide = height * usual;
+    for (let column = 0; column < columns; column++) for (let from = 0, line = 0; line <= lines; line++) {
+      if (line < lines && above[(line + 1) * columns + column]! > above[line * columns + column]!) continue;
+      // A strip of the stroke that begins at `from` and ends at `line`.
+      for (let away = 1; away < near && from + away < line; away++) {
+        costs[from + away]! += (STRIP_COSTS * (1 - away / near)) / wide;
+        costs[line - away]! += (STRIP_COSTS * (1 - away / near)) / wide;
+      }
+      // Letters that hang on a line are hard to read when they are cut right below it. Broad letters look tidy that way.
+      if (raster.figure.map && line > from) for (let away = 0; away < near; away++) {
+        if (from - away > 0) costs[from - away]! += (CUT_COSTS * (1 - away / near)) / wide;
+        if (line + away < lines) costs[line + away]! += (CUT_COSTS * (1 - away / near)) / wide;
+      }
+      from = line + 1;
+    }
+    return costs;
+  }
+
   /** The runs between two lines, with the better of two counts each. Adds them to `found` when given. */
   function bandCost(top: number, bottom: number, size: number, perRun: number, found?: Run[]): number {
     const upper = top * columns, lower = bottom * columns;
@@ -254,7 +355,7 @@ function createSearch(raster: Raster, usual: number, sharesPhotos: boolean): Sea
       const height = Math.sqrt(size / usual);
       const [lowest, highest] = [Math.max(2, Math.floor(height * 0.62)), Math.max(3, Math.ceil(height * 1.6))];
       const costs = new Float64Array(lines + 1).fill(Infinity);
-      const starts = new Int32Array(lines + 1);
+      const starts = new Int32Array(lines + 1), edges = edgeCosts(height);
       costs[0] = 0;
       for (let bottom = seam === undefined ? Math.min(lowest, lines) : 1; bottom <= lines; bottom++) {
         yield;
@@ -266,7 +367,7 @@ function createSearch(raster: Raster, usual: number, sharesPhotos: boolean): Sea
           if ((top < markAbove && bottom < markAbove + lowest) || (bottom > lines - markBelow && top > lines - markBelow - lowest)) continue;
           if (seam !== undefined && ((top < seam && bottom > seam) || (bottom - top < lowest && !(top === 0 && bottom === seam) && !(top === seam && bottom === lines)))) continue;
           if (costs[top]! >= costs[bottom]!) continue;
-          const cost = costs[top]! + bandCost(top, bottom, size, perRun);
+          const cost = costs[top]! + bandCost(top, bottom, size, perRun) + (bottom < lines ? edges[bottom]! : 0);
           if (cost < costs[bottom]!) {
             costs[bottom] = cost;
             starts[bottom] = top;
@@ -395,7 +496,7 @@ function seenOf({ columns, lines, above, figure: { box } }: Raster, piece: Piece
 }
 
 /** The gap is taken from the sides where another photo is, but never more than a quarter of the photo. */
-function placeOf(raster: Raster, piece: Piece, gap: number): ShapePlace {
+function placeOf(raster: Raster, piece: Piece, gap: number, edgeOf: (line: number) => number = (line) => line): ShapePlace {
   const { figure: { box }, columns, lines, above } = raster;
   const { top, bottom, seen } = seenOf(raster, piece);
   const isIn = (line: number, column: number) => line >= 0 && line < lines && column >= 0 && column < columns && above[(line + 1) * columns + column]! > above[line * columns + column]!;
@@ -403,16 +504,17 @@ function placeOf(raster: Raster, piece: Piece, gap: number): ShapePlace {
   const isBeside = (line: number) => Array.from({ length: last - first }, (_, i) => first + i).some((column) => isIn(line, column));
   const isNextTo = (column: number) => Array.from({ length: bottom - top }, (_, i) => top + i).some((line) => isIn(line, column));
   const [across, down] = [box.width / columns, box.height / lines];
-  const [fullWidth, fullHeight] = [(piece.to - piece.from) * across, (bottom - top) * down];
+  const [upper, lower] = [isBeside(top - 1) ? edgeOf(top) : top, isBeside(bottom) ? edgeOf(bottom) : bottom];
+  const [fullWidth, fullHeight] = [(piece.to - piece.from) * across, (lower - upper) * down];
   const most = Math.min(gap / 2, fullHeight / 8, fullWidth / 8);
   // A wide gap doesn't make a long photo a strip.
   const [halfX, halfY] = [Math.min(most, Math.max(0, fullWidth - fullHeight / 3) / 2), Math.min(most, Math.max(0, fullHeight - fullWidth / 3) / 2)];
   const x = box.x + piece.from * across + (isNextTo(first - 1) ? halfX : 0);
-  const y = box.y + top * down + (isBeside(top - 1) ? halfY : 0);
+  const y = box.y + upper * down + (isBeside(top - 1) ? halfY : 0);
   return {
     x, y, seen,
     width: box.x + piece.to * across - (isNextTo(last) ? halfX : 0) - x,
-    height: box.y + bottom * down - (isBeside(bottom) ? halfY : 0) - y,
+    height: box.y + lower * down - (isBeside(bottom) ? halfY : 0) - y,
   };
 }
 

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { canvasSizes } from "../src/collage-choices.ts";
-import { CHANGE_SECONDS, CLOSEST_AT, GO_CLOSE_SECONDS, movement, STILL_SECONDS, videoSize, WHOLE_SECONDS } from "../src/video-looks.ts";
+import { cardColor } from "../src/video-frame.ts";
+import { CHANGE_SECONDS, chooseStops, CLOSEST_AT, GO_CLOSE_SECONDS, movement, notInShapes, STILL_SECONDS, videoSize, WHOLE_SECONDS } from "../src/video-looks.ts";
 import { shadeGroups, shadeNames } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import type { VideoLook } from "../src/video-looks.ts";
+import type { MovingCollage, VideoLook, VideoStill } from "../src/video-looks.ts";
 
 const canvas = { width: 1000, height: 1000 };
 const focus = { left: 700, right: 900, top: 100, bottom: 200 };
@@ -16,6 +17,7 @@ function inPlace(placements: Float32Array, at: { readonly placements: Float32Arr
 }
 
 const looks: readonly VideoLook[] = ["fly-in", "one-by-one", "slow-zoom"];
+const laterLooks: readonly VideoLook[] = ["dealt-out", "dropped", "from-the-middle", "from-both-sides", "turn-over", "tour", "close-ups", "on-the-beat", "trading-places", "gentle-float"];
 const begins = WHOLE_SECONDS + CHANGE_SECONDS;
 const beginOf = (look: VideoLook) => (look === "slow-zoom" ? WHOLE_SECONDS + GO_CLOSE_SECONDS : begins);
 
@@ -119,6 +121,107 @@ describe("movement", () => {
     expect([...angles]).toEqual([5, -5, 0, 90]);
     expect(placements).toEqual(inRows(4));
     expect([...at(5).angles]).toEqual([5, -5, 0, 90]);
+  });
+});
+
+/** Where the middle of each photo is in the picture, with the zoom. */
+const middles = ({ placements, zoom, fixed }: VideoStill) => Array.from({ length: placements.length / 4 }, (_, i) => {
+  const [x, y, width, height] = placements.subarray(i * 4) as unknown as [number, number, number, number];
+  return [fixed.x + (x + width / 2 - fixed.x) * zoom, fixed.y + (y + height / 2 - fixed.y) * zoom] as const;
+});
+
+describe("the later looks", () => {
+  const each = laterLooks.flatMap((look) => [1, 2, 9, 30, 200].map((count) => [look, count] as const));
+  /** In rows that fill the canvas. */
+  const filling = (count: number) => {
+    const columns = Math.ceil(Math.sqrt(count)), [width, height] = [1000 / columns, 1000 / Math.ceil(count / columns)];
+    return Float32Array.from(Array.from({ length: count }, (_, i) => [(i % columns) * width, Math.floor(i / columns) * height, width, height]).flat());
+  };
+  const collageOf = (count: number, seconds: number, hasTexts: boolean): MovingCollage => ({ canvas, placements: filling(count), angles: undefined, focus, seconds, hasTexts });
+
+  it.each(each)("%s begins and ends with the whole collage, never loses all photos, and none jumps, with %i photos", (look, count) => {
+    for (const seconds of [5, 8, 12]) for (const hasTexts of [true, false]) {
+      const collage = collageOf(count, seconds, hasTexts), at = movement(look, collage);
+      expect(at(WHOLE_SECONDS).whole).toBe(1);
+      let before: ReturnType<typeof middles> | undefined;
+      for (let second = begins + 0.05; second < seconds - STILL_SECONDS; second += 1 / 30) {
+        const still = at(second), now = middles(still);
+        expect(now.flat().every(Number.isFinite)).toBe(true);
+        const isInPicture = ([x, y]: readonly [number, number]) => x > -100 && x < 1100 && y > -100 && y < 1100;
+        expect(now.some(isInPicture) || (still.backs?.length ?? 0) > 0).toBe(true);
+        now.forEach(([x, y], i) => {
+          const old = before?.[i];
+          if (old && isInPicture(old) && isInPicture([x, y])) expect(Math.hypot(x - old[0], y - old[1])).toBeLessThan(250);
+        });
+        before = now;
+      }
+      for (const second of [seconds - STILL_SECONDS + 0.001, seconds - 0.5, seconds]) {
+        const still = at(second);
+        expect(inPlace(collage.placements, still)).toHaveLength(count);
+        expect([still.zoom, still.whole, still.textOpacity, still.order, still.backs?.length ?? 0]).toEqual([1, 0, 1, undefined, 0]);
+        expect([...(still.sizes ?? [1])].every((size) => Math.abs(size - 1) < 1e-4)).toBe(true);
+      }
+    }
+  });
+
+  it("goes to locked photos first, then to those with faces, then to the largest", () => {
+    const placements = Float32Array.from([[0, 0, 100, 100], [100, 0, 300, 300], [400, 0, 100, 100], [500, 0, 200, 200], [700, 0, 100, 100]].flat());
+    const face = { left: 410, right: 450, top: 10, bottom: 60 };
+    const stops = chooseStops(placements, (photo) => photo === 4, (photo) => (photo === 2 ? [face] : []));
+    expect(stops.map(({ photo }) => photo)).toEqual([4, 2, 1, 3, 0]);
+    expect(stops[1]!.faces).toEqual(face);
+  });
+
+  it("on a tour, stops with all of a face in the picture, also when its photo nearly fills the collage", () => {
+    const placements = Float32Array.from([[0, 0, 940, 1000], [940, 0, 60, 1000]].flat());
+    const face = { left: 20, right: 900, top: 10, bottom: 500 };
+    const at = movement("tour", { ...collageOf(2, 8, false), placements, stops: chooseStops(placements, () => false, (photo) => (photo === 0 ? [face] : [])) });
+    const { zoom, fixed } = at(CLOSEST_AT + 0.05);
+    const inPicture = (value: number, middle: number) => middle + (value - middle) * zoom;
+    for (const side of [inPicture(face.left, fixed.x), inPicture(face.right, fixed.x), inPicture(face.top, fixed.y), inPicture(face.bottom, fixed.y)]) {
+      expect(side).toBeGreaterThanOrEqual(-0.01);
+      expect(side).toBeLessThanOrEqual(1000.01);
+    }
+  });
+
+  it("changes the photos on the beat only twice a second", () => {
+    const at = movement("on-the-beat", collageOf(30, 8, false));
+    let [count, lastAt, changes] = [0, 0, 0];
+    for (let second = begins + 0.01; second < 7; second += 1 / 60) {
+      const there = middles(at(second)).filter(([x]) => x < 2500).length;
+      if (there !== count && count > 0) {
+        if (lastAt > 0) expect(second - lastAt).toBeGreaterThan(0.45);
+        [lastAt, changes] = [second, changes + 1];
+      }
+      count = there;
+    }
+    expect(changes).toBeGreaterThan(8);
+  });
+
+  it("moves at most two pairs of 30 photos at once when they trade places", () => {
+    const placements = filling(30), at = movement("trading-places", collageOf(30, 8, false));
+    const away = Array.from({ length: 360 }, (_, i) => 30 - inPlace(placements, at(begins + i / 60)).length);
+    const moving = Array.from({ length: 360 }, (_, i) => at(begins + i / 60).order?.length ?? 0);
+    expect(Math.max(...away)).toBeGreaterThan(3);
+    expect(Math.max(...moving)).toBe(30); // All are in the list, those that move at its end.
+    for (let i = 1; i < 360; i++) {
+      const [one, other] = [middles(at(begins + (i - 1) / 60)), middles(at(begins + i / 60))];
+      expect(one.filter(([x, y], photo) => Math.hypot(x - other[photo]![0], y - other[photo]![1]) > 0.5).length).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it("brings the photos of a heart as Fly in does when a look would show them outside of it", () => {
+    const collage = { ...collageOf(9, 8, false), isCut: true };
+    for (const look of notInShapes) expect(movement(look, collage)(2)).toEqual(movement("fly-in", collage)(2));
+  });
+
+  it("gives cards a color that is seen on white, black and orange", () => {
+    const lightness = (color: string) => color.match(/\d+/g)!.map(Number).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i]!, 0);
+    for (const [behind, from, to] of [[[255, 255, 255], -50, -20], [[0, 0, 0], 40, 80], [[255, 140, 60], -45, -12]] as const) {
+      const difference = lightness(cardColor(behind)) - lightness(`${behind.join(" ")}`);
+      expect(difference).toBeGreaterThan(from);
+      expect(difference).toBeLessThan(to);
+    }
   });
 });
 
