@@ -9,7 +9,8 @@ const AROUND = 30;
 
 /**
  * Measures a drawing. Each pixel says how far outside it is, in shares of the drawing's side and negative inside, how far along its line,
- * how far across it from -1 to 1, and whether the paint there has run.
+ * how far across it from -1 to 1. Where paint has run down from a line, that is measured apart: then the third number is how far outside of it, and
+ * the last one is 1.
  */
 export const MEASURING_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
@@ -21,7 +22,7 @@ out vec4 result;
 
 void main() {
   vec2 at = gl_FragCoord.xy / ${MEASURED_SIDE}.0 * ${100 + 2 * AROUND}.0 - ${AROUND}.0;
-  float outside = 900.0, along = 0.0, across = 0.0, wet = 0.0;
+  float outside = 900.0, along = 0.0, across = 0.0, outsideWet = 900.0;
   float nearest = 1.0e9;
   bool isInside = false;
   for (int i = 0; i < count; i++) {
@@ -35,11 +36,11 @@ void main() {
     float away = length(from - side / len * reach);
     if (look.w < 1.5) {
       float halfWidth = look.x + look.y * reach;
-      if (away - halfWidth < outside) {
+      if (look.w > 0.5) outsideWet = min(outsideWet, away - halfWidth);
+      else if (away - halfWidth < outside) {
         outside = away - halfWidth;
         along = look.z + reached;
         across = (side.x * from.y - side.y * from.x) / len / halfWidth;
-        wet = look.w;
       }
       continue;
     }
@@ -51,7 +52,8 @@ void main() {
     nearest = 1.0e9;
     isInside = false;
   }
-  result = vec4(outside / 100.0 * howKept.x + howKept.y, along / 1000.0, across * 0.25 + 0.5, wet);
+  bool hasRun = outsideWet < 900.0;
+  result = vec4(outside / 100.0 * howKept.x + howKept.y, along / 1000.0, hasRun ? outsideWet / 100.0 * howKept.x + howKept.y : across * 0.25 + 0.5, hasRun ? 1.0 : 0.0);
 }`;
 
 /**
@@ -121,11 +123,13 @@ float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
   vec3 random = randomIn(cell, salt);
   vec3 other = randomIn(cell, salt + 50u);
   float radius = 0.12 + 0.34 * other.x * other.x;
+  float place = 1.0 - 2.0 * radius;
+  radius *= clamp((1.0 - random.z / max(thick, 1.0e-4)) * 4.0, 0.0, 1.0); // Where the spray ends, drops get smaller, or it would cut them.
   // Smaller than a pixel, it is wider and paler, so that there is as much paint at every size.
   float drawn = max(radius, pixel * 0.6);
-  float past = length(at - cell - radius - random.xy * (1.0 - 2.0 * radius)) - drawn;
-  float share = covered(past, pixel) * step(random.z, thick) * radius * radius / (drawn * drawn);
-  return mix(share, thick * 0.2, smoothstep(0.25, 0.6, pixel));
+  float past = length(at - cell - 0.5 - (random.xy - 0.5) * place) - drawn;
+  float share = covered(past, pixel) * radius * radius / (drawn * drawn);
+  return mix(share, thick * 0.17, smoothstep(0.25, 0.6, pixel));
 }
 
 #if IS_SIMPLE == 0
@@ -133,18 +137,25 @@ float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
 vec4 drawingAt(vec2 at, float index) {
   vec2 inPicture = at / 1.6 + 0.5;
   vec4 kept = textureLod(drawings, vec3(inPicture, index), 0.0);
-  return vec4((kept.x - howKept.y) / howKept.x, kept.y * 10.0, kept.z * 4.0 - 2.0, kept.w);
+  #if KIND == ${KINDS.graffiti}
+  float third = (kept.z - howKept.y) / howKept.x;
+#else
+  float third = kept.z * 4.0 - 2.0;
+#endif
+  return vec4((kept.x - howKept.y) / howKept.x, kept.y * 10.0, third, kept.w);
 }
 
 #if KIND == ${KINDS.graffiti}
 /** Spray paint: thick in the middle, a grainy edge, and a mist of small drops around it. */
 float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
   float past = drawing.x * scale;
-  if (past > 0.24) return 0.0;
+  float run = drawing.w > 0.5 ? covered(drawing.z * scale, pixel) : 0.0;
+  if (past > 0.24) return run;
   vec3 noises;
   for (int i = 0; i < 3; i++) {
     float perUnit = i == 0 ? 70.0 : i == 1 ? 150.0 : 9.0;
-    noises[i] = noise(at * perUnit, 21u + uint(i), pixel * perUnit);
+    noises[i] = noise(turned(0.4 + 0.7 * float(i)) * at * perUnit, // Turned, because the grain lies in squares.
+      21u + uint(i), pixel * perUnit);
   }
   float grain = noises.x * 0.5 + noises.y * 0.5, cloudy = noises.z;
   float edge = 0.018 + 0.012 * cloudy;
@@ -161,7 +172,7 @@ float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
   }
   float haze = 0.2 * exp(-away / 0.045) * (0.6 + 0.8 * grain);
   float dry = 1.0 - (1.0 - max(paint, haze)) * bare;
-  return mix(dry, covered(past, pixel), smoothstep(0.4, 0.6, drawing.w));
+  return max(dry, run);
 }
 
 #endif
@@ -279,7 +290,7 @@ vec4 patternAt(vec2 point) {
   vec4 paint = vec4(0);
 #if KIND == ${KINDS.graffiti}
   // Clouds that somebody sprayed to try the can.
-  float grain = noise(at * 110.0, 63u, pixel * 110.0) * 0.6 + noise(at * 48.0, 64u, pixel * 48.0) * 0.4;
+  float grain = noise(turned(0.5) * at * 110.0, 63u, pixel * 110.0) * 0.6 + noise(turned(1.1) * at * 48.0, 64u, pixel * 48.0) * 0.4;
   for (int i = 0; i < 4; i++) {
     vec2 wide = at * 0.55 + 11.0;
     vec2 cell = floor(wide - 0.5) + vec2(i % 2, i / 2);
