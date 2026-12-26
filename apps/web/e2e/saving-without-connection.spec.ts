@@ -5,7 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker", "later-stickers"];
+const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker", "encoding-worker", "later-stickers"];
 const missing = "Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.";
 const result = (page: Page) => page.locator("#saving-result-text");
 
@@ -72,7 +72,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator('#layout [value="photomosaic"]').tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(page.locator("#mosaic-failed")).toBeHidden();
-  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker|later-stickers/.test(address))).toEqual([]);
+  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting|encoding)-worker|later-stickers/.test(address))).toEqual([]);
 });
 
 test("a part that is missing is said as that, for pictures, files and the photomosaic, and it works with the connection back", async ({ page, context }) => {

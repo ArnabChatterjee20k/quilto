@@ -1,4 +1,5 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
+import encodingWorkerUrl from "./encoding-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import shadeWorkerUrl from "./shade-worker.ts?worker&url";
@@ -32,8 +33,9 @@ export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
 /** Draws soft shadows. Not loaded ahead, because most collages have none. */
 export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
-/** Only makes saving faster. */
+/** These two only make saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
+export const encodingWorker = createPart(encodingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
 /** Read when a pattern is shown or offered, and not ahead: most collages have none. */
 export const patternDrawings = createPart(patternDrawingsUrl, "application/json");
@@ -111,7 +113,7 @@ export async function loadPartsAhead(): Promise<void> {
   if (isLoadingAhead || performance.now() - failedAt < NEXT_TRY_AFTER_MS) return;
   isLoadingAhead = true;
   try {
-    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
+    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, encodingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
   } catch {
     failedAt = performance.now(); // Whoever needs it is told then.
   }
