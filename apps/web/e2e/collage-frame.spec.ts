@@ -74,20 +74,51 @@ test("words on a print are read out, are one step to undo, and come back with it
   await expect(words).toHaveAttribute("maxlength", "80");
 });
 
-test("a preset takes the frame away, but not while the background is kept", async ({ page }) => {
+test("the person's frame stays with each preset, also as it came, until it is None", async ({ page }) => {
   await start(page, 6);
   await openSection(page);
   await kind(page, "White border").click();
   const summary = page.locator("#collage-frame-summary");
-  await page.locator("#preset-strip").getByRole("radio").nth(3).click();
-  await expect(summary).toHaveText("None");
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(summary).toHaveText("White border");
-  await page.getByRole("checkbox", { name: "Keep background" }).click();
-  await page.locator("#preset-strip").getByRole("radio").nth(5).click();
+  const names = page.locator("#preset-name");
+  for (const n of [3, 5]) {
+    const before = await names.textContent();
+    await page.locator("#preset-strip").getByRole("radio").nth(n).click();
+    await expect(names).not.toHaveText(before!);
+    await expect(summary).toHaveText("White border");
+  }
   await expect(summary).toHaveText("White border");
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(summary).toHaveText("White border");
+  await kind(page, "None").click();
+  await page.locator("#preset-strip").getByRole("radio").nth(3).click();
+  await expect(summary).toHaveText("None");
+});
+
+test("inside of a frame, the small picture of a preset on a blurred photo looks like its collage", async ({ page }) => {
+  test.slow();
+  await start(page, 4);
+  await openSection(page);
+  await kind(page, "Browser").click();
+  const preset = page.locator("#preset-strip").getByRole("radio", { name: "Backdrop" });
+  await preset.click();
+  await expect(page.locator("#preset-name")).toHaveText("Backdrop");
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Browser");
+  const difference = async () => {
+    const collage = await page.locator("#collage").screenshot();
+    return preset.locator("canvas").evaluate(async (small: HTMLCanvasElement, bytes) => {
+      const { width, height } = small;
+      const whole = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]), { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+      const read = (image: CanvasImageSource) => {
+        const context = new OffscreenCanvas(width, height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, width, height).data;
+      };
+      const [one, other] = [read(small), read(whole)];
+      return one.reduce((sum, value, i) => sum + Math.abs(value - other[i]!), 0) / one.length;
+    }, collage.toString("base64"));
+  };
+  let last = 0;
+  await expect.poll(async () => (last = await difference()), { timeout: 20_000 }).toBeLessThan(6).finally(() => console.log("difference", last));
 });
 
 test("window bars have one switch for light and dark, and keep their words", async ({ page }) => {

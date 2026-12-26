@@ -17,6 +17,8 @@ export interface PageSpreading {
   show(choices: CollageChoices): void;
   /** Photos were added. Says that they are small on one page, if they are. */
   offer(): void;
+  /** Over as many pages as usual. */
+  spread(): void;
   /** What the line says, or nothing. */
   readonly offered: string | undefined;
 }
@@ -131,6 +133,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
       isOffering = true;
       show(editing.choices);
     },
+    spread: () => void spread(usualPageCount(photosNow().length)),
     get offered() {
       return note.hidden || note.hasAttribute("data-waits") ? undefined : `${note.firstElementChild!.textContent} You can spread them over ${usualPageCount(photosNow().length)} pages`;
     },

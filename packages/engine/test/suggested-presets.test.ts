@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, ideasFor, suggestPresets } from "../src/index.ts";
+import { collagePresets, ideasFor, suggestPresets, usualPageCount } from "../src/index.ts";
 import type { PhotoColor, PhotoFacts } from "../src/index.ts";
 
 const named = new Map(collagePresets.map((preset) => [preset.id, preset]));
@@ -143,13 +143,14 @@ describe("suggestPresets", () => {
   it("has at most two ideas for what else can be made, and only those that fit", () => {
     const yearLong = (count: number) => photos(count, (i) => ({ takenAt: on(1 + (i % 12), 5) }));
     expect(ideasFor(photos(12, (i) => ({ takenAt: on(5, 3 + (i % 5)) })))).toEqual([{ kind: "video" }]);
-    expect(ideasFor(yearLong(60))).toEqual([{ kind: "year", year: 2026 }, { kind: "video" }]);
-    expect(ideasFor(yearLong(130))).toEqual([{ kind: "photomosaic" }, { kind: "year", year: 2026 }]);
-    expect(ideasFor(photos(130))).toEqual([{ kind: "photomosaic" }]);
-    expect(ideasFor(photos(99))).toEqual([]);
-    expect(ideasFor(photos(60, (i) => ({ takenAt: on(6, 13, 18) + i * 6e4 })))).toEqual([]); // One evening is no year.
+    expect(ideasFor(photos(19))).toEqual([]);
+    expect(ideasFor(photos(20))).toEqual([{ kind: "pages", count: usualPageCount(20) }]);
+    expect(ideasFor(yearLong(60))).toEqual([{ kind: "pages", count: usualPageCount(60) }, { kind: "year", year: 2026 }]);
+    expect(ideasFor(photos(130))).toEqual([{ kind: "pages", count: usualPageCount(130) }, { kind: "photomosaic" }]);
+    const isPages = expect.objectContaining({ kind: "pages" });
+    expect(ideasFor(photos(60, (i) => ({ takenAt: on(6, 13, 18) + i * 6e4 })))).toEqual([isPages]); // One evening is no year.
     expect(ideasFor(photos(60, (i) => ({ takenAt: new Date(2025 + (i % 2), i % 12, 5).getTime() })))).not.toContainEqual(expect.objectContaining({ kind: "year" }));
-    expect(ideasFor(photos(60, (i) => (i < 20 ? { takenAt: on(1 + (i % 12), 5) } : {})))).toEqual([]); // Of most, nobody knows when.
+    expect(ideasFor(photos(60, (i) => (i < 20 ? { takenAt: on(1 + (i % 12), 5) } : {})))).toEqual([isPages]); // Of most, nobody knows when.
     expect(ideasFor([])).toEqual([]);
   });
 

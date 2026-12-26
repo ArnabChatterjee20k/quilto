@@ -37,6 +37,7 @@ import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFilterParts } from "./filter-parts.ts";
+import { isFirstCollage } from "./first-collage.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -608,7 +609,7 @@ const matchedPhotos = createMatchedPhotos(library, () => {
 });
 const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, {
-    startPhotomosaic: settings.startPhotomosaic, openVideo: () => exporting.openVideo(),
+    startPhotomosaic: settings.startPhotomosaic, spreadOverPages: () => pageSpreading.spread(), openVideo: () => exporting.openVideo(),
     canMakeVideo: (choices) => canMakeVideo(wholeCanvas(collageFrom(choices, choices.photoIds.length))),
   }, () => isPressed || !searchPause.isQuiet);
 /** With the places of photos that nobody has moved in Freeform yet, so that they stay when another page opens. */
@@ -1301,6 +1302,7 @@ async function bringBack(): Promise<void> {
   clearTimeout(timer);
   const hasSaidSo = hasSaidOpening();
   element("opening").hidden = true;
+  if (opened.choices || opened.otherCount > 0) isFirstCollage(); // It was here before anything noted it.
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
   element("before-start").textContent = "";
@@ -2374,6 +2376,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   keeping.notePlaces();
   pageStrip.show(editing.choices);
   pageSpreading.show(editing.choices);
+  if (openedCount > 0 && !isComingBack && isFirstCollage()) presetStrip.openForYou();
   if (openedCount > 0 && !isComingBack && pageSpreading.offered) news.push(pageSpreading.offered);
   if (allPhotoIds().length === 0) {
     textPanel.stopTyping();

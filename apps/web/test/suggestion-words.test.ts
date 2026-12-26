@@ -47,3 +47,8 @@ test("one photo has colors of its own", () => {
   expect(wordsFor({ kind: "own-colors" }, 1)).toBe("Your photo’s colors");
   expect(wordsFor({ kind: "own-colors" }, 2)).toBe("Your photos’ colors");
 });
+
+test("a background made of the photos is called what it is, as it can be dark", () => {
+  const count: SuggestedPreset = { presetId: "daydream", reason: { kind: "count" }, otherReasons: [] };
+  expect(linesFor([count, count, count, count], { ...free, keepLayout: true })).toEqual(Array(4).fill("From your own photos"));
+});

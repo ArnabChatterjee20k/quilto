@@ -5,6 +5,7 @@ import type { CollagePreset } from "./collage-presets.ts";
 import { oklabFromSrgb } from "./oklab.ts";
 import type { Oklab } from "./oklab.ts";
 import type { PhotoColor } from "./photo-colors.ts";
+import { usualPageCount } from "./spread-over-pages.ts";
 
 /** What is known about one photo, in collage order. */
 export interface PhotoFacts {
@@ -85,15 +86,18 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
 }
 
 /** What else can be made of photos, besides a collage with a preset. */
-export type Idea = { readonly kind: "photomosaic" | "video" } | { readonly kind: "year"; readonly year: number };
+export type Idea = { readonly kind: "photomosaic" | "video" } | { readonly kind: "pages"; readonly count: number } | { readonly kind: "year"; readonly year: number };
 /** Fewer photos form a picture that nobody can make out. */
 const PHOTOS_FOR_PHOTOMOSAIC = 100;
+/** They still fit on one page, but as an album they are larger. */
+const PHOTOS_FOR_PAGES = 20;
 const MOST_IDEAS = 2;
 
 /** At most two, and only what fits these photos. */
 export function ideasFor(photos: readonly PhotoFacts[]): readonly Idea[] {
   const [year, when] = [yearOf(photos), whenTaken(photos)];
   return ([
+    photos.length >= PHOTOS_FOR_PAGES && { kind: "pages", count: usualPageCount(photos.length) },
     photos.length >= PHOTOS_FOR_PHOTOMOSAIC && { kind: "photomosaic" },
     year !== undefined && when?.kind === "months" && photos.length >= goodCounts["letters"]![0] && { kind: "year", year },
     (when?.kind === "days" || (year !== undefined && when?.kind === "months")) && { kind: "video" },
