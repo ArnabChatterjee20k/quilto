@@ -65,7 +65,8 @@ test("photos that were all there already are told of as such, and stay when noth
   await expect(note).toBeHidden();
 });
 
-test("a photo with the same name, size and second is told of only when one of the dates has no finer part", async ({ page }) => {
+test("a photo with the same name, size and second is told of only when one of the dates has no finer part", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "WebKit says the dates of files in whole seconds.");
   const [path] = await onDisk(page, 1);
   const [note, status] = [page.locator("#added-twice"), page.locator("#status")];
   const addAt = async (seconds: number, count: number) => {
