@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
+import { adjusting } from "./adjusting.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -1811,7 +1812,7 @@ test("the places that photos get when a title's font arrives after a change are 
   await page.keyboard.press("Home");
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   const letIn = await reload();
-  await page.locator("#margin").getByRole("slider").focus();
+  await (await adjusting(page, "Padding")).slider.focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(1200); // It is kept in the device's font first.
   const early = await photoFrame(page);

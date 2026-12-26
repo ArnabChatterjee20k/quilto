@@ -43,6 +43,18 @@ const LATER_PATTERNS: readonly unknown[] = ["lights", "paws"];
 const LATEST_PATTERNS: readonly unknown[] = ["lattice", "blossoms", "postmarks", "mirrors"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
+/**
+ * The choices as they are written down. An example is kept as if it were written by the person, with a mark, because a Quilto that doesn't
+ * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them.
+ */
+export function writtenDown(choices: CollageChoices): CollageChoices {
+  const known = withFontsForOlder(choices);
+  const layout = known?.layout;
+  if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
+  const { example, ...shape } = layout;
+  return { ...known, layout: { ...shape, words: example, isExample: true } as Layout };
+}
+
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout } = choices ?? {};
@@ -61,7 +73,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
 }
 
 /** With another font beside each one that an older Quilto doesn't know, so that it shows the text in that one. The choices can come from anywhere. */
-export function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" | "stickers" | "captionLook">> | undefined>(choices: Choices): Choices {
+function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" | "stickers" | "captionLook">> | undefined>(choices: Choices): Choices {
   const kept = <Value>(value: Value): Value => ({ ...value, ...fontForOlder((value as { readonly font?: unknown } | null)?.font) });
   if (!choices) return choices;
   const { texts, stickers, captionLook } = choices;
@@ -185,6 +197,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
   spacesFrom: knownLook,
   cornersFrom: knownLook,
+  usuals: (value) => {
+    if (value === undefined) return startingChoices.usuals; // From before Adjust.
+    const { spaces, style } = fieldsOf(value) ?? {};
+    return { spaces: knownLook(spaces) ?? startingChoices.usuals.spaces, style: knownLook(style) ?? startingChoices.usuals.style };
+  },
   photoStyle: (value) => {
     const parsed = parsePhotoStyle(value);
     if (!parsed.ok) throw new Unreadable();
@@ -472,7 +489,8 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, order, strips } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips } = fieldsOf(value) ?? {};
+  const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }) };
@@ -495,7 +513,7 @@ function layout(value: unknown): Layout {
     case "shape":
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
-        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }),
+        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": case "honeycomb": case "circles": return { kind };
