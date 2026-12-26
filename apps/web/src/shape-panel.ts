@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { areaForPhotos, EXAMPLE_LETTERS, figuresOf, lettersIn, MOST_LETTERS } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
-import { canvasOf, collageFrom, shapeIn } from "./collage-choices.ts";
+import { insideOf, collageFrom, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
@@ -164,7 +164,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       const figures = shape.form === "letters" ? [...(words || EXAMPLE_LETTERS)].length : 1;
       few.hidden = photoCount === 0 || photoCount >= figures * FEW_PHOTOS;
       if (!few.hidden) few.textContent = shape.form === "letters" ? `This is easier to read with more photos: about ${FEW_PHOTOS} for each character, so ${figures * FEW_PHOTOS} or more.` : `This is easier to recognize with ${FEW_PHOTOS} photos or more.`;
-      const { width, height } = canvasOf(choices.size);
+      const { width, height } = insideOf(choices);
       const filled = width === height ? 1 : filledByShape(choices, photoCount);
       offer.hidden = 1 - filled < MUCH_EMPTY || filledByShape({ ...choices, size: "Square" }, photoCount) < filled + CLEARLY_MORE;
     },

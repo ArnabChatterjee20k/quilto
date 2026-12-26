@@ -1410,6 +1410,7 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#collage-frame,
 #captions,
 #upper-captions,
 #texts,
@@ -2602,6 +2603,81 @@ ui-checkbox svg {
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
 }
 
+#collage-frame-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#collage-frame-controls[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part {
+  display: grid;
+  gap: 6px;
+}
+
+#collage-frame-words-part[hidden] {
+  display: none;
+}
+
+/* What is around the picture of each frame around the collage. */
+#collage-frame-kind {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#collage-frame-kind [value="line"] i {
+  border: 1px solid #1b1b1c;
+}
+
+#collage-frame-kind [value="border"] i {
+  border: 4px solid #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+#collage-frame-kind [value="glass"] i {
+  border: 5px solid rgb(255 255 255 / 45%);
+  border-radius: 6px;
+  background-clip: padding-box;
+  outline: 0.5px solid rgb(255 255 255 / 80%);
+  outline-offset: -0.5px;
+}
+
+#collage-frame-kind [value="print"] i {
+  border: solid #fcfaf5;
+  border-width: 3px 3px 9px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+#collage-frame-kind :is([value="light-window"], [value="dark-window"]) i {
+  --dots: #aeb0b4;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle, var(--dots) 1.2px, transparent 1.6px) 1px 0.5px / 5px 6px repeat-x,
+    linear-gradient(var(--bar) 7px, transparent 7px),
+    linear-gradient(#e9a26f 60%, #35566b 60%);
+  background-size: 5px 6px, auto, auto;
+  background-repeat: repeat-x, no-repeat, no-repeat;
+  background-position: 2px 0.5px, 0 0, 0 0;
+  --bar: #f6f6f7;
+}
+
+#collage-frame-kind [value="dark-window"] i {
+  --bar: #2b2c30;
+  --dots: #85878c;
+}
+
+#collage-frame-kind [value="double"] i {
+  border: 1px solid #1b1b1c;
+  outline: 1px solid #1b1b1c;
+  outline-offset: 2px;
+}
+
+#collage-frame-kind [value="wood"] i {
+  border: 5px solid;
+  border-color: #a5703f #8a5933 #7c4e2b #9a663a;
+}
+
 /* What is around the picture of each frame. */
 #frame [value="double"] i {
   border: 1.5px solid #1b1b1c;
@@ -3110,6 +3186,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#collage-frame-words,
 #shape-words,
 #sticker-words {
   flex: 1;

@@ -18,6 +18,8 @@ import { savingMemory } from "../../src/saving-memory.ts";
 import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
+import { drawFrameAround, drawnFrame, FRAME_FONT, frameNames, placeOf, placeWithin, startingFrame, viewIn } from "../../src/collage-frame.ts";
+import type { CollageFrame } from "../../src/collage-frame.ts";
 import { captionStrips, placeCaptions } from "../../src/captions.ts";
 import { startingWidths } from "../../src/photo-style-choices.ts";
 import { captionChecks } from "./captions.ts";
@@ -201,7 +203,7 @@ async function drawn(picture: SimplePicture, scale: number, memory?: Partial<Sav
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints, effects }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, frame, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints, effects }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -220,7 +222,8 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
-  renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
+  const viewScale = drawnScale(collage, { width, height });
+  renderer.setView({ scale: viewScale, offsetX: (collage.within?.x ?? 0) * viewScale, offsetY: (collage.within?.y ?? 0) * viewScale });
   for (const copy of renderer.updateSharperCopies()) {
     const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
     while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
@@ -231,6 +234,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   const context = new OffscreenCanvas(width, height).getContext("2d")!;
   context.drawImage(element, 0, 0);
   renderer.dispose();
+  if (frame) drawFrameAround(context, frame, collage, viewIn(collage, width)); // As the layer over the photos.
   return context.getImageData(0, 0, width, height).data;
 }
 
@@ -616,6 +620,30 @@ for (const [name, background] of Object.entries(backgrounds))
       const colorAt = (pixels: Uint8ClampedArray) => [...pixels.slice(at * 4, at * 4 + 4)];
       expect(most <= 3, `at ${scale} in bands of ${rows} rows: off by ${most} at ${at % width},${Math.floor(at / width)}, saved ${colorAt(saved)}`);
       if (background.kind === "transparent") expect(saved.every((value) => value === 0), "something was drawn");
+    }
+  };
+
+/** Photos up to the edge of the frame's inside and over it, and all that can lie behind it. */
+for (const kind of Object.keys(frameNames) as CollageFrame["kind"][])
+  checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
+    await loadTextFonts([{ font: FRAME_FONT, words: "Summer in Lisbon…" }]);
+    const shadow = { strength: 0.6, softness: 30, distance: 12 };
+    for (const [background, scale, rows, changes, isFreeform] of [
+      [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { gap: 0, margin: 0, cornerRadius: 40 }, false],
+      [backgrounds.dots!, 1, 333, { photoStyle: { shadow } }, true], [backgrounds.photo!, 2, 700, {}, true],
+    ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) {
+      const chosen = startingFrame(kind, background);
+      const frame = drawnFrame(isFreeform ? chosen : { ...chosen, corners: 60 }, "Summer in Lisbon", background);
+      const within = placeWithin(frame, CANVAS);
+      const { inside } = placeOf(frame, CANVAS);
+      const framed = { ...changes, background, within, canvas: { width: inside.width, height: inside.height } };
+      const picture = { ...(await (isFreeform ? freeformPicture(framed) : pictureOf(framed))), frame, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+      const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
+      const { count, most, at } = compare(premultiplied(saved), premultiplied(await preview(picture, scale)), 40);
+      const width = CANVAS.width * scale;
+      expect(count <= 60 * scale, `at ${scale}, ${background.kind}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+      const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
+      expect(plain > CANVAS.width * scale, "the frame hardly shows");
     }
   };
 
