@@ -680,7 +680,7 @@ for (const width of [320, 390])
       expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBeLessThanOrEqual(width === 390 && name === "Pink light" ? 1 : 2);
       for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
     }
-    await part(page, "Adjust").click();
+    await part(page, "Fine-tune").click();
     await expect(page.locator("#effect-colors")).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
