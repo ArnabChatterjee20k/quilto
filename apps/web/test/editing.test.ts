@@ -79,6 +79,34 @@ test("typing in a caption and taking it back leaves no step", () => {
   expect(editing.history.undoSteps).toEqual([]);
 });
 
+test("captions of an older collage get a size that can be read only once somebody changes one, their look or the preset", () => {
+  const captions = { a: { words: "Mia" }, b: { words: "Grandma" } };
+  const older = (captionLook: CollageChoices["captionLook"], had: CollageChoices["captions"] = captions) => createEditing({ ...startingChoices, photoIds: ["a", "b"], captions: had, captionLook }, () => {});
+  for (const look of [null, {}, { place: "under" }] as const) {
+    const editing = older(look);
+    editing.change("Gap", { gap: 30 });
+    editing.change("Order", { photoIds: ["b", "a"] });
+    editing.change("Replace photo", photoReplaced(editing.choices, "a", "new", 1));
+    editing.change("Remove photo", withoutPhotos(editing.choices, new Set(["new"])));
+    expect(editing.choices.captionLook).toBe(look);
+    editing.change("Caption", { captions: { b: { words: "Granny" } } });
+    expect(editing.choices.captionLook).toEqual({ ...look, size: "medium" });
+    editing.undo();
+    expect(editing.choices.captionLook).toBe(look);
+  }
+  for (const changed of [{ captions: { a: captions.a } }, { captions: { ...captions, a: { words: "Mia", side: "top" } } }, { captionLook: { font: "caveat" } }, { presetId: "blush" }] as const) {
+    const editing = older({});
+    editing.change("Change", changed);
+    expect(editing.choices.captionLook).toMatchObject({ size: "medium" });
+  }
+  const chosen = older({ size: "large" });
+  chosen.change("Preset", { presetId: "blush" });
+  expect(chosen.choices.captionLook).toEqual({ size: "large" });
+  const first = older({}, {});
+  first.change("Caption", { captions: { a: { words: "Mia" } } });
+  expect(first.choices.captionLook).toEqual({ size: "medium" });
+});
+
 test("typing a caption needs no new layout, but it is something to see and to keep", () => {
   const before = startingChoices;
   const after = { ...before, captions: { a: { words: "Mia" } } };

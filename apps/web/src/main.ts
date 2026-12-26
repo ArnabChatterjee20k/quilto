@@ -97,7 +97,7 @@ import type { LightAndShadow } from "./light-and-shadow.ts";
 import { tonesOf } from "./shade-place.ts";
 import type { FaceInLight } from "./shade-place.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
-import { stripsInDrag } from "./caption-strips.ts";
+import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
@@ -395,7 +395,7 @@ function showChange(before: CollageChoices): void {
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     photoColorsPanel.putBack();
     presetStrip.show(choices);
     showScreen();
@@ -410,7 +410,7 @@ function showChange(before: CollageChoices): void {
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyOverPhotos(choices, before)) {
     if (choices.background !== before.background || choices.patternOnTop !== before.patternOnTop) showBackground();
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     presetStrip.show(choices);
     showScreen();
     requestFrame();
@@ -418,7 +418,7 @@ function showChange(before: CollageChoices): void {
   }
   if (differsOnlyInCrops(choices, before) || differsOnlyInAdjustments(choices, before)) {
     cropsChanged = true;
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     presetStrip.show(choices);
     showScreen();
     requestFrame();
@@ -704,7 +704,8 @@ const captionField = createCaptionField(editing, {
     return shapeIn(editing.choices) !== undefined;
   },
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
-  isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
+  canGoUnder: () => canHaveStrips() && !captionsGoUnder(editing.choices),
+  problemOf: (photoId) => captionLayer.problemOf(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
 }, createCaptionPhoto(renderer, createPhotoDecoder(undefined, undefined, hasLittleMemory()), (photoId) => {
   const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];
@@ -712,7 +713,7 @@ const captionField = createCaptionField(editing, {
   const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
   return { file: library.fileOf(photoId), width: photo.width, height: photo.height, crop: cropOf(photoId), frameWidth, frameHeight, adjustments: ownAdjustmentsOf(photoId) ?? collageNow().adjustments, match: matchedPhotos.matchOf(photoId), sample: library.pictureOf(photoId)?.sample };
 }), textPanel.stopTyping, () => showPanel("text"));
-const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId });
+const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId, hasNoRoomForSize: () => captionLayer.hasNoRoomForSize });
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -1716,17 +1717,18 @@ function isDragging(): boolean {
 /** The same object until a strip changes. Each step of a drag asks for them many times. */
 function captionStripsNow(): CaptionStrips | undefined {
   const choices = shownChoices();
-  const { captions, photoStyle, background } = choices;
+  const { captions, captionLook, photoStyle, background } = choices;
   if (!canHaveStrips() || !captionsGoUnder(choices) || Object.keys(captions).length === 0) return (stripsMade = undefined);
-  const madeFrom = [captions, drawn, captionFontNow(), photoStyle, background, loadedFileCount()];
+  const madeFrom = [captions, drawn, captionFontNow(), captionLook?.size, photoStyle, background, loadedFileCount()];
   const before = stripsMade;
   if (before && !(before.staysInPlace && !isDragging()) && madeFrom.every((value, i) => value === before.madeFrom[i])) return before.strips;
   const staysInPlace = isDragging() && before?.madeFrom[0] === captions && isSame(before.ids, drawn.ids);
   const dragged = captionsShown && draggedPhoto();
   const collage = { ...collageFrom(choices, drawn.photoCount), outline: drawn.outline };
+  const sizeGroups = staysInPlace && captionsShown ? sizeGroupsOf(captionsShown) : undefined;
   const next = staysInPlace && dragged && captionsShown!.collage.captionStrips
     ? stripsInDrag(captionsShown!, dragged.index, dragged.tile)
-    : captionStrips({ ...captionsWithoutFaces(), faces: [], collage, placements: drawn.placements, angles: drawn.angles }, staysInPlace ? before!.strips : undefined);
+    : captionStrips({ ...captionsWithoutFaces(), faces: [], collage, placements: drawn.placements, angles: drawn.angles, sizeGroups }, staysInPlace ? before!.strips : undefined);
   const isAsBefore = before && isSame(next.color, before.strips.color) && (["heights", "sizes"] as const).every((name) => isSame(Array.from(next[name]), Array.from(before.strips[name])));
   const strips = isAsBefore ? before.strips : next;
   stripsMade = { strips, ids: drawn.ids, staysInPlace, madeFrom };
@@ -1741,9 +1743,10 @@ function shownCaptions(): ShownCaptions | undefined {
   const isSamePhotos = captionsShown?.ids.length === drawn.ids.length && drawn.ids.every((id, i) => id === captionsShown!.ids[i]);
   const isSameCaptions = captionsShown && isSamePhotos && captionsShown.madeFrom[0] === captions;
   if (captionsShown && isSameCaptions && draggedPhoto()) return captionsShown; // The others find their places when the drag ends.
-  const madeFrom = [captions, drawn, crops, captionFontNow(), captionLook, strips, timesFacesCame];
+  const madeFrom = [captions, drawn, crops, captionFontNow(), captionLook, strips, timesFacesCame, shownChoices().collageFrame];
   if (!captionsShown || (captionsShown.staysInPlace && !isDragging()) || madeFrom.some((value, i) => value !== captionsShown!.madeFrom[i])) {
-    captionsShown = { ...captionsNow(), staysInPlace: isDragging() && Boolean(isSameCaptions), ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
+    const staysInPlace = isDragging() && Boolean(isSameCaptions);
+    captionsShown = { ...captionsNow(), staysInPlace, sizeGroups: staysInPlace ? sizeGroupsOf(captionsShown!) : undefined, ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
   }
   return captionsShown;
 }
