@@ -1,13 +1,14 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
+import { MissingFont, MissingPart, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
 import { savingMemory } from "./saving-memory.ts";
+import { loadPattern } from "./later-patterns.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
@@ -23,6 +24,8 @@ export interface PictureRequest extends PictureChoices {
   readonly adjustingWorkerUrl: string | undefined;
   /** Unset without a sticker that needs it. */
   readonly stickersUrl: string | undefined;
+  /** Unset without a pattern that has drawings. */
+  readonly patternsUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -60,7 +63,7 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -68,6 +71,9 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   });
   await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
+  });
+  await loadPattern(picture.collage.patternOnTop, patternsUrl).catch((cause: unknown) => {
+    throw new MissingPart("The pattern can't be read", { cause });
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.

@@ -1,0 +1,329 @@
+import { topPatterns, type TopPattern } from "@quilto/engine";
+
+/** The values of `kind` in the shader. */
+export const TOP_PATTERN_KINDS = Object.fromEntries(topPatterns.map((pattern, i) => [pattern, i])) as Readonly<Record<TopPattern, number>>;
+
+/** Pixels along each side of a measured drawing. */
+export const MEASURED_SIDE = 128;
+/** So much around a drawing is measured too, in hundredths of its side, for what is sprayed past its lines. */
+const AROUND = 30;
+
+/**
+ * Measures a drawing. Each pixel says how far outside it is, in shares of the drawing's side and negative inside, how far along its line,
+ * how far across it from -1 to 1, and whether the paint there has run.
+ */
+export const MEASURING_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D pieces;
+uniform int count;
+uniform vec2 howKept;
+out vec4 result;
+
+void main() {
+  vec2 at = gl_FragCoord.xy / ${MEASURED_SIDE}.0 * ${100 + 2 * AROUND}.0 - ${AROUND}.0;
+  float outside = 900.0, along = 0.0, across = 0.0, wet = 0.0;
+  float nearest = 1.0e9;
+  bool isInside = false;
+  for (int i = 0; i < count; i++) {
+    vec4 place = texelFetch(pieces, ivec2(i, 0), 0);
+    vec4 look = texelFetch(pieces, ivec2(i, 1), 0);
+    vec2 from = at - place.xy;
+    vec2 side = place.zw - place.xy;
+    float len = max(length(side), 1.0e-4);
+    float reached = dot(from, side) / len;
+    float reach = clamp(reached, 0.0, len);
+    float away = length(from - side / len * reach);
+    if (look.w < 1.5) {
+      float halfWidth = look.x + look.y * reach;
+      if (away - halfWidth < outside) {
+        outside = away - halfWidth;
+        along = look.z + reached;
+        across = (side.x * from.y - side.y * from.x) / len / halfWidth;
+        wet = look.w;
+      }
+      continue;
+    }
+    nearest = min(nearest, away);
+    if ((place.y > at.y) != (place.w > at.y) && at.x < place.x + side.x * from.y / side.y) isInside = !isInside;
+    if (look.x < 0.5) continue;
+    float past = isInside ? -nearest : nearest;
+    outside = look.w > 2.5 ? max(outside, -past) : min(outside, past);
+    nearest = 1.0e9;
+    isInside = false;
+  }
+  result = vec4(outside / 100.0 * howKept.x + howKept.y, along / 1000.0, across * 0.25 + 0.5, wet);
+}`;
+
+/**
+ * Draws a pattern over a finished background. Drawings are read from measured pictures of them, so their edges are sharp at any size, and what
+ * is uneven about paint comes from random numbers that depend only on the place on the canvas. So nothing repeats, and the parts of a saved
+ * picture fit together.
+ */
+export const PATTERN_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+uniform float elementHeightPx;
+uniform vec3 viewPx;
+uniform vec2 canvasSize;
+uniform int kind;
+uniform sampler2DArray drawings;
+uniform float drawingCount;
+uniform vec2 howKept;
+uniform vec3 colors[3]; // straight
+uniform float strength;
+uniform float spacing;
+uniform vec2 patternTurn; // cosine and sine
+out vec4 result;
+
+uvec3 hash(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+vec3 randomIn(vec2 cell, uint salt) {
+  return vec3(hash(uvec3(uvec2(ivec2(floor(cell))), salt))) / 4294967296.0;
+}
+/** Quiet noise from 0 to 1, about one bump per unit. Too small to see, it is its mean. */
+float noise(vec2 at, uint salt, float pixel) {
+  vec2 part = smoothstep(0.0, 1.0, fract(at));
+  at = floor(at);
+  float value = mix(
+    mix(randomIn(at, salt).x, randomIn(at + vec2(1, 0), salt).x, part.x),
+    mix(randomIn(at + vec2(0, 1), salt).x, randomIn(at + 1.0, salt).x, part.x), part.y);
+  return mix(value, 0.5, smoothstep(0.4, 1.0, pixel));
+}
+mat2 turned(float angle) {
+  return mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+}
+float covered(float past, float pixel) {
+  return clamp(0.5 - past / pixel, 0.0, 1.0);
+}
+vec4 paintOver(vec4 below, vec3 color, float share) {
+  return vec4(color * share, share) + below * (1.0 - share);
+}
+vec3 colorOf(float random) {
+  return colors[int(min(random * 3.0, 2.0))];
+}
+
+/** Drops of about this size, more where \`thick\` is larger. */
+float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
+  at *= perUnit;
+  pixel *= perUnit;
+  vec2 cell = floor(at);
+  vec3 random = randomIn(cell, salt);
+  vec3 other = randomIn(cell, salt + 50u);
+  float radius = 0.12 + 0.34 * other.x * other.x;
+  float past = length(at - cell - radius - random.xy * (1.0 - 2.0 * radius)) - radius;
+  float isThere = step(random.z, thick);
+  return mix(covered(past, pixel) * isThere, thick * 0.17, smoothstep(0.35, 0.8, pixel));
+}
+
+/** What was measured at this place in a drawing, which is 1 wide around its middle. */
+vec4 drawingAt(vec2 at, float index) {
+  vec2 inPicture = at / 1.6 + 0.5;
+  if (min(inPicture.x, inPicture.y) < 0.004 || max(inPicture.x, inPicture.y) > 0.996) return vec4(9, 0, 9, 0);
+  vec4 kept = textureLod(drawings, vec3(inPicture, index), 0.0);
+  return vec4((kept.x - howKept.y) / howKept.x, kept.y * 10.0, kept.z * 4.0 - 2.0, kept.w);
+}
+
+/** Spray paint: thick in the middle, a grainy edge, and a mist of small drops around it. */
+float sprayed(vec4 drawing, vec2 at, float scale, float pixel) {
+  float past = drawing.x * scale;
+  if (past > 0.24) return 0.0;
+  float grain = noise(at * 70.0, 21u, pixel * 70.0) * 0.5 + noise(at * 150.0, 22u, pixel * 150.0) * 0.5;
+  float cloudy = noise(at * 9.0, 23u, pixel * 9.0);
+  float edge = 0.018 + 0.012 * cloudy;
+  float thick = 1.0 - smoothstep(-edge, edge * 1.6, past);
+  float paint = smoothstep(0.0, 0.7, thick * 1.5 - grain * 0.8 * (1.0 - thick * 0.75));
+  // Where the can was quick, the wall shows a little.
+  paint *= 0.9 + 0.1 * smoothstep(0.2, 0.6, cloudy + thick * 0.2);
+  float away = max(past, 0.0);
+  float mist = exp(-away / 0.030) * 0.55 + exp(-away / 0.085) * 0.16;
+  float drops = max(specks(at, 85.0, mist, 24u, pixel), specks(at + 7.3, 42.0, mist * 0.34, 25u, pixel));
+  drops = max(drops, specks(at + 3.1, 190.0, min(1.0, mist * 1.5), 26u, pixel) * 0.8);
+  float haze = 0.2 * exp(-away / 0.045) * (0.6 + 0.8 * grain);
+  float dry = max(paint, max(drops, haze));
+  return mix(dry, covered(past, pixel), smoothstep(0.4, 0.6, drawing.w));
+}
+
+/** A wide brush with too little paint on it: hairs leave lines, more of them towards the end. */
+float brushed(vec4 drawing, vec2 at, float scale, float pixel, float seed) {
+  float along = drawing.y;
+  float hair = noise(vec2(drawing.z * 9.0 + seed * 40.0, along * 1.4), 31u, pixel * 40.0) * 0.5 + noise(vec2(drawing.z * 24.0 + seed * 90.0, along * 3.0), 32u, pixel * 110.0) * 0.5;
+  // The ends are ragged: each hair stops somewhere else.
+  float past = drawing.x * scale + (hair - 0.35) * 0.07 * smoothstep(0.5, 1.0, abs(drawing.z));
+  float dry = smoothstep(0.0, 1.0, along);
+  float grain = noise(at * 60.0, 33u, pixel * 60.0) - 0.5;
+  float paint = smoothstep(0.0, 0.16, hair + grain * 0.18 + 0.12 - dry * 0.42 - 0.1 * abs(drawing.z));
+  float ends = smoothstep(-0.02, 0.1 + 0.12 * hair, along) * (1.0 - smoothstep(0.86, 1.02, along + (hair - 0.5) * 0.5));
+  return covered(past, max(pixel, 0.004)) * paint * ends * (0.86 + 0.14 * hair);
+}
+
+/**
+ * One drawing in each cell, up to \`size\` wide, at another place and turn in each. A drawing reaches less than a cell past the middle of its own,
+ * so the four around a point are enough.
+ */
+vec4 scattered(vec2 at, float pixel, uint salt, float smallest, float size, float turn, float moved, float isThere, float first, float count) {
+  vec4 paint = vec4(0);
+  for (int i = 0; i < 4; i++) {
+    vec2 cell = floor(at - 0.5) + vec2(i % 2, i / 2);
+    vec3 place = randomIn(cell, salt);
+    vec3 look = randomIn(cell, salt + 1u);
+    vec3 more = randomIn(cell, salt + 2u);
+    if (more.x > isThere) continue;
+    float scale = mix(smallest, size, look.y);
+    vec2 inDrawing = turned((look.z - 0.5) * turn) * (at - cell - 0.5 - (place.xy - 0.5) * moved) / scale;
+    if (more.z < 0.5 && kind != ${TOP_PATTERN_KINDS.graffiti} && kind != ${TOP_PATTERN_KINDS.doodles}) inDrawing.x = -inDrawing.x;
+    // Neighbors differ: the drawings go by turns from cell to cell, not at random.
+    float index = first + mod(floor(place.z * 2.0) + cell.x * 3.0 + cell.y * 5.0 + floor(cell.y / 3.0) * 2.0, count);
+    vec4 drawing = drawingAt(inDrawing, index);
+    vec3 color = colors[int(mod(cell.x + cell.y * 2.0 + floor(look.x * 1.6) + float(salt), 3.0))];
+    float share;
+    if (kind == ${TOP_PATTERN_KINDS.graffiti}) share = sprayed(drawing, at, scale, pixel);
+    else if (kind == ${TOP_PATTERN_KINDS.strokes}) share = brushed(drawing, at, scale, pixel, look.x);
+    else if (kind == ${TOP_PATTERN_KINDS.doodles}) share = covered(drawing.x * scale + (noise(at * 6.0, 41u, pixel * 6.0) - 0.5) * 0.008, pixel);
+    else share = covered(drawing.x * scale, pixel);
+    if (kind == ${TOP_PATTERN_KINDS.sparkles}) share = max(share, 0.28 * exp(-max(drawing.x * scale, 0.0) / 0.035) * step(drawing.x, 1.0));
+    float shade = kind == ${TOP_PATTERN_KINDS.leaves} || kind == ${TOP_PATTERN_KINDS.stars} || kind == ${TOP_PATTERN_KINDS.hearts} || kind == ${TOP_PATTERN_KINDS.sparkles} ? 0.62 + 0.38 * more.y : 1.0;
+    paint = paintOver(paint, color, share * shade);
+  }
+  return paint;
+}
+
+/** Drops that flew off, in groups. */
+vec4 spatter(vec2 at, float pixel, uint salt) {
+  vec4 paint = vec4(0);
+  float near = smoothstep(0.5, 0.85, noise(at * 1.3, salt, pixel));
+  for (int i = 0; i < 2; i++) {
+    float perUnit = i == 0 ? 7.0 : 19.0;
+    float share = specks(at, perUnit, near * (i == 0 ? 0.22 : 0.4), salt + 1u + uint(i), pixel);
+    paint = paintOver(paint, colorOf(randomIn(at * perUnit, salt + 5u).x), share);
+  }
+  return paint;
+}
+
+vec4 inOneColor(float share) {
+  return vec4(colors[0] * share, share);
+}
+
+vec4 patternAt(vec2 point) {
+  vec2 at = (point - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
+  float pixel = 1.0 / (spacing * viewPx.x);
+  switch (kind) {
+    case ${TOP_PATTERN_KINDS.graffiti}: {
+      vec4 paint = vec4(0);
+      // Clouds that somebody sprayed to try the can.
+      float grain = noise(at * 110.0, 63u, pixel * 110.0) * 0.6 + noise(at * 48.0, 64u, pixel * 48.0) * 0.4;
+      for (int i = 0; i < 4; i++) {
+        vec2 wide = at * 0.55 + 11.0;
+        vec2 cell = floor(wide - 0.5) + vec2(i % 2, i / 2);
+        vec3 place = randomIn(cell, 61u), look = randomIn(cell, 62u);
+        float away = length(wide - cell - 0.5 - (place.xy - 0.5) * 0.6) / (0.3 + 0.3 * look.x);
+        float thick = exp(-away * away * 2.2) * (0.25 + 0.5 * look.y);
+        paint = paintOver(paint, colorOf(look.z), clamp(thick * (0.35 + 1.3 * grain) * smoothstep(0.02, 0.2, thick), 0.0, 1.0) * 0.8);
+      }
+      vec4 behind = scattered(at + 0.5, pixel, 71u, 0.6, 0.85, 0.7, 0.4, 0.75, 0.0, drawingCount);
+      paint = behind * 0.62 + paint * (1.0 - behind.a * 0.62);
+      vec4 front = scattered(at, pixel, 81u, 0.85, 1.12, 0.55, 0.3, 1.0, 0.0, drawingCount);
+      paint = front + paint * (1.0 - front.a);
+      vec4 drops = spatter(at, pixel, 91u);
+      return drops + paint * (1.0 - drops.a);
+    }
+    case ${TOP_PATTERN_KINDS.doodles}: {
+      vec4 paint = scattered(at, pixel, 71u, 0.62, 0.84, 1.1, 0.26, 1.0, 0.0, drawingCount - 4.0);
+      vec4 small = scattered(at + 0.5, pixel, 81u, 0.12, 0.2, 6.0, 0.25, 0.9, drawingCount - 4.0, 4.0);
+      return paint + small * (1.0 - paint.a);
+    }
+    case ${TOP_PATTERN_KINDS.splashes}: {
+      vec4 paint = scattered(at + 0.5, pixel, 71u, 0.3, 0.7, 6.28, 0.7, 0.8, 0.0, drawingCount);
+      vec4 front = scattered(at, pixel, 81u, 0.7, 1.35, 6.28, 0.4, 0.85, 0.0, drawingCount);
+      vec4 drops = spatter(at, pixel, 91u);
+      paint = drops + paint * (1.0 - drops.a);
+      return front + paint * (1.0 - front.a);
+    }
+    case ${TOP_PATTERN_KINDS.strokes}: {
+      vec4 paint = scattered(at + 0.5, pixel, 71u, 0.75, 1.0, 1.4, 0.4, 0.95, 0.0, drawingCount);
+      vec4 front = scattered(at, pixel, 81u, 0.95, 1.2, 1.0, 0.3, 1.0, 0.0, drawingCount);
+      return front + paint * (1.0 - front.a);
+    }
+    case ${TOP_PATTERN_KINDS.leaves}: {
+      vec4 paint = scattered(at + 0.5, pixel, 71u, 0.45, 0.62, 6.28, 0.3, 0.9, 0.0, drawingCount);
+      vec4 front = scattered(at, pixel, 81u, 0.8, 1.0, 6.28, 0.2, 1.0, 0.0, drawingCount);
+      return front + paint * (1.0 - front.a);
+    }
+    case ${TOP_PATTERN_KINDS.sparkles}:
+    case ${TOP_PATTERN_KINDS.stars}:
+    case ${TOP_PATTERN_KINDS.hearts}: {
+      vec4 paint = scattered(at, pixel, 81u, 0.28, 0.72, kind == ${TOP_PATTERN_KINDS.sparkles} ? 0.0 : 1.1, 0.5, 1.0, 0.0, drawingCount);
+      vec4 small = scattered(at * 2.0 + 0.5, pixel * 2.0, 71u, 0.12, 0.42, kind == ${TOP_PATTERN_KINDS.sparkles} ? 0.0 : 1.4, 0.9, 0.7, 0.0, drawingCount);
+      return paint + small * (1.0 - paint.a);
+    }
+    case ${TOP_PATTERN_KINDS.halftone}: {
+      const float PER = 11.0;
+      vec2 dotted = turned(0.7853982) * at * PER;
+      vec2 cell = floor(dotted + 0.5);
+      float share = 0.0, tone = 0.0;
+      for (int i = 0; i < 9; i++) {
+        vec2 other = cell + vec2(i % 3 - 1, i / 3 - 1);
+        vec2 middle = other * turned(0.7853982) / PER;
+        float here = smoothstep(0.36, 0.72, noise(middle * 0.75 + 5.0, 51u, 0.0) * 0.75 + noise(middle * 1.7, 52u, 0.0) * 0.25);
+        if (i == 4) tone = here;
+        share = max(share, covered(length(dotted - other) - 0.68 * here, pixel * PER) * step(0.04, here));
+      }
+      share = mix(share, tone * 0.8, smoothstep(0.4, 0.9, pixel * PER));
+      return vec4(colors[0] * share, share);
+    }
+    case ${TOP_PATTERN_KINDS.confetti}: {
+      vec4 paint = vec4(0);
+      for (int layer = 0; layer < 2; layer++) {
+        vec2 here = at * 5.0 + float(layer) * 0.5;
+        for (int i = 0; i < 4; i++) {
+          vec2 cell = floor(here - 0.5) + vec2(i % 2, i / 2);
+          vec3 place = randomIn(cell, 53u + uint(layer) * 3u), look = randomIn(cell, 54u + uint(layer) * 3u);
+          if (look.z > 0.7) continue;
+          vec2 inPaper = turned(look.x * 6.2831853) * (here - cell - 0.5 - (place.xy - 0.5) * 0.7);
+          // Paper that is turned away from us looks narrower.
+          vec2 halfSide = vec2(0.2, 0.075) * (0.7 + 0.5 * look.y);
+          float past = place.z < 0.35 ? length(inPaper) - 0.11 : max(abs(inPaper.x + inPaper.y * 0.25) - halfSide.x, abs(inPaper.y + (place.z < 0.6 ? sin(inPaper.x * 16.0) * 0.05 : 0.0)) - halfSide.y);
+          paint = paintOver(paint, colorOf(randomIn(cell, 55u + uint(layer) * 3u).x), covered(past, pixel * 5.0));
+        }
+      }
+      return paint;
+    }
+    case ${TOP_PATTERN_KINDS.dots}: {
+      vec2 dotted = turned(0.7853982) * at * 7.0;
+      return inOneColor(covered(length(fract(dotted) - 0.5) - 0.2, pixel * 7.0));
+    }
+    case ${TOP_PATTERN_KINDS.lines}:
+      return inOneColor(covered(abs(fract((at.x + at.y) * 5.0) - 0.5) - 0.11, pixel * 7.07));
+    case ${TOP_PATTERN_KINDS.grid}: {
+      vec2 away = 0.5 - abs(fract(at * 5.0) - 0.5);
+      return inOneColor(covered(min(away.x, away.y) - 0.035, pixel * 5.0));
+    }
+    case ${TOP_PATTERN_KINDS.waves}: {
+      float slope = cos(at.x * 12.566371) * 1.1;
+      return inOneColor(covered((abs(fract(at.y * 5.0 + sin(at.x * 12.566371) * 0.44) - 0.5) - 0.11) / sqrt(1.0 + slope * slope), pixel * 5.0));
+    }
+    case ${TOP_PATTERN_KINDS.zigzag}:
+      return inOneColor(covered((abs(fract(at.y * 5.0 + abs(fract(at.x * 2.5) - 0.5) * 2.0) - 0.5) - 0.14) * 0.7071068, pixel * 5.0));
+    case ${TOP_PATTERN_KINDS.checks}: {
+      vec2 way = abs(fract(at * 2.5) - 0.5) - 0.25;
+      float inX = covered(way.x, pixel * 2.5), inY = covered(way.y, pixel * 2.5);
+      return inOneColor(inX * (1.0 - inY) + inY * (1.0 - inX));
+    }
+  }
+  return vec4(0);
+}
+
+void main() {
+  vec2 at = vec2(gl_FragCoord.x, elementHeightPx - gl_FragCoord.y) - viewPx.yz;
+  vec2 endPx = canvasSize * viewPx.x;
+  vec2 point = min(max(at, 0.5), max(endPx - 0.5, 0.0)) / viewPx.x;
+  vec4 drawn = patternAt(point) * strength;
+  drawn += (float(hash(uvec3(uvec2(max(at, 0.0)), 98u)).x) / 4294967296.0 - 0.5) * 0.99 / 255.0 * step(0.004, drawn.a);
+  result = clamp(vec4(min(drawn.rgb, drawn.a), drawn.a), 0.0, 1.0);
+}`;

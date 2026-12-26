@@ -1,10 +1,11 @@
-import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
+import { patternSizes } from "./pattern-choices.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
 
@@ -26,16 +27,19 @@ export const NEW_PATTERNS_FORMAT = 7;
 export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
-/** Has a pattern or a layout that came with the twenty presets from Diwali to Linen: "lights", "paws", or a grid in strips. */
+/** Has a pattern or a layout that came with the twenty presets from Diwali to Linen: "lights", "paws", a grid in strips, or photos under magnets. */
 export const MORE_PRESETS_FORMAT = 10;
-export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
+/** Has a pattern on its background. Older versions would leave it out, and keep the collage without it. */
+export const PATTERN_ON_TOP_FORMAT = 11;
+export const NEWEST_FORMAT = PATTERN_ON_TOP_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws", "lattice", "blossoms", "postmarks", "mirrors"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout } = choices ?? {};
+  if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips) || photoStyle?.frame?.kind === "magnet") return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
@@ -46,6 +50,19 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   // An older Quilto shows the photos without an effect, so that needs no higher one.
   const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, effect: _, effectStrength: _strength, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
   return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
+}
+
+/** With another font beside each one that an older Quilto doesn't know, so that it shows the text in that one. The choices can come from anywhere. */
+export function withFontsForOlder<Choices extends Partial<Pick<CollageChoices, "texts" | "stickers" | "captionLook">> | undefined>(choices: Choices): Choices {
+  const kept = <Value>(value: Value): Value => ({ ...value, ...fontForOlder((value as { readonly font?: unknown } | null)?.font) });
+  if (!choices) return choices;
+  const { texts, stickers, captionLook } = choices;
+  return {
+    ...choices,
+    ...(Array.isArray(texts) && { texts: texts.map(kept) }),
+    ...(Array.isArray(stickers) && { stickers: stickers.map((sticker: CollageChoices["stickers"][number]) => (sticker?.words ? { ...sticker, words: kept(sticker.words) } : sticker)) }),
+    ...(captionLook?.font && { captionLook: kept(captionLook) }),
+  };
 }
 
 /** The collage as it is stored. */
@@ -173,6 +190,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
+  patternOnTop: (value) => (value === null ? null : patternOnTop(value)),
   texts: (value, noteRepair) => {
     const { texts, problems } = parseTexts(value);
     if (problems.length > 0) noteRepair();
@@ -287,6 +305,15 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   };
 }
 
+function patternOnTop(value: unknown): ChosenPattern {
+  const { pattern: chosen, colors, strength, size, angle } = fieldsOf(value) ?? {};
+  const pattern = topPatterns.find((one) => one === chosen);
+  if (!pattern) throw new Unreadable();
+  const isUsable = Array.isArray(colors) && colors.length === colorCountOf(pattern) && colors.every((color) => typeof color === "string" && /^#[0-9a-f]{6}$/.test(color));
+  if (colors !== "auto" && !isUsable) throw new Unreadable();
+  return { pattern, colors: colors as ChosenPattern["colors"], strength: number(strength, 0, 1), size: number(size, patternSizes.min, patternSizes.max), angle: number(angle, 0, 360) };
+}
+
 /** A side that is broken costs only itself. */
 function caption(value: unknown): PhotoCaption {
   const { words, side } = fieldsOf(value) ?? {};
@@ -300,7 +327,7 @@ function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
-  const font = textFonts.find((one) => one === fields.font);
+  const font = keptFont(fields);
   return { ...(place && { place }), ...(font && { font }) };
 }
 

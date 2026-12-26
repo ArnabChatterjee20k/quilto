@@ -1,4 +1,5 @@
 import type { Background, Color, PatternBackground } from "./background.ts";
+import type { ChosenPattern } from "./pattern-on-top.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import type { BackgroundGroup } from "./background-presets.ts";
 import type { Layout } from "./collage.ts";
@@ -18,6 +19,8 @@ export interface CollageLook {
   readonly cornersFrom: string | null;
   readonly photoStyle: PhotoStyle;
   readonly background: Background;
+  /** On that background. */
+  readonly patternOnTop?: ChosenPattern | null | undefined;
 }
 
 /** Backgrounds that Shuffle treats alike. */
@@ -176,7 +179,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("eid", "Eid", "Occasions", mosaic(9), 26, 66, 22, pattern("lattice", 92, 0.03, 0, "#d9b45f", "#0b3b36"), ["Dark"], { frame: border(5, "#e6c67a"), shadow: shadow(0.55, 28, 7) }),
   preset("lunar-new-year", "Lunar New Year", "Occasions", columns, 26, 70, 0, pattern("blossoms", 62, 0.5, 0, "#e2983f", "#b51d26"), ["Warm", "Vivid"], { frame: border(8, "#f6d58e"), shadow: shadow(0.45, 22, 6) }),
   preset("graduation", "Graduation", "Occasions", oneLarge("corner"), 26, 72, 0, pattern("lines", 130, 0.5, 45, "#1d2f5c", "#16244a"), ["Dark"], { frame: { kind: "framed", width: 22, color: colorFromHex("#d3ae5e") }, shadow: shadow(0.55, 26, 8) }),
-  preset("anniversary", "Anniversary", "Occasions", oneLarge("corner", -60), 24, 74, 0, mesh(champagne, 0.2), ["Neutral", "Warm"], { frame: border(3, "#c19a4b"), shadow: shadow(0.22, 26, 6) }),
+  preset("anniversary", "Anniversary", "Occasions", oneLarge("corner", -60), 24, 74, 0, mesh(champagne, 0.2), ["Neutral", "Warm"], { frame: border(3, "#c19a4b"), shadow: shadow(0.22, 26, 6) }, { pattern: "sparkles", colors: ["#c9a24b"], strength: 0.9, size: 0.6, angle: 0 }),
   preset("team", "Team", "Occasions", grid, 22, 54, 0, pattern("lines", 150, 0.5, 90, "#1c5fd0", "#134aa8"), ["Vivid", "Cool"], { frame: border(9, "#ffffff"), shadow: shadow(0.45, 0, 7) }),
   preset("fridge-door", "Fridge door", "Handmade", scatter, 14, 60, 0, solid("#a8d5ca", 0.08), ["Soft", "Cool"], { frame: { kind: "magnet", width: 11 }, shadow: shadow(0.4, 16, 5) }),
   preset("passport", "Passport", "Handmade", mosaic(3), 26, 56, 0, pattern("postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"), ["Neutral", "Cool"], { frame: { kind: "stamp", width: 12 }, shadow: shadow(0.3, 12, 3) }),
@@ -201,8 +204,8 @@ const order = [
 /** As they are shown. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
 
-function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
-  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle };
+function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {
+  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle, ...(patternOnTop && { patternOnTop }) };
 }
 
 function builtIn(id: string, grain = 0): Background {
@@ -229,8 +232,8 @@ function colorFromHex(hex: string): Color {
 }
 
 export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
-  const { id, layout, photoStyle, background } = preset;
-  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos) };
+  const { id, layout, photoStyle, background, patternOnTop } = preset;
+  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 
 /** With up to this many photos, a preset has its own spaces. */

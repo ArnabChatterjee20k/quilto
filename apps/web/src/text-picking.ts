@@ -1,5 +1,5 @@
 import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
-import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
 import type { Editing } from "./editing.ts";
@@ -19,6 +19,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, isApart, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
+import { lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
@@ -91,6 +92,8 @@ export interface TextPicking extends PhotoCommands {
   asChosen(text: CollageText): CollageText;
   /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. It gets a box when that is on photos, unless the person chose its look. */
   apart(text: CollageText, before: CollageText): CollageText;
+  /** What is behind this text of the collage as it is drawn, or undefined when that can be a photo. */
+  backgroundBehind(text: CollageText): Background | undefined;
   /** Removes the other texts. What went out of their way comes back if that was in the same step. */
   keepOnly(label: string, stays: (text: CollageText) => boolean): void;
   readonly pickedSticker: CollageSticker | undefined;
@@ -99,11 +102,13 @@ export interface TextPicking extends PhotoCommands {
   /** A new title or text beside the photos without words, as it is shown. The photos make room for it already. */
   readonly waitingTitle: CollageText | undefined;
   readonly isCarrying: boolean;
+  /** Where the picked text or sticker would be in this view. */
+  boxIn(view: View): ScreenBox | undefined;
   /** Picks a new text without words. Without any, it is gone when something else is picked. The first one after a title goes to the strip at the bottom, if photos keep enough room. */
   add(): void;
   /** The same for the title, in a strip at the top. In Freeform photos make no room, so there it is a text at the top. An offered one is there at once, as one undo step. */
   addTitle(offered?: OfferedTitle): void;
-  /** Gives a title these words instead, and picks it. */
+  /** Gives a title these words instead, and picks it. In a look that the person chose, it keeps its font. */
   changeTitle(textId: string, offered: Partial<OfferedTitle>): void;
   /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
   addSticker(drawing: StickerDrawingId): void;
@@ -201,9 +206,8 @@ export function createTextPicking(
 
   const frameOf = (thing: Thing) => (isSticker(thing) ? stickerFrame(thing, shown.canvas) : textFrame(seen(thing), shown.canvas));
 
-  function boxOf(thing: Thing): ScreenBox {
+  function boxOf(thing: Thing, { scale, offsetX, offsetY } = shown.view): ScreenBox {
     const { x, y, width, height, angle } = frameOf(thing);
-    const { scale, offsetX, offsetY } = shown.view;
     return { x: (x - width / 2) * scale + offsetX, y: (y - height / 2) * scale + offsetY, width: width * scale, height: height * scale, angle };
   }
 
@@ -241,13 +245,24 @@ export function createTextPicking(
   function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts } = editing.choices;
     if (!draft || textId !== draft.id) {
-      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...changes }));
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...withLook(textOf(textId), changes) }));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
       changeTexts(label, addText(texts, text));
-    } else draft = changeText([draft], draft.id, changes)[0];
+    } else draft = changeText([draft], draft.id, withLook(seen(draft), changes))[0];
     requestFrame();
+  }
+
+  const textOf = (textId: string) => textsOf(editing.choices).find(({ id }) => id === textId);
+  const backgroundBehind = (text: CollageText) => (text.titleAt || shown.isBesidePhotos(textFrame(seen(text), shown.canvas)) ? editing.choices.background : undefined);
+  /** The changes with all of the look that the text has or gets, for the place where it is then. `text` is as it is drawn. */
+  function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
+    if (!text) return changes;
+    const next = { ...text, ...changes } as CollageText;
+    const look = lookNameOf(next);
+    const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
+    return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, isLeavingStrip ? undefined : backgroundBehind(next))) };
   }
 
   /** The text whose words a button has just put in, so what is typed first comes instead of them. */
@@ -279,7 +294,7 @@ export function createTextPicking(
 
   /** A kept text can be drawn with more room for its words. A change starts from what is seen, or the rest of it would jump. */
   function drawnShape(textId: string): Partial<CollageText> {
-    const text = textsOf(editing.choices).find(({ id }) => id === textId);
+    const text = textOf(textId);
     return !text || text.titleAt ? {} : { x: text.x, y: text.y, width: text.width, size: text.size };
   }
 
@@ -466,9 +481,11 @@ export function createTextPicking(
     change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
   }
 
-  function changeTitle(textId: string, offered: Partial<OfferedTitle>): void {
+  function changeTitle(textId: string, { font, ...words }: Partial<OfferedTitle>): void {
     pick(textId);
-    change("Change title", offered);
+    const title = storedText(textId);
+    const hasOwnLook = title && !title.followsBackground && lookNameOf(title);
+    change("Change title", { ...words, ...(font && !hasOwnLook && { font }) });
     justOffered = textId;
   }
 
@@ -745,6 +762,7 @@ export function createTextPicking(
       const chosen = text.titleAt && (draft?.id === text.id ? draft : editing.choices.texts.find(({ id }) => id === text.id));
       return chosen ? { ...text, size: chosen.size } : text;
     },
+    backgroundBehind,
     get pickedSticker() {
       return pickedSticker();
     },
@@ -757,6 +775,10 @@ export function createTextPicking(
     },
     get isCropping() {
       return photos.isCropping;
+    },
+    boxIn(view) {
+      const thing = picked();
+      return thing && boxOf(thing, view);
     },
     add: () => startWith("text"),
     addTitle: (offered) => startWith(editing.choices.isFreeform ? "text at the top" : "title", offered),

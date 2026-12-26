@@ -4,6 +4,7 @@ import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import { laterStickersUrl } from "./later-stickers.ts";
+import { patternDrawingsUrl } from "./later-patterns.ts";
 import { MissingPart } from "./picture-problem.ts";
 import { fontAddress, loadedFontFiles } from "./text-fonts.ts";
 
@@ -31,6 +32,8 @@ export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
+/** Read when a pattern is shown or offered, and not ahead: most collages have none. */
+export const patternDrawings = createPart(patternDrawingsUrl, "application/json");
 const fonts = new Map<string, Part>();
 /** One of `loadedFontFiles`. What the page draws with, a worker can't use. */
 export function fontPart(name: string): Part {
@@ -55,7 +58,7 @@ function createPart(address: string, type: string): Part {
   })();
   return {
     get url() {
-      return held ?? (areAtHand ? address : undefined);
+      return held ?? (areAtHand ? new URL(address, import.meta.url).href : undefined); // A worker made from a part that is held here knows no other site for it.
     },
     async load() {
       if (this.url) return this.url;

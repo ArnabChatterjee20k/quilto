@@ -38,14 +38,14 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
-import { readFromKept } from "./kept-originals.ts";
+import { noteContent, readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
-import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
+import { laterStickers, loadPartsAhead, noteConnection, patternDrawings } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
@@ -73,7 +73,9 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { listenForPatterns, loadPattern } from "./later-patterns.ts";
 import { listenForStickers } from "./later-stickers.ts";
+import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -172,6 +174,10 @@ let timesFacesCame = 0;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
+/** While the view is somewhere else so that what is typed is in sight. */
+let viewBeforeTyping: View | undefined;
+/** During the typing. Then it is where the person wants it. */
+let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
@@ -242,9 +248,12 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
+/** Others refuse to read a file that was changed after it was chosen. Firefox gives what is in it now, without a word. */
+const READS_CHANGED_FILES = navigator.userAgent.includes("Firefox/");
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
+  if (READS_CHANGED_FILES) noteContent(file);
   keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
   if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
@@ -286,8 +295,12 @@ const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, (
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
+  if (editing.choices.patternOnTop?.colors === "auto" && !allPhotos.isOpen) sendBackground();
   requestFrame();
-}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => {
+  if (READS_CHANGED_FILES) noteContent(file);
+  keeping.addPicture(id, picture, file);
+});
 /**
  * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
  * the page is empty, or once nothing happens any more.
@@ -347,7 +360,7 @@ function showChange(before: CollageChoices): void {
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
-    if (choices.background !== before.background) showBackground();
+    if (choices.background !== before.background || choices.patternOnTop !== before.patternOnTop) showBackground();
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
@@ -571,6 +584,16 @@ listenForFontFiles((hasLettersIn) => {
   requestFrame();
 });
 
+findSamplesWith((background) => backgroundPictures.sampleOf(background));
+listenForPatterns(() => {
+  if (editing.choices.patternOnTop) {
+    exporting.noteChange();
+    presetStrip.drawAllAgain();
+  }
+  renderer.redrawPattern();
+  requestFrame();
+}, () => patternDrawings.load());
+
 listenForStickers(() => {
   if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
   stickerPanel.showLaterDrawings();
@@ -634,7 +657,7 @@ const allPhotos = createAllPhotos(renderer, {
   canvas.inert = false;
   hideRemoved();
   cropsChanged = true; // Sends the collage again.
-  renderer.setBackground(collageNow().background); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
+  sendBackground(); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
   if (pickedId) picking.pick(pickedId);
@@ -933,8 +956,10 @@ listenForPress((nowPressed) => {
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   alikePhotos.goOn();
   makeRoomForMessages();
+  if (viewBeforeTyping) requestFrame();
 });
 for (const message of [...savingMessages, ...otherMessages]) messageSizes.observe(message);
+for (const id of ["text-words", "sticker-words"]) for (const type of ["focus", "blur"]) element(id).addEventListener(type, requestFrame);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -1141,6 +1166,7 @@ function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
       showsCheckerboard: true,
+      onPatternReady: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;
@@ -1276,7 +1302,7 @@ function keepPictureOfCollage(): Promise<void> {
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
     return collagePicture({ ...captionsNow(), collage, placements, angles }, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
-      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints));
+      loadPattern(collage.patternOnTop).then(() => renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints), () => undefined));
   });
 }
 
@@ -1297,7 +1323,8 @@ function goTo(collageId?: string, isNewCopy = false): void {
 }
 
 function stepBack(): void {
-  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  const { awaited } = textPanel;
+  if (textPanel.giveUpLastFont()) return afterStep(`Undone: ${awaited}`);
   textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
@@ -1342,6 +1369,7 @@ function pan(dx: number, dy: number): void {
   if (canvas.hidden || allPhotos.isOpen || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
+  keepView();
   viewMoved = true;
   requestFrame();
 }
@@ -1350,12 +1378,14 @@ function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.c
   if (canvas.hidden || allPhotos.isOpen) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
+  keepView();
   viewMoved = true;
   requestFrame();
 }
 
 function fit(): void {
   viewIsFitted = true;
+  keepView();
   requestFrame();
 }
 
@@ -1412,14 +1442,61 @@ function comeCloser(photoId: string): void {
   viewIsFitted = false;
 }
 
+/** Moves the view no more than needed for this box to be in the free part as a whole, and zooms out only when it is too large for that. */
+function withInSight(view: View, { x, y, width, height, angle }: ScreenBox, free: ReturnType<typeof freeArea>): View {
+  const middle = { x: x + width / 2, y: y + height / 2 }, turn = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [across, down] = [width * cos + height * sin, width * sin + height * cos];
+  const factor = Math.min(1, free.width / across, free.height / down);
+  const outside = (middle: number, size: number, from: number, area: number) => Math.max(0, from - (middle - size / 2)) + Math.min(0, from + area - (middle + size / 2));
+  return panView(
+    zoomViewAt(view, middle, factor, { min: 0, max: CLOSEST_SCALE }),
+    outside(middle.x, across * factor, free.x, free.width), outside(middle.y, down * factor, free.y, free.height),
+  );
+}
+
+const isWriting = () => document.activeElement === element("text-words") || document.activeElement === element("sticker-words");
+
+function keepView(): void {
+  viewBeforeTyping = undefined;
+  personMovedView = isWriting();
+}
+
+/** Moves the view as little as needed for the text that is being typed to be in sight, and back afterwards. */
+function followTyping(): void {
+  if (!isWriting()) {
+    personMovedView = false;
+    if (!viewBeforeTyping || (isPressed && !textPicking.isCarrying)) return; // Nothing may move under a finger.
+    if (!textPicking.isCarrying) view = viewBeforeTyping;
+    viewBeforeTyping = undefined;
+    return;
+  }
+  if (viewIsFitted || personMovedView || isPressed) return;
+  viewBeforeTyping ??= view;
+  const box = textPicking.boxIn(viewBeforeTyping);
+  if (box) view = withInSight(viewBeforeTyping, box, freeArea(roomForMessages()));
+}
+
 function goBack(): void {
   if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
   viewBeforeCropping = undefined;
 }
 
+/** Also for a pattern whose colors follow a picture that is there only now. */
+function sendBackground(): void {
+  const { background, patternOnTop } = collageNow();
+  renderer.setBackground(background, patternOnTop);
+  loadPatternNow();
+}
+
+/** Without a connection it stays out until the next change, and the panel says so. */
+function loadPatternNow(): void {
+  void loadPattern(editing.choices.patternOnTop).then(() => backgroundPanel.sayPatternLoaded(true), () => backgroundPanel.sayPatternLoaded(false));
+}
+
 /** The photos stay as they are, so this can follow a slider. */
 function showBackground(): void {
-  renderer.setBackground(collageNow().background);
+  sendBackground();
   backgroundPictures.show(editing.choices.background);
   findEdge();
 }
@@ -1430,7 +1507,7 @@ function findEdge(): void {
   const colors = JSON.stringify({ ...background, angle: 0, radius: 0, spacing: 0, size: 0, blur: 0, grain: 0 });
   if (colors === edgeFoundFor) return;
   edgeFoundFor = colors;
-  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
+  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.sampleOf(background)?.pixels, pageColor);
 }
 
 /** With the title that is about to be typed, so the photos don't move at its first letter. */
@@ -1680,12 +1757,9 @@ function revealWhole(photoId: string): void {
     placeAll();
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
   }
-  const { x, y, width, height } = boxOf(photoId)!;
-  const free = freeArea(roomForMessages());
-  zoom(Math.min(1, free.width / width, free.height / height), { x, y });
-  const box = boxOf(photoId)!;
-  const outside = (start: number, size: number, from: number, area: number) => Math.max(0, from - start) + Math.min(0, from + area - start - size);
-  pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
+  view = withInSight(view, boxOf(photoId)!, freeArea(roomForMessages()));
+  viewMoved = true;
+  requestFrame();
 }
 
 /**
@@ -1788,6 +1862,7 @@ function drawCollageFrame(): void {
     drawAllPhotos(hasMoved);
     return;
   }
+  followTyping();
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
@@ -1920,6 +1995,7 @@ function placeAll(): void {
   drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner, largeSizes: () => largeSizesFor(photos, collage) };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
+  loadPatternNow();
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
@@ -2007,7 +2083,7 @@ function showScreen(): void {
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
   const { undoSteps, redoSteps, gesture } = editing.history;
-  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  if (textPanel.awaited) showStep(undoButton, "Undo", true, textPanel.awaited);
   else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();

@@ -18,6 +18,7 @@ const choices: CollageChoices = {
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
+  patternOnTop: { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 },
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
@@ -179,6 +180,25 @@ describe("readCollage", () => {
       expect(read(await unpackCollage(packed)).choices.stickers).toHaveLength(2);
     }
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
+  });
+
+  it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
+    const words = { text: "7", font: "anton" } as const;
+    const changed = {
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
+    } as unknown as CollageChoices;
+    for (const isWebKit of [false, true]) {
+      const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
+      const { choices: kept } = unpacked as KeptCollage;
+      expect(kept.texts.map(({ font }) => font)).toEqual(["caveat", "oswald"]);
+      expect(kept.stickers[0]!.words!.font).toBe("oswald");
+      expect(kept.captionLook!.font).toBe("shantell-sans");
+      expect(read(unpacked)).toMatchObject({ isRepaired: false, choices: { texts: changed.texts, captionLook: { font: "kalam" } } });
+      // One from a newer version has the font that is kept with it.
+      const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
+      expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
+      expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
   });
 
   it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
@@ -375,6 +395,10 @@ describe("readCollage", () => {
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
       photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
+      patternOnTop: [
+        "stars", { pattern: "stars" }, { ...choices.patternOnTop, pattern: "scales" }, { ...choices.patternOnTop, colors: ["#ffffff"] }, { ...choices.patternOnTop, colors: ["red", "#ffffff", "#ffffff"] },
+        { ...choices.patternOnTop, strength: 2 }, { ...choices.patternOnTop, size: 0 }, { ...choices.patternOnTop, angle: null },
+      ],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],

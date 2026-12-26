@@ -423,6 +423,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-bottom: 26px;
@@ -2579,6 +2580,24 @@ ui-checkbox svg {
   text-align: center;
 }
 
+/* Fewer in a row when the names need more room. */
+#text-looks {
+  grid-template-columns: repeat(auto-fill, minmax(max(30%, 5.5rem), 1fr));
+}
+
+#text-looks ui-segmented-control-item {
+  gap: 4px;
+  font-size: 0.8125rem;
+  padding: 5px 5px 6px;
+  text-align: center;
+}
+
+#text-looks canvas {
+  width: 100%;
+  aspect-ratio: 96 / 52;
+  border-radius: 6px;
+}
+
 :is(#photo-looks, #photo-effects) canvas {
   width: 100%;
   height: 48px;
@@ -2859,6 +2878,12 @@ ui-color-picker-swatch-item button[data-selected] {
   display: grid;
   gap: 18px;
   padding-top: 4px;
+}
+
+#pattern-on-top-controls {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 14px;
 }
 
 #background-adjustments > div {
@@ -3405,7 +3430,8 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
+  /* Those that wait behind the one about the kept collage aren't in sight. */
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)))) #collage-facts {
     display: none;
   }
 
@@ -3435,12 +3461,35 @@ body[data-keyboard] {
   }
 
   .dialog-buttons {
-    flex-wrap: wrap;
     gap: 6px;
   }
 
   #go-to-note {
     flex: 1 0 100%;
+  }
+}
+
+/* With large letters, a size and how many pixels it has don't fit beside each other. */
+@media (width < 16rem) or (480px <= width < 21rem) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale ui-segmented-control-item {
+    flex-wrap: wrap;
+    align-content: center;
+    padding-block: 6px;
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+}
+
+@media (480px <= width < 21rem) {
+  #go-to-note {
+    width: min-content; /* In two lines, so that it stays beside the others. */
+    white-space: normal;
   }
 }
 
@@ -3703,7 +3752,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets], #kept-note:not([hidden]) ~ *)):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3777,7 +3826,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches, #patterns-on-top) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3788,28 +3837,30 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #frame, #sticker-group) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
   #photo-looks,
   #photo-effects,
   #frame,
-  #background-choices .swatch-group > .swatches {
+  #background-choices .swatch-group > .swatches,
+  #patterns-on-top {
     display: flex;
   }
 
   /* Each group is one row, with room around it for the ring of the chosen one. */
-  #background-choices .swatch-group > .swatches {
+  #background-choices .swatch-group > .swatches,
+  #patterns-on-top {
     margin-block: -5px;
     padding-block: 5px;
   }
 
-  #background-choices .swatch-group label {
+  :is(#background-choices .swatch-group, #patterns-on-top) label {
     flex: 0 0 44px;
   }
 
@@ -3826,6 +3877,17 @@ body[data-keyboard] {
 
   :is(#photo-looks, #photo-effects) canvas {
     width: 68px;
+  }
+
+  #text-looks canvas {
+    width: 96px;
+  }
+
+  /* Down each column first, so that six are in sight and the row is half as long. */
+  #text-looks {
+    display: grid;
+    grid: repeat(2, auto) / auto-flow max-content;
+    justify-content: start;
   }
 
   #background-adjustments {
@@ -3850,6 +3912,10 @@ body[data-keyboard] {
   :is(#photo-looks, #photo-effects) ui-segmented-control-item {
     gap: 4px;
     padding-block: 5px;
+  }
+
+  #text-looks {
+    grid-template-rows: auto;
   }
 
   :is(#photo-looks, #photo-effects) canvas {
@@ -4106,7 +4172,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note) ~ #zoom,
+  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)) ~ #zoom,
   .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
