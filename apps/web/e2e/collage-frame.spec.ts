@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-const { QUILTO_PICTURES } = process.env;
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -114,33 +113,6 @@ test("thin lines are dark or light, whichever can be seen, until a color is chos
   await expect.poll(chosen).toBe("#d6b271");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(chosen).toBe(first);
-});
-
-/** For people to look at: `QUILTO_PICTURES` is a folder. */
-test("pictures of the frames on a phone", async ({ page }) => {
-  test.skip(!QUILTO_PICTURES, "only for looking");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await start(page, 9);
-  await page.locator("#preset-strip").getByRole("radio").nth(3).click();
-  await page.locator("#panel-choice").getByText("Settings", { exact: true }).click();
-  await openSection(page);
-  for (const size of ["Photo 3:2", "Story 9:16"]) {
-    await page.locator("#size-section > summary").click();
-    await page.locator(`#size [value="${size}"]`).click();
-    await openSection(page);
-    await page.waitForTimeout(500);
-    await page.locator("#collage-frame-kind").screenshot({ path: `${QUILTO_PICTURES}/tiles.png` });
-    for (const name of ["Mac window", "Windows window", "Browser", "Old computer", "Print", "Thin line", "Soft glass", "Wood"]) for (const tone of ["Light", "Dark"]) {
-      if (tone === "Dark" && !/window|Browser/.test(name)) continue;
-      await kind(page, name).click();
-      const title = page.locator("#collage-frame-title");
-      if (await title.isVisible()) await title.fill("Summer 2026");
-      if (name === "Browser") await page.locator("#collage-frame-address").fill("summer-in-lisbon");
-      if (/window|Browser/.test(name)) await page.locator("#collage-frame-tone").getByRole("radio", { name: tone }).click();
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${QUILTO_PICTURES}/${size.slice(-4).trim().replace(":", "x")}-${name.replace(" ", "-")}-${tone}.png` });
-    }
-  }
 });
 
 async function start(page: Page, count: number): Promise<void> {

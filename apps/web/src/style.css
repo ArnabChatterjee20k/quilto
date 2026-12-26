@@ -2603,6 +2603,10 @@ ui-checkbox svg {
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
 }
 
+#collage-frame[data-faded] {
+  opacity: 0.35;
+}
+
 #collage-frame-controls {
   display: grid;
   gap: inherit;

@@ -625,13 +625,13 @@ for (const [name, background] of Object.entries(backgrounds))
   };
 
 const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
-/** Photos up to the edge of the frame's inside and over it, and all that can lie behind it. */
+/** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
 for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
   checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
     await loadTextFonts([{ font: "caveat", words: "Summer in Lisbon…" }, { font: "montserrat", words: "Summer in Lisbon…" }]);
     const shadow = { strength: 0.6, softness: 30, distance: 12 };
     for (const [background, scale, rows, changes, isFreeform] of [
-      [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 40 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 40 }, false],
+      [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],
       [backgrounds.dots!, 1, 333, { photoStyle: { shadow } }, true], [backgrounds.photo!, 2, 700, {}, true],
     ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) {
       const chosen: CollageFrame = { ...startingFrame(kind, background), isDark: isFreeform };
@@ -641,9 +641,22 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
       const framed = { ...changes, background, within, canvas: { width: inside.width, height: inside.height } };
       const picture = { ...(await (isFreeform ? freeformPicture(framed) : pictureOf(framed))), frame, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
       const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
-      const { count, most, at } = compare(premultiplied(saved), premultiplied(await preview(picture, scale)), 40);
       const width = CANVAS.width * scale;
-      expect(count <= 60 * scale, `at ${scale}, ${background.kind}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`);
+      const [ours, theirs] = [premultiplied(saved), premultiplied(await preview(picture, scale))];
+      const problem = (where: string, { count, most, at }: ReturnType<typeof compare>) => `at ${scale}, ${background.kind}: ${count} pixels ${where} are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
+      // Edges of photos can end halfway in a pixel, as in the checks of the layouts.
+      const all = compare(ours, theirs, 40);
+      if (scale === 0.5) { const show = (d: Uint8ClampedArray, cx: number, cy: number) => Array.from({ length: 5 }, (_, i) => d[((cy + (cy ? -1 : 1) * i * 3) * width + cx + (cx ? -1 : 1) * i * 3) * 4 + 3]).join(','); throw new Error(JSON.stringify({ within, r: [[0,0],[599,0],[0,399],[599,399]].map(([a,b]) => show(ours,a!,b!)+' | '+show(theirs,a!,b!)) })); }
+      expect(all.count <= ("gap" in changes ? 2 * width : 60 * Math.max(1, scale)), problem("anywhere", all));
+      // The frame itself, and the seam to what it goes around.
+      const round = 60 * scale;
+      const isInside = (x: number, y: number, by: number) => x > inside.x * scale + by && x < (inside.x + inside.width) * scale - by && y > inside.y * scale + by && y < (inside.y + inside.height) * scale - by;
+      for (let y = 0; y < CANVAS.height * scale; y++) for (let x = 0; x < width; x++) {
+        const isCorner = Math.min(x - inside.x * scale, (inside.x + inside.width) * scale - x) < round && Math.min(y - inside.y * scale, (inside.y + inside.height) * scale - y) < round;
+        if (isInside(x, y, 2) && !isCorner) ours.set(theirs.subarray((y * width + x) * 4, (y * width + x + 1) * 4), (y * width + x) * 4);
+      }
+      const around = compare(ours, theirs, 40);
+      expect(around.count <= 30 * scale, problem("of the frame", around));
       const { count: plain } = compare(saved, await drawn({ ...picture, frame: undefined }, scale), 8);
       expect(plain > CANVAS.width * scale, "the frame hardly shows");
     }

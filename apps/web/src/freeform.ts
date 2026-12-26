@@ -1,6 +1,6 @@
 import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
-import { insideOf, collageFrom, titlesIn } from "./collage-choices.ts";
+import { collageFrom, insideOf, marginFor, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
 import type { Editing } from "./editing.ts";
@@ -182,7 +182,7 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
         const back = arrangedAnew(first, { ...first, tiles: asMade }, matchPhotos(madeFrom.first, photos), true);
         if (back) return made(back, first);
       }
-      const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, collageFrame: null, arrangement: null }, photos);
+      const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, collageFrame: null, margin: marginFor(before), arrangement: null }, photos);
       const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));
       return anew ? made(anew, first) : first;
     },

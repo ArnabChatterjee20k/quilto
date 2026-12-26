@@ -3,7 +3,7 @@ import type { CollageSticker, CollageText } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { captionsAsText, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos } from "./captions.ts";
-import { clipToCollage, drawFrameAround, frameAsText, loadFrame, viewIn } from "./collage-frame.ts";
+import { drawFrameAround, frameAsText, loadFrame, openCollage, viewIn } from "./collage-frame.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { drawStickers, wordsOnStickers } from "./sticker-drawing.ts";
@@ -34,12 +34,11 @@ export async function collagePicture(photos: CaptionsOfPhotos, frame: DrawnFrame
   const context = element.getContext("2d")!;
   context.putImageData(image, 0, 0);
   const view = viewIn(photos.collage, image.width);
-  context.save();
-  clipToCollage(context, photos.collage, view);
+  const closeCollage = openCollage(context, photos.collage, view);
   drawCaptions(context, placeCaptions(photos), photos.captionFont, view, (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE);
   drawStickers(context, stickers, canvas, view);
   drawTexts(context, texts, canvas, view);
-  context.restore();
+  closeCollage();
   if (frame) drawFrameAround(context, frame, photos.collage, view);
   // Where a browser can't write WebP, it is a PNG.
   return new Promise((resolve) => element.toBlob((file) => resolve(file ?? undefined), "image/webp", 0.85));
