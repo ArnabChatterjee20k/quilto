@@ -5,6 +5,7 @@ import { canvasOf, collageFrom, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { ignoreSecondTap } from "./second-tap.ts";
 import { isTyping } from "./text-panel.ts";
 
 /** With fewer photos for each heart, star or letter, it is hard to tell what they form. */
@@ -100,10 +101,13 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   field.addEventListener("keydown", (event) => {
     if (!["Enter", "Escape"].includes(event.key) || event.isComposing) return;
     event.preventDefault();
+    const isBeside = beside.contains(writing);
     field.blur();
+    if (isBeside) changeButton.focus({ preventScroll: true });
   });
   changeButton.addEventListener("click", () => {
     if (!isInSight(field)) {
+      ignoreSecondTap(); // It would fall on the heart, which comes to this place.
       beside.append(writing);
       changeButton.hidden = true;
     }
