@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isSame, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
 import { INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
-import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
+import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip, withTitlesFollowing } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -116,6 +116,34 @@ it("keeps the look that it had when it is older or in colors of the person's own
   expect(lookOn("Party dots", { ...older, followsBackground: true })).toBe("ink, none");
   expect(lookOn("Snow", { ...title, color: [0.5, 0, 0, 1] })).toBe("other, none");
   expect(withoutStrip({ ...title, followsBackground: true, withShadow: true })).not.toHaveProperty("followsBackground");
+});
+
+describe("an older title, once there is another background", () => {
+  const [white, green] = [solid("#ffffff"), solid("#123524")];
+  const after = (text: CollageText, to: Background = green) => withTitlesFollowing({ texts: [text], background: to }, { texts: [text], background: white }).texts[0]!;
+  const inkTitle: CollageText = { ...older, color: INK, backing: { kind: "none" } };
+
+  it("follows it when its look is still Quilto's own", () => {
+    expect(lookOn(green, after(inkTitle))).toBe("white, none");
+    expect(lookOn("Snow", after({ ...inkTitle, followsBackground: true }))).toBe("white, shadow");
+    const shadow: CollageText = { ...inkTitle, color: WHITE, backing: { kind: "shadow", color: [INK[0], INK[1], INK[2], SHADOW_OPACITY] } };
+    expect(lookOn(solid("#fff5e0"), after(shadow, solid("#fff5e0")))).toBe("ink, none");
+  });
+
+  it("stays as it is when the person chose its colors, or when it is no title", () => {
+    const { titleAt: _, ...onPhotos } = inkTitle;
+    const box = { kind: "box", color: [1, 1, 0, 1] } as const;
+    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
+  });
+
+  it("stays as it is without another background", () => {
+    const choices = { texts: [inkTitle], background: white };
+    expect(withTitlesFollowing(choices, { ...choices, background: solid("#ffffff") })).toBe(choices);
+  });
+
+  it("remembers on the photos as well that its color was chosen", () => {
+    expect(withoutStrip({ ...title, followsBackground: false })).toHaveProperty("followsBackground", false);
+  });
 });
 
 it("keeps the room that a kept title had, in whatever font it is drawn now", () => {

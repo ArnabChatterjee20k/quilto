@@ -272,7 +272,7 @@ export function createTextPanel(
     if (text.backing.kind === "none" || isForLetters()) {
       const { backing } = text;
       const isReadable = backing.kind === "none" || contrast(color, backing.color) >= READABLE_CONTRAST;
-      texts.change("Text color", { color, followsBackground: undefined, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
+      texts.change("Text color", { color, followsBackground: false, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
     } else {
       const { kind } = text.backing;
       const behind = { kind, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
@@ -421,8 +421,8 @@ function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> 
 }
 
 /** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
-function keptColor({ color, withShadow }: CollageText): Partial<CollageText> {
-  return withShadow ? { color, followsBackground: undefined } : {};
+function keptColor({ color }: CollageText): Partial<CollageText> {
+  return { color, followsBackground: false };
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {
