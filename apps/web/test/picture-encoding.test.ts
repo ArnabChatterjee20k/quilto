@@ -8,7 +8,7 @@ vi.mock("../../../crates/imaging/web/picture-encoder.ts", () => ({
 /** Answers when it is told to. */
 class FakeWorker {
   static last: FakeWorker;
-  static hasScript = true;
+  static hasScript: boolean | "silent" = true;
   onmessage!: (event: { data: unknown }) => void;
   onerror!: (event: { message: string; preventDefault(): void }) => void;
   readonly requests: unknown[] = [];
@@ -18,7 +18,11 @@ class FakeWorker {
   }
   postMessage(request: unknown) {
     this.requests.push(request);
-    if (this.requests.length === 1) queueMicrotask(() => (FakeWorker.hasScript ? this.answer("ready") : this.crash()));
+    if (this.requests.length === 1) queueMicrotask(() => {
+      if (FakeWorker.hasScript === "silent") return;
+      if (FakeWorker.hasScript) this.answer("ready");
+      else this.crash();
+    });
   }
   answer(data: unknown) {
     this.onmessage({ data });
@@ -70,8 +74,8 @@ it("lets the drawing go on until too much is waiting, and writes in order", asyn
   expect(FakeWorker.last.isStopped).toBe(true);
 });
 
-it("encodes in between for a small picture, when nothing may wait, and when the worker doesn't start", async () => {
-  for (const [options, hasScript] of [[{ side: 500 }, true], [{ most: 0 }, true], [{}, false]] as const) {
+it("encodes in between for a small picture, when nothing may wait, and when the worker doesn't start or never says so", async () => {
+  for (const [options, hasScript] of [[{ side: 500 }, true], [{ most: 0 }, true], [{}, false], [{}, "silent"]] as const) {
     FakeWorker.hasScript = hasScript;
     const { file, encoding } = await start(options);
     await encoding.write(strip(7));
