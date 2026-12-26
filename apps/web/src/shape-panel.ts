@@ -17,6 +17,7 @@ const MUCH_EMPTY = 1 / 3;
 /** That much more of it must be filled then. */
 const CLEARLY_MORE = 0.15;
 
+const NOT_LOADED = "These letters couldn’t be loaded. Check the connection, and write them again.";
 const ALL_THAT_WORK = "Numbers, letters, Hindi, Bengali, & and ♥";
 
 /** What photos form together, in the Layout section. */
@@ -91,6 +92,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     const characters = splitLetters(written.replace(/[\s\ufe0f]/g, "")), known = characters.map((character) => charactersIn(character).join(""));
     const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")) && lettersIn(character) !== character.toUpperCase());
     const missing = characters.find((character, i) => known[i] === "" && /\p{L}/u.test(character));
+    if (leftOut === NOT_LOADED) leftOut = "";
     leftOut = missing ? `“${missing}” can’t be drawn yet. ${ALL_THAT_WORK} can.`
       : known.join("") !== words || known.includes("") ? `Up to ${MOST_LETTERS} letters (A to Z, É, Ü …, Hindi, Bengali), digits, & and ♥ can be drawn.`
       : accented ? `${accented.toUpperCase()} becomes ${lettersIn(accented)}: it can’t have this accent yet.` : leftOut;
@@ -129,7 +131,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     } catch {
       if (underway !== words) return;
       underway = undefined;
-      leftOut = "These letters couldn’t be loaded. Check the connection, and write them again.";
+      leftOut = NOT_LOADED;
     }
     showWritten(shapeIn(editing.choices)?.words ?? "");
   }
