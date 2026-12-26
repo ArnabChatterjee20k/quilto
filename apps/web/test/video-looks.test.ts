@@ -26,7 +26,7 @@ describe("movement", () => {
       const midway = at(WHOLE_SECONDS + CHANGE_SECONDS / 2);
       // In the same size, or the photos would show double.
       if (look !== "slow-zoom") expect([midway.whole, midway.zoom]).toEqual([expect.closeTo(0.5), 1]);
-      else expect(at(WHOLE_SECONDS + 0.01)).toMatchObject({ whole: 0, zoom: expect.closeTo(1, 2), textOpacity: expect.closeTo(1, 2) });
+      else expect(at(WHOLE_SECONDS + 0.005)).toMatchObject({ whole: 0, zoom: expect.closeTo(1, 2), textOpacity: expect.closeTo(1, 2) });
       expect(at(beginOf(look)).whole).toBe(0);
       expect(inPlace(placements, at(beginOf(look)))).toEqual(look === "slow-zoom" ? [...Array(count).keys()] : [0, 1, 2].slice(0, Math.ceil(count / 2)));
       expect(at(beginOf(look)).textOpacity).toBe(hasTexts ? 0 : 1);
@@ -96,6 +96,18 @@ describe("movement", () => {
       const [x, y] = [(focus.left + focus.right) / 2, (focus.top + focus.bottom) / 2];
       expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true);
     }
+  });
+
+  it.each([5, 12])("slow-zoom shows no text while photos lie elsewhere than in the finished collage, in a video of %i seconds", (seconds) => {
+    const at = movement("slow-zoom", { canvas, placements: inRows(10), angles: undefined, focus, seconds, hasTexts: true });
+    const [seen, closest] = [new Set<string>(), at(CLOSEST_AT).zoom];
+    for (let second = 0; second < seconds; second += 1 / 30) {
+      const { zoom, textOpacity } = at(second);
+      if (textOpacity > 0.02) expect(zoom).toBeLessThan(1.01);
+      seen.add(textOpacity > 0.02 ? "texts" : zoom > closest * 0.99 ? "close" : "between");
+    }
+    expect([...seen].sort()).toEqual(["between", "close", "texts"]);
+    expect([at(WHOLE_SECONDS).textOpacity, at(seconds - 1 / 30).textOpacity]).toEqual([1, 1]);
   });
 
   it.each(looks)("%s ends with the angles that the photos have, and leaves what it was given", (look) => {

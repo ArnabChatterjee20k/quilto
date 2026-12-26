@@ -7,7 +7,9 @@ export const WHOLE_SECONDS = 0.4;
 /** Then that fades softly, and the photos begin to move. */
 export const CHANGE_SECONDS = 0.3;
 /** Slow zoom goes close instead: faded, each photo would be seen twice, in two sizes. */
-export const GO_CLOSE_SECONDS = 0.8;
+export const GO_CLOSE_SECONDS = 0.95;
+/** In this time the texts go, and only then does it get closer. They stand still, and would lie across faces. */
+const TEXTS_GO_SECONDS = 0.2;
 /** When that look is closest. */
 export const CLOSEST_AT = WHOLE_SECONDS + GO_CLOSE_SECONDS;
 
@@ -131,8 +133,9 @@ export function movement(look: VideoLook, collage: MovingCollage): (second: numb
   return (second) => {
     const still = at(Math.max(0, second - begins));
     if (goesClose) {
-      const part = smooth((second - WHOLE_SECONDS) / GO_CLOSE_SECONDS);
-      if (part < 1) [still.zoom, still.textOpacity] = [still.zoom ** part, 1 - part];
+      const since = second - WHOLE_SECONDS;
+      still.zoom **= smooth((since - TEXTS_GO_SECONDS) / (GO_CLOSE_SECONDS - TEXTS_GO_SECONDS));
+      if (since < TEXTS_GO_SECONDS) still.textOpacity = 1 - smooth(since / TEXTS_GO_SECONDS);
       still.whole = second <= WHOLE_SECONDS ? 1 : 0;
       return still;
     }
