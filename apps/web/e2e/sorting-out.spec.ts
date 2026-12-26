@@ -114,6 +114,20 @@ test("ticks from before come back, locked photos are never suggested, and a tap 
   await expect(page.locator("#ticked-photos")).toBeHidden();
 });
 
+test("the line stays when somebody turns out to be cut off, and that is said afterwards", async ({ page }) => {
+  test.slow();
+  const face = [0.5, 0.12, 0.12] as const;
+  const people = await generatePhotos(page, Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 1200, color: "#a0c0e0", face: [face[0], face[1] + i * 0.0001, face[2]] as const })));
+  await add(page, people);
+  await expect(note(page)).toBeVisible(LATER);
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(200);
+    expect(await note(page).isVisible()).toBe(true);
+  }
+  await page.locator("#dismiss-sorting-note").click();
+  await expect(note(page)).toBeHidden();
+});
+
 test("photos of other things bring no line", async ({ page }) => {
   const others = await generatePhotos(page, Array.from({ length: 8 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: "#4080c0", scene: { place: i + 20 } })));
   await page.evaluate(() => {

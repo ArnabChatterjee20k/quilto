@@ -663,7 +663,7 @@ test.describe("on a phone", () => {
 
     // Also with a message that was left open before, whichever it is.
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+    for (const left of ["everybody-note", "sorting-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
       await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
       await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
       await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
