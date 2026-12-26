@@ -95,7 +95,7 @@ export function ideasFor(photos: readonly PhotoFacts[]): readonly Idea[] {
   const [year, when] = [yearOf(photos), whenTaken(photos)];
   return ([
     photos.length >= PHOTOS_FOR_PHOTOMOSAIC && { kind: "photomosaic" },
-    year !== undefined && photos.length >= goodCounts["letters"]![0] && { kind: "year", year },
+    year !== undefined && when?.kind === "months" && photos.length >= goodCounts["letters"]![0] && { kind: "year", year },
     (when?.kind === "days" || (year !== undefined && when?.kind === "months")) && { kind: "video" },
   ] satisfies (Idea | false)[]).filter((idea): idea is Exclude<typeof idea, false> => idea !== false).slice(0, MOST_IDEAS);
 }

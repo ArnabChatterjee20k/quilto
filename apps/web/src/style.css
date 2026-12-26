@@ -2277,18 +2277,19 @@ ui-checkbox svg {
 #preset-strip .idea {
   flex: none;
   display: grid;
-  gap: 6px;
-  width: 6.25rem;
+  grid-template-columns: var(--preview-height, 84px) 5.75rem;
+  gap: 10px;
+  align-items: center;
   height: auto;
   min-height: 0;
   padding: 0;
   border: 0;
-  align-self: start;
   background: none;
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.125rem;
+  text-align: start;
   white-space: normal;
 }
 
@@ -2297,13 +2298,13 @@ ui-checkbox svg {
 }
 
 #preset-strip[data-for-you] .idea > span {
-  grid-area: auto; /* Not beside the picture, as for a preset. */
+  grid-area: auto;
 }
 
 .idea-picture {
   display: grid;
   place-items: center;
-  height: calc(var(--preview-height, 84px) - 12px);
+  height: var(--preview-height, 84px);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
