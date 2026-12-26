@@ -1,5 +1,5 @@
 import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
-import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
+import type { Arrangement, CanvasSize, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
 import { collageFrom, insideOf, marginFor, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { MOST_FIRSTS, withFirsts } from "./first-arrangements.ts";
@@ -25,6 +25,8 @@ export interface ArrangedCollage {
   readonly photos: readonly Photo[];
   /** In their places with other choices, such as those of an undo step. */
   photosOf(choices: CollageChoices): readonly Photo[];
+  /** Which photos don't show everybody in them, where this arrangement has them. */
+  missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly collage: Collage;
   readonly view: View;
   readonly windowWidth: number;
@@ -106,7 +108,8 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       const inFreeform = { ...choices, isFreeform: true }; // It can be asked for before.
       const collage = collageFrom(inFreeform, photos.length); // `now.collage` can still be for the number drawn before.
       const { placements, angles } = places.place(photos, inFreeform);
-      return arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage));
+      const { layout, gap, margin, photoIds } = choices;
+      return { ...arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)), startedIn: { layout, gap, margin, photoIds } };
     });
   }
 
@@ -127,6 +130,13 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
   function firstOf(arrangement: Arrangement | null): Arrangement | null {
     const madeFrom = arrangement?.madeFrom;
     return madeFrom && isSame(arrangement.tiles, madeFrom.tiles) ? madeFrom.first : arrangement;
+  }
+
+  /** What the layout went by when it was started. Photos that came since are the last ones. */
+  function startingLayout({ startedIn }: Arrangement, { photoIds }: CollageChoices): Partial<CollageChoices> {
+    if (!startedIn) return {};
+    const [now, then] = [new Set(photoIds), new Set(startedIn.photoIds)];
+    return { ...startedIn, photoIds: [...startedIn.photoIds.filter((id) => now.has(id)), ...photoIds.filter((id) => !then.has(id))] };
   }
 
   const arrangementNow = () => handMade() ?? fromLayout();
@@ -182,8 +192,11 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
         const back = arrangedAnew(first, { ...first, tiles: asMade }, matchPhotos(madeFrom.first, photos), true);
         if (back) return made(back, first);
       }
-      const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, collageFrame: null, margin: marginFor(before), arrangement: null }, photos);
-      const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));
+      /** Of a size that an arrangement has. A frame is already outside of that. */
+      const inside = (choices: CollageChoices, { width, height }: CanvasSize) => ({ ...choices, size: { width, height, unit: "px" as const }, collageFrame: null, margin: marginFor(choices) });
+      const [startedBefore, startedAfter] = [before, after].map((choices) => ({ ...choices, ...startingLayout(first, choices), arrangement: null })) as [CollageChoices, CollageChoices];
+      const [inFirst, inAfter] = [inside(startedBefore, first), startedAfter].map((choices) => layOut(choices, now.photosOf(choices))) as [Arrangement, Arrangement];
+      const anew = arrangedAnew(first, inFirst, inAfter, false, (arrangement) => now.missingIn(inside(after, arrangement), arrangement));
       return anew ? made(anew, first) : first;
     },
     firstOf,

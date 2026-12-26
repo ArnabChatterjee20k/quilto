@@ -373,6 +373,15 @@ describe("readCollage", () => {
       }
   });
 
+  it("keeps the layout that an arrangement was started in, and opens without it if it is broken", () => {
+    const plain = choices.arrangement!;
+    const startedIn = { layout: { kind: "scatter" }, gap: "auto", margin: 12, photoIds: ["photo-12", "photo-0"] };
+    const opened = (arrangement: unknown) => read({ ...stored, choices: { ...choices, arrangement } }).choices.arrangement;
+    expect(opened({ ...plain, startedIn })).toEqual({ ...plain, startedIn });
+    for (const broken of [1, null, {}, { ...startedIn, layout: "scatter" }, { ...startedIn, gap: -1 }, { ...startedIn, margin: "12" }, { ...startedIn, photoIds: ["photo-0", "photo-0"] }])
+      expect(opened({ ...plain, startedIn: broken })).toEqual(plain);
+  });
+
   it("keeps what an arrangement was made from in another size, and opens without that if it is broken or without end", () => {
     const plain = choices.arrangement!;
     const from = (first: unknown) => ({ ...plain, width: 1600, madeFrom: { first, tiles: plain.tiles } });
