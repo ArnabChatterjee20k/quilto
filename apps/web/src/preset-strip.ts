@@ -29,7 +29,7 @@ import { isTyping } from "./text-panel.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { createSuggestions } from "./suggestions.ts";
-import { reasonWhile, wordsFor } from "./suggestion-words.ts";
+import { linesFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -251,11 +251,15 @@ export function createPresetStrip(
     suggestions.noteWaiting(isChosen && !suggested);
     strip.toggleAttribute("data-for-you", isChosen);
     strip.toggleAttribute("data-looking", isChosen && !suggested);
+    const lines = new Map<string, string>();
+    for (const { presetId } of suggested ?? []) {
+      const finish = finishedLooks.get(presetId);
+      if (finish && finishedWith(finish, shown, {})) lines.set(presetId, finish.words);
+    }
+    const others = suggested?.filter(({ presetId }) => !lines.has(presetId)) ?? [];
+    linesFor(others, shown).forEach((line, i) => lines.set(others[i]!.presetId, line));
     for (const { id, name, item, reason } of presetPreviews) {
-      const found = suggested?.find(({ presetId }) => presetId === id);
-      const finish = found && finishedLooks.get(id);
-      const why = found && reasonWhile(shown, found);
-      const words = finish && finishedWith(finish, shown, {}) ? finish.words : why ? wordsFor(why, shown.photoIds.length) : "";
+      const words = lines.get(id) ?? "";
       if (reason.textContent !== words) reason.textContent = words;
       item.ariaLabel = words ? `${name}, ${words}` : name;
     }

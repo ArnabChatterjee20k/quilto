@@ -1,5 +1,7 @@
+import { collagePresets, suggestPresets } from "@quilto/engine";
+import type { SuggestedPreset } from "@quilto/engine";
 import { expect, test } from "vitest";
-import { reasonWhile, wordsFor } from "../src/suggestion-words.ts";
+import { linesFor, wordsFor } from "../src/suggestion-words.ts";
 
 const on = (year: number, month: number, day: number, hour = 12) => new Date(year, month - 1, day, hour).getTime();
 
@@ -15,14 +17,30 @@ test("dates are said by what the photos span", () => {
 test("a count says how many photos there are", () => {
   expect(wordsFor({ kind: "count" }, 12)).toBe("Good for 12 photos");
   expect(wordsFor({ kind: "count" }, 1)).toBe("Good for 1 photo");
-  expect(wordsFor({ kind: "faces" }, 12)).toBe("Many faces");
+  expect(wordsFor({ kind: "faces" }, 12)).toBe("Close to faces");
+  expect(wordsFor({ kind: "count" }, 39)).toBe("Good for 39 photos");
+  expect(wordsFor({ kind: "count" }, 1000)).toBe("Room for all 1,000");
 });
 
+const photoIds = Array.from({ length: 12 }, (_, i) => `${i}`);
+const free = { keepLayout: false, keepBackground: false, photoIds };
+
 test("while the layout or the background is kept, the next reason that is still true takes over, or none", () => {
-  const suggested = { presetId: "spotlight", reason: { kind: "first-large" }, otherReasons: [{ kind: "count" }, { kind: "dark" }] } as const;
-  const kind = (keepLayout: boolean, keepBackground: boolean) => reasonWhile({ keepLayout, keepBackground }, suggested)?.kind;
-  expect([kind(false, false), kind(false, true), kind(true, false), kind(true, true)]).toEqual(["first-large", "first-large", "dark", undefined]);
-  expect(reasonWhile({ keepLayout: true, keepBackground: true }, { ...suggested, otherReasons: [{ kind: "groups" }] })).toEqual({ kind: "groups" });
+  const suggested: SuggestedPreset = { presetId: "spotlight", reason: { kind: "first-large" }, otherReasons: [{ kind: "count" }, { kind: "dark" }] };
+  const line = (keepLayout: boolean, keepBackground: boolean) => linesFor([suggested], { keepLayout, keepBackground, photoIds })[0];
+  expect([line(false, false), line(false, true), line(true, false), line(true, true)]).toEqual(["Your first photo large", "Your first photo large", "Dark photos", ""]);
+  expect(linesFor([{ ...suggested, otherReasons: [{ kind: "groups" }] }], { keepLayout: true, keepBackground: true, photoIds })).toEqual(["Groups of people"]);
+});
+
+test("a line is there twice at most, then the next true reason, and at last what the look is", () => {
+  const like = (presetId: string, ...otherReasons: SuggestedPreset["otherReasons"]): SuggestedPreset => ({ presetId, reason: { kind: "mixed-shapes" }, otherReasons });
+  expect(linesFor([like("gallery"), like("linen"), like("taped-up", { kind: "count" }), like("gallery")], free)).toEqual(["Upright and wide photos", "Upright and wide photos", "Good for 12 photos", "Rows without cutting much"]);
+  for (const count of [2, 3, 12, 40, 130]) {
+    const photos = Array.from({ length: count }, (_, i) => ({ width: i % 2 ? 3 : 4, height: i % 2 ? 4 : 3 }));
+    const lines = linesFor(suggestPresets(photos, [], { count: 12 }), { ...free, photoIds: photos.map((_, i) => `${i}`) });
+    for (const line of lines) expect(lines.filter((other) => other === line).length, `${count}: ${lines.join(", ")}`).toBeLessThanOrEqual(2);
+  }
+  for (const { id, group } of collagePresets) if (group === "Occasions") expect(linesFor([{ presetId: id, reason: { kind: "count" }, otherReasons: [] }, { presetId: id, reason: { kind: "count" }, otherReasons: [] }, { presetId: id, reason: { kind: "count" }, otherReasons: [] }], free)[2], id).toMatch(/^[A-Z][a-z ]+$/);
 });
 
 test("one photo has colors of its own", () => {
