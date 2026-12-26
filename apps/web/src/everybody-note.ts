@@ -1,8 +1,14 @@
+import { maxUndoSteps } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** After the last change, so that nothing is looked at while something moves. */
 const PAUSE_MS = 300;
+
+/** The undo step of this answer. */
+export const SHOW_EVERYBODY = "Show everybody";
+/** Undo steps after which presets leave the photos where the person put them. */
+const BY_HAND: readonly string[] = ["Swap photos", "Move photo"];
 
 /** What the note is about: photos in whose place someone's face is cut off. */
 export interface CutPhotos {
@@ -10,9 +16,11 @@ export interface CutPhotos {
   find(): readonly string[];
   /** Another object after each change of the collage. */
   readonly choices: { readonly photoIds: readonly string[] };
+  /** What can be undone, oldest first. */
+  readonly steps: readonly { readonly label: string }[];
   /** While the person moves something, or photos are on their way. */
   readonly isChanging: boolean;
-  /** Swaps photos as one step, if that helps. */
+  /** Swaps photos as one step called `SHOW_EVERYBODY`, if that helps. */
   showEverybody(): void;
   /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the choices stay the same. */
   betterLayout(): Promise<BetterLayout | undefined>;
@@ -42,7 +50,7 @@ export interface EverybodyNote {
   readonly isAsGoodAsItGets: boolean;
   /** Call it when photos have another place, size or part to show. */
   follow(): void;
-  /** The person asked for it in this collage. So a preset does it too, without a question. */
+  /** The person asked for it, and that is their last word: no Dismiss came after it, and no photo was moved by hand. So a preset does it too, without a question. */
   readonly isWanted: boolean;
   /** Call it after a preset or Shuffle. When everybody is wanted, those did what they could, so nothing is said about what is left. */
   noteNewLook(): void;
@@ -75,9 +83,8 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   let dismissedIds: ReadonlySet<string> = new Set();
   /** Says nothing until photos are added. */
   let isQuiet = false;
-  let isWanted = false;
-  /** Everybody is wanted since a step from these choices. Undoing it takes that back. */
-  let choicesBefore: object | undefined;
+  /** The last answer that is no undo step, and how many steps there were. It counts unless a later step says something else. */
+  let answer = { isWanted: false, stepCount: 0 };
   let hasNewLook = false;
   /** The photos that the answers are about. */
   let knownIds: ReadonlySet<string> = new Set();
@@ -86,13 +93,23 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   const isAsGoodAsItGets = () => tried?.choices === photos.choices && photoIds.every((id) => tried!.leftIds.has(id));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** From the undo steps, so undoing a swap brings the answer from before it back. */
+  function isWanted(): boolean {
+    const { steps } = photos;
+    // Once steps are forgotten, the count is wrong. Then a photo moved by hand counts, whenever that was.
+    const from = answer.isWanted && steps.length === maxUndoSteps ? 0 : answer.stepCount;
+    const last = steps.slice(from).findLast(({ label }) => label === SHOW_EVERYBODY || BY_HAND.includes(label));
+    return last ? last.label === SHOW_EVERYBODY : answer.isWanted;
+  }
+
+  const noteAnswer = (isWanted: boolean) => (answer = { isWanted, stepCount: photos.steps.length });
+
   /** Forgets the answers that count no more. */
   function followPhotos(): void {
     const { choices } = photos;
-    if (choices === choicesBefore) isWanted = false;
     if (choices.photoIds.every((id) => knownIds.has(id)) && choices.photoIds.length > 0) return;
     isQuiet = false;
-    if (!choices.photoIds.some((id) => knownIds.has(id))) isWanted = false; // Another collage.
+    if (!choices.photoIds.some((id) => knownIds.has(id))) noteAnswer(false); // Another collage.
     knownIds = new Set([...knownIds, ...choices.photoIds]);
   }
 
@@ -101,7 +118,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     timer = undefined;
     followPhotos();
     photoIds = photos.find();
-    dismissedIds = new Set(hasNewLook && isWanted ? photoIds : photoIds.filter((id) => dismissedIds.has(id)));
+    dismissedIds = new Set(hasNewLook && isWanted() ? photoIds : photoIds.filter((id) => dismissedIds.has(id)));
     hasNewLook = false;
     show();
     onFound();
@@ -118,7 +135,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     writeOnButton(lookButton, photoIds.length === 1 ? "Look at it" : "Look at them");
     keepFocus(() => {
       showButton.hidden = left !== undefined && !layout && !isLooking; // It keeps the focus while it is looking.
-      writeOnButton(showButton, layout ? `Use ${layout.name}` : "Show everybody");
+      writeOnButton(showButton, layout ? `Use ${layout.name}` : SHOW_EVERYBODY);
       note.hidden = !isShown;
       // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
       note.toggleAttribute("data-beside-presets", presets.querySelector(":focus-visible") !== null);
@@ -134,9 +151,8 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     followPhotos();
     const before = photos.choices;
     photos.showEverybody();
-    isWanted = true;
+    if (before === photos.choices) noteAnswer(true);
     isQuiet = false;
-    choicesBefore = before === photos.choices ? undefined : before;
     const leftIds = new Set(photos.find());
     const { choices } = photos;
     const looking = tried = { choices, leftIds, layout: undefined, isLooking: leftIds.size > 0 };
@@ -164,6 +180,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   });
   element("dismiss-everybody-note").addEventListener("click", () => {
     isQuiet = true;
+    noteAnswer(false);
     show();
   });
 
@@ -176,7 +193,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     },
     get isWanted() {
       followPhotos();
-      return isWanted;
+      return isWanted();
     },
     noteNewLook() {
       hasNewLook = true;

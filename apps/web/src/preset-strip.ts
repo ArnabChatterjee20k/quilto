@@ -60,7 +60,7 @@ const JUST_CHOSEN_MS = 1000;
 
 /** How long Shuffle makes its order better, all in all. */
 const MOST_BETTERING_MS = 40;
-/** A preset swaps photos for about so long, when everybody is wanted. With 1,000 photos, one more look comes on top of it. */
+/** A preset swaps photos for about so long, when everybody is wanted and the layout isn't kept. With 1,000 photos, one more look comes on top of it. */
 const MOST_SWAPPING_MS = 20;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
@@ -163,8 +163,8 @@ export function createPresetStrip(
   function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
     const next = showEverybody(choices, MOST_SWAPPING_MS);
     if (next === choices) return {};
-    const { photoIds, placesTaken, largePhotoIds, arrangement } = next;
-    return { photoIds, placesTaken, largePhotoIds, ...(choices.isFreeform && { arrangement }) };
+    const { photoIds, placesTaken, largePhotoIds } = next;
+    return { photoIds, placesTaken, largePhotoIds };
   }
 
   let lastChosen = { presetId: "", at: 0 };
@@ -180,7 +180,7 @@ export function createPresetStrip(
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...chosen, ...(isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
+    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
     lastChosen = { presetId, at: performance.now() };
     onLook();
     if (!editing.choices.keepBackground) onBackground();
