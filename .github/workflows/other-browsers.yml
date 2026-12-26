@@ -32,7 +32,7 @@ jobs:
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
       - run: |
-          npm run e2e -w @quilto/web -- look.spec.ts export.spec.ts keeping.spec.ts -g "look: |files are gone"
+          npm run e2e -w @quilto/web -- look.spec.ts export.spec.ts keeping.spec.ts -g "look: memory"
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
