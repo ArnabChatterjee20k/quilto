@@ -70,7 +70,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
 
 // A pattern has many more edges.
 test("a collage saved with a preset is what is on screen", async ({ page }) => {
-  test.setTimeout(120_000); // Five pictures.
+  test.setTimeout(6 * mostWait); // Five pictures.
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
