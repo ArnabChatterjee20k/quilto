@@ -5,8 +5,9 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { collageAt } from "./video-frame.ts";
-import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
+import { chooseStops } from "./video-looks.ts";
+import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -861,7 +862,7 @@ const exporting = createExporting({
     if (isMosaicDue) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), frame: frameNow(), light: editing.choices.lightAndShadow, photos, photoIds: drawn.ids, focus: videoFocus(), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), matches: drawn.ids.map(matchedPhotos.matchOf), tints: drawn.tints,
+      collage: collageNow(), frame: frameNow(), light: editing.choices.lightAndShadow, photos, photoIds: drawn.ids, focus: videoFocus(), stops: photomosaicIn(editing.choices) ? [] : chooseStops(drawn.placements, (i) => editing.choices.lockedPhotoIds.includes(drawn.ids[i]!), (i) => facesAt(i)), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), matches: drawn.ids.map(matchedPhotos.matchOf), tints: drawn.tints,
       effects: drawn.ids.map((id) => {
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
@@ -893,7 +894,22 @@ const exporting = createExporting({
     if (!still) return renderer.drawApart(width, height, collageNow(), [], new Float32Array());
     await matchedPhotos.allMatched(whatToMatch);
     const { ids, tints } = drawn, { placements, angles } = still;
-    return renderer.drawApart(width, height, collageAt(collageNow(), still), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
+    const ordered = inDrawingOrder(ids, still);
+    return renderer.drawApart(
+      width, height, collageAt(collageNow(), still), ordered, numbersInDrawingOrder(placements, still, 4), numbersInDrawingOrder(angles, still, 1), ordered.map((id) => cropOf(id)), ordered.map(ownAdjustmentsOf),
+      tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf), still,
+    );
+  },
+  async drawSamples(canvas, placements, scale) {
+    const ids = Array.from({ length: placements.length / 4 }, (_, i) => drawn.ids[i % drawn.ids.length]!);
+    const { adjustments } = collageNow();
+    return renderer.drawApart(
+      canvas.width * scale, canvas.height * scale, { canvas, layout: { kind: "grid", columns: "auto" }, margin: 0, gap: 0, cornerRadius: 1.5, background: pageColor, ...(adjustments && { adjustments }) },
+      ids, placements, undefined, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), undefined, ids.map(matchedPhotos.matchOf),
+    );
+  },
+  get isPhotomosaic() {
+    return photomosaicIn(editing.choices) !== undefined;
   },
   get isMatchingDue() {
     return matchedPhotos.isDue(allPhotoIds(), editing.choices.matching);

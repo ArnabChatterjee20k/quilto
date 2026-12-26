@@ -1,4 +1,4 @@
-import { wholeCanvas } from "@quilto/engine";
+import { FLOATS_PER_TINT, wholeCanvas } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
@@ -13,7 +13,7 @@ import { savingMemory } from "./saving-memory.ts";
 import { smallerBy } from "./smaller-decoding.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { collageAt, createVideoPictures, FIRST_ZOOM, movingCollage, viewFor } from "./video-frame.ts";
+import { collageAt, createVideoPictures, FIRST_ZOOM, inDrawingOrder, movingCollage, numbersInDrawingOrder, viewFor } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
 import { CLOSEST_AT, movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
@@ -176,9 +176,14 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   let zoomBefore = FIRST_ZOOM;
   const drawPhotos = async (still: VideoStill | undefined) => {
     renderer.setView(viewFor(collage, now, still ?? { zoom: 1, fixed: middle }));
-    if (still) renderer.setCollage(collageAt(collage, still), ids, still.placements, still.angles, crops, undefined, adjustments, tints, matches);
+    if (still) {
+      renderer.setCollage(
+        collageAt(collage, still), inDrawingOrder(ids, still), numbersInDrawingOrder(still.placements, still, 4), numbersInDrawingOrder(still.angles, still, 1), inDrawingOrder(crops, still), undefined,
+        inDrawingOrder(adjustments, still), tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), matches && inDrawingOrder(matches, still),
+      );
+    }
     else renderer.setCollage(collage, [], new Float32Array());
-    if (still && needsCloserCopies && still.zoom !== zoomBefore) {
+    if (still && ((needsCloserCopies && still.zoom !== zoomBefore) || still.isCloseUp)) {
       await giveSharperCopies();
       zoomBefore = still.zoom;
     }
@@ -240,7 +245,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
-  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, placements: _6, crops: _7, backgroundPhoto: _8, surfaceSheet: _23, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, stops: _24, placements: _6, crops: _7, backgroundPhoto: _8, surfaceSheet: _23, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
   captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, ...others
 }: Picture) => others;
 
