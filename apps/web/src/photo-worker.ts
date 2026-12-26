@@ -7,7 +7,7 @@ import { waitForTurn } from "./large-photos.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { drawShrunk, SHRINKING } from "./picture-shrinking.ts";
-import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
+import { decodeSmaller, smallerBy, tryReadingSmaller } from "./smaller-decoding.ts";
 import { readPhotoShape } from "./photo-shape.ts";
 import type { PhotoShape } from "./photo-shape.ts";
 import { hasWebGL } from "./picture-tiles.ts";
@@ -97,6 +97,7 @@ async function decode({ photoId, file, copy, isLean, page = "" }: PhotoRequest):
   let decoded: ImageBitmap | undefined;
   let endTurn = () => {};
   try {
+    if (isLean) await tryReadingSmaller();
     const shape = isLean || (shrinksWhileDecoding && !copy) ? await readPhotoShape(file) : undefined;
     const by = isLean && shape ? smallerBy({ file, ...shape }, copy ? Math.min(copy.width / copy.copyWidth, copy.height / copy.copyHeight) : Math.max(shape.width, shape.height) / FACE_PICTURE_SIZE) : 1;
     const smaller = shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined;
