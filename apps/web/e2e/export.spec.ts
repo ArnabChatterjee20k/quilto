@@ -1241,7 +1241,8 @@ for (const isKept of [true, false]) {
       let silent, slow;
       addEventListener("message", ({ data }) => ({ file: silent, kept: slow } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && ${isKept ? "kept" : "!kept"}) ?? {}));
       // There is nothing else to read instead of the kept copy, so it may take longer.
-      const later = async (read) => (await new Promise((resolve) => setTimeout(resolve, 8000)), read());
+      let readyAt;
+      const later = async (read) => (await new Promise((resolve) => setTimeout(resolve, (readyAt ??= Date.now() + 7500) - Date.now())), read());
       const never = () => (console.log("Asked b.jpg"), new Promise(() => {}));
       Blob.prototype.slice = function (start, end) {
         const part = slice.call(this, start, end);
