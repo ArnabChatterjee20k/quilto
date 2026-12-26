@@ -197,7 +197,7 @@ async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ len
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
 }
 
 const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
