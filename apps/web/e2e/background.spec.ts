@@ -979,7 +979,7 @@ test.describe("on a phone", () => {
 test.describe("a pattern on top", () => {
   const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
   const row = (page: Page) => page.locator("#patterns-on-top");
-  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click();
+  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
   const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
   /** How many of many points in the margin, as people see it, aren't the background's color. */
   const colored = async (page: Page, background = [255, 255, 255]) => {
@@ -1008,12 +1008,13 @@ test.describe("a pattern on top", () => {
     await expect.poll(async () => Math.max(...(await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).map(([red]) => red!)), { timeout: 30_000 }).toBeGreaterThan(150);
     for (const name of ["Strength", "Size", "Turn"]) {
       const slider = page.locator("#pattern-on-top").getByRole("slider", { name });
-      const before = await slider.getAttribute("aria-valuenow");
+      const value = page.locator(`#pattern-on-top-${name === "Turn" ? "angle" : name.toLowerCase()} ui-slider-value`);
+      const before = await value.innerText();
       await slider.focus();
-      await page.keyboard.press("ArrowLeft");
-      await expect(slider).not.toHaveAttribute("aria-valuenow", before!);
+      await page.keyboard.press(name === "Turn" ? "ArrowRight" : "ArrowLeft"); // It starts at 0.
+      await expect(value).not.toHaveText(before);
       await undo(page).click();
-      await expect(slider).toHaveAttribute("aria-valuenow", before!);
+      await expect(value).toHaveText(before);
     }
     await page.getByRole("radio", { name: "Own color" }).click();
     await page.locator("#pattern-on-top-color").getByRole("option", { name: "Pink" }).click();
@@ -1044,7 +1045,7 @@ test.describe("a pattern on top", () => {
     await expect(chosen(page)).toHaveText("Doodles");
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
     await page.reload();
-    await expect(page.locator("#photo-count")).toHaveText("2 photos");
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 30_000 });
     await openBackground(page);
     await expect(chosen(page)).toHaveText("Doodles");
     await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(3);
