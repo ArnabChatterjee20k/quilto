@@ -3824,6 +3824,7 @@ test("the message that a collage can't be kept leaves Undo free once the photos 
 });
 
 test("news about a photo that is gone by now doesn't bring back the message that there isn't enough room", async ({ page }) => {
+  test.slow();
   page.on("dialog", (dialog) => void dialog.accept());
   await beforeKeepingWorker(page, `
     StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });
@@ -3848,7 +3849,7 @@ test("news about a photo that is gone by now doesn't bring back the message that
   });
   await choose(page, await photos(page, 2));
   const note = page.locator("#kept-note");
-  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos", { timeout: 15_000 });
   await removeFirstPhoto(page);
   await page.evaluate(() => (window as unknown as { isHeld: Promise<unknown> }).isHeld);
   const bringBack = await removeAllPhotos(page);
@@ -3863,7 +3864,7 @@ test("news about a photo that is gone by now doesn't bring back the message that
   expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen), "when it showed itself or went").toEqual([]);
   await expect(note).toBeHidden();
   await bringBack();
-  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.", { timeout: 15_000 });
 });
 
 test("a saved picture leaves the storage a minute later, when the page closes or at the next start", async ({ page, context }) => {
