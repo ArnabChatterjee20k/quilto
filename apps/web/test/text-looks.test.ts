@@ -1,4 +1,4 @@
-import { changeText, fontForOlder, parseTexts } from "@quilto/engine";
+import { changeText, collagePresets, fontForOlder, parseTexts } from "@quilto/engine";
 import type { Background, CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
 import { colorOf, colorsOf, contrast, READABLE_CONTRAST } from "../src/background-choices.ts";
@@ -34,6 +34,13 @@ test("the letters of a look can be told from what is right behind them", () => {
       if (!background) expect([name, backing.kind]).not.toEqual([name, "none"]);
       if (backing.kind === "none" || isOwn || backing.kind === "outline") for (const one of behind) expect([name, background, contrast(color, one) >= READABLE_CONTRAST]).toEqual([name, background, true]);
     }
+});
+
+test("thin letters that are hard to read on a strong color get the shadow that they have on photos", () => {
+  const birthday = collagePresets.find(({ id }) => id === "birthday")!.background as Background;
+  expect(lookOn("elegant", birthday)).toEqual(textLooks.elegant.on("photo"));
+  expect(lookOn("handwritten", birthday)).toEqual(textLooks.handwritten.on("light"));
+  for (const [hex, ground] of [["#ffffff", "light"], ["#f4ecd8", "light"], ["#101018", "dark"]] as const) expect(lookOn("elegant", solid(hex))).toEqual(textLooks.elegant.on(ground));
 });
 
 test("a title in a look follows the background, and gets what it needs on the photos", () => {
