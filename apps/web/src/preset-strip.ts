@@ -8,7 +8,7 @@ import type { BackgroundPictures } from "./background-pictures.ts";
 import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import type { ShowEverybody } from "./everybody.ts";
+import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
@@ -72,7 +72,7 @@ const SEE_THROUGH = 240;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, fitted: ShowingEverybody["fitted"], isEverybodyWanted: () => boolean, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
@@ -159,6 +159,9 @@ export function createPresetStrip(
     return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
+  /** The same, with room left around few photos where that keeps faces and hair whole. */
+  const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
+
   /** What changes so that everybody is shown, if anything. */
   function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
     const next = showEverybody(choices, MOST_SWAPPING_MS);
@@ -173,7 +176,7 @@ export function createPresetStrip(
   function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
-    const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
+    const chosen = fittedPart(chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds)))));
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
       const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
@@ -379,7 +382,7 @@ export function createPresetStrip(
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previewsInTurn()) {
-      const chosen = withOwnLetters({ ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) });
+      const chosen = withOwnLetters({ ...shown, ...fittedPart(chosenPart(lookOf(preview.preset, photosToSuit(sample)))) });
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
