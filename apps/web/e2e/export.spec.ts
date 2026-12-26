@@ -2386,7 +2386,11 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
   });
   await beforePictureWorker(page, `{
     const go = fetch(self.origin + "/hold-this-save");
-    const create = createImageBitmap;
+    const begun = performance.now(); const say = (...what) => console.log("TRIAL", Math.round(performance.now() - begun), ...what);
+    go.then(() => say("let go"), (error) => say("hold failed", String(error)));
+    { const { postMessage } = globalThis; let last = 0; globalThis.postMessage = (what, ...rest) => { if (last++ < 3 || !("progress" in what)) say("says", JSON.stringify(what)?.slice(0, 160)); postMessage(what, ...rest); }; }
+    const makeBitmap = createImageBitmap; let made = 0;
+    const create = (...args) => { const n = ++made; say("decode", n, args[0].name); const all = makeBitmap(...args); all.then(() => say("decoded", n), (error) => say("not decoded", n, String(error))); return all; };
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
     ${fails === "unreadable" ? "File.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
   }`);
