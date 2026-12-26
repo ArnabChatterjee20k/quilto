@@ -255,6 +255,32 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     }
     expect(readable.every((part) => part > 0.85), outcomes.join("; "));
   },
+  "captions: one to six photos have room for theirs in every look, on and under them, also where Show everybody made the photos smaller": async () => {
+    const words = ["Grandma", "Mia and Tom", "By the sea", "Ida", "Our garden", "Summer"];
+    const problems: string[] = [];
+    let fittedCount = 0;
+    for (const { id, layout, photoStyle, margin, gap } of collagePresets)
+      for (let count = 1; count <= 6; count++)
+        for (const isFitted of [false, true]) {
+          if (layout.kind === "photomosaic" || layout.kind === "shape") continue;
+          const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: i % 3 ? 640 : 480, height: i % 2 ? 480 : 640 }));
+          const plain = collageFrom({ ...startingChoices, layout, photoStyle, margin, gap } as never, count);
+          const shape = (plain.canvas.width - 2 * plain.margin) / (plain.canvas.height - 2 * plain.margin);
+          const look: Collage = isFitted ? { ...plain, layout: { ...layout, fit: { photos: count, shape, width: 0.8, height: 0.7 } } as Collage["layout"] } : plain;
+          const { placements, angles } = placeLayout(photos, look);
+          if (isFitted) fittedCount += JSON.stringify([...placements]) === JSON.stringify([...placeLayout(photos, plain).placements]) ? 0 : 1;
+          const all = captioned({ collage: look, placements, angles, captions: words.slice(0, count), hasOneSize: true, captionSize: "medium" });
+          const on = await placed(all);
+          for (const [where, captions] of [["on", on], ["under", placeCaptions(withStrips(all))]] as const) {
+            const isGood = captions.length === count && captions.every(({ x, y, size, index, isCut, height }) => {
+              const [left, top, width, high] = placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+              return !isCut && size >= HARD_TO_READ * Math.sqrt(look.canvas.width * look.canvas.height) * 0.999 && Math.hypot(x - left - width / 2, y - top - high / 2) <= Math.hypot(width, high) / 2 - height / 4;
+            });
+            if (!isGood) problems.push(`${id} with ${count}${isFitted ? " fitted" : ""}: ${captions.length} ${where}`);
+          }
+        }
+    expect(problems.length === 0 && fittedCount > 30, `${fittedCount} fitted; ${problems.join("; ")}`);
+  },
   "captions: they have one size, in which the longest one fits, and only one that is much too long is smaller": async () => {
     const [width, height] = [200, 150];
     const grid = (count: number) => Float32Array.from(Array.from({ length: count }, (_, i) => [(i % 6) * width, Math.floor(i / 6) * height, width, height]).flat());
