@@ -78,6 +78,8 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     for (let i = 1; ; i++) if (!taken.has(`My look ${i}`)) return `My look ${i}`;
   };
 
+  const noRoom = `There is room for ${numbers.format(MOST_LOOKS)} looks. Delete one, then save this.`;
+
   function openForm(next: NonNullable<typeof task>): void {
     task = next;
     const isNew = next.kind === "saving";
@@ -122,7 +124,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     if (!task) return;
     const name = usableName(input.value);
     if (task.kind === "saving") {
-      if (savedLooks().length >= MOST_LOOKS) return sayInForm(`There is room for ${numbers.format(MOST_LOOKS)} looks. Delete one, then save this.`);
+      if (savedLooks().length >= MOST_LOOKS) return sayInForm(noRoom);
       const look = lookToSave(editing.choices, name || newName());
       if (!change((all) => [look, ...all])) return sayInForm("This browser doesn’t let Quilto keep looks now.");
       closeForm();
@@ -164,7 +166,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     deleted = { look, at };
   }
 
-  save.addEventListener("click", () => openForm({ kind: "saving" }));
+  save.addEventListener("click", () => (savedLooks().length < MOST_LOOKS ? openForm({ kind: "saving" }) : say(noRoom)));
   edit.addEventListener("click", () => chosen && openForm({ kind: "editing", look: chosen }));
   form.addEventListener("submit", (event) => {
     event.preventDefault();

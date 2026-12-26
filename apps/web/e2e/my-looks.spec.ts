@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { generatePhotos } from "./generated-photos.ts";
+import { openKeyboard } from "./phone-keyboard.ts";
 
 const looks = (page: Page) => page.locator("#preset-strip ui-segmented-control-item[value^=mine-]");
 const look = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
@@ -173,3 +174,35 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     await page.locator("#delete-look").click();
     await isWhole("#save-look", "#undo-look");
   });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+  test("the name and its buttons stay above the keyboard", async ({ page }) => {
+    await group(page, "Mine").tap();
+    await page.locator("#save-look").tap();
+    await openKeyboard(page, 300);
+    for (const id of ["#own-look-name", "#own-look-form [type=submit]", "#cancel-look"])
+      await expect.poll(() => page.locator(id).evaluate((part) => part.getBoundingClientRect().bottom <= visualViewport!.height && part.getBoundingClientRect().top >= 0), id).toBe(true);
+    await page.locator("#own-look-form [type=submit]").tap();
+    await openKeyboard(page, 0);
+    await expect(look(page, "My look 1")).toBeChecked();
+  });
+
+  test("at most 50 looks are kept, and that is said", async ({ page }) => {
+    await group(page, "Mine").tap();
+    await page.locator("#save-look").tap();
+    await page.locator("#own-look-form [type=submit]").tap();
+    await page.evaluate(() => {
+      const [first] = JSON.parse(localStorage.getItem("saved-looks")!) as { id: string }[];
+      localStorage.setItem("saved-looks", JSON.stringify(Array.from({ length: 50 }, (_, i) => ({ ...first, id: `mine-${i}` }))));
+    });
+    await page.reload();
+    await group(page, "Mine").tap();
+    await expect(looks(page)).toHaveCount(50);
+    await page.locator("#save-look").tap();
+    await expect(page.locator("#own-look-message")).toContainText("There is room for 50 looks. Delete one, then save this.");
+    await expect(page.locator("#own-look-message")).toBeInViewport({ ratio: 1 });
+    await expect(looks(page)).toHaveCount(50);
+  });
+});
