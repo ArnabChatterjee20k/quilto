@@ -1,4 +1,4 @@
-import type { SuggestionReason } from "@quilto/engine";
+import type { SuggestedPreset, SuggestionReason } from "@quilto/engine";
 
 const words = {
   faces: "Many faces", groups: "Groups of people", dark: "Dark photos", bright: "Light colors", "own-colors": "Your photos’ colors", "alike-color": "Goes with your colors",
@@ -18,7 +18,16 @@ export function wordsFor(reason: SuggestionReason, photoCount: number): string {
     if (years[0] === years[1]) return `${month(reason.from)} to ${month(reason.to)}`;
     return `${month(reason.from, "short")} ${years[0]} to ${month(reason.to, "short")} ${years[1]}`;
   }
+  if (reason.kind === "own-colors" && photoCount === 1) return "Your photo’s colors";
   return words[reason.kind];
+}
+
+const ofLayout: readonly SuggestionReason["kind"][] = ["count", "first-large", "mixed-shapes", "same-shape", "upright", "wide"];
+const ofBackground: readonly SuggestionReason["kind"][] = ["own-colors", "alike-color", "bright", "dark"];
+
+/** The best reason that is true of what a tap gives: one about the layout isn't while that stays as it is, nor one about the background. */
+export function reasonWhile({ keepLayout, keepBackground }: { readonly keepLayout: boolean; readonly keepBackground: boolean }, { reason, otherReasons }: SuggestedPreset): SuggestionReason | undefined {
+  return [reason, ...otherReasons].find(({ kind }) => !(keepLayout && ofLayout.includes(kind)) && !(keepBackground && ofBackground.includes(kind)));
 }
 
 const month = (time: number, length: "long" | "short" = "long") => new Date(time).toLocaleDateString("en", { month: length });

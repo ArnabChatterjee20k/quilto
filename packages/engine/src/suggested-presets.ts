@@ -26,6 +26,8 @@ export type SuggestionReason =
 export interface SuggestedPreset {
   readonly presetId: string;
   readonly reason: SuggestionReason;
+  /** What else is true of it, the best first, for when the first isn't true any more. */
+  readonly otherReasons: readonly SuggestionReason[];
 }
 
 /** Occasions nobody can see in faces, colors and dates are never suggested: a wrong guess about somebody's life hurts more than none helps. */
@@ -75,7 +77,10 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     if (!best) break;
     chosen.push(best);
   }
-  return chosen.map(({ preset, reason }) => ({ presetId: preset.id, reason }));
+  return chosen.map(({ preset, reason }) => {
+    const others = candidates.filter((candidate) => candidate.preset === preset && candidate.reason !== reason).sort((one, other) => other.fit - one.fit);
+    return { presetId: preset.id, reason, otherReasons: others.map(({ reason }) => reason) };
+  });
 }
 
 interface Facts {
@@ -203,19 +208,20 @@ function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionRe
   const { count, withFaces, withGroups, upright, wide, spread, when, dark, lightness, hue } = facts;
   const isHandmade = preset.group === "Handmade";
 
-  if (withGroups >= 0.3 && !cutsRound(form)) add({ kind: "groups" }, 0.75 + withGroups * 0.5 + (preset.id === "best-friends" || preset.id === "party" ? 0.8 : 0));
-  else if (withFaces >= 0.5 && (cutsRound(form) || form === "feature" || form === "strips")) add({ kind: "faces" }, 0.8 + withFaces * 0.4);
+  // The words speak of several photos, so there have to be some.
+  if (withGroups >= 0.3 && withGroups * count >= 2 && !cutsRound(form)) add({ kind: "groups" }, 0.75 + withGroups * 0.5 + (preset.id === "best-friends" || preset.id === "party" ? 0.8 : 0));
+  else if (withFaces >= 0.5 && withFaces * count >= 3 && (cutsRound(form) || form === "feature" || form === "strips")) add({ kind: "faces" }, 0.8 + withFaces * 0.4);
   if (when?.kind === "days") add(when, 0.75 + (preset.id === "travel" ? 0.6 : isHandmade ? 0.35 : 0));
   if (when?.kind === "day") add(when, 0.6 + (isHandmade ? 0.3 : 0));
   if (when?.kind === "months") add(when, 0.75 + (preset.id === "year-in-review" ? 0.7 : form === "grid" ? 0.2 : 0));
-  if (dark > 0.5 && lab && lab[0] < 0.42) add({ kind: "dark" }, 0.7 + dark * 0.6);
+  if (count >= 2 && dark > 0.5 && lab && lab[0] < 0.42) add({ kind: "dark" }, 0.7 + dark * 0.6);
   if (lightness > 0.68 && dark < 0.15 && lab && lab[0] > 0.85 && chroma < 0.05) add({ kind: "bright" }, 0.8);
   if (!lab) add({ kind: "own-colors" }, 0.85);
   if (hue && lab && chroma > 0.03 && (lab[1] * hue[1] + lab[2] * hue[2]) / chroma > 0.85) add({ kind: "alike-color" }, 0.9);
-  if (upright > 0.75 && form === "masonry") add({ kind: "upright" }, 0.9);
-  if (spread > 0.45 && Math.min(upright, wide) >= 0.2 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
+  if (count >= 2 && upright > 0.75 && form === "masonry") add({ kind: "upright" }, 0.9);
+  if (count >= 4 && spread > 0.45 && Math.min(upright, wide) >= 0.2 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
   if (spread < 0.1 && count >= 4 && (form === "grid" || form === "strips")) add({ kind: "same-shape" }, 0.8);
-  if (wide > 0.75 && form === "justified") add({ kind: "wide" }, 0.8);
+  if (count >= 2 && wide > 0.75 && form === "justified") add({ kind: "wide" }, 0.8);
   const [least, most] = goodCountOf(preset) ?? [1, 0];
   if (count >= least && count <= most) add({ kind: "count" }, 0.5 + (count >= 60 && ["honeycomb", "circles", "grid"].includes(form) ? 0.2 : 0));
   if (count >= 4 && count <= 60 && form === "feature") add({ kind: "first-large" }, 0.6);

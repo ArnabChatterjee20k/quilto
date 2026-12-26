@@ -20,7 +20,7 @@ import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { createSuggestions } from "./suggestions.ts";
-import { wordsFor } from "./suggestion-words.ts";
+import { reasonWhile, wordsFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -146,8 +146,10 @@ export function createPresetStrip(
     strip.toggleAttribute("data-looking", isChosen && !suggested);
     for (const { preset, item, reason } of previews) {
       const found = suggested?.find(({ presetId }) => presetId === preset.id);
-      reason.textContent = found ? wordsFor(found.reason, shown.photoIds.length) : "";
-      item.ariaLabel = found ? `${preset.name}, ${reason.textContent}` : preset.name;
+      const why = found && reasonWhile(shown, found);
+      const words = why ? wordsFor(why, shown.photoIds.length) : "";
+      if (reason.textContent !== words) reason.textContent = words;
+      item.ariaLabel = words ? `${preset.name}, ${words}` : preset.name;
     }
     const ids = suggested?.map(({ presetId }) => presetId) ?? [];
     // Keys go through them as they are seen.
@@ -371,7 +373,9 @@ export function createPresetStrip(
 
   function show(choices: CollageChoices): void {
     if (choices !== shown) hideNote();
+    const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
+    if (keepsOthers && groups.value === FOR_YOU) showSuggested(true); // The six stay, but not all reasons.
     goOnSuggesting();
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;

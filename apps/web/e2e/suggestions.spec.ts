@@ -60,6 +60,22 @@ test("the six stay while the collage changes, and photos that come later get the
   expect((await labels(page)).join("\n")).toMatch(/13 photos|days in May/);
 });
 
+test("while the layout is kept, no reason speaks of the layout, and the six stay", async ({ page }) => {
+  await addPhotos(page, 12);
+  await group(page, "For you").click();
+  await expect(shown(page)).toHaveCount(6, { timeout: 20_000 });
+  const six = await labels(page);
+  const names = (all: (string | null)[]) => all.map((label) => label!.split(", ")[0]);
+  const about = /large|Good for|Upright|shape/;
+  expect(six.join("\n")).toMatch(about);
+  const keepLayout = page.getByRole("checkbox", { name: "Keep layout" });
+  await keepLayout.click();
+  await expect.poll(async () => (await labels(page)).join("\n")).not.toMatch(about);
+  expect(names(await labels(page))).toEqual(names(six));
+  await keepLayout.click();
+  await expect.poll(() => labels(page)).toEqual(six);
+});
+
 for (const [held, size] of [["upright", { width: 390, height: 844 }], ["sideways", { width: 844, height: 390 }]] as const) {
   test(`on a phone held ${held} the reasons are in sight, and the row is as high as for the other groups`, async ({ page }) => {
     await page.setViewportSize(size);

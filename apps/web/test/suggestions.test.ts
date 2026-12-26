@@ -89,6 +89,18 @@ test("they stay the same for the same photos in any order, and are found anew fo
   expect(suggestions.suggested).not.toEqual(before);
 });
 
+test("another order of thousands of photos holds nothing up", () => {
+  const { ids, state, suggestions } = started(5000);
+  suggestions.goOn(ids);
+  vi.advanceTimersByTime(60_000);
+  expect(suggestions.suggested).toHaveLength(6);
+  state.isInUse = true;
+  const orders = Array.from({ length: 20 }, (_, i) => (i % 2 ? ids.toReversed() : [...ids]));
+  const start = performance.now();
+  for (const order of orders) suggestions.goOn(order);
+  expect(performance.now() - start).toBeLessThan(400); // About a millisecond each. Putting them in order again would take hundreds.
+});
+
 test("somebody who waits gets some without faces that take long, but the wait begins after the import", () => {
   const { ids, state, suggestions } = started(12);
   state.faces = () => "to come";

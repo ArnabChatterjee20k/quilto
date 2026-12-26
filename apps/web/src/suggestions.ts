@@ -10,6 +10,9 @@ const DATES_AT_ONCE = 48;
 /** Somebody who waits gets presets that fit what is known by then. */
 const LONGEST_WAIT_MS = 15_000;
 
+/** Ids count up. One made for each comparison would take many times as long. */
+const byAge = new Intl.Collator("en", { numeric: true });
+
 /** Which presets fit the photos. Nothing is looked at while photos arrive or the page is in use. */
 export interface Suggestions {
   /** Goes on with what is still to be found out, for these photos. Call it when they change, and whenever the page isn't in use or something was found. */
@@ -27,6 +30,7 @@ export function createSuggestions(
   let photoIds: readonly string[] = [];
   /** The same photos in the order in which they were added, so that it doesn't matter where they are in the collage. */
   let ids: readonly string[] = [];
+  let known: ReadonlySet<string> = new Set();
   let suggested: readonly SuggestedPreset[] | undefined;
   let undated: string[] = [];
   let isSearchAsked = false;
@@ -35,13 +39,12 @@ export function createSuggestions(
   const dates = createPhotoDates(library.fileOf, () => find());
 
   function begin(now: readonly string[]): void {
-    const inOrder = now.toSorted((one, other) => one.localeCompare(other, "en", { numeric: true }));
     photoIds = now;
-    if (inOrder.length === ids.length && inOrder.every((id, i) => id === ids[i])) return;
-    ids = inOrder;
+    if (now.length === known.size && now.every((id) => known.has(id))) return; // Quick, because it is for every change of the order.
+    known = new Set(now);
+    ids = [];
     suggested = undefined;
     dates.stop();
-    undated = [...ids];
     isSearchAsked = hasWaitedLong = false;
     if (waitTimer !== undefined) startWaiting();
   }
@@ -56,7 +59,8 @@ export function createSuggestions(
   }
 
   function find(): void {
-    if (suggested || ids.length === 0 || library.isImporting || (isInUse() && !hasWaitedLong)) return;
+    if (suggested || known.size === 0 || library.isImporting || (isInUse() && !hasWaitedLong)) return;
+    if (ids.length === 0) undated = [...(ids = [...known].sort(byAge.compare))];
     // Spread over all of them: the first ones can be from another day than the last.
     const searched = ids.length <= PHOTOS_SEARCHED ? ids : Array.from({ length: PHOTOS_SEARCHED }, (_, i) => ids[Math.floor(((i + 0.5) * ids.length) / PHOTOS_SEARCHED)]!);
     if (!isSearchAsked) {

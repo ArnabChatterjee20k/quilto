@@ -101,6 +101,19 @@ describe("suggestPresets", () => {
     }
   });
 
+  it("speaks of several photos only when there are some", () => {
+    const upright = { width: 3, height: 4 };
+    for (const colors of [colorful, night, pale]) for (const faces of [people(1), people(3)]) {
+      const alone = suggestPresets(photos(1, () => ({ ...upright, faces })), colors).flatMap(({ reason, otherReasons }) => [reason, ...otherReasons]).map(({ kind }) => kind);
+      expect(alone.length).toBeGreaterThan(0);
+      for (const kind of ["faces", "groups", "upright", "wide", "mixed-shapes", "same-shape", "dark"]) expect(alone).not.toContain(kind);
+    }
+    expect(kinds(photos(2, () => ({ faces: people(1) })))).not.toContain("faces");
+    expect(kinds(photos(3, (i) => ({ faces: people(i === 0 ? 3 : 0) })))).not.toContain("groups");
+    expect(kinds(photos(2, () => ({ faces: people(3) })))).toContain("groups");
+    expect(kinds(photos(3, () => ({ faces: people(1) })))).toContain("faces");
+  });
+
   it("puts no groups of people in circles or hexagons, which cut them", () => {
     for (const count of [12, 40, 130]) for (const { presetId } of suggestPresets(photos(count, () => ({ faces: people(3) })), colorful)) {
       expect(["circles", "honeycomb"], `${count}: ${presetId}`).not.toContain(named.get(presetId)!.layout.kind);
