@@ -1,5 +1,5 @@
 import { addRound, cssColor, inset, isDark, mixed, monthOf } from "./collage-frame.ts";
-import { colorOf, contrast } from "./background-choices.ts";
+import { colorOf, contrast, INK, WHITE } from "./background-choices.ts";
 import type { Context, FrameDrawing, FramePlace, Rectangle } from "./collage-frame.ts";
 import type { Color } from "@quilto/engine";
 
@@ -244,7 +244,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       write("title", { x: middle, y: outside.y + above * 0.33, size: above * 0.45, leastSize: above * 0.24, room: width, align: "center", color: ink });
       context.fillStyle = ink;
       for (const [part, thick] of [[0.62, 1.6], [0.9, 1.6], [0.925, 3.4]] as const) context.fillRect(left, outside.y + above * part, width, thick * unit);
-      write("second", { x: middle, y: outside.y + above * 0.76, size: above * 0.21, room: width * 0.8, align: "center", color: ink });
+      write("second", { x: middle, y: outside.y + above * 0.76, size: above * 0.17, room: width * 0.8, align: "center", color: ink });
       const isTall = below > above, headline = third && isTall ? below * 0.26 : 0;
       if (isTall) write("third", { x: left, y: top + below * 0.22, size: below * 0.25, leastSize: below * 0.19, room: width, color: ink });
       else write("third", { x: left, y: top + below * 0.5, size: below * 0.36, leastSize: below * 0.32, room: width * 0.42, mostLines: 2, color: ink });
@@ -253,7 +253,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       const wide = (left + width - from - gap * (columns - 1)) / columns, start = top + below * 0.16 + headline, high = below * 0.68 - headline;
       const rows = Math.max(3, Math.round(high / (15 * unit))), random = numbers(3);
       context.fillStyle = soft;
-      context.globalAlpha = 0.5;
+      context.globalAlpha = 0.7;
       for (let column = 0; column < columns; column++) for (let row = 0; row < rows; row++) {
         const isLast = random() < 0.12 || row === rows - 1;
         context.fillRect(from + column * (wide + gap), start + (row * high) / rows, wide * (isLast ? 0.45 + random() * 0.3 : 0.97 + random() * 0.03), 5.4 * unit);
@@ -459,12 +459,21 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
 
 const bottomOf = ({ y, height }: Rectangle) => y + height;
 const faint = (color: Color) => (isDark(color) ? "rgb(255 255 255 / 0.16)" : "rgb(0 0 0 / 0.12)");
-const inksOn = (color: Color) => (isDark(color)
-  ? { ink: "#f3f3f5", soft: "rgb(255 255 255 / 0.66)", line: "rgb(255 255 255 / 0.24)" }
-  : { ink: "#26262b", soft: "rgb(30 30 40 / 0.76)", line: "rgb(30 30 40 / 0.18)" });
+/** What small words need, as a contrast ratio. */
+const EASY_CONTRAST = 4.5;
+
+/** For words that matter, for others and for thin lines. The first two can be read on paper of any color. */
+function inksOn(paper: Color): { readonly ink: string; readonly soft: string; readonly line: string } {
+  const [usual, strongest] = contrast(LIGHT_INK, paper) > contrast(INK, paper) ? [LIGHT_INK, WHITE] : [INK, BLACK];
+  const isEasy = (color: Color) => contrast(color, paper) >= EASY_CONTRAST;
+  const ink = isEasy(usual) ? usual : strongest;
+  const strength = [0.7, 0.8, 0.9].find((part) => isEasy(paper.map((from, i) => from + (ink[i]! - from) * part) as unknown as Color)) ?? 1;
+  return { ink: cssColor(ink), soft: cssColor(ink, strength), line: cssColor(ink, 0.2) };
+}
+const LIGHT_INK: Color = [0.95, 0.95, 0.96, 1], BLACK: Color = [0, 0, 0, 1];
 
 /** The first of these colors that can be read on the paper, and otherwise the one of its other words. */
-const clearOn = (paper: Color, ...colors: readonly string[]) => colors.find((color) => contrast(colorOf(color), paper) >= 3) ?? inksOn(paper).ink;
+const clearOn = (paper: Color, ...colors: readonly string[]) => colors.find((color) => contrast(colorOf(color), paper) >= EASY_CONTRAST) ?? inksOn(paper).ink;
 
 /** The same ones every time, between 0 and 1. */
 function numbers(seed: number): () => number {

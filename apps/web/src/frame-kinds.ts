@@ -103,7 +103,7 @@ export const collageFrameKinds = {
   },
   newspaper: {
     name: "Newspaper", group: "paper", width: 68, corners: 0, shadow: 0.45, space: 45, leastWidth: 46, color: color(240, 236, 226), isLater: true,
-    words: [line("title", "Name of the newspaper", "The Family Post", "fraunces"), line("second", "Date", "12 July 2026", "cormorant-garamond"), line("third", "Headline", "Everybody was there", "fraunces")],
+    words: [line("title", "Name of the newspaper", "The Family Post", "fraunces"), line("second", "Date", "12 July 2026", "fraunces"), line("third", "Headline", "Everybody was there", "fraunces")],
     sides: (width, canvas) => ({ side: width * 0.42, above: width * (isWide(canvas) ? 1.95 : 2.05), below: width * (isWide(canvas) ? 1.4 : 2.3) }),
   },
   ticket: {
