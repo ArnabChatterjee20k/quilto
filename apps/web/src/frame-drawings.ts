@@ -14,7 +14,7 @@ export const frameDrawings = {
       fillRing();
       lineAround(1.2 * unit, "rgb(0 0 0 / 0.1)");
       const top = inside.y + inside.height, height = outside.y + outside.height - top;
-      write("title", { x: inside.x + inside.width / 2, y: top + height * 0.48, size: height * 0.42, room: inside.width * 0.94, align: "center", color: isDark(frame.color) ? "#fbf8f2" : "#33302d" });
+      write("title", { x: inside.x + inside.width / 2, y: top + height * 0.48, size: height * 0.42, room: inside.width * 0.94, align: "center", color: isDark(frame.color) ? "#fbf8f2" : "#33302d", leastSize: Math.min(height * 0.2, 22 * unit), twoLinesIn: height * 0.9 });
     },
   },
   glass: {
@@ -232,6 +232,9 @@ function drawWood(context: Context, wood: Color, { inside, outside }: Pick<Frame
     { corners: [[right, bottom], [left, bottom], [innerLeft, innerBottom], [innerRight, innerBottom]], light: -0.14 },
     { corners: [[left, bottom], [left, top], [innerLeft, innerTop], [innerLeft, innerBottom]], light: 0.03 },
   ] as const;
+  // Smoothed boards that touch would let what is behind the frame through where they meet.
+  context.fillStyle = cssColor(wood);
+  context.fillRect(left, top, right - left, bottom - top);
   let seed = 7; // The same grain every time.
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (const { corners, light } of boards) {

@@ -45,6 +45,28 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
 });
 
+test("undo brings a removed photo back to its place in a heart, a number and a grid with wide places, and photos that are lost later leave the others where they are", () => {
+  const photoIds = [..."abcdef"];
+  for (const [layout, removed, lost] of [
+    [{ kind: "shape", form: "heart", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0] }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "grid", columns: "auto", wide: [3, 5] }, { wide: [2, 4] }, { wide: [2, 4] }],
+  ] as const) {
+    const editing = startEditing();
+    editing.change("Layout", { photoIds, layout } as Partial<CollageChoices>);
+    editing.change("Remove photo", withoutPhotos(editing.choices, new Set(["a"])));
+    expect(editing.choices.layout).toEqual({ ...layout, ...removed });
+    editing.undo();
+    expect(editing.choices.layout).toEqual(layout);
+    expect(editing.choices.photoIds).toEqual(photoIds);
+    editing.forgetPhotos(["b"]);
+    expect(editing.choices.layout).toEqual({ ...layout, ...lost });
+    editing.redo();
+    expect(editing.choices.photoIds).toEqual([..."cdef"]);
+    expect(editing.choices.layout).toEqual({ ...layout, ...removed, ...("order" in layout ? { order: [3, 1, 2, 0] } : { wide: [1, 3] }) });
+  }
+});
+
 test("a correction is no step of its own, also while somebody types", () => {
   const editing = startEditing();
   editing.startDrag("Edit letters");
@@ -77,6 +99,34 @@ test("typing in a caption and taking it back leaves no step", () => {
   editing.change("Edit caption", { captions: { a: { words: "Mia" } } });
   editing.endDrag();
   expect(editing.history.undoSteps).toEqual([]);
+});
+
+test("captions of an older collage get a size that can be read only once somebody changes one, their look or the preset", () => {
+  const captions = { a: { words: "Mia" }, b: { words: "Grandma" } };
+  const older = (captionLook: CollageChoices["captionLook"], had: CollageChoices["captions"] = captions) => createEditing({ ...startingChoices, photoIds: ["a", "b"], captions: had, captionLook }, () => {});
+  for (const look of [null, {}, { place: "under" }] as const) {
+    const editing = older(look);
+    editing.change("Gap", { gap: 30 });
+    editing.change("Order", { photoIds: ["b", "a"] });
+    editing.change("Replace photo", photoReplaced(editing.choices, "a", "new", 1));
+    editing.change("Remove photo", withoutPhotos(editing.choices, new Set(["new"])));
+    expect(editing.choices.captionLook).toBe(look);
+    editing.change("Caption", { captions: { b: { words: "Granny" } } });
+    expect(editing.choices.captionLook).toEqual({ ...look, size: "medium" });
+    editing.undo();
+    expect(editing.choices.captionLook).toBe(look);
+  }
+  for (const changed of [{ captions: { a: captions.a } }, { captions: { ...captions, a: { words: "Mia", side: "top" } } }, { captionLook: { font: "caveat" } }, { presetId: "blush" }] as const) {
+    const editing = older({});
+    editing.change("Change", changed);
+    expect(editing.choices.captionLook).toMatchObject({ size: "medium" });
+  }
+  const chosen = older({ size: "large" });
+  chosen.change("Preset", { presetId: "blush" });
+  expect(chosen.choices.captionLook).toEqual({ size: "large" });
+  const first = older({}, {});
+  first.change("Caption", { captions: { a: { words: "Mia" } } });
+  expect(first.choices.captionLook).toEqual({ size: "medium" });
 });
 
 test("typing a caption needs no new layout, but it is something to see and to keep", () => {

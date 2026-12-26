@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READA
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
+import { canBeBareLook, isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -239,7 +239,7 @@ const colored = new WeakMap<CollageText, CollageText>();
 export function coloredText(text: CollageText, background: Background): CollageText {
   const look = text.followsBackground ? undefined : lookNameOf(text);
   if (!text.followsBackground && !look) return text;
-  if (look && !text.titleAt && isLookForPhotos(text, look)) return text;
+  if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
   const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: clearestOn(background), backing: text.backing };
   const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
@@ -258,10 +258,10 @@ export function withTitlesFollowing<Choices extends { readonly texts: readonly C
   return { ...choices, texts: following.get(texts)! };
 }
 
-/** Whether it still looks as Quilto made it, but doesn't follow the background as titles do today. One in a look such as Magazine follows it in that look. */
+/** Whether it still looks as Quilto made it, but doesn't follow the background as titles do today. One in a look such as Magazine follows it in that look, or with nothing behind it if somebody took that away. */
 function hasOwnLook(title: CollageText): boolean {
   const { titleAt, followsBackground, withShadow, color, backing } = title;
-  if (!titleAt || withShadow || followsBackground === false || (!followsBackground && lookNameOf(title))) return false;
+  if (!titleAt || withShadow || followsBackground === false || (followsBackground ? canBeBareLook(title) : lookNameOf(title))) return false;
   const isOwnColor = followsBackground || isSame(color, WHITE) || isSame(color, INK);
   return isOwnColor && (backing.kind === "none" || (isSame(color, WHITE) && isSame(backing, darkShadow)));
 }
