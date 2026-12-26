@@ -2,18 +2,27 @@ import { writeOnButton } from "./button-words.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
-/** What the note is about: stickers that somebody put where faces are now. */
+/** What the note is about: stickers on faces, by id. */
 export interface CoveringStickers {
-  find(): readonly string[];
+  find(): StickersOnFaces;
   /** Another object after each change of the collage. */
   readonly choices: object;
   /** Puts them where they cover nothing, as one step. Returns false when there is no such place. */
   moveAway(stickerIds: readonly string[]): boolean;
+  /** So small that they cover no face, as one step. Returns false when none of them can be. */
+  makeSmaller(stickerIds: readonly string[]): boolean;
 }
 
-/** Says when a sticker covers a face after the photos have moved. */
+export interface StickersOnFaces {
+  /** Somebody put them there. */
+  readonly put: readonly string[];
+  /** Quilto put them there, because no place was free. */
+  readonly withoutPlace: readonly string[];
+}
+
+/** Says when a sticker covers a face, after it was added or the photos have moved. */
 export interface CoveringNote {
-  /** Call it after another preset, layout or Shuffle. Asks only once about each sticker. */
+  /** Call it after another preset, layout or Shuffle, and when a sticker was added. Asks only once about each sticker. */
   ask(): void;
   /** Call it in each frame. The note goes when it isn't true any more. */
   follow(): void;
@@ -26,6 +35,7 @@ export function createCoveringNote(stickers: CoveringStickers, keepFocus: (chang
   /** Only those that were on screen: the note can wait behind another message. */
   const asked = new Set<string>();
   let shownIds: readonly string[] = [];
+  let canMove = true;
   let shownFor: object | undefined;
 
   function show(ids: readonly string[]): void {
@@ -33,7 +43,7 @@ export function createCoveringNote(stickers: CoveringStickers, keepFocus: (chang
     shownFor = stickers.choices;
     if (ids.length === 0) return keepFocus(() => (note.hidden = true));
     text.textContent = ids.length === 1 ? "A sticker covers a face." : `${ids.length} stickers cover faces.`;
-    writeOnButton(moveButton, ids.length === 1 ? "Move it" : "Move them");
+    writeOnButton(moveButton, canMove ? (ids.length === 1 ? "Move it" : "Move them") : "Make smaller");
     keepFocus(() => {
       moveButton.hidden = false;
       note.hidden = false;
@@ -43,12 +53,20 @@ export function createCoveringNote(stickers: CoveringStickers, keepFocus: (chang
   const answer = () => {
     for (const id of shownIds) asked.add(id);
   };
+  /** First those that can have a better place. */
+  const showNext = () => {
+    const { put, withoutPlace } = stickers.find();
+    const [ids, others] = [put, withoutPlace].map((ids) => ids.filter((id) => !asked.has(id))) as [string[], string[]];
+    canMove = ids.length > 0;
+    show(canMove ? ids : others);
+  };
   moveButton.addEventListener("click", () => {
     answer();
     const { length } = shownIds;
-    if (stickers.moveAway(shownIds)) {
-      show([]);
-      return announce(length === 1 ? "Sticker moved" : "Stickers moved");
+    const done = canMove ? "moved" : "made smaller";
+    if (canMove ? stickers.moveAway(shownIds) : stickers.makeSmaller(shownIds)) {
+      announce(length === 1 ? `Sticker ${done}` : `Stickers ${done}`);
+      return showNext();
     }
     text.textContent = "There is no place without a face.";
     announce(text.textContent);
@@ -56,20 +74,20 @@ export function createCoveringNote(stickers: CoveringStickers, keepFocus: (chang
   });
   element("dismiss-covering-note").addEventListener("click", () => {
     answer();
-    show([]);
+    showNext();
   });
 
   return {
     ask() {
-      const ids = stickers.find().filter((id) => !asked.has(id));
-      show(ids);
-      if (ids.length > 0) announce(text.textContent!);
+      showNext();
+      if (shownIds.length > 0) announce(text.textContent!);
     },
     follow() {
       if (note.hidden) return;
       if (shownIds.some((id) => !asked.has(id)) && note.checkVisibility()) for (const id of shownIds) asked.add(id);
       if (shownFor === stickers.choices) return;
-      const covering = new Set(stickers.find());
+      const { put, withoutPlace } = stickers.find();
+      const covering = new Set([...put, ...withoutPlace]);
       const ids = shownIds.filter((id) => covering.has(id));
       if (ids.length === shownIds.length) shownFor = stickers.choices;
       else show(ids);

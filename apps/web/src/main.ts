@@ -789,6 +789,7 @@ const coveringNote = createCoveringNote({
     return editing.choices;
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
+  makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
 }, keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";

@@ -75,6 +75,38 @@ function photosWithFaces(page: Page): Promise<number> {
 /** Necks and a chin can be below stickers. A hidden face or two have far more. */
 const FEW = 150;
 
+test("where every place has a face, the same line comes for a new sticker and makes it smaller, in one step", async ({ page }) => {
+  // Nine people in each photo, in three rows.
+  const faces = [1 / 6, 0.5, 5 / 6].flatMap((x) => [0.17, 0.5, 0.83].map((y) => [x, y, 0.065] as const));
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#a0c0e0", "#90b8a8", "#b0b8d8", "#a8b8c8"].map((color, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color, faces }))));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos", { timeout: 15_000 });
+  await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(4);
+  await page.waitForTimeout(1500); // They are used after a quiet second.
+  await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
+  await page.getByRole("button", { name: "Add star", exact: true }).click();
+  const size = () => page.getByLabel("Sticker size").inputValue().then(Number);
+  const first = await size();
+  await page.locator("[data-text=done]").click();
+  const asks = page.locator("#covering-note");
+  await expect(asks).toContainText("A sticker covers a face.");
+  const covered = await skinCovered(page);
+  expect(covered).toBeGreaterThan(FEW);
+  await page.getByRole("button", { name: "Make smaller" }).click();
+  await expect(asks).toBeHidden();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Make sticker smaller");
+  expect(await skinCovered(page)).toBeLessThan(covered / 2);
+  await page.locator("#sticker-list button").first().click();
+  expect(await size()).toBeLessThan(first);
+  await page.locator("[data-text=done]").click();
+  await undo(page).click();
+  await page.locator("#sticker-list button").first().click();
+  expect(await size()).toBe(first);
+  await page.locator("[data-text=done]").click();
+  for (let i = 0; i < 3; i++) await page.locator("#shuffle").click();
+  await page.waitForTimeout(400);
+  await expect(asks).toBeHidden(); // It was asked about this one.
+});
+
 test.describe("on a phone, once faces are found", () => {
   test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
 
