@@ -91,6 +91,117 @@ test("a title in a look follows the background, also after a reload, and gets wh
   expect((await ink(page))!.colors).toEqual(["#ffd23f"]);
 });
 
+test("a text beside the photos gets something behind it when a preset puts photos there, and loses it when they are gone again", async ({ page }) => {
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const preset = (name: string) => page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).click();
+  await addText(page, "With love");
+  await look(page, "Magazine").click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp"); // Up to the edge of the collage.
+  await page.keyboard.up("ArrowUp");
+  await expect(behind("Nothing")).toBeChecked();
+  await preset("Spotlight");
+  await expect(behind("Box")).toBeChecked();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  await page.locator("#undo").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await page.locator("#redo").click();
+  await expect(behind("Box")).toBeChecked();
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset("Gallery");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(behind("Nothing")).toBeChecked();
+  // Beside photos again, it looks as its look does on the background of now, and not as before.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  const letters = async () => {
+    await nextFrame(page);
+    return (await ink(page))!.colors;
+  };
+  expect(await letters()).toEqual(["#1b1b1c"]);
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset("Spotlight");
+  await page.locator("#text-list button").click();
+  await expect(behind("Box")).toBeChecked();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  await preset("Darkroom");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(behind("Nothing")).toBeChecked();
+  expect(await letters()).toEqual(["#ffffff"]);
+});
+
+test("Nothing takes away what a look has behind it on photos, until somebody chooses the look again", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await addText(page, "Summer");
+  for (const name of ["Magazine", "Elegant", "Handwritten"]) {
+    await look(page, name).click();
+    await expect(behind("Nothing")).not.toBeChecked();
+    await behind("Nothing").click();
+    await expect(behind("Nothing")).toBeChecked();
+    await page.getByLabel("Text size").press("ArrowRight");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await page.keyboard.press("Escape"); // Lets go of it.
+    await page.locator("#text-list button").click();
+    await expect(behind("Nothing"), name).toBeChecked();
+    await look(page, name).click();
+    await expect(behind("Nothing"), name).not.toBeChecked();
+  }
+});
+
+test("Nothing behind a text on the photos stays, and its color too, when the background becomes a picture or a dark color", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await addText(page, "Summer");
+  await look(page, "Magazine").click();
+  await behind("Nothing").click();
+  await nextFrame(page);
+  const { colors } = (await ink(page))!;
+  await page.locator("details:has(#background-tab) > summary").click();
+  for (const kind of ["photo", "gradient"]) {
+    await page.locator(`#background-tab [value=${kind}]`).click();
+    await page.locator("#background-choices input").first().check();
+    await nextFrame(page);
+    expect((await ink(page))!.colors).toEqual(colors);
+  }
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(behind("Nothing")).toBeChecked();
+});
+
+test("Nothing takes away what a look has behind a title, also after a reload and on other backgrounds", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await page.locator("details:has(#background-tab) > summary").click();
+  await page.locator("#background-tab [value=photo]").click();
+  await page.locator("#background-choices input").first().check();
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await look(page, "Magazine").click();
+  await expect(behind("Box")).toBeChecked();
+  await behind("Nothing").click();
+  await expect(behind("Nothing")).toBeChecked();
+  await page.getByLabel("Text size").press("ArrowRight");
+  await expect(behind("Nothing")).toBeChecked();
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await expect(behind("Nothing")).toBeChecked();
+  for (const preset of ["Gallery", "Daydream"]) { // The second one has a photo behind it, too.
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: preset }).click();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+    await nextFrame(page);
+    await expect(behind("Nothing"), preset).toBeChecked();
+  }
+  await look(page, "Magazine").click();
+  await expect(behind("Box")).toBeChecked();
+});
+
 test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
   const letIn = await holdFont(page, /anton.*woff2/);
   await addText(page, "Our summer");

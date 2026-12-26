@@ -134,7 +134,7 @@ describe("an older title, once there is another background", () => {
   it("stays as it is when the person chose its colors, or when it is no title", () => {
     const { titleAt: _, ...onPhotos } = inkTitle;
     const box = { kind: "box", color: [1, 1, 0, 1] } as const;
-    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
+    for (const text of [{ ...inkTitle, color: [0.5, 0, 0, 1] }, { ...inkTitle, followsBackground: false }, { ...inkTitle, font: "abril-fatface", followsBackground: true }, { ...inkTitle, backing: box }, onPhotos] as CollageText[]) expect(after(text)).toBe(text);
   });
 
   it("stays as it is without another background", () => {
