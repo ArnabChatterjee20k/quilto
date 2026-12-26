@@ -97,6 +97,10 @@ export interface PhotoLibrary {
   knowFaces(photoId: string, faces: readonly FaceBox[]): "now" | "later" | undefined;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
+  /** Looks for faces in these photos before the others, once the page isn't in use. */
+  findFacesSooner(photoIds: readonly string[]): void;
+  /** Also those that `takeFaces` hasn't taken yet. "to come" while they are still to be looked for. */
+  foundFacesOf(photoId: string): readonly FaceBox[] | "to come" | undefined;
   /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
   findFacesFirst(photoId: string): Promise<void> | undefined;
   /** The largest first. Undefined until they were looked for. */
@@ -297,6 +301,7 @@ export function createPhotoLibrary(
   /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
   let faceWorker: Worker | undefined;
   let isFindingFaces = false;
+  let searchedNow: string | undefined;
   /** The photo that somebody waits for. */
   let first: { readonly photoId: string; readonly noteSearched: () => void } | undefined;
   const failedToSearch = new Set<string>();
@@ -313,12 +318,14 @@ export function createPhotoLibrary(
       faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
       faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
         isFindingFaces = false;
+        searchedNow = undefined;
         noteFaces(data);
         findFaces();
         if (!isFindingFaces && unsearched.size === 0) onSearched();
       };
     }
     isFindingFaces = true;
+    searchedNow = photoId;
     faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
   }
 
@@ -598,6 +605,17 @@ export function createPhotoLibrary(
       return "later";
     },
     goOnFindingFaces: findFaces,
+    findFacesSooner(photoIds) {
+      const sooner = photoIds.flatMap((id) => (unsearched.has(id) ? [[id, unsearched.get(id)!] as const] : []));
+      const others = [...unsearched].filter(([id]) => !photoIds.includes(id));
+      unsearched.clear();
+      for (const [id, picture] of [...sooner, ...others]) unsearched.set(id, picture);
+      findFaces();
+    },
+    foundFacesOf(photoId) {
+      const faces = library.get(photoId)?.faces ?? foundFaces.find((found) => found.photoId === photoId)?.faces;
+      return faces ?? (unsearched.has(photoId) || searchedNow === photoId ? "to come" : undefined);
+    },
     findFacesFirst(photoId) {
       const entry = library.get(photoId);
       if (!entry || entry.faces || entry.unreadable || isStandIn(entry.file) || failedToSearch.has(photoId)) return undefined;
