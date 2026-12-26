@@ -1,6 +1,8 @@
 import { noteSilent, withReadableFiles } from "./kept-originals.ts";
 import { needsDrawings } from "@quilto/renderer";
+import { loadShade } from "./later-shades.ts";
 import { needsLaterStickers } from "./later-stickers.ts";
+import { drawnLight } from "./light-and-shadow.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { loadPattern } from "./later-patterns.ts";
 import { adjustingWorker, encoder, fontPart, laterStickers, patternDrawings, pictureWorker } from "./parts.ts";
@@ -90,10 +92,12 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       const readingStickers = needsLaterStickers(picture.stickers) ? laterStickers.load().catch((cause: unknown) => {
         throw new MissingSticker("The stickers can't be read", { cause });
       }) : undefined;
+      const { light } = picture;
+      const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
       const { patternOnTop } = picture.collage;
       // The page needs them too, where it draws for the worker.
       const readingPattern = patternOnTop && needsDrawings(patternOnTop) ? patternDrawings.load().then((address) => loadPattern(patternOnTop, address).then(() => address)) : undefined;
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, patternsUrl, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, readingPattern, withReadableFiles(picture), areFilesHeld]);
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, patternsUrl, shade, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, readingPattern, drawingShade, withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });
@@ -112,7 +116,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
         stopping.abort();
         void removePicture(fileName);
       };
-      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl } satisfies PictureRequest);
+      worker.postMessage({ picture: readable, ...choices, dpi, memory, fileName, fontFiles: new Map(fontFiles), encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl, shade } satisfies PictureRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });

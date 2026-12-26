@@ -141,7 +141,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
+  return { collage, photos: all, photoIds: all.map((_, i) => idOf(i)), placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -182,18 +182,21 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], photoIds: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
+/** Not only a number, so that a picture drawn with its places in place of ids has magnets of other colors. */
+const idOf = (i: number) => `${i} in the test`;
+
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
+type SimplePicture = Omit<Picture, "photoIds" | "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "photoIds" | "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
 async function drawn(picture: SimplePicture, scale: number, memory?: Partial<SavingMemory>, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ photoIds: picture.photos.map((_, i) => idOf(i)), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -214,9 +217,9 @@ async function preview({ collage, frame, photos: all, placements, angles, crops,
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: SHRINKING });
-    renderer.setThumbnail(`${i}`, small, original, effects?.[i]?.sample);
+    renderer.setThumbnail(idOf(i), small, original, effects?.[i]?.sample);
   }
-  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
+  renderer.setCollage(collage, all.map((_, i) => idOf(i)), placements, angles, crops, undefined, adjustments, tints);
   const { background } = collage;
   if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const bitmap = await create(backgroundPhoto.file);
@@ -227,7 +230,7 @@ async function preview({ collage, frame, photos: all, placements, angles, crops,
   const viewScale = drawnScale(collage, { width, height });
   renderer.setView({ scale: viewScale, offsetX: (collage.within?.x ?? 0) * viewScale, offsetY: (collage.within?.y ?? 0) * viewScale });
   for (const copy of renderer.updateSharperCopies()) {
-    const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
+    const bitmap = copyForGraphicsCard(originals[parseInt(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
     while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
     bitmap.close();
   }
@@ -808,6 +811,7 @@ const styles: Record<string, PhotoStyle> = {
   "film": { frame: { kind: "film", width: 26 } },
   "a shadow and the edge of a stamp": { shadow: SHADOW, frame: { kind: "stamp", width: 15 } },
   "a shadow and tape": { shadow: SHADOW, frame: { kind: "tape", width: 14, color: [0.9, 0.8, 0.4, 1] } },
+  "a shadow and magnets in several colors": { shadow: SHADOW, frame: { kind: "magnet", width: 14 } },
   "a shadow and torn paper": { shadow: SHADOW, frame: { kind: "torn", width: 14 } },
 };
 /** Some photos have their own colors, and one keeps its original ones. */
