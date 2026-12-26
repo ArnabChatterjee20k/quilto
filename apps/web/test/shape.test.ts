@@ -39,9 +39,13 @@ it("leaves the locked photos where they are when the shape changes", () => {
 });
 
 it("leaves the locked photos where they are when the canvas gets another size", () => {
-  const lockedPhotoIds = ["photo-0", "photo-3", "photo-17"];
-  for (const size of ["Square", "Story 9:16", "Wide 16:9"] as const) {
-    const [before, after] = [placesOf(heart), placesOf(inShape({ ...heart, lockedPhotoIds }, { size }))];
+  const letters = inShape(grid, { layout: { kind: "shape", form: "letters", words: "50" } });
+  const before = placesOf(letters);
+  for (const size of ["Square", "Story 9:16", "Banner 2:1"] as const) {
+    // The ones that would move.
+    const lockedPhotoIds = before.filter((id, i) => id !== placesOf(inShape(letters, { size }))[i]).slice(0, 3) as string[];
+    expect(lockedPhotoIds.length, size).toBeGreaterThan(0);
+    const after = placesOf(inShape({ ...letters, lockedPhotoIds }, { size }));
     for (const id of lockedPhotoIds) expect(after.indexOf(id), size).toBe(before.indexOf(id));
   }
 });
