@@ -726,6 +726,8 @@ const styles: Record<string, PhotoStyle> = {
   "a shadow and paper": { shadow: SHADOW, frame: { kind: "paper", width: 11.3 } },
 };
 /** Some photos have their own colors, and one keeps its original ones. */
+/** With a vignette and grain. */
+const film = photoFilters.find(({ id }) => id === "matinee")!.adjustments;
 const ownAdjustments: readonly (PhotoAdjustments | undefined)[] = [undefined, { ...noAdjustments, saturation: -100 }, undefined, { ...noAdjustments, warmth: -80, brightness: 30 }, noAdjustments];
 /** How far each saved pixel is outside the colors that the preview has in and around it. */
 function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, tolerance: number): { count: number; most: number; at: number } {
@@ -769,7 +771,7 @@ for (const [name, photoStyle] of Object.entries(styles))
 for (const layout of ["Grid", "Freeform"])
   checks[`looks like the preview: ${layout} with adjusted colors`] = async () => {
     for (const [adjustments, photoStyle, cornerRadius, gap, scale, rows] of [
-      [photoFilters[3]!.adjustments, undefined, 0, 13.3, 1, 301],
+      [film, undefined, 0, 13.3, 1, 301],
       [{ ...noAdjustments, brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
       [{ ...photoFilters.find(({ id }) => id === "nightfall")!.adjustments, brightness: -40, contrast: 90, saturation: 100, warmth: -50 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
       [undefined, undefined, 20, 13.3, 1, 500],
@@ -788,7 +790,7 @@ for (const layout of ["Grid", "Freeform"])
     }
   };
 checks["adjusted colors are the same whatever the height of the bands"] = async () => {
-  const picture = await pictureOf({ gap: 0, adjustments: photoFilters[1]!.adjustments });
+  const picture = await pictureOf({ gap: 0, adjustments: film });
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
     // Rounded by place, so a wrong place shows as many pixels that are one step off.
@@ -797,7 +799,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
   }
 };
 checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
-  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoFilters[3]!.adjustments })), adjustments: ownAdjustments };
+  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: film })), adjustments: ownAdjustments };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
   const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -907,6 +909,13 @@ checks["shadows and frames that don't show change nothing"] = async () => {
     const hidden = await drawn(await make({ cornerRadius: 20, photoStyle: { shadow: { ...SHADOW, strength: 0 }, frame: { kind: "print", width: 0 } } }), 1);
     expect(compare(plain, hidden, 0).count === 0, "the pixels differ");
   }
+};
+checks["photos that can't be read are drawn from the kept files, and only those without one are named"] = async () => {
+  const picture = await pictureOf({});
+  const broken = (count: number) => ({ ...picture, photos: picture.photos.map((photo, i) => (i < 2 ? { ...photo, file: new File(["not a photo"], `${i}.jpg`), kept: i < count ? photo.file : undefined } : photo)) });
+  expect(compare(await drawn(picture, 1), await drawn(broken(2), 1), 0).count === 0, "the pixels differ");
+  const error = await drawn(broken(1), 1).catch((reason: unknown) => reason);
+  expect(error instanceof UnreadablePhotos && `${error.names}` === "1.jpg", `it ended with ${error}`);
 };
 checks["photos in a frame that can't be read are named"] = async () => {
   const picture = await freeformPicture({ photoStyle: styles["a shadow and paper"]! });

@@ -1,3 +1,4 @@
+import { withKeptOriginals } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
@@ -90,8 +91,8 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
-  void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
+  const request: Omit<PictureRequest, "picture"> = { ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
+  void Promise.all([withKeptOriginals(picture), areFilesHeld]).then(([both]) => !stopping.signal.aborted && worker.postMessage({ picture: both, ...request } satisfies PictureRequest));
   return {
     result,
     cancel() {

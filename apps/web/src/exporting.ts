@@ -710,7 +710,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 }
 
 /** Asks the website, so only after a problem that can come from a missing file. */
-const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
+const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font" || kind === "no sticker") && await hasNewVersion();
 
 function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
@@ -718,13 +718,14 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
     case "unreadable photos": {
       const { names } = problem;
       return names.length === 1
-        ? `The file ${names[0]} was moved, deleted or changed. Put it back or remove the photo, then export again.`
-        : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;
+        ? `The file ${names[0]} can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.`
+        : `The files of ${names.length} photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again.`;
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
     case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }

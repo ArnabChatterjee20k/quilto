@@ -766,26 +766,7 @@
       <details name="settings">
         <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
-          <ui-slider id="corners" min="0" max="80" default-value="0">
-            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
-            <ui-slider-control>
-              <ui-slider-track>
-                <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
-              </ui-slider-track>
-            </ui-slider-control>
-          </ui-slider>
-          <p id="no-corners" hidden></p>
           <p id="no-shadows-or-frames" hidden>Shadows and frames would hide the picture that these photos form, so they are left out here.</p>
-          <div class="style-group">
-            <h2>Shadow</h2>
-            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
-              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
-              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
-              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
-            </ui-segmented-control>
-            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
-          </div>
           <div class="style-group">
             <h2>Frame</h2>
             <ui-segmented-control id="frame" class="tiles styles" aria-label="Frame" default-value="none">
@@ -793,6 +774,12 @@
               <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
               <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
               <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
+              <ui-segmented-control-item value="double"><i></i>Double</ui-segmented-control-item>
+              <ui-segmented-control-item value="framed"><i></i>Framed</ui-segmented-control-item>
+              <ui-segmented-control-item value="film"><i></i>Film</ui-segmented-control-item>
+              <ui-segmented-control-item value="stamp"><i></i>Stamp</ui-segmented-control-item>
+              <ui-segmented-control-item value="tape"><i></i>Tape</ui-segmented-control-item>
+              <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="frame-note" hidden></p>
             <ui-slider id="frame-width" min="0.5" max="40" step="0.5" default-value="5" hidden>
@@ -821,6 +808,25 @@
               </details>
             </ui-color-picker>
           </div>
+          <div class="style-group">
+            <h2>Shadow</h2>
+            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
+              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
+              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
+          </div>
+          <ui-slider id="corners" min="0" max="80" default-value="0">
+            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="no-corners" hidden></p>
         </div>
       </details>
 
@@ -850,6 +856,7 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
+          <button type="button" id="see-original">Hold to see the original</button>
           <button type="button" id="same-colors" hidden>Same as the collage</button>
           <details id="photo-adjustments" class="adjust">
             <summary>Adjust<span></span></summary>
@@ -924,6 +931,24 @@
                   <ui-slider-track>
                     <ui-slider-indicator></ui-slider-indicator>
                     <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="vignette" min="0" max="100" default-value="0">
+                <div class="row"><span>Vignette</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Vignette"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="photo-grain" min="0" max="100" default-value="0">
+                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
                   </ui-slider-track>
                 </ui-slider-control>
               </ui-slider>
@@ -1028,6 +1053,7 @@
         <div class="controls">
           <ui-segmented-control id="sticker-group" class="tabs" aria-label="Kind of stickers"></ui-segmented-control>
           <p id="stickers-full" class="note" hidden>There is no room for more: 100 stickers are on this collage.</p>
+          <p id="stickers-missing" class="note" hidden>Some stickers can’t be shown now. They come once there is a connection.</p>
           <div id="sticker-drawings" role="group" aria-label="Stickers to add"></div>
           <div id="sticker-controls" role="group" aria-label="Selected sticker" hidden>
             <div id="sticker-writing" hidden>

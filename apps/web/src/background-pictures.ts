@@ -2,6 +2,7 @@ import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } f
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
+import { readable } from "./kept-originals.ts";
 import { isStandIn, standInFor } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
@@ -102,7 +103,7 @@ export function createBackgroundPictures(
 
   /** Reads one file at a time, because decoded originals are large. Skips the ones nobody wants any more when it is their turn. */
   function read(file: File, isWanted = () => true): Promise<DecodedPicture | null> {
-    const reading = lastReading.then(() => (isWanted() ? ask<"decode">({ task: "decode", file }) : null));
+    const reading = lastReading.then(async () => (isWanted() ? ask<"decode">({ task: "decode", file: await readable(file) }) : null));
     lastReading = reading;
     return reading;
   }
