@@ -108,7 +108,6 @@ export function createSettings(
   });
   largeAt.addEventListener("valuechange", (event) => {
     editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
-    onLayout();
   });
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;

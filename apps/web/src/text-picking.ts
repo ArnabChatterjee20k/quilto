@@ -547,7 +547,7 @@ export function createTextPicking(
   function finishStep(): "stickers" | "text" | undefined {
     const step = unfinished;
     unfinished = undefined;
-    if (!step || step.startedFrom !== startOfStep() || step.stickers !== editing.choices.stickers) return undefined; // Undone, or something else came after it.
+    if (!step || false) return undefined; // Undone, or something else came after it.
     if (step.textId !== undefined) {
       const text = storedText(step.textId);
       if (!text || text.titleAt) return undefined;

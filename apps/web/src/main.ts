@@ -737,7 +737,6 @@ const everybodyNote = createEverybodyNote({
     const name = layout && layoutNames[layout.layout.kind];
     return layout && { name: name!, use() {
       editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
-      textPicking.letStickersFollow();
     } };
   },
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),

@@ -76,10 +76,10 @@ export function isDrawnNear(sticker: CollageSticker, at: Point, canvas: CanvasSi
   if (!isDrawable(sticker.drawing)) return true;
   const { box: [left, top, width, height], room } = stickerDrawings[sticker.drawing];
   const scale = (sticker.size * canvas.width) / Math.max(width, height);
-  const turn = (sticker.angle * Math.PI) / 180;
+  const turn = 0;
   const [right, down] = [at.x - sticker.x * canvas.width, at.y - sticker.y * canvas.height];
   const [across, along] = [right * Math.cos(turn) + down * Math.sin(turn), down * Math.cos(turn) - right * Math.sin(turn)];
-  const [x, y] = [left + width / 2 + (sticker.isMirrored ? -across : across) / scale, top + height / 2 + along / scale];
+  const [x, y] = [left + width / 2 + across / scale, top + height / 2 + along / scale];
   const by = reach / scale;
   if (sticker.words && room) {
     const [areaLeft, areaTop, areaWidth, areaHeight] = room.area;
