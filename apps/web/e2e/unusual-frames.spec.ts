@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
@@ -66,32 +66,36 @@ test("a calendar page begins with this month, and another can be chosen and undo
 
 test("without the drawings it says so, saves the rest, and they come with the connection", async ({ page, context }) => {
   test.slow();
-  const t0 = Date.now(), log = (what: string) => console.log(`LOG ${Date.now() - t0} ${what}`);
-  for (const name of ["request", "requestfailed", "requestfinished"] as const) page.on(name as "request", (r) => DRAWINGS.test(r.url()) && log(name));
-  page.on("console", (m) => log(m.text()));
-  await context.route(DRAWINGS, (route) => route.abort());
+  const drawings = await answerDrawings(context, "fail");
   await start(page);
-  log("started");
   await openSection(page);
   const missing = page.locator("#collage-frame-missing");
   await expect(missing).toBeVisible();
   // One that was asked for before the connection was back only fails afterwards.
-  let fail = () => {};
-  await context.unroute(DRAWINGS);
-  await context.route(DRAWINGS, async (route) => {
-    await new Promise<void>((resolve) => (fail = resolve));
-    await route.abort();
-  }, { times: 1 });
-  const asked = page.waitForRequest(DRAWINGS);
-  log("tap");
-  const tapped = kind(page, "Ticket").click().then(() => log("tapped"), (e) => log(String(e)));
-  await asked.catch(async () => { log(`none: missing ${await missing.isVisible()}, ink ${await inkOf(page)}, ${await page.locator("#collage-frame-summary").textContent()}`); throw new Error("none"); });
-  await tapped;
+  drawings.answer = "wait";
+  await kind(page, "Ticket").click();
+  await expect.poll(() => drawings.waiting.length).toBeGreaterThan(0);
+  drawings.answer = "come";
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await page.waitForTimeout(300);
-  fail();
+  await drawings.failWaiting();
   await expect(missing).toBeHidden();
   await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
+});
+
+test("choosing a frame asks for the drawings again when an earlier request fails, also without a word about the connection", async ({ page, context }) => {
+  test.slow();
+  const drawings = await answerDrawings(context, "wait");
+  await start(page);
+  await openSection(page);
+  await expect.poll(() => drawings.waiting.length).toBeGreaterThan(0);
+  await kind(page, "Ticket").click();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Ticket");
+  await page.waitForTimeout(1000); // Everything that the page draws for it is drawn.
+  drawings.answer = "come";
+  await drawings.failWaiting();
+  await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
+  await expect(page.locator("#collage-frame-missing")).toBeHidden();
 });
 
 test("a save right after a reload has the frame, even while its drawings are on their way to the page", async ({ page, context }) => {
@@ -308,6 +312,19 @@ const marksOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas:
     return false;
   });
 });
+
+/** The page also asks for the drawings on its own when it is at rest, so what they are answered with changes in one place, without a moment in between. */
+async function answerDrawings(context: BrowserContext, answer: "fail" | "wait" | "come") {
+  const drawings = {
+    answer, waiting: [] as Route[],
+    failWaiting: () => Promise.all(drawings.waiting.splice(0).map((route) => route.abort())),
+  };
+  await context.route(DRAWINGS, (route) => {
+    if (drawings.answer === "wait") drawings.waiting.push(route);
+    else return drawings.answer === "fail" ? route.abort() : route.continue();
+  });
+  return drawings;
+}
 
 /** Notes all words that the page draws on the frame. */
 const noteDrawnWords = (page: Page) => page.addInitScript(() => {

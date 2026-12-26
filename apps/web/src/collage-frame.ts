@@ -319,7 +319,7 @@ export async function loadLaterFrames(load = readLaterDrawings): Promise<void> {
   }).finally(() => (loading = undefined)));
 }
 
-/** For when the connection is back: what was asked for without it still fails, and is asked for again. */
+/** For when the connection is back or somebody chooses one: what was asked for before can still fail, and then it is asked for again. */
 export async function askAgainForLaterFrames(): Promise<void> {
   await loading?.catch(() => undefined);
   await loadLaterFrames();
