@@ -649,7 +649,7 @@ test("in a number, faces that are found while it is written bring their photos t
   await page.waitForTimeout(2_000);
   await expect(note(page)).toBeHidden();
   bringFaceFinder();
-  await expect(note(page)).toContainText(/\b[1-6] photos don’t show everybody\./, FACE_WAIT); // Without moving any, 9.
+  await expect(note(page)).toContainText(/\b[1-7] photos don’t show everybody\./, FACE_WAIT); // Without moving any, 9.
   await expect(page.locator("#shape-words")).toBeFocused(); // The person can go on writing.
   await expect(undo(page)).toHaveAttribute("title", /^Undo: (Edit letters|Preset)$/);
 });

@@ -3,7 +3,8 @@ import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { startingLight } from "../src/light-and-shadow.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -97,10 +98,11 @@ test("captions of an older collage get a size that can be read only once somebod
 test("typing a caption needs no new layout, but it is something to see and to keep", () => {
   const before = startingChoices;
   const after = { ...before, captions: { a: { words: "Mia" } } };
-  expect(differsOnlyInTexts(after, before)).toBe(true);
-  expect(differsOnlyInTexts({ ...after, captionLook: { place: "under" } }, after)).toBe(true);
-  expect(differsOnlyInTexts({ ...after, gap: 3 }, before)).toBe(false);
-  expect(differsOnlyInTexts({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
+  expect(differsOnlyOverPhotos(after, before)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, captionLook: { place: "under" } }, after)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, lightAndShadow: startingLight("palm") }, after)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, gap: 3 }, before)).toBe(false);
+  expect(differsOnlyOverPhotos({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
   expect(looksTheSame(before, after)).toBe(false);
 });
 
@@ -152,9 +154,9 @@ test("a text change is told from others, and stays when an unreadable photo is f
   const editing = startEditing();
   const { choices } = editing;
   editing.change("Add text", { texts: [title] });
-  expect(differsOnlyInTexts(editing.choices, choices)).toBe(true);
-  expect(differsOnlyInTexts({ ...editing.choices, gap: 20 }, choices)).toBe(false);
-  expect(differsOnlyInTexts({ ...choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyOverPhotos(editing.choices, choices)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...editing.choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyOverPhotos({ ...choices, gap: 20 }, choices)).toBe(false);
   editing.forgetPhotos(["b"]);
   expect(editing.choices.texts).toEqual([title]);
   editing.undo();
