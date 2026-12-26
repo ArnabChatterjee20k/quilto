@@ -56,7 +56,8 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   // One large photo spreads into the middle, so those two are enough to choose from.
   const largeAt = random() < 0.5 ? "corner" : "center";
   const keepsLarge = keep.large && !keep.layout;
-  const all = [...collagePresets, ...ownArrangements].filter(({ layout }) => !keepsLarge || layout.kind === "feature").map((preset) => {
+  // A heart or a number says something, so only the person chooses one.
+  const all = [...collagePresets, ...ownArrangements].filter(({ layout }) => (keep.layout || layout.kind !== "shape") && (!keepsLarge || layout.kind === "feature")).map((preset) => {
     const look = lookOf(preset, photos);
     const layout: Layout = look.layout.kind === "feature" ? { ...look.layout, at: largeAt, ...(keepsLarge && { size: Math.max(0, look.layout.size ?? 0) }) } : look.layout;
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
