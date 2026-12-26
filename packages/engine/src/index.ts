@@ -11,6 +11,8 @@ export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
 export { adjustmentAmounts, adjustmentLimits, adjustPixels, grainLevels, hasTones, noAdjustments, photoFilters, speckSize } from "./photo-adjustments.ts";
+export type * from "./match-photos.ts";
+export { matchTo, middleLight, photoLight } from "./match-photos.ts";
 export type * from "./photo-effects.ts";
 export { addEffect, changePhoto, effectOf, photoEffects, SOFT_SIDE, softCopyOf } from "./photo-effects.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";

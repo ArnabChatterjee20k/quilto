@@ -26,7 +26,9 @@ export const NEW_PATTERNS_FORMAT = 7;
 export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
-export const NEWEST_FORMAT = CIRCLE_FORMAT;
+/** Brings photos closer together, which older versions would leave out without a word. The numbers before it are taken by other new things. */
+export const MATCHING_FORMAT = 17;
+export const NEWEST_FORMAT = MATCHING_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
@@ -43,8 +45,9 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 }
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "matching">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, matching } = choices ?? {};
+  if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
@@ -159,6 +162,10 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   lockedPhotoIds: photoIds,
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
+  matching: (value) => {
+    const { strength, photoId: aim } = fieldsOf(value) ?? {};
+    return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
+  },
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   captions: (value) => entriesOf(value) as CollageChoices["captions"],
   captionLook: (value) => (value === null ? null : captionLook(value)),
@@ -268,6 +275,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     ownAdjustments,
+    matching: choices.matching.photoId !== null && !inCollage.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
     captions,
     captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
     placesTaken,

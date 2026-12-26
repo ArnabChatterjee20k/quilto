@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { photoEffects, photoFilters } from "@quilto/engine";
@@ -615,6 +616,69 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
 });
 
 /** With the sliders. */
+test("Match photos brings dark and light photos together, by its name or as a slider, each in one undo step, and is there in the next visit", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  const match = slider(page, "Match photos"), name = page.getByRole("button", { name: "Match photos" });
+  const before = await greysApart(page);
+  expect(before).toBeGreaterThan(90);
+  await name.click();
+  await expect(match).toHaveValue("60");
+  await expect(name).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  const usual = await greysApart(page);
+  await match.press("End");
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  const button = page.getByRole("button", { name: "Hold to see the original" });
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+  await page.mouse.up();
+  await expect.poll(() => greysApart(page)).toBeLessThan(usual - 5);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(match).toHaveValue("60");
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await open(page);
+  await expect(match).toHaveValue("60");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(before * 0.85);
+  await name.click();
+  await expect(match).toHaveValue("0");
+  await expect.poll(() => greysApart(page)).toBeGreaterThan(before - 5);
+});
+
+test("the others come closer to the photo that is picked for it, until they match all again", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  const [first] = await greys(page);
+  await page.getByRole("button", { name: "Match to this photo" }).click();
+  await expect(slider(page, "Match photos")).toHaveValue("60");
+  await expect(page.locator("#match-note")).toHaveText("The other photos come closer to this one.");
+  await expect.poll(async () => (await greys(page))[2], { timeout: 15_000 }).toBeLessThan(215);
+  expect(Math.abs((await greys(page))[0]! - first!)).toBeLessThan(3);
+  await scope(page, "All photos").click();
+  await expect(page.locator("#match-note")).toHaveText("All photos come closer to one of them.");
+  await page.getByRole("button", { name: "Match to all photos" }).click();
+  await expect(page.getByRole("button", { name: /Match to/ })).toBeHidden();
+  await expect.poll(async () => (await greys(page))[0]! - first!, { timeout: 15_000 }).toBeGreaterThan(3);
+});
+
+test("the saved picture has the photos matched as on screen", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await page.getByRole("button", { name: "Match photos" }).click();
+  await slider(page, "Match photos").press("End");
+  await expect.poll(() => greysApart(page), { timeout: 15_000 }).toBeLessThan(85);
+  const shown = await greys(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const saved = await greysIn(page, (await readFile(await download.path())).toString("base64"));
+  saved.forEach((grey, i) => expect(Math.abs(grey - shown[i]!)).toBeLessThan(3));
+});
+
 async function open(page: Page): Promise<void> {
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
@@ -674,4 +738,30 @@ async function mostColor(page: Page): Promise<number> {
     for (let i = 0; i < data.length; i += 4) most = Math.max(most, Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!));
     return most;
   }, screen);
+}
+
+/** Another collage of a dark, a middle and a light photo, side by side. */
+async function useGreys(page: Page): Promise<void> {
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "New collage" }).click()]);
+  await expect(page.locator("#collage")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#7a7a7a", "#a0a0a0", "#e4e4e4"].map((color, i) => ({ name: `grey ${i}.jpg`, width: 1200, height: 800, color }))));
+  await expect(page.locator("#status")).toContainText("Added 3", { timeout: 15_000 });
+  await expect(page.locator("#collage")).toBeVisible();
+  await open(page);
+}
+const greys = async (page: Page) => greysIn(page, (await page.locator("#collage").screenshot()).toString("base64"));
+const greysApart = async (page: Page) => (([dark, , light]) => light! - dark!)(await greys(page));
+
+/** The color of each photo in a picture, from dark to light. Only in its middle, because controls lie over the edges. */
+function greysIn(page: Page, picture: string): Promise<number[]> {
+  return page.evaluate(async (picture) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const [width, height] = [bitmap.width >> 1, bitmap.height >> 1];
+    const context = new OffscreenCanvas(width, height).getContext("2d")!;
+    context.drawImage(bitmap, -bitmap.width / 4, -bitmap.height / 4);
+    const { data } = context.getImageData(0, 0, width, height), counts = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) counts[data[i]!]!++;
+    // Two steps next to each other are one color, whose pixels are rounded by turns.
+    return [...counts.keys()].filter((grey) => grey < 253 && counts[grey]! > (width * height) / 50 && counts[grey]! >= counts[grey - 1]! && counts[grey]! > counts[grey + 1]!);
+  }, picture);
 }

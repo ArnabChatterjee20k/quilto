@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -74,7 +74,7 @@ const SEE_THROUGH = 240;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, matchOf: (photoId: string) => PhotoMatch | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
@@ -402,7 +402,7 @@ export function createPresetStrip(
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
-    const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
+    const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id], matchOf(id)])]);
     for (const preview of previewsInTurn()) {
       const chosen = withOwnLetters({ ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) });
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
@@ -446,7 +446,7 @@ export function createPresetStrip(
   function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
     isReading = true;
-    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).finally(() => {
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints, photoIds.map(matchOf)).finally(() => {
       isReading = false;
       requestFrame(); // For the next one.
     }).then(onRead).finally(() => {

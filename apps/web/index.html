@@ -1038,6 +1038,17 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
+          <ui-slider id="match-photos" min="0" max="100" default-value="0">
+            <div class="row"><button type="button" class="quiet" aria-pressed="false">Match photos</button><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Match photos"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="match-note">Brings light and colors of all photos closer together.</p>
+          <button type="button" id="match-to" hidden></button>
           <h2 id="photo-effects-label">Effects</h2>
           <ui-segmented-control id="photo-effects" class="tiles" aria-labelledby="photo-effects-label" default-value="none"></ui-segmented-control>
           <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>

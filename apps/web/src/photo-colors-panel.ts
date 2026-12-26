@@ -18,6 +18,9 @@ export interface PhotoColorsPanel {
   readonly shownAsTheyWere: "all" | string | undefined;
 }
 
+/** What a tap on the name of the slider starts with. */
+const USUAL_MATCH = 60;
+
 /** Longest side. A tile is under 90 wide, and screens have up to three pixels in one. */
 const TILE_COPY_SIZE = 240;
 
@@ -117,6 +120,21 @@ export function createPhotoColorsPanel(
   changesInDrags(strength, "Strength", (value) => changedTo({ ...shownNow(), strength: value }));
   // At strength 0 the photos are as they were, so a slider goes on from there.
   const goingOn = () => (shownNow().strength === 0 ? withEffectNow(noAdjustments) : shownNow());
+  const match = slider("match-photos");
+  const matchName = match.querySelector("button")!, matchNote = section.querySelector<HTMLElement>("#match-note")!, matchTo = section.querySelector<HTMLButtonElement>("#match-to")!;
+  changesInDrags(match, "Match photos", (value) => ({ matching: { ...editing.choices.matching, strength: value } }));
+  matchName.addEventListener("click", () => {
+    const { matching } = editing.choices;
+    editing.change("Match photos", { matching: { ...matching, strength: matching.strength > 0 ? 0 : USUAL_MATCH } });
+    show();
+  });
+  matchTo.addEventListener("click", () => {
+    const { strength, photoId } = editing.choices.matching;
+    const isAim = strength > 0 && photoId !== null && (!isForOne || photoId === picked);
+    editing.change(isAim ? "Match to all photos" : "Match to this photo", { matching: { strength: strength || USUAL_MATCH, photoId: isAim ? null : picked! } });
+    show();
+    if (matchTo.hidden) matchName.focus();
+  });
   const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
     const control = slider(name === "grain" ? "photo-grain" : name);
     changesInDrags(control, sliders[name], (value) => changedTo({ ...goingOn(), [name]: value }));
@@ -149,7 +167,7 @@ export function createPhotoColorsPanel(
   }
 
   function show(): void {
-    const { adjustments, ownAdjustments } = editing.choices;
+    const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;
     if (picked === undefined) isForOne = false;
     colorsFor.hidden = picked === undefined;
     if (colorsFor.value !== (isForOne ? "one" : "all")) colorsFor.value = isForOne ? "one" : "all";
@@ -180,7 +198,15 @@ export function createPhotoColorsPanel(
     showWithin(strength, shown.strength, 100);
     strength.hidden = current === original && shown.strength === 100; // So the effects are in sight on a phone.
     const isUnchanged = (colors: PhotoAdjustments) => (nameOf(colors) === original || colors.strength === 0) && (colors.effect === "none" || colors.effectStrength === 0);
-    seeOriginal.disabled = isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
+    seeOriginal.disabled = (matching.strength === 0 || photoIds.length < 2) && isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
+    const isMatched = matching.strength > 0 && matching.photoId !== null;
+    // One photo has none to come closer to.
+    match.hidden = matchNote.hidden = photoIds.length < 2;
+    showWithin(match, matching.strength, 100);
+    matchName.ariaPressed = String(matching.strength > 0);
+    matchNote.textContent = isMatched ? (isForOne && matching.photoId === picked ? "The other photos come closer to this one." : "All photos come closer to one of them.") : "Brings light and colors of all photos closer together.";
+    matchTo.hidden = match.hidden || (!isForOne && !isMatched);
+    matchTo.textContent = isMatched && (!isForOne || matching.photoId === picked) ? "Match to all photos" : "Match to this photo";
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
     for (const { name, control } of controls) {
@@ -200,7 +226,7 @@ export function createPhotoColorsPanel(
     summarize("photo-colors", !effectName ? filterName : filterName === original.name ? effectName : `${filterName}, ${effectName}`);
     const { sample, crop, photoId = "" } = sampleNow();
     if (sample) drawLooks(sample, showPart(sample, crop), photoId);
-    last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
+    last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length];
   }
 
   function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop; readonly photoId?: string } {
@@ -267,9 +293,9 @@ export function createPhotoColorsPanel(
       return shownAsTheyWere;
     },
     show(pickedId) {
-      const { adjustments, ownAdjustments } = editing.choices;
+      const { adjustments, ownAdjustments, matching, photoIds } = editing.choices;
       const { sample, crop } = sampleNow();
-      if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y].every((one, i) => one === last[i])) return;
+      if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y, matching, photoIds.length].every((one, i) => one === last[i])) return;
       picked = pickedId;
       show();
     },
