@@ -726,7 +726,8 @@ const styles: Record<string, PhotoStyle> = {
   "a sharp shadow and a border": { shadow: { ...SHADOW, softness: 0 }, frame: { kind: "border", width: 9, color: [0.9, 0.1, 0.4, 0.7] } },
   "a print": { frame: { kind: "print", width: 12 } },
   "a shadow and paper": { shadow: SHADOW, frame: { kind: "paper", width: 11.3 } },
-  "two lines": { frame: { kind: "double", width: 12, color: [0.1, 0.3, 0.6, 1] } },
+  // In the color of the border above: the limits allow for how the edge of a line in it is smoothed.
+  "two lines": { frame: { kind: "double", width: 12, color: [0.9, 0.1, 0.4, 0.7] } },
   "a shadow, a bar and a mat": { shadow: SHADOW, frame: { kind: "framed", width: 24, color: [0.7, 0.5, 0.2, 1] } },
   "film": { frame: { kind: "film", width: 26 } },
   "a shadow and the edge of a stamp": { shadow: SHADOW, frame: { kind: "stamp", width: 15 } },

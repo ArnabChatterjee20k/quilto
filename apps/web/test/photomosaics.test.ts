@@ -347,6 +347,23 @@ describe("photomosaics", () => {
     expect(mosaics.hasFailed(photosIn(other), other)).toBe(false);
   });
 
+  it("are made anew when the photo is chosen again after a failure and a face that was found later", () => {
+    let faces: FaceBox[] = [];
+    const { mosaics, make, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined), { facesOf: () => faces });
+    const again = () => ({ ...choices, layout: { ...layout, known: mosaics.knownFor(photosIn(choices), choices) } });
+    make(choices);
+    worker().onmessage!({ data: null });
+    const second = again();
+    expect(make(second)).toBe(false);
+    worker().answer();
+    expect(again()).toEqual(second); // Nothing more is known.
+    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
+    const third = again();
+    expect(make(third)).toBe(false);
+    worker().answer();
+    expect(again()).toEqual(third);
+  });
+
   it("keep the cells of the others when photos can't be brought back", () => {
     const locked = withSpacesFor({ ...choices, lockedPhotoIds: ["photo-10"] }, choices.photoIds);
     const first = open();

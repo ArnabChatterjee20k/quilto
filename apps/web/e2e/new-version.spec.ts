@@ -63,6 +63,26 @@ test("when a new version took away a file, the page says so, and is right again 
   await download;
 });
 
+test("a finished picture is saved again without loading the new version, and nothing says that it failed", async ({ page }) => {
+  await page.addInitScript(() => delete window.showSaveFilePicker); // Nobody can answer it here.
+  await addPhotos(page);
+  const saved = page.waitForEvent("download");
+  await save(page);
+  await saved;
+  await page.context().route(/collage-file-worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  await takeAway(page);
+  await publishAnother(page);
+  await page.locator("#export").click();
+  await page.locator("#save-collage-file").click();
+  const message = page.locator("#new-version");
+  await expect(message.locator("span")).toHaveText(failed);
+  const again = page.waitForEvent("download");
+  await save(page);
+  await again;
+  await expect(message).toBeHidden();
+  await expect(page.locator("#saving-result-text")).toContainText("Your picture is now in Downloads");
+});
+
 test("without a new version, a file that can't be read is only a problem of this try", async ({ page }) => {
   await addPhotos(page);
   await takeAway(page);
