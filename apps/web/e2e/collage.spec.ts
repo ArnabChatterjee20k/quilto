@@ -2316,10 +2316,20 @@ test("on a phone held sideways, presets are found by group without going past al
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+  const [first, last] = [collagePresets.find((preset) => preset.group === "Occasions")!, collagePresets.at(-1)!];
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
+    expect(await group.evaluate((list) => parseFloat(getComputedStyle(list).fontSize))).toBeGreaterThanOrEqual(16); // Or iPhones zoom in.
+    await preset(page, last.name).scrollIntoViewIfNeeded(); // Chosen from the far end, a group still begins with its first one.
     await group.selectOption("Occasions");
+    const free = await page.evaluate(() => {
+      const [button, line] = ["#preset-group", "#presets"].map((id) => document.querySelector(id)!.getBoundingClientRect());
+      return { left: button!.right, right: line!.right };
+    });
+    const places = await shown.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
+    expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
     await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
