@@ -269,7 +269,7 @@ test("texts are saved as they are on screen", async ({ page }) => {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
     await page.getByRole("radio", { name: font }).click();
-    await page.getByRole("radio", { name: backing }).click();
+    await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
   // The first one is at the top, and gets a second line there.
   await page.keyboard.press("Escape");
