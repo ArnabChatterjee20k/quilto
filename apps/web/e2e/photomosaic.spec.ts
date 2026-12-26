@@ -480,20 +480,48 @@ test("choosing it right after opening is answered before the graphics get ready 
   await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
 });
 
-test("a photomosaic that can't be made isn't called ready, and choosing its photo again tries once more", async ({ page }) => {
-  const isWorker = /photomosaic-worker/;
-  await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));
-  await add(page, specs(12), 12);
-  await layoutButton(page).click();
-  const failed = "The photomosaic couldn’t be made. Choose its photo again to try once more";
-  await expect(page.locator("#status")).toHaveText(failed);
-  await expect(page.locator("#photomosaic-note")).toHaveText(`${failed}.`);
-  const photo = page.locator("#formed-photos input:checked");
-  await photo.click();
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Photo that the others form");
-  await expect(page.locator("#status")).toHaveText(failed);
-  await page.context().unroute(isWorker);
-  await photo.click();
-  await isReady(page);
-  await expect(page.locator("#photomosaic-note")).toContainText("This gets better with more photos.");
-});
+for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] as const)
+  test(`a photomosaic that can't be made isn't called ready, says so in sight and can be tried again, at ${width} x ${height}`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height });
+    const isWorker = /photomosaic-worker/;
+    await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));
+    await add(page, specs(12), 12);
+    const panels = page.locator("#panel-choice");
+    if (await panels.isVisible()) await panels.locator("[value=settings]").click();
+    const [message, status, undo, photo] = [page.locator("#mosaic-failed"), page.locator("#status"), page.locator("#undo"), page.locator("#formed-photos input:checked")];
+    const again = message.getByRole("button", { name: "Try again" });
+    const failed = "The photomosaic couldn’t be made. Choose its photo again to try once more";
+    await expect(message).toBeHidden();
+    await layoutButton(page).click();
+    await expect(status).toHaveText(failed);
+    await expect(message).toBeInViewport({ ratio: 1 });
+    await expect(again).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#photomosaic-note")).toBeHidden();
+    await page.locator('#layout [value="grid"]').click();
+    await expect(message).toBeHidden();
+    await page.keyboard.press("Control+z");
+    await expect(message).toBeVisible();
+
+    // It fails again. The message is there again, and the focus isn't lost.
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await expect(undo).toHaveAttribute("title", "Undo: Photo that the others form");
+    await expect(status).toHaveText(failed);
+    await expect(message).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe("collage");
+
+    await page.context().unroute(isWorker);
+    if (width === 1280) {
+      // The keys do the same on the photo that is chosen already.
+      await photo.focus();
+      await page.keyboard.press("Space");
+    } else if (width === 390) {
+      await photo.focus();
+      await page.keyboard.press("Enter");
+    } else if (width === 320) await photo.click();
+    else await again.click();
+    await isReady(page);
+    await expect(message).toBeHidden();
+    await expect(page.locator("#photomosaic-note")).toContainText("This gets better with more photos.");
+  });

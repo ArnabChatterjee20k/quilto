@@ -86,6 +86,8 @@ export interface TextPicking extends PhotoCommands {
   asChosen(text: CollageText): CollageText;
   /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. It gets a box when that is on photos, unless the person chose its look. */
   apart(text: CollageText, before: CollageText): CollageText;
+  /** Removes the other texts. What went out of their way comes back if that was in the same step. */
+  keepOnly(label: string, stays: (text: CollageText) => boolean): void;
   readonly pickedSticker: CollageSticker | undefined;
   /** A text covers a part of the picked sticker. */
   readonly isStickerUnderText: boolean;
@@ -274,13 +276,70 @@ export function createTextPicking(
   function changeTexts(label: string, texts: readonly CollageText[]): void {
     const { isFreeform, arrangement, texts: before } = editing.choices;
     const movesPhotos = isFreeform && !arrangement && texts !== before && [...texts, ...before].some(({ titleAt }) => titleAt);
-    editing.change(label, { texts, ...(movesPhotos && { arrangement: shown.arrangement }) });
+    editing.change(label, { texts: offStrips(texts), ...(movesPhotos && { arrangement: shown.arrangement }) });
+  }
+
+  /** Texts that went out of the way of a strip, as they were before, and the drag in which they did. */
+  const movedAway = new WeakMap<CollageText, { readonly from: CollageText; readonly during: CollageChoices | undefined }>();
+
+  /** Texts that nobody has moved go out of the way of those beside the photos. While something is typed or dragged, each step starts from where they were, so they come back when there is room again. */
+  function offStrips(texts: readonly CollageText[]): readonly CollageText[] {
+    if (!texts.some(({ titleAt }) => titleAt) && !texts.some((text) => movedAway.has(text))) return texts;
+    const during = editing.history.gesture?.state;
+    let all = texts;
+    for (const text of texts) {
+      if (text.titleAt || text.id === pickedId || text.angle !== 0 || !unmovedText(text)) continue;
+      const moved = movedAway.get(text);
+      const from = moved && during && moved.during === during ? moved.from : text;
+      all = all.map((one) => (one === text ? from : one));
+      const drawn = textsOf({ ...editing.choices, texts: all });
+      if (isApart(areaIn(frameOf(drawn.find(({ id }) => id === from.id)!)), drawn.filter(({ titleAt }) => titleAt).map(frameOf).map(areaIn))) continue;
+      const y = clearPlace(from.id, all);
+      if (y === undefined) continue;
+      const known = unmovedText(from)!;
+      // It can have been beside the photos, where it needs no box.
+      const look = known.lookFrom && from.backing.kind === "none" ? lookWhereItLands(known.lookFrom, false, editing.choices.background) : {};
+      const next = y === text.y ? text : asUnmovedAs(from, changeText([from], from.id, { y, ...look })[0]!);
+      movedAway.set(next, { from, during });
+      all = all.map((one) => (one === from ? next : one));
+    }
+    return all;
+  }
+
+  /**
+   * How far down the text with this id covers no other one and is not in a strip, as near as possible to where it is. Undefined if there is no such place.
+   * Photos and their faces don't count: they are about to move.
+   */
+  function clearPlace(textId: string, texts: readonly CollageText[]): number | undefined {
+    const { canvas, margin } = shown;
+    const choices = { ...editing.choices, texts };
+    const drawn = textsOf(choices);
+    const text = drawn.find(({ id }) => id === textId)!;
+    const others = drawn.filter((other) => other !== text).map(frameOf).map(areaIn);
+    const room = titlesIn(choices)?.room;
+    const [top, bottom] = (["top", "bottom"] as const).map((side) => (room && drawn.some(({ titleAt }) => titleAt === side) ? heightOfStrip(room, side) + margin : 0)) as [number, number];
+    const strips = [{ left: 0, right: canvas.width, top: 0, bottom: top }, { left: 0, right: canvas.width, top: canvas.height - bottom, bottom: canvas.height }];
+    const faces = editing.choices.stickers.map(frameOf).map(areaIn);
+    const { width } = frameOf(text);
+    for (const [taken, moreLines] of [[[...others, ...strips], LINES_TO_COME], [[...others, ...strips], 0], [others, 0]] as const) {
+      const height = heightWith(text, moreLines);
+      const y = placeForText(width, height, canvas, { texts: taken, faces, largePhoto: undefined }, EDGE_MARGIN * canvas.width, text.y);
+      if (isApart(areaOf(text.x * canvas.width, y * canvas.height, width, height, 0), taken)) return y;
+    }
+    return undefined;
   }
 
   function moveTitle(to: TitleRoom["side"] | undefined): void {
     const text = pickedText();
     if (!text || text.titleAt === to) return;
-    change("Move text", to ? asTitle(text, to, editing.choices.background) : onPhotos(text));
+    if (to) return change("Move text", asTitle(text, to, editing.choices.background));
+    const place = onPhotos(text);
+    const placed = changeText([seen(text)], text.id, place)[0]!;
+    const texts = draft ? [...editing.choices.texts, placed] : editing.choices.texts.map((one) => (one.id === text.id ? placed : one));
+    const others = textsOf({ ...editing.choices, texts }).filter(({ id }) => id !== text.id);
+    const y = isApart(areaIn(textFrame(placed, shown.canvas)), others.map(frameOf).map(areaIn)) ? undefined : clearPlace(text.id, texts);
+    change("Move text", { ...place, ...(y !== undefined && { y }) });
+    noteUnmoved(storedText(text.id)!, undefined); // Nobody has said where on the photos.
   }
 
   /** What changes when a text leaves its strip. */
@@ -674,6 +733,7 @@ export function createTextPicking(
     changeSticker: changePickedSticker,
     moveTitle,
     pick,
+    keepOnly: (label, stays) => changeTexts(label, editing.choices.texts.filter(stays)),
     change: changeInPlace,
     apart,
     remove,

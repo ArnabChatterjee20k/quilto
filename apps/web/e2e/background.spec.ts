@@ -292,6 +292,8 @@ test("an image that can't be opened says so and changes nothing", async ({ page 
 });
 
 test("an image that is gone when undo brings it back keeps a small copy", async ({ page }, testInfo) => {
+  await page.addInitScript(() => (window.roomToKeep = async () => 0)); // So that the app has no whole copy of its own.
+  await page.reload();
   await start(page, ["#d02020"]);
   await openTab(page, "Image");
   const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);

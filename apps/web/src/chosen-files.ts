@@ -148,6 +148,14 @@ function unreadable(entry: FileSystemEntry): File {
 
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;
 
+/** What other programs put beside photos, and other common files, for where the browser doesn't know their type. */
+const OTHER_ENDING = /\.(aae|csv|db|docx?|gpx|html?|ini|json|lnk|log|m4a|md|mov|mp[34]|pdf|quilto|txt|url|xlsx?|xmp|zip)$/i;
+
+/** Whether it is worth trying to open: a video would be read into memory as a whole. True when only opening it can tell. */
+export function mayBePhoto({ name, type }: File): boolean {
+  return type === "" ? !OTHER_ENDING.test(name) : type.startsWith("image/");
+}
+
 /** Such as .DS_Store, which people don't know is in their folder. */
 function isHidden(name: string): boolean {
   return name.startsWith(".");
