@@ -91,6 +91,14 @@ describe("photos in a drawn word", () => {
     expect(places[1]).not.toEqual(places[0]);
     expect(places[2]).toEqual(places[0]);
   });
+  it("don't end right under the line on top in a neat word", () => {
+    const hanging = drawing(200, 100, (x, y) => Math.min(box(x, y, 2, 5, 198, 30), ...[10, 60, 110, 160].map((left) => box(x, y, left, 5, left + 25, 98))));
+    const under = (count: number, isNeat?: true) => Math.min(...placesInShape(photosOf(count), { ...wordOf(hanging), isNeat }, { x: 0, y: 0, width: 800, height: 400 }, 0).map(({ y, height }) => Math.abs(y + height - 120)));
+    for (const count of [18, 20]) {
+      expect(under(count), `${count}`).toBeLessThan(3);
+      expect(under(count, true), `${count}`).toBeGreaterThan(10);
+    }
+  });
   it("have places also in drawings that no font makes", () => {
     let seed = 7;
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;

@@ -91,7 +91,11 @@ export function createSuggestions(
     suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED });
     ideas = ideasFor(facts);
     dates.stop();
-    onReady();
+    // Showing them is another piece of work.
+    const now = suggested;
+    setTimeout(() => {
+      if (suggested === now) onReady();
+    });
   }
 
   return {

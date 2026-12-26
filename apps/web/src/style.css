@@ -365,15 +365,15 @@ ui-dialog-content:not([data-video]) > #video-choices {
 
 #video-looks {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 #video-preview {
   display: grid;
   place-items: center;
   overflow: hidden;
-  height: 232px;
+  height: 210px;
 }
 
 #video-preview > * {
@@ -397,11 +397,59 @@ ui-dialog-content:not([data-video]) > #video-choices {
   text-align: center;
 }
 
-#video-look ui-segmented-control-item {
-  flex-direction: column;
-  align-items: flex-start;
+#video-look-group.tabs {
+  display: flex;
+  flex-wrap: wrap; /* With large letters on a narrow phone. */
+}
+
+#video-look-group.tabs ui-segmented-control-item {
+  flex: 1 0 auto;
   justify-content: center;
-  padding-block: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+}
+
+#video-look {
+  display: flex;
+  gap: 8px;
+  margin-inline: -26px; /* As far as the edge of the dialog, so the next one is cut there. */
+  padding: 4px 26px 8px;
+  overflow-x: scroll; /* Not auto: the place for the bar is there in each group, so nothing below moves. */
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 26px;
+  scrollbar-width: thin;
+  scrollbar-color: #59595c transparent;
+}
+
+/* Wider than the space between two tiles, so it always reaches one. */
+#video-look[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+#video-look ui-segmented-control-item {
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  position: relative;
+  width: 6.75rem;
+  padding: 6px 2px 8px;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#video-look [hidden] {
+  display: none;
+}
+
+#video-look canvas {
+  width: 6rem;
+  height: 4.5rem;
+  border-radius: 6px;
+  background: var(--stage);
 }
 
 #video-look [disabled] {
@@ -409,17 +457,28 @@ ui-dialog-content:not([data-video]) > #video-choices {
   cursor: default;
 }
 
-#video-look [disabled] > span:first-child {
+#video-look [disabled] > span:not(.note) {
   opacity: 0.55;
 }
 
+#video-look [disabled] > canvas {
+  opacity: 0.2;
+}
+
+/* Why it can't be chosen, on its picture, so all are as high. */
 #video-look .note {
+  position: absolute;
+  inset: 6px 2px auto;
+  display: grid;
+  place-content: center;
+  white-space: normal;
+  height: 4.5rem;
   font-size: 0.8125rem;
   line-height: 1.25;
 }
 
 #video-length {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(4.875rem, 1fr)); /* Fewer beside each other with large letters. */
 }
 
 #video-length ui-segmented-control-item {
@@ -2081,6 +2140,334 @@ details.names > div {
   display: block;
 }
 
+/* Pages, in the room of the canvas area, so that the rows of the page stay the same */
+
+body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
+  --strip: 76px;
+
+  & #stage,
+  & #page-strip {
+    grid-area: 2 / 1;
+  }
+
+  & #stage {
+    margin-bottom: var(--strip);
+  }
+}
+
+#page-strip {
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--strip);
+  min-width: 0;
+  padding: 0 16px 0 10px;
+  border-top: 1px solid var(--line);
+
+  /* With room for the line around the open one. */
+  & ol {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 28px 6px 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    scroll-padding-inline: 48px; /* What comes next is in sight, too. */
+    list-style: none;
+    touch-action: pan-x;
+  }
+
+  & li {
+    flex: none;
+    transition: translate 0.15s;
+  }
+
+  & li[data-carried] {
+    z-index: 1;
+    position: relative;
+    transition: none;
+    scale: 1.08;
+    filter: drop-shadow(0 4px 10px rgb(0 0 0 / 50%));
+  }
+
+  & li button {
+    position: relative;
+    display: grid;
+    place-content: center;
+    width: clamp(44px, calc(var(--shape) * 56px), 112px);
+    height: 56px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 6px;
+    background: var(--tile);
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* An upright one is narrower than a finger needs. */
+  & li button:has(img:not([hidden])) {
+    background: none;
+  }
+
+  & img {
+    display: block;
+    border-radius: 4px;
+    max-width: 100%;
+    max-height: 56px;
+  }
+
+  & span {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: rgb(0 0 0 / 65%);
+    font-size: 0.75rem;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  & [aria-current] {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  & li button:focus-visible {
+    outline-offset: 5px;
+  }
+}
+
+#add-page {
+  flex: none;
+  width: 44px;
+  height: 56px;
+  padding: 0;
+  border-style: dashed;
+  font-size: 1.375rem;
+}
+
+#move-to-page {
+  flex: none;
+  margin-left: 4px;
+}
+
+#page-strip[data-choosing] li button:not([aria-current]) {
+  box-shadow: inset 0 0 0 2px var(--accent-text);
+}
+
+#page-strip[data-choosing] li button[aria-current] {
+  opacity: 0.45;
+}
+
+[data-empty] #page-strip,
+[data-keyboard] #page-strip,
+[data-all-photos] #page-strip,
+[data-photo-look] #page-strip {
+  display: none;
+}
+
+/* With many photos, the line that offers pages is where the pages would be. So it covers nothing, and stays as long as it likes. */
+#pages-note {
+  display: none;
+}
+
+@media (height > 520px) {
+  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
+    --strip: max(48px, 3rem);
+
+    & #stage,
+    & #pages-note {
+      grid-area: 2 / 1;
+    }
+
+    & #stage {
+      margin-bottom: var(--strip);
+    }
+
+    & #pages-note {
+      align-self: end;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: var(--strip);
+      min-width: 0;
+      padding: 0 4px 0 16px;
+      border-top: 1px solid var(--line);
+      font-size: 0.875rem;
+      line-height: 1.25;
+    }
+
+    & #pages-note > span {
+      min-width: 0;
+      color: var(--quiet);
+    }
+
+    & #pages-note > button {
+      flex: none;
+      padding-inline: 8px;
+    }
+  }
+}
+
+#pages-note[data-waits] {
+  visibility: hidden;
+}
+
+/* Two lines have to be enough. */
+@media (width < 22.5rem) {
+  #pages-note-text > :last-child {
+    display: none;
+  }
+}
+
+/* With very large letters, the buttons get a row of their own. */
+@media (width < 18rem) and (height > 520px) {
+  body[data-offers-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) {
+    --strip: 5.5rem;
+
+    & #pages-note {
+      flex-wrap: wrap;
+      align-content: center;
+      gap: 0;
+    }
+
+    & #pages-note > span {
+      flex: 1 0 100%;
+    }
+  }
+}
+
+/* In the middle of an empty page. */
+#fill-page {
+  position: absolute;
+  top: calc((100% - var(--room-for-messages, 0px)) / 2);
+  left: 50%;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  width: max-content;
+  max-width: calc(100% - 48px);
+  translate: -50% -50%;
+
+  & button,
+  & p {
+    border-color: transparent;
+    border-radius: 10px;
+    background: rgb(0 0 0 / 62%);
+  }
+
+  & p {
+    max-width: 17rem;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 0.875rem;
+    text-align: center;
+    text-wrap: balance;
+  }
+}
+
+[data-all-photos] #fill-page {
+  display: none;
+}
+
+/* A phone has no room for how many photos there are, too. */
+@media (width < 1000px) {
+  [data-pages] #photo-count > :last-child {
+    display: none;
+  }
+}
+
+/* Held sideways, a phone has more room beside the canvas than below it. */
+@media (height <= 520px) {
+  body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-photo-look]) #stage {
+    margin: 0 0 0 var(--strip);
+  }
+
+  body #page-strip {
+    flex-direction: column;
+    justify-self: start;
+    align-self: stretch;
+    width: var(--strip);
+    height: auto;
+    min-height: 0;
+    padding: 4px 0;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+
+    & ol {
+      flex-direction: column;
+      align-items: center;
+      min-height: 0;
+      padding: 6px 6px 24px;
+      mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
+      scroll-padding-block: 24px;
+      touch-action: pan-y;
+    }
+
+    & li button {
+      width: clamp(44px, calc(var(--shape) * 44px), 60px);
+      height: 44px;
+    }
+
+    & img {
+      max-height: 44px;
+    }
+
+    & #add-page {
+      height: 44px;
+    }
+
+    & #move-to-page {
+      width: 64px;
+      margin: 0;
+      padding: 0 4px;
+      font-size: 0.75rem;
+      line-height: 1.2;
+      white-space: normal;
+    }
+  }
+}
+
+#pages {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+
+  & h2,
+  & p {
+    margin: 0;
+  }
+
+  & h2 {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  & p {
+    color: var(--quiet);
+    font-size: 0.875rem;
+  }
+
+  & .page-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Its words begin where the frame of the button above begins. */
+  & #remove-page {
+    margin-left: -17px;
+  }
+}
+
 /* Presets */
 
 #panel-choice,
@@ -2105,6 +2492,57 @@ details.names > div {
   align-items: center;
   gap: 4px 16px;
   padding: 0 16px;
+}
+
+/* A phone shows them once somebody asks for them. */
+#keep {
+  display: none;
+}
+
+#keep-choices {
+  display: contents;
+}
+
+@media (width < 680px), (height <= 520px) {
+  #keep {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+
+    & svg {
+      width: 12px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &[aria-expanded="true"] svg {
+      rotate: 180deg;
+    }
+
+    &[data-keeps] span {
+      color: var(--accent);
+    }
+
+    &[aria-expanded="false"] + #keep-choices {
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
+
+  #keep-choices {
+    position: fixed;
+    z-index: 3;
+    display: grid;
+    padding: 6px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
 }
 
 #presets-title {
@@ -2331,6 +2769,16 @@ ui-checkbox svg {
 
   [data-kind="photomosaic"] > & {
     background: conic-gradient(#e2725b 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 28px 28px;
+  }
+
+  [data-kind="pages"] > &::before {
+    width: 26px;
+    height: 34px;
+    margin: 0 10px 8px 0;
+    border-radius: 3px;
+    background: #e2725b;
+    box-shadow: 5px 4px 0 -1px var(--panel), 6px 5px #f2c14e, 11px 9px 0 -1px var(--panel), 12px 10px #4f8a8b;
+    content: "";
   }
 
   [data-kind="video"] > &::before {

@@ -4,15 +4,13 @@ import { loadShade } from "./later-shades.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { drawnLight } from "./light-and-shadow.ts";
 import type { Picture, PictureSize } from "./picture.ts";
-import { createVideoPictures, movingCollage, viewFor } from "./video-frame.ts";
+import { createVideoPictures, movingCollage } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
-import { CLOSEST_AT, movement } from "./video-looks.ts";
+import { movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
 
 /** Enough to see how it moves. */
 const LEAST_MS_BETWEEN = 1000 / 30;
-/** Of the photos in a close-up. */
-const MOST_PIXELS_ACROSS = 720;
 /** A slow device rests as long as it draws, so that the dialog answers at once. */
 const REST_SHARE = 1;
 /** Before that, nobody wonders why nothing moves. */
@@ -26,18 +24,13 @@ export interface VideoPreview {
 
 /** As long as the dialog shows the same collage in the same size. It holds what lies around and over the photos, which takes longest. */
 interface Prepared {
-  readonly size: PictureSize;
   readonly flat: OffscreenCanvasRenderingContext2D;
   readonly pictures: VideoPictures;
-  /** Asked for with each picture. */
-  photosOf: { readonly drawn: PictureSize; readonly photos: OffscreenCanvasRenderingContext2D };
 }
 
-const canvasFor = (drawn: PictureSize) => ({ drawn, photos: new OffscreenCanvas(drawn.width, drawn.height).getContext("2d")! });
-
 /**
- * Until the first picture of the video is there, `drawFromScreen` draws the collage. `drawPhotos` draws the photos and the background
- * without a zoom, or without a `still` only the background.
+ * Until the first picture of the video is there, `drawFromScreen` draws the collage. `drawPhotos` draws the photos and the background,
+ * or without a `still` only the background.
  */
 export function createVideoPreview(
   element: HTMLCanvasElement, drawFromScreen: (context: CanvasRenderingContext2D) => void, drawPhotos: (size: PictureSize, still: VideoStill | undefined) => Promise<ImageData | undefined>,
@@ -71,33 +64,27 @@ export function createVideoPreview(
   }
 
   async function prepare(picture: Picture, size: PictureSize, { signal }: AbortController): Promise<Prepared> {
-    const { collage, light } = picture;
+    const { light } = picture;
     const [shades] = await Promise.all([light ? loadShade(light.kind).catch(() => undefined) : undefined, loadStickers(picture.stickers).catch(() => {}), loadFrame(picture.frame).catch(() => {})]);
     signal.throwIfAborted();
     const flat = new OffscreenCanvas(size.width, size.height).getContext("2d")!;
-    const prepared = { size, flat, photosOf: canvasFor(size) };
+    const photos = new OffscreenCanvas(size.width, size.height).getContext("2d")!;
     const pictures = await createVideoPictures(flat, picture, light && shades ? drawnLight(light, shades) : undefined, async (still) => {
-      const { drawn, photos } = prepared.photosOf;
-      const image = await drawPhotos(drawn, still);
+      const image = await drawPhotos(size, still);
       signal.throwIfAborted();
       if (!image) throw new DOMException("The graphics stopped", "AbortError");
       photos.putImageData(image, 0, 0);
-      const usual = viewFor(collage, size, { zoom: 1, fixed: { x: 0, y: 0 } }), { scale, offsetX, offsetY } = still ? viewFor(collage, size, still) : usual;
-      const zoom = scale / usual.scale;
-      return (onto) => onto.drawImage(photos.canvas, offsetX - usual.offsetX * zoom, offsetY - usual.offsetY * zoom, size.width * zoom, size.height * zoom);
+      return (onto) => onto.drawImage(photos.canvas, 0, 0);
     });
-    return Object.assign(prepared, { pictures });
+    return { flat, pictures };
   }
 
   async function run(picture: Picture, look: VideoLook, seconds: number, { signal }: AbortController): Promise<void> {
     if (signal.aborted || !shown) return;
     const prepared = await (shown.prepared ??= prepare(picture, shown.size, shown.closed));
     if (signal.aborted) return;
-    const { size, flat, pictures } = prepared;
+    const { flat, pictures } = prepared;
     const at = movement(look, movingCollage(picture, seconds));
-    // A look that begins close needs more pixels than the preview has.
-    const drawn = sizeAt(picture, devicePixelRatio * Math.max(1, Math.min(at(CLOSEST_AT).zoom, MOST_PIXELS_ACROSS / Math.max(size.width, size.height))));
-    prepared.photosOf = canvasFor(drawn);
     let startedAt: number | undefined;
     while (!signal.aborted) {
       const begunAt = performance.now();

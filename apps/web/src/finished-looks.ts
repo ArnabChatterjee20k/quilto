@@ -57,14 +57,8 @@ export function finishesFor(suggested: readonly SuggestedPreset[]): ReadonlyMap<
 /** What it changes on top of the preset's own `changes`. Undefined while it couldn't show, or when it would replace what the person chose. */
 export function finishedWith(finish: Finish, choices: CollageChoices, changes: Partial<CollageChoices>): Partial<CollageChoices> | undefined {
   if (choices.keepBackground) return undefined;
-  const isOwn = (part: "adjustments" | "lightAndShadow") => !isSame(choices[part], startingChoices[part]) && !choices.fromLook.includes(part);
-  if (finish.kind === "frame") return isOwnFrame(choices) ? undefined : { collageFrame: startingFrame(finish.frame, changes.background ?? choices.background) };
-  const part = finish.kind === "filter" ? "adjustments" : "lightAndShadow";
-  if (isOwn(part)) return undefined;
-  const brought = finish.kind === "filter" ? { adjustments: photoFilters.find(({ id }) => id === finish.filterId)!.adjustments } : { lightAndShadow: startingLight(finish.shade) };
+  const part = ({ filter: "adjustments", light: "lightAndShadow", frame: "collageFrame" } as const)[finish.kind];
+  if (!isSame(choices[part], startingChoices[part]) && !choices.fromLook.includes(part)) return undefined;
+  const brought = finish.kind === "frame" ? { collageFrame: startingFrame(finish.frame, changes.background ?? choices.background) } : finish.kind === "filter" ? { adjustments: photoFilters.find(({ id }) => id === finish.filterId)!.adjustments } : { lightAndShadow: startingLight(finish.shade) };
   return { ...brought, fromLook: [...(changes.fromLook ?? []), part] };
 }
-
-const finishedFrames = new Set(Object.values(finishes).flatMap(({ frame }) => frame).flatMap((finish) => (finish.kind === "frame" ? [finish.frame] : [])));
-/** A frame that is still as a suggestion brought it isn't the person's own. */
-const isOwnFrame = ({ collageFrame, background }: CollageChoices) => collageFrame !== null && !(finishedFrames.has(collageFrame.kind) && isSame(collageFrame, startingFrame(collageFrame.kind, background)));

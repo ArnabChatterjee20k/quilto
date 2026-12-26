@@ -4,6 +4,7 @@ import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingFrame } from "../src/collage-frame.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
@@ -21,6 +22,15 @@ test("remembers what a look brought until somebody changes that part, also with 
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, fromLook: [] });
   editing.undo();
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, matching: startingChoices.matching, fromLook: [] });
+});
+
+test("only a frame that a look brought goes with the next one, and Keep background holds on to it", () => {
+  const collageFrame = startingFrame("wood", startingChoices.background);
+  const framed = { ...startingChoices, collageFrame };
+  expect(withoutFormerLook(framed)).toEqual({ fromLook: [] });
+  const brought = { ...framed, fromLook: ["collageFrame"] as const };
+  expect(withoutFormerLook(brought)).toEqual({ collageFrame: null, fromLook: [] });
+  expect(withoutFormerLook({ ...brought, keepBackground: true })).toEqual({ fromLook: ["collageFrame"] });
 });
 
 test("doesn't place photos anew when somebody changes what a look brought", () => {
@@ -72,7 +82,7 @@ test("undo brings a removed photo back to its place in a heart, a number and a g
   const photoIds = [..."abcdef"];
   for (const [layout, removed, lost] of [
     [{ kind: "shape", form: "heart", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
-    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0] }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true, isNeat: true }, { order: [4, 2, 3, 0, 1] }],
     [{ kind: "grid", columns: "auto", wide: [3, 5] }, { wide: [2, 4] }, { wide: [2, 4] }],
   ] as const) {
     const editing = startEditing();

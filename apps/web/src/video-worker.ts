@@ -1,3 +1,4 @@
+import { FLOATS_PER_TINT } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
@@ -12,7 +13,7 @@ import { savingMemory } from "./saving-memory.ts";
 import { smallerBy } from "./smaller-decoding.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { collageAt, createVideoPictures, movingCollage, viewFor } from "./video-frame.ts";
+import { collageAt, createVideoPictures, inDrawingOrder, movingCollage, numbersInDrawingOrder, viewFor } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
 import { CLOSEST_AT, movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
@@ -30,6 +31,8 @@ export interface VideoRequest {
 export type VideoNews =
   /** 0 to 1, and how long the rest takes, once that can be told. */
   | { readonly progress: number; readonly secondsLeft?: number; readonly kind?: VideoKind }
+  /** Something took its time and is done. */
+  | { readonly isGoingOn: true }
   | { readonly file: Blob }
   | { readonly problem: PictureProblem }
   /** As in `PictureNews`. */
@@ -46,6 +49,14 @@ const NEWS_EVERY_MS = 250;
 const BREAK_MS = 50;
 
 const tell = (news: VideoNews) => postMessage(news);
+
+let toldGoingOnAt = 0;
+/** Only after something that can't go on for ever: without this, the page ends the video after a while. */
+function tellGoingOn(): void {
+  if (performance.now() - toldGoingOnAt < NEWS_EVERY_MS) return;
+  toldGoingOnAt = performance.now();
+  tell({ isGoingOn: true });
+}
 
 /** Each worker makes one video, so all its memory goes away with it. */
 addEventListener("message", async ({ data }: MessageEvent<VideoRequest>) => {
@@ -146,6 +157,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   const read = async (photo: PhotoToDraw, timesSmaller: number) => {
     const bitmap = await decode({ photo, by: readsSmaller || timesSmaller > 2 ? smallerBy(photo, timesSmaller, mostDecodedPixels) : 1 });
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
+    tellGoingOn();
     return bitmap;
   };
   await giveThumbnails();
@@ -162,7 +174,9 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   renderer.setView(viewFor(collage, size, { zoom: 1.05, fixed: middle }));
   await giveSharperCopies((part) => tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * part }));
   if ("kind" in background && background.kind === "glow") await renderer.prepareGlow();
+  tellGoingOn();
   await renderer.preparePattern();
+  tellGoingOn();
   check();
 
   const flat = new OffscreenCanvas(size.width, size.height);
@@ -174,9 +188,14 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   let zoomBefore = 1.05;
   const drawPhotos = async (still: VideoStill | undefined) => {
     renderer.setView(viewFor(collage, now, still ?? { zoom: 1, fixed: middle }));
-    if (still) renderer.setCollage(collageAt(collage, still), ids, still.placements, still.angles, crops, undefined, adjustments, tints, matches);
+    if (still) {
+      renderer.setCollage(
+        collageAt(collage, still), inDrawingOrder(ids, still), numbersInDrawingOrder(still.placements, still, 4), numbersInDrawingOrder(still.angles, still, 1), inDrawingOrder(crops, still), undefined,
+        inDrawingOrder(adjustments, still), tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), matches && inDrawingOrder(matches, still),
+      );
+    }
     else renderer.setCollage(collage, [], new Float32Array());
-    if (still && needsCloserCopies && still.zoom !== zoomBefore) {
+    if (still && ((needsCloserCopies && still.zoom !== zoomBefore) || still.isCloseUp)) {
       await giveSharperCopies();
       zoomBefore = still.zoom;
     }
@@ -218,8 +237,11 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
   async function giveSharperCopies(onPart = (_part: number) => {}): Promise<void> {
     const photoAt = new Map(ids.map((id, i) => [id, photos[i]!]));
+    const asked = new Set<string>();
+    /** Each only once: one that finds no place would be asked for again and again. */
+    const next = () => renderer.updateSharperCopies().filter(({ request: _, ...copy }) => asked.size < asked.add(JSON.stringify(copy)).size);
     let done = 0;
-    for (let missing = renderer.updateSharperCopies(); missing.length > 0; missing = renderer.updateSharperCopies()) {
+    for (let missing = next(); missing.length > 0; missing = next()) {
       const all = done + missing.length;
       for (const copy of missing) {
         const photo = photoAt.get(copy.photoId)!;
@@ -227,9 +249,14 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
         const by = photo.width / bitmap.width;
         const part = copyForGraphicsCard(bitmap, { x: copy.x / by, y: copy.y / by, width: copy.width / by, height: copy.height / by }, copy.copyWidth, copy.copyHeight);
         bitmap.close();
-        while (renderer.setSharperCopy(copy, part));
+        // Browsers say only after a turn of theirs that the graphics are done with the last part.
+        while (renderer.setSharperCopy(copy, part)) {
+          await new Promise((resolve) => setTimeout(resolve));
+          check();
+        }
         part.close();
         check();
+        tellGoingOn();
         onPart(++done / all);
       }
     }
@@ -238,7 +265,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
-  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, stops: _23, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
   captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, ...others
 }: Picture) => others;
 

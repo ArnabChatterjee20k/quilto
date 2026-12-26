@@ -138,7 +138,7 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   const [title, start] = [await undo.getAttribute("title"), await name.textContent()];
   await group(page, "For you").click();
   await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
-  const finished = /filter|album|black and white|ink|shadow|[Ll]ight (from|through)|window|frame|border|line around|print/;
+  const finished = /filter|album|black and white|ink|shadow|light (from|through)|window|frame|border|line around|print/i;
   const lines = await labels(page);
   const special = lines.flatMap((label, i) => (i >= 6 && finished.test(label!) ? [i] : []));
   expect(special, lines.join("\n")).toHaveLength(3);
@@ -200,4 +200,100 @@ test("photos of a trip can become a short video, and that opens Export with it",
   await expect(idea).toBeVisible();
   await idea.click();
   await expect(page.getByRole("dialog").getByRole("radio", { name: /^Video/ })).toBeChecked();
+});
+
+test("a filter, a light and a frame that the person chose stay with each preset and each suggestion", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 12);
+  const [filter, light, frame] = [page.locator("#photo-colors-summary"), page.locator("#light-summary"), page.locator("#collage-frame-summary")];
+  await filter.locator("xpath=ancestor::summary").click();
+  await page.locator("#photo-looks").getByRole("radio").nth(2).click();
+  await light.locator("xpath=ancestor::summary").click();
+  await page.locator("#light-kind").getByRole("radio").nth(1).click();
+  await frame.locator("xpath=ancestor::summary").click();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border" }).click();
+  const all = async () => [await filter.textContent(), await light.textContent(), await frame.textContent()];
+  const own = await all();
+  expect(own.join()).not.toMatch(/Original|None/);
+  const before = await page.locator("#preset-name").textContent();
+  await shown(page).nth(8).click();
+  await expect(page.locator("#preset-name")).not.toHaveText(before!);
+  expect(await all()).toEqual(own);
+  await group(page, "For you").click();
+  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  for (const i of [0, 6, 7, 8, 9, 10, 11]) {
+    await shown(page).nth(i).click();
+    await expect(shown(page).nth(i)).toHaveAttribute("data-checked", "");
+    expect(await all()).toEqual(own);
+  }
+});
+
+test("20 photos can go on several pages in one step, and then that idea is gone", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 20);
+  await group(page, "For you").click();
+  await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+  const idea = ideas(page).filter({ hasText: /^Spread over \d+ pages$/ });
+  const count = Number((await idea.textContent())!.match(/\d+/)![0]);
+  await idea.click();
+  await expect(page.locator("#page-strip li button")).toHaveCount(count);
+  await expect(idea).toBeHidden();
+  await page.locator("#undo").click();
+  await expect(idea).toBeVisible();
+  await expect(page.locator("#page-strip")).toBeHidden();
+});
+
+test.describe("somebody's first collage", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("on a phone, the first suggestions are in sight by themselves, and only once", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#choose-photos")).toBeAttached();
+    await addPhotos(page, 12);
+    await expect(group(page, "For you")).toBeChecked();
+    await expect(shown(page)).toHaveCount(12, { timeout: 20_000 });
+    await expect(strip(page)).toHaveAttribute("aria-busy", "false");
+    for (const seen of [shown(page).first(), shown(page).nth(1).locator("canvas")]) await expect(seen).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#undo")).toHaveAttribute("title", /Add 12 photos/); // Nothing is applied by itself.
+    await group(page, "All").click();
+    await addPhotos(page, 6, 12);
+    await page.waitForTimeout(500);
+    await expect(group(page, "All")).toBeChecked();
+    await page.waitForTimeout(600); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("18 photos", { timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await expect(group(page, "All")).toBeChecked();
+  });
+
+  test("a group that the person opened while the photos arrive stays", async ({ page }) => {
+    await addPhotos(page, 2);
+    await expect(group(page, "For you")).toBeChecked();
+    await group(page, "Calm").click();
+    await addPhotos(page, 6, 2);
+    await expect(group(page, "Calm")).toBeChecked();
+  });
+});
+
+test("on a phone, what presets leave as it is opens from one button and closes again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await addPhotos(page, 3);
+  const collage = page.locator("#collage");
+  const place = await collage.boundingBox();
+  const keep = page.locator("#keep"), box = page.getByRole("checkbox", { name: "Keep background" });
+  await expect(box).toBeHidden();
+  await expect(keep).toHaveAccessibleName("Keep layout or background");
+  await keep.click();
+  await expect(box).toBeInViewport({ ratio: 1 });
+  expect(await collage.boundingBox()).toEqual(place);
+  await box.click();
+  await expect(keep).toHaveAccessibleName("Keep: background");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await collage.click({ position: { x: 20, y: 20 } });
+  await expect(box).toBeHidden();
 });

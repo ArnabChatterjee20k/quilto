@@ -255,6 +255,7 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   await page.locator("#change-letters").click();
   await page.getByLabel("Your number or letters").fill("A");
   await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await page.locator("#preset-group").focus(); // As a person does by opening it. The field for the letters closes then.
   await page.locator("#preset-group").selectOption("Mine");
   for (let i = 0; i < 6; i++) {
     await page.locator("#save-look").click();
@@ -265,7 +266,7 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   await look(page, "Paper number").click();
   await expect(page.locator("#edit-look")).toBeHidden();
   await page.locator("#preset-group").selectOption("Mine");
-  const tapped = page.locator("#preset-strip ui-segmented-control-item:visible").nth(3);
+  const tapped = page.locator("#preset-strip ui-segmented-control-item:visible").nth(5);
   // To the left of where Edit comes, so the button for letters comes to lie there.
   await tapped.evaluate((item) => { document.querySelector("#presets")!.scrollLeft += item.getBoundingClientRect().right - 745; });
   expect(Math.abs((await tapped.boundingBox())!.x + (await tapped.boundingBox())!.width - 745)).toBeLessThan(3);
