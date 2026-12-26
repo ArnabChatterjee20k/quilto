@@ -356,9 +356,10 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
       drawBamboo(context, [-0.03, -0.34], [-0.05, 1.05], 0.03, 6, 5, [[3, -1]]);
       drawBamboo(context, [-0.52, -0.34], [-0.42, 1.05], 0.02, 7, 22, [[2, -1], [4, 1]]);
     }, [0.003, 0.0085, 0.013]),
-  banana: (sheet) => hanging(sheet,
-    (context) => drawBanana(context, [[0.06, -0.02], [-0.16, -0.01], [-0.44, 0.1], [-0.6, 0.38]], 0.125, 2, 11),
-    (context) => drawBanana(context, [[0.1, 0.28], [0, 0.36], [-0.1, 0.52], [-0.12, 0.82]], 0.11, 7, 9), [0.003, 0.0085, 0.012]),
+  banana(sheet) {
+    const leaf = sheet.shape(sheetCorner, (context) => drawBanana(context, [[0.06, -0.02], [-0.16, -0.01], [-0.44, 0.1], [-0.6, 0.38]], 0.125, 2, 11));
+    return (softness) => fadedAtEdge(sheet, sheet.penumbra(leaf, 0.003 * softness, 0.0085 * softness, fromCorner(0.85)));
+  },
   cherry: (sheet) => hanging(sheet,
     (context) => drawCherry(context, [[0.05, 0], [-0.18, 0.02], [-0.42, 0.18], [-0.66, 0.2]], 7, 8, 0.034, 5),
     (context) => {
@@ -462,9 +463,14 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
   },
   water(sheet) {
     const next = numbersFrom(12);
-    const waves = Array.from({ length: 11 }, (_, i) => [next() * FULL, 0.42 / (1 + i * 0.22), 0.0062 / (1 + i * 0.38), next() * FULL] as const);
-    const [light] = gathered(sheet, waves, [0.19]) as [Cover];
-    return (softness) => unlit(sheet.blurred(light, 0.0026 * softness), 0.3, 0.75);
+    const waves = Array.from({ length: 15 }, (_, i) => [next() * FULL, 0.25 / (1 + i * 0.16), 0.0027 / (1 + i * 0.22), next() * FULL] as const);
+    const [light] = gathered(sheet, waves, [0.12]) as [Cover];
+    // The surface isn't as rough everywhere, so some of the lines are weak.
+    const uneven = sheet.map(light, (bright, x, y) => bright * (0.62 + 0.38 * Math.sin(x * 7.3 + 1.7 * Math.sin(y * 5.1)) * Math.sin(y * 6.1 + 1.3 * Math.sin(x * 4.3 + 1))));
+    return (softness) => {
+      const [lines, glow] = [unlit(sheet.blurred(uneven, 0.0019 * softness), 0.3, 0.62), sheet.blurred(uneven, 0.014)];
+      return lines.map((covered, i) => covered * (1 - 0.32 * Math.min(1, glow[i]! * 0.5)));
+    };
   },
   glass(sheet) {
     // Long waves across and hardly any along, as in the side of a drinking glass. Blue is bent more than red.
@@ -475,20 +481,20 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
   },
   prism(sheet) {
     // The spectrum of a beam, thrown on the wall three times.
-    const beams = [[0.36, 0.17, 1, 0.52], [0.74, 0.1, 0.8, 0.46], [0.05, 0.075, 0.55, 0.6]] as const;
+    const beams = [[0.34, 0.2, 0.9, 0.52], [0.74, 0.12, 0.7, 0.46], [0.05, 0.09, 0.5, 0.6]] as const;
     const peak = (at: number, middle: number, wide: number) => Math.exp(-(((at - middle) / wide) ** 2));
-    const colorAt = (at: number): readonly [number, number, number] => [peak(at, 0.18, 0.2) + 0.55 * peak(at, 0.98, 0.11), 0.95 * peak(at, 0.46, 0.19), 1.1 * peak(at, 0.76, 0.2)];
+    const colorAt = (at: number): readonly [number, number, number] => [0.9 * peak(at, 0.2, 0.3) + 0.35 * peak(at, 1.05, 0.2), 0.8 * peak(at, 0.47, 0.29), 0.9 * peak(at, 0.79, 0.31)];
     return (softness) => [0, 1, 2].map((channel) => {
       const empty: Cover = new Float32Array(sheet.side ** 2);
       const light = sheet.map(empty, (_, x, y) => {
         let sum = 0.3;
         for (const [left, wide, bright, lean] of beams) {
           const [across, down] = [x - room.x, y - room.y], at = (across - left - (0.4 - down) * lean + 0.03 * Math.sin(down * 4 + left * 9)) / wide;
-          if (at > -0.6 && at < 1.7) sum += bright * colorAt(at)[channel as 0]! * (0.72 + 0.28 * Math.sin(down * 3.1 + left * 12));
+          if (at > -0.9 && at < 2) sum += bright * colorAt(at)[channel as 0]! * (0.72 + 0.28 * Math.sin(down * 3.1 + left * 12));
         }
         return 1 - Math.min(1, sum);
       });
-      return sheet.blurred(light, 0.006 * softness);
+      return sheet.blurred(light, 0.012 * softness);
     }) as unknown as Colors;
   },
   disco(sheet) {
@@ -519,23 +525,23 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
   },
   fairy(sheet) {
     const colors = [[1, 0.72, 0.36], [1, 0.5, 0.42], [1, 0.86, 0.6]] as const;
-    const strings = [[[-0.25, 0.02], [0.2, 0.26], [0.55, 0.2], [1.25, -0.08]], [[-0.25, 0.22], [0.15, 0.56], [0.7, 0.5], [1.25, 0.2]], [[-0.25, 0.62], [0.25, 0.8], [0.75, 0.86], [1.25, 0.5]]] as const satisfies readonly Curve[];
+    const strings = [[[-0.25, 0.16], [0.2, 0.37], [0.6, 0.33], [1.25, 0.1]], [[-0.25, 0.4], [0.3, 0.57], [0.75, 0.52], [1.25, 0.34]], [[-0.25, -0.24], [0.2, -0.06], [0.6, -0.12], [1.25, -0.28]], [[-0.25, 0.84], [0.3, 0.98], [0.75, 0.96], [1.25, 0.8]]] as const satisfies readonly Curve[];
     const wires = sheet.shape(room, (context) => strings.forEach((curve) => drawStem(context, curve, 0.0032, 0.0032)));
     const bulbs = (color: number, size: number) => sheet.shape(room, (context) => {
       const next = numbersFrom(15);
-      for (const curve of strings) for (let i = 0; i < 19; i++) {
-        const { x, y } = along(curve, (i + 0.5 + (next() - 0.5) * 0.3) / 19), big = 0.8 + next() * 0.45, [which, drop] = [Math.floor(next() * 3), 0.012 + next() * 0.012];
+      for (const curve of strings) for (let i = 0; i < 17; i++) {
+        const { x, y } = along(curve, (i + 0.5 + (next() - 0.5) * 0.3) / 17), big = 0.8 + next() * 0.45, [which, drop] = [Math.floor(next() * 3), 0.012 + next() * 0.012];
         if (which === color) fillRound(context, x, y + drop, size * big);
       }
     });
-    const lights = colors.map((_, i) => [bulbs(i, 0.015), bulbs(i, 0.036)] as const);
+    const lights = colors.map((_, i) => [bulbs(i, 0.0072), bulbs(i, 0.017)] as const);
     return (softness) => {
       const lit = lamps(sheet, 0.28, lights.map(([bulb, disc], i) => {
-        // The bulb itself, a disc as a lens draws it, and its glow on what is behind.
-        const [core, round, near, far] = [sheet.blurred(bulb, 0.0036 * softness), sheet.blurred(disc, 0.003 * softness), sheet.blurred(disc, 0.03), sheet.blurred(disc, 0.075)];
-        return [core.map((bright, k) => Math.min(1.15, bright * 0.6 + round[k]! * 0.5 + near[k]! * 0.75 + far[k]! * 0.8)), colors[i]!] as const;
+        // The bulb itself, and its glow on what is behind.
+        const [core, near, wide, far] = [sheet.blurred(bulb, 0.0022 * softness), sheet.blurred(disc, 0.0085), sheet.blurred(disc, 0.026), sheet.blurred(disc, 0.07)];
+        return [core.map((bright, k) => Math.min(1.3, bright * 1.1 + near[k]! * 0.62 + wide[k]! * 0.9 + far[k]! * 1.1)), colors[i]!] as const;
       }));
-      const wire = lighter(sheet.blurred(wires, 0.0022 * softness), 0.5);
+      const wire = lighter(sheet.blurred(wires, 0.0022 * softness), 0.4);
       return lit.map((cover) => together(cover, wire)) as unknown as Colors;
     };
   },
@@ -563,7 +569,7 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
       context.scale(0.44, 0.44);
       drawCat(context);
     });
-    return (softness) => inRoom(sheet, together(sheet.penumbra(wall, 0.004 * softness, 0.013 * softness, downTheWall(0.6)), sheet.blurred(cat, 0.0052 * softness)));
+    return (softness) => together(inRoom(sheet, sheet.penumbra(wall, 0.004 * softness, 0.013 * softness, downTheWall(0.6))), lighter(sheet.blurred(cat, 0.0036 * softness), 0.85));
   },
   birds(sheet) {
     const wires = [[[-0.3, 0.14], [0.2, 0.27], [0.7, 0.26], [1.3, 0.06]], [[-0.3, 0.3], [0.2, 0.42], [0.7, 0.4], [1.3, 0.22]], [[-0.3, 0.45], [0.2, 0.56], [0.7, 0.55], [1.3, 0.38]]] as const satisfies readonly Curve[];
@@ -588,9 +594,9 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
         const x = i * each;
         context.beginPath();
         context.moveTo(x - wide / 2, 0.4);
-        context.lineTo(x - wide / 2, -high + 0.045);
-        context.quadraticCurveTo(x - wide * 0.46, -high + 0.02, x, -high - 0.022);
-        context.quadraticCurveTo(x + wide * 0.46, -high + 0.02, x + wide / 2, -high + 0.045);
+        context.lineTo(x - wide / 2, -high + 0.05);
+        context.lineTo(x, -high - 0.012);
+        context.lineTo(x + wide / 2, -high + 0.05);
         context.lineTo(x + wide / 2, 0.4);
         context.fill();
       }
@@ -601,23 +607,6 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
       for (let i = 0; i < 60; i++) drawLeaf(context, -0.25 + next() * 1.5, 0.06, -Math.PI / 2 - 0.35 + (next() - 0.5) * 0.7, 0.1 + next() * 0.08, 0.004, (next() - 0.5) * 0.3, 0.3);
     });
     const up = (_: number, y: number) => (ground.y - y) / 0.5;
-    return (softness) => together(sheet.penumbra(fence, 0.0034 * softness, 0.0095 * softness, up), sheet.blurred(grass, 0.0035 * softness));
-  },
-  cane(sheet) {
-    const each = SHEET_UNITS / 20; // Goes on with its mirror image outside of the sheet, so it has to fit into it.
-    const woven = sheet.shape({ x: 0, y: 0 }, (context) => {
-      context.lineCap = "butt";
-      const strip = each * 0.075;
-      for (let i = -1; i <= 21; i++) for (const aside of [-0.09, 0.09]) {
-        const at = (i + 0.5 + aside) * each;
-        drawLine(context, at, -0.1, at, SHEET_UNITS + 0.1, strip);
-        drawLine(context, -0.1, at, SHEET_UNITS + 0.1, at, strip);
-      }
-      for (let i = -21; i <= 41; i++) {
-        drawLine(context, i * each, -0.0, i * each + SHEET_UNITS, SHEET_UNITS, each * 0.13);
-        drawLine(context, i * each, 0, i * each - SHEET_UNITS, SHEET_UNITS, each * 0.13);
-      }
-    });
-    return (softness) => lighter(sheet.penumbra(woven, 0.0026 * softness, 0.0055 * softness, (x, y) => 0.5 + 0.5 * Math.sin(x * 4 + y * 3)), 0.62);
+    return (softness) => together(sheet.penumbra(fence, 0.0028 * softness, 0.0052 * softness, up), sheet.blurred(grass, 0.0035 * softness));
   },
 };

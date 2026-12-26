@@ -8,7 +8,7 @@ const laterNames = {
   olive: "Olive branch", eucalyptus: "Eucalyptus", bamboo: "Bamboo", banana: "Banana leaf", wildflowers: "Wildflowers", cherry: "Cherry blossom",
   arch: "Arched window", porthole: "Round window", shutters: "Shutters", lace: "Lace curtain", leafyWindow: "Leaves at the window",
   water: "Water", disco: "Disco ball", glass: "Through glass", prism: "Rainbow prism", fairy: "Fairy lights", spotlight: "Spotlight",
-  cat: "Cat at the window", birds: "Birds on a wire", fence: "Garden fence", cane: "Woven cane",
+  cat: "Cat at the window", birds: "Birds on a wire", fence: "Garden fence",
 } as const;
 export const shadeNames = { ...firstNames, ...laterNames } as const;
 export type FirstShadeKind = keyof typeof firstNames;
@@ -38,7 +38,18 @@ export interface LightAndShadow {
 }
 
 export const lightLimits = { strength: { min: 5, max: 100 }, softness: { min: 0, max: 100 }, size: { min: 50, max: 200 }, turn: { min: -45, max: 45 } } as const;
-export const startingLight = (kind: ShadeKind): LightAndShadow => ({ kind, strength: 35, softness: 40, size: 100, from: "top-right", turn: 0 });
+/** Strength and added light at the start of those that light up a dim place: on something light, and on something dark, where light has to do the work. */
+const onLight: Readonly<Partial<Record<ShadeKind, readonly [strength: number, brightness?: number]>>> = {
+  porthole: [27], arch: [32], cat: [38], water: [26, 55], disco: [34, 60], glass: [24, 55], prism: [28, 55], fairy: [34, 75], spotlight: [30, 25],
+};
+const onDark: Readonly<Partial<Record<ShadeKind, readonly [strength: number, brightness: number]>>> = {
+  window: [15, 55], blinds: [15, 55], curtain: [15, 60], sill: [17, 52], arch: [15, 58], porthole: [15, 58], shutters: [15, 58], lace: [15, 85], leafyWindow: [18, 52], cat: [22, 55],
+  fence: [40, 35], water: [13, 80], disco: [15, 85], glass: [13, 75], prism: [14, 70], fairy: [15, 100], spotlight: [16, 55],
+};
+export function startingLight(kind: ShadeKind, isDark = false): LightAndShadow {
+  const [strength, brightness] = isDark ? onDark[kind] ?? [60, 26] : onLight[kind] ?? [35];
+  return { kind, strength, softness: 40, size: 100, from: "top-right", turn: 0, ...(brightness !== undefined && { brightness }) };
+}
 
 /** One shadow, drawn once for all collages: how much of the sun is covered, from 0 to 255, in rows of a square. */
 export interface ShadeSheet {
@@ -79,7 +90,7 @@ export const isStanding = (kind: ShadeKind) => standing.has(kind);
 /** At the lower edge of the collage, whatever its shape. */
 const growing: ReadonlySet<ShadeKind> = new Set(["wildflowers", "fence"]);
 /** Goes on with its mirror image outside of the sheet, where the others go on as they are at the edge. */
-export const repeats = (kind: ShadeKind) => kind === "canopy" || kind === "water" || kind === "glass" || kind === "cane";
+export const repeats = (kind: ShadeKind) => kind === "canopy" || kind === "water" || kind === "glass";
 
 /** From a point of the collage to its place on the sheet, both from 0 to 1: `[a, b, c, d, e, f]` gives ax + cy + e and bx + dy + f. */
 export type OnSheet = readonly [number, number, number, number, number, number];
