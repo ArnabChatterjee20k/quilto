@@ -232,6 +232,9 @@ function drawWood(context: Context, wood: Color, { inside, outside }: Pick<Frame
     { corners: [[right, bottom], [left, bottom], [innerLeft, innerBottom], [innerRight, innerBottom]], light: -0.14 },
     { corners: [[left, bottom], [left, top], [innerLeft, innerTop], [innerLeft, innerBottom]], light: 0.03 },
   ] as const;
+  // Smoothed boards that touch would let what is behind the frame through where they meet.
+  context.fillStyle = cssColor(wood);
+  context.fillRect(left, top, right - left, bottom - top);
   let seed = 7; // The same grain every time.
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (const { corners, light } of boards) {
