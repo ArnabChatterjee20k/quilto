@@ -68,8 +68,8 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
 type Chosen = Pick<CollageText, "backing" | "followsBackground" | "hasUsualColor">;
 /** Somebody chose its color, so that stays even where it is hard to read. */
 export const hasChosenColor = ({ followsBackground, hasUsualColor }: Chosen) => followsBackground === false && !hasUsualColor;
-/** Somebody chose that nothing is behind it. That stays, but the color was not chosen. */
-export const isLeftBare = ({ backing, hasUsualColor }: Chosen) => hasUsualColor === true && backing.kind === "none";
+/** Somebody chose nothing or a shadow behind it, so its letters stand on the background itself. That stays, but the color was not chosen: beside the photos they get another color where nobody could read their own. */
+export const isOnBackground = ({ backing, hasUsualColor }: Chosen) => hasUsualColor === true && (backing.kind === "none" || backing.kind === "shadow");
 /** The look that a text gets anew for each place and background. None once somebody chose its color or what is behind it: that stays, even when a look has it too. */
 export const changingLookOf = (text: LookOfText & Chosen) => (text.hasUsualColor || hasChosenColor(text) ? undefined : lookNameOf(text));
 

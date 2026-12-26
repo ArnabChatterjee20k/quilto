@@ -21,9 +21,9 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { changingLookOf, hasChosenColor, isBareByChoice, isLeftBare, lookNameOf, lookOn } from "./text-looks.ts";
+import { changingLookOf, hasChosenColor, isBareByChoice, isOnBackground, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
-import { asTitle, coloredText, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
+import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
@@ -64,6 +64,12 @@ const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, ba
 const NEXT_TITLE_SIZE = 0.06;
 /** The first text is mostly a title, and later ones say more in several lines, such as when, where and what to bring. On the photos it is a part of the shorter side, so that they cover little of a wide canvas, too. */
 const DETAILS_SIZE = 0.045;
+/** What photos keep of the canvas's height when details go to the edge where the title isn't. */
+const ABOUT_HALF = 0.48;
+/** With less, the details lie on the photos. */
+const LEAST_FOR_PHOTOS = 0.3;
+/** On such a wide canvas, below a title they would be too small to read. */
+const WIDEST_FOR_BOTH = 2;
 
 /** CSS pixels around what is drawn of a sticker, that still count as the sticker. */
 const STICKER_REACH = 12;
@@ -304,7 +310,7 @@ export function createTextPicking(
     const { hasUsualColor: _, ...unmarked } = text;
     const next = { ...("followsBackground" in changes ? unmarked : text), ...changes } as CollageText;
     if (changes.color && hasChosenColor(next)) return changes;
-    if (next.hasUsualColor) return { ...changes, followsBackground: isLeftBare(next) && !(text.titleAt && !next.titleAt) && backgroundBehind(next) !== undefined, hasUsualColor: true };
+    if (next.hasUsualColor) return { ...changes, followsBackground: isOnBackground(next) && !(text.titleAt && !next.titleAt) && backgroundBehind(next) !== undefined, hasUsualColor: true };
     const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text, backgroundBehind(text)));
     const look = isAsChosen ? undefined : changingLookOf(next);
     // A title gets its look anew for each background, so it only keeps the color that suits that one.
@@ -441,7 +447,7 @@ export function createTextPicking(
 
   /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    const placed = withoutStrip(isLeftBare(title) ? { ...title, color: storedText(title.id)!.color } : title);
+    const placed = withoutStrip(isOnBackground(title) ? { ...title, color: storedText(title.id)!.color, backing: storedText(title.id)!.backing } : title);
     return { ...placed, titleAt: undefined, followsBackground: placed.followsBackground, clearOfApps: undefined };
   }
 
@@ -590,7 +596,7 @@ export function createTextPicking(
     return Math.max(SMALLEST_TEXT, DETAILS_SIZE * Math.min(1, height / width));
   }
 
-  /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos. */
+  /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos: at the other edge, or next to the title where that takes too much from them. */
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
@@ -600,7 +606,12 @@ export function createTextPicking(
       ...start, id, titleAt: "bottom", size: DETAILS_SIZE, font, color,
       ...(followsBackground !== undefined && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), ...(withShadow ? { withShadow } : { backing }),
     };
-    return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
+    // As high as in the usual font, so a title in a taller one, as presets offer them, leads to the same place.
+    const leftWith = (details: CollageText) => leftForPhotos([title, withPlaceholder(details)].map((text) => ({ ...text, font: startingTitle.font })), shown.canvas, shown.margin);
+    if (leftWith(details) >= ABOUT_HALF) return details;
+    if (title.size < details.size) return undefined; // A title of many lines has no room for more beside it.
+    const besideTitle = { ...details, titleAt: title.titleAt };
+    return shown.canvas.width < shown.canvas.height * WIDEST_FOR_BOTH && leftWith(besideTitle) >= LEAST_FOR_PHOTOS ? besideTitle : undefined;
   }
 
   function startWithSticker(drawing: StickerDrawingId): void {
@@ -637,7 +648,7 @@ export function createTextPicking(
 
   function letStickersFollow(): void {
     const besideIds = textsBesidePhotos();
-    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isLeftBare) ? { ...whenDone(), besideIds } : undefined;
+    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isOnBackground) ? { ...whenDone(), besideIds } : undefined;
     if (!unfinished) return;
     followedIn = lastStep();
     requestFrame();
@@ -682,9 +693,9 @@ export function createTextPicking(
 
   const isBeside = (text: CollageText) => shown.isBesidePhotos(textFrame(seen(text), shown.canvas));
 
-  /** With nothing behind it by choice, it shows another color beside the photos if nobody could read its own there. */
+  /** With nothing or a shadow behind it by choice, it shows another color beside the photos if nobody could read its own there. */
   function bareWhereItIs(text: CollageText): CollageText {
-    if (text.titleAt || !isLeftBare(text) || text.followsBackground === isBeside(text)) return text;
+    if (text.titleAt || !isOnBackground(text) || text.followsBackground === isBeside(text)) return text;
     return asUnmovedAs(text, { ...text, followsBackground: !text.followsBackground });
   }
 
@@ -692,7 +703,7 @@ export function createTextPicking(
   function textsToRead(besideIds: ReadonlySet<string>): readonly CollageText[] {
     let { texts } = editing.choices;
     for (const text of texts) {
-      if (isLeftBare(text)) {
+      if (isOnBackground(text)) {
         const next = bareWhereItIs(text);
         if (next !== text) texts = texts.map((one) => (one === text ? next : one));
         continue;
