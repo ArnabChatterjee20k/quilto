@@ -1761,7 +1761,7 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
   await twoFrames();
   const beforeLow = photoNumber(await nameInMiddle(page));
-  await page.setViewportSize({ width: 390, height: 60 });
+  await page.setViewportSize({ width: 390, height: 100 });
   await twoFrames();
   expect(await list(page).evaluate((element) => element.clientHeight)).toBe(0);
   await page.setViewportSize({ width: 390, height: 844 });
