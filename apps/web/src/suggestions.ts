@@ -1,5 +1,5 @@
-import { suggestPresets } from "@quilto/engine";
-import type { PhotoColor, SuggestedPreset } from "@quilto/engine";
+import { ideasFor, SUGGESTED_AT_ONCE, suggestPresets } from "@quilto/engine";
+import type { Idea, PhotoColor, SuggestedPreset } from "@quilto/engine";
 import { createPhotoDates } from "./photo-dates.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
@@ -10,6 +10,9 @@ const DATES_AT_ONCE = 48;
 /** Somebody who waits gets presets that fit what is known by then. */
 const LONGEST_WAIT_MS = 15_000;
 
+/** The last ones fit less and less. */
+const MOST_SUGGESTED = SUGGESTED_AT_ONCE * 5;
+
 /** Ids count up. One made for each comparison would take many times as long. */
 const byAge = new Intl.Collator("en", { numeric: true });
 
@@ -19,6 +22,8 @@ export interface Suggestions {
   goOn(photoIds: readonly string[]): void;
   /** The best first. For the same photos it stays the same, in any order. Undefined until they are known. */
   readonly suggested: readonly SuggestedPreset[] | undefined;
+  /** What else can be made of them. Empty until that is known. */
+  readonly ideas: readonly Idea[];
   /** Somebody waits for them. */
   noteWaiting(isWaiting: boolean): void;
 }
@@ -32,6 +37,7 @@ export function createSuggestions(
   let ids: readonly string[] = [];
   let known: ReadonlySet<string> = new Set();
   let suggested: readonly SuggestedPreset[] | undefined;
+  let ideas: readonly Idea[] = [];
   let undated: string[] = [];
   let isSearchAsked = false;
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -44,6 +50,7 @@ export function createSuggestions(
     known = new Set(now);
     ids = [];
     suggested = undefined;
+    ideas = [];
     dates.stop();
     isSearchAsked = hasWaitedLong = false;
     if (waitTimer !== undefined) startWaiting();
@@ -77,10 +84,12 @@ export function createSuggestions(
       return;
     }
     const places = new Map(ids.map((id, i) => [id, i]));
-    suggested = suggestPresets(library.photosOf(photoIds).toSorted((one, other) => places.get(one.id)! - places.get(other.id)!).map(({ id, width, height }) => {
+    const facts = library.photosOf(photoIds).toSorted((one, other) => places.get(one.id)! - places.get(other.id)!).map(({ id, width, height }) => {
       const [found, date] = [faces.get(id), dates.of(id)];
       return { width, height, ...(typeof found === "object" && { faces: found }), ...(date && !date.isOfFile && { takenAt: date.at }) };
-    }), colors ?? []);
+    });
+    suggested = suggestPresets(facts, colors ?? [], { count: MOST_SUGGESTED });
+    ideas = ideasFor(facts);
     dates.stop();
     onReady();
   }
@@ -92,6 +101,9 @@ export function createSuggestions(
     },
     get suggested() {
       return suggested;
+    },
+    get ideas() {
+      return ideas;
     },
     noteWaiting(isWaiting) {
       if (isWaiting) startWaiting();

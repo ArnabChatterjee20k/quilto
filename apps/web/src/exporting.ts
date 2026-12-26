@@ -92,6 +92,8 @@ export interface Exporting {
   tellCutOff(backIds: readonly string[]): Promise<void>;
   /** One is being made, or it is ready and its message is there. */
   readonly hasPicture: boolean;
+  /** Opens Export at the choices for a video. */
+  openVideo(): void;
 }
 
 type Outcome = CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
@@ -292,12 +294,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const [{ width, height, bitsPerSecond }] = videoKinds(wholeCanvas(picture.collage));
     element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}`;
   };
+  let isVideoAsked = false;
   /** Videos are only there where this browser can make them. */
   const showWhetherVideo = async (canvas: CanvasSize) => {
     const canMake = await canMakeVideo(canvas);
     const picture = collage.picture();
     if (!picture || wholeCanvas(picture.collage).width !== canvas.width) return;
     kind.hidden = !canMake;
+    if (canMake && isVideoAsked) kind.value = "video";
+    isVideoAsked = false;
     showKind();
   };
 
@@ -908,6 +913,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   return {
+    openVideo() {
+      isVideoAsked = true;
+      button.click();
+      isVideoAsked = dialog.open;
+    },
     follow(nowIds, nowPossible, waitsFor = "") {
       photoIds = nowIds;
       isPossible = nowPossible;

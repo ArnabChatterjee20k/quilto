@@ -42,18 +42,18 @@ const goodCounts: Readonly<Record<string, readonly [least: number, most: number]
 /** They can as well be a family, so it is never said first. */
 const notFirst = "best-friends";
 const DAY = 86_400_000;
-/** Marked below 4 of 5 when all were looked at with real photos (#1256). One that gets better leaves this list. */
-const notYetGood = new Set([
-  "big-number", "edge-to-edge", "sweetheart", "darkroom", "photo-pile", "picnic", "classic", "baby", "seaside", "quiet", "afterglow", "beehive", "party", "deckchair", "year-in-review", "sherbet", "starry-night",
-]);
+/** Marked below 4 of 5 when all were looked at with real photos for the third time (#1256). One that gets better leaves this list. */
+const notYetGood = new Set(["edge-to-edge", "picnic", "deckchair", "photo-booth", "checkerboard", "bright-star", "gold-initials", "new-year", "pastel-name"]);
+/** So many are shown first, and so many come in place of others. */
+export const SUGGESTED_AT_ONCE = 6;
 /** Better a reason twice than fewer to choose from. */
 const SAME_REASON = 0.7;
 
 /**
  * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
- * that they are a real choice. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
+ * that they are a real choice: from the first six, and from those of the same six after them. More of them never change the ones before. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
  */
-export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = 6, isGood = (id) => !notYetGood.has(id) }: {
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, isGood = (id) => !notYetGood.has(id) }: {
   readonly count?: number;
   readonly isGood?: (presetId: string) => boolean;
 } = {}): SuggestedPreset[] {
@@ -69,9 +69,10 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
   while (chosen.length < count) {
     let best: (typeof candidates)[number] | undefined;
     let bestFit = -Infinity;
+    const beside = [...chosen.slice(0, SUGGESTED_AT_ONCE), ...chosen.slice(Math.max(SUGGESTED_AT_ONCE, chosen.length - (chosen.length % SUGGESTED_AT_ONCE)))];
     for (const candidate of candidates) {
       if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst)) continue;
-      const fit = candidate.fit - chosen.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
+      const fit = candidate.fit - beside.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
       if (fit > bestFit) [best, bestFit] = [candidate, fit];
     }
     if (!best) break;
@@ -82,6 +83,29 @@ export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly P
     return { presetId: preset.id, reason, otherReasons: others.map(({ reason }) => reason) };
   });
 }
+
+/** What else can be made of photos, besides a collage with a preset. */
+export type Idea = { readonly kind: "photomosaic" | "video" } | { readonly kind: "year"; readonly year: number };
+/** Fewer photos form a picture that nobody can make out. */
+const PHOTOS_FOR_PHOTOMOSAIC = 100;
+const MOST_IDEAS = 2;
+
+/** At most two, and only what fits these photos. */
+export function ideasFor(photos: readonly PhotoFacts[]): readonly Idea[] {
+  const [year, when] = [yearOf(photos), whenTaken(photos)];
+  return ([
+    photos.length >= PHOTOS_FOR_PHOTOMOSAIC && { kind: "photomosaic" },
+    year !== undefined && photos.length >= goodCounts["letters"]![0] && { kind: "year", year },
+    (when?.kind === "days" || (year !== undefined && when?.kind === "months")) && { kind: "video" },
+  ] satisfies (Idea | false)[]).filter((idea): idea is Exclude<typeof idea, false> => idea !== false).slice(0, MOST_IDEAS);
+}
+
+/** The one in which all were taken, as far as that is known of most. */
+function yearOf(photos: readonly PhotoFacts[]): number | undefined {
+  const years = photos.flatMap(({ takenAt }) => (takenAt === undefined ? [] : new Date(takenAt).getFullYear()));
+  return years.length >= 3 && isOfMost(years.length, photos.length) && new Set(years).size === 1 ? years[0] : undefined;
+}
+const isOfMost = (known: number, all: number) => known >= all * 0.7;
 
 interface Facts {
   readonly count: number;
@@ -127,7 +151,7 @@ function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): 
 /** Only when it is known of most photos, and only what holds for nearly all of those. */
 function whenTaken(photos: readonly PhotoFacts[]): Facts["when"] {
   const times = photos.flatMap(({ takenAt }) => takenAt ?? []).sort((one, other) => one - other);
-  if (times.length < 3 || times.length < photos.length * 0.7) return undefined;
+  if (times.length < 3 || !isOfMost(times.length, photos.length)) return undefined;
   // A party goes on after midnight.
   const dayOf = (time: number) => new Date(time - DAY / 6).toDateString();
   const days = new Set(times.map(dayOf)).size;
