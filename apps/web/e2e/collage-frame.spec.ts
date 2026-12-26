@@ -172,7 +172,13 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
       // Also after the section was closed.
       await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
       await openSection(page);
-      await openSection(page);
+      await expect(page.locator("#collage-frame-section")).not.toHaveAttribute("open");
+      // Before anything else can happen, so that nothing moves away under a quick tap.
+      expect(await page.locator("#collage-frame-section > summary").evaluate(async (summary: HTMLElement) => {
+        summary.click();
+        await Promise.resolve();
+        return document.querySelector("#collage-frame-kind")!.scrollLeft;
+      })).toBeGreaterThan(0);
       await expect(windowFrame).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });

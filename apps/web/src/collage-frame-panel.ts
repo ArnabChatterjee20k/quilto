@@ -11,6 +11,7 @@ import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -194,7 +195,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     const chosen = kinds.querySelector<HTMLElement>(`[value="${kinds.value}"]`)!;
     if (chosen.checkVisibility()) scrollInRow(kinds, chosen);
   };
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     if (!section.open) return;
     drawPreviews();
     showChosen();

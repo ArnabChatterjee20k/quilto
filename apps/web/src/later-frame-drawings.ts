@@ -342,13 +342,15 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
         shape(context, () => addRound(context, area, Math.min(outsideRadius * 0.4, height / 2)));
         return area;
       };
-      const head = plate(outside.y + side * 0.55, inside.y - outside.y - side), foot = plate(top + side * 0.45, bottomOf(outside) - top - side);
+      const head = plate(outside.y + side * 0.55, inside.y - outside.y - side);
       const size = head.height * 0.55, y = head.y + head.height / 2, star = head.height * 0.27, firstStar = head.x + head.width - star * 10.3;
       for (let i = 0; i < 5; i++) {
         context.fillStyle = i < 4 ? "#e8a013" : "rgb(43 38 32 / 0.2)";
         shape(context, () => addStar(context, firstStar + i * star * 2.15, y, star));
       }
       write("title", { x: head.x + size * 0.6, y, size, leastSize: size * 0.7, room: firstStar - star * 2 - head.x - size * 0.6, color: ink });
+      if (!frame.words.second) return;
+      const foot = plate(top + side * 0.45, bottomOf(outside) - top - side);
       write("second", { x: foot.x + size * 0.6, y: foot.y + foot.height / 2, size: foot.height * 0.52, leastSize: foot.height * 0.4, room: foot.width - size * 1.2, mostLines: 2, color: ink });
     },
   },

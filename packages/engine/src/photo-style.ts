@@ -2,6 +2,7 @@ import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 import type { Collage, Outline } from "./collage.ts";
 import { cornerRadiusOf, outlineOf } from "./outline.ts";
+import { seedOf } from "./photo-effects.ts";
 
 /*
  * Lengths are in canvas pixels, as for the gap and the corner radius. On small photos they are held back to a share of
@@ -48,10 +49,12 @@ export type PhotoFrame =
   | { readonly kind: "stamp"; readonly width: number }
   /** White paper held by a strip of tape in one color. The tape reaches past the paper, so the paper begins lower than the tile. */
   | { readonly kind: "tape"; readonly width: number; readonly color: Color }
+  /** White paper under a round magnet, which lies wholly on it and covers no photo. Without a color for all, each photo has one of `magnetColors` and keeps it. */
+  | { readonly kind: "magnet"; readonly width: number; readonly color?: Color }
   /** Warm paper with a torn edge. */
   | { readonly kind: "torn"; readonly width: number };
 
-export const frameKinds = ["border", "print", "paper", "double", "framed", "film", "stamp", "tape", "torn"] as const satisfies readonly PhotoFrame["kind"][];
+export const frameKinds = ["border", "print", "paper", "double", "framed", "film", "stamp", "tape", "torn", "magnet"] as const satisfies readonly PhotoFrame["kind"][];
 
 /** How every photo of a collage looks. */
 export interface PhotoStyle {
@@ -81,7 +84,7 @@ export const photoStyleLimits = {
 } as const;
 
 /** Most of the tile's short side that each length takes. */
-const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05, double: 0.05, framed: 0.12, film: 0.13, stamp: 0.07, tape: 0.07, torn: 0.07 };
+const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05, double: 0.05, framed: 0.12, film: 0.13, stamp: 0.07, tape: 0.07, magnet: 0.07, torn: 0.07 };
 /** Of its tile, or of the part of it within the outline, a photo keeps at least this much inside a wide border. */
 const LEFT_IN_WIDE_BORDER = 0.6;
 /** Of the edge along a shape. More would leave little of a small photo there. */
@@ -90,6 +93,20 @@ export const MOST_ALONG_SHAPE = 0.2;
 const PAPER_LOWER_EDGE = 3.5;
 /** Between two pictures on film, as a part of the frame's width. */
 const FILM_BETWEEN = 0.2;
+/** The paper above a photo under a magnet, in widths of the frame. The magnet fits on it, so it covers no photo. */
+const MAGNET_EDGE = 3;
+/** Red, yellow, blue and green. */
+export const magnetColors: readonly Color[] = [[0.886, 0.282, 0.239, 1], [0.965, 0.773, 0.184, 1], [0.184, 0.435, 0.788, 1], [0.243, 0.62, 0.384, 1]];
+/** So many magnets are restless. From here on about every third photo has one. */
+const MANY_MAGNETS = 40;
+
+/** Which of `magnetColors` holds a photo. -1 is the color that was chosen for all, and -2 none. A photo always gets the same one. */
+export function magnetOf({ color }: Extract<PhotoFrame, { readonly kind: "magnet" }>, photoId: string, photoCount: number): number {
+  const seed = seedOf(photoId);
+  if (photoCount >= MANY_MAGNETS && seed % 3 !== 0) return -2;
+  return color ? -1 : Math.floor(seed / 3) % magnetColors.length;
+}
+
 /** In a circle or hexagon, as a part of its width. */
 const FILM_WITHOUT_HOLES = 0.4;
 /** What a frame has at its outer edge that isn't paper: a line, a bar, or what is cut or torn off. As parts of its width. */
@@ -100,7 +117,7 @@ const BLACK_FILM: Color = [0.085, 0.08, 0.078, 1];
 const NOTHING: Color = [0, 0, 0, 0];
 
 /** Film, a stamp and the like have sharp corners themselves. In them, the corner radius rounds the photo. */
-const hasSharpCorners = (frame: PhotoFrame | undefined) => frame !== undefined && ["film", "stamp", "tape", "torn"].includes(frame.kind);
+const hasSharpCorners = (frame: PhotoFrame | undefined) => frame !== undefined && ["film", "stamp", "tape", "torn", "magnet"].includes(frame.kind);
 
 /** The corner radius of the tiles with their frames, where `cornerRadiusOf` is what the person chose. */
 export function tileCornerRadiusOf(collage: Collage): number {
@@ -172,7 +189,7 @@ export function photoArea(
   const isFilm = frame?.kind === "film";
   const isUpright = tileHeight > tileWidth;
   const side = isFilm && !isUpright ? edge * FILM_BETWEEN : edge;
-  const upperEdge = isFilm && isUpright ? edge * FILM_BETWEEN : frame?.kind === "tape" ? edge * 2 : edge;
+  const upperEdge = isFilm && isUpright ? edge * FILM_BETWEEN : frame?.kind === "tape" ? edge * 2 : frame?.kind === "magnet" ? edge * MAGNET_EDGE : edge;
   const lowerEdge = Math.max(strip, frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : isFilm ? upperEdge : edge);
   const width = tileWidth - side * 2, height = tileHeight - upperEdge - lowerEdge;
   return { x: side, y: upperEdge, width, height, cornerRadius: Math.max(0, Math.min(hasSharpCorners(frame) ? radius : radius - edge, width / 2, height / 2)) };
@@ -188,7 +205,7 @@ export function rimsOfStrip(tileWidth: number, tileHeight: number, frame: PhotoF
 /** What casts the shadow of a tile, from its top left corner, and how deep the frame's edge can be cut into. */
 export function paperArea(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined, outline: Outline): Omit<PhotoArea, "cornerRadius"> & { readonly cutInto: number } {
   const edge = edgeOf(tileWidth, tileHeight, frame, outline);
-  const above = frame?.kind === "tape" && outline === "rectangle" ? edge : 0;
+  const above = outline !== "rectangle" ? 0 : frame?.kind === "tape" ? edge : 0;
   return { x: 0, y: above, width: tileWidth, height: tileHeight - above, cutInto: frame?.kind === "stamp" || frame?.kind === "torn" ? edge : 0 };
 }
 
@@ -225,6 +242,7 @@ export function frameMaterial(frame: PhotoFrame, behind: Color = NOTHING): Frame
     case "border": return { color: frame.color, isPaper: false, secondColor: NOTHING };
     case "double": return { color: behind, isPaper: false, secondColor: frame.color };
     case "framed":
+    case "magnet": return { color: WHITE_PAPER, isPaper: true, secondColor: frame.color ?? magnetColors[0]! };
     case "tape": return { color: WHITE_PAPER, isPaper: true, secondColor: frame.color };
     case "print":
     case "stamp": return { color: WHITE_PAPER, isPaper: true, secondColor: NOTHING };

@@ -1,4 +1,6 @@
 import type { CanvasSize } from "./collage.ts";
+import { withMatch } from "./match-photos.ts";
+import type { PhotoMatch } from "./match-photos.ts";
 import type { PhotoEffectKind } from "./photo-effects.ts";
 
 /** Changes to a photo's colors, each from -100 to 100. Fade, vignette, grain and strength go from 0 to 100, and so does how much skin is kept. 0 leaves it as it is. */
@@ -104,10 +106,13 @@ export type AdjustmentAmounts = readonly [
 
 /**
  * Undefined when nothing changes, so that it costs nothing. A photo's own values replace those of the whole collage: give
- * it `noAdjustments` to keep it as it is, and take its own away to go back to the collage's.
+ * it `noAdjustments` to keep it as it is, and take its own away to go back to the collage's. `match` comes on top of both.
  */
-export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: PhotoAdjustments): AdjustmentAmounts | undefined {
-  const from = own ?? collage;
+export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: PhotoAdjustments, match?: PhotoMatch): AdjustmentAmounts | undefined {
+  return withMatch(amountsOf(own ?? collage), match);
+}
+
+function amountsOf(from: PhotoAdjustments | undefined): AdjustmentAmounts | undefined {
   if (!from) return undefined;
   const strength = Math.max(0, Math.min(1, from.strength / 100)) || 0;
   const amount = (value: number, min = -1) => Math.max(min, Math.min(1, value / 100)) * strength || 0; // Not a number: 0.
