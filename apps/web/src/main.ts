@@ -369,6 +369,21 @@ function showFoundPeopleInShape(): void {
   if (isByDate(editing.choices) || !isAsLaidInShape(editing.choices) || lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0) return;
   editing.correct((choices) => (laidInShape = withEverybodyInShape(choices, photosWithFaces)));
 }
+/** The layout of the photos that began this collage, until their faces were looked at. */
+let firstPlaced: Pick<CollageChoices, "layout" | "photoIds"> | undefined;
+/** The first photos get the places that a tap on the marked preset would give them, once all their faces are known: they move once at most. Not after any change by the person. */
+function placeFirstPhotosWell(): void {
+  if (!firstPlaced) return;
+  const { choices, history } = editing;
+  if (choices.layout !== firstPlaced.layout || choices.photoIds !== firstPlaced.photoIds || history.undoSteps.length !== 1 || history.redoSteps.length > 0 || history.gesture) firstPlaced = undefined;
+  else if (!library.isImporting && choices.photoIds.every((id) => library.facesOf(id))) {
+    firstPlaced = undefined;
+    const layout = fitting.fitted(fitting.inWidePlaces(choices));
+    if (layout === choices.layout) return;
+    editing.correct((now) => ({ ...now, layout }));
+    textPicking.letStickersFollow();
+  }
+}
 
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
@@ -1307,7 +1322,9 @@ function addPhotos(files: readonly File[]): void {
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
+  const isFirst = editing.choices.photoIds.length === 0;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  firstPlaced = isFirst ? editing.choices : undefined;
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
@@ -1965,6 +1982,7 @@ function drawCollageFrame(): void {
     cropsChanged = true;
     presetStrip.noteFaces();
     showFoundPeopleInShape();
+    placeFirstPhotosWell();
     textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
