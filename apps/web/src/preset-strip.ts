@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -75,7 +75,7 @@ const SEE_THROUGH = 240;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, inWidePlaces: (choices: CollageChoices) => CollageChoices, isEverybodyWanted: () => boolean, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
@@ -96,7 +96,7 @@ export function createPresetStrip(
     name.textContent = preset.name;
     item.ariaLabel = preset.name;
     item.append(picture, name);
-    return { preset, item, picture, drawnFor: "" };
+    return { preset, item, picture, drawnFor: "", wideFor: "", wideLayout: undefined as Layout | undefined };
   });
   strip.append(...previews.map(({ item }) => item));
 
@@ -178,6 +178,9 @@ export function createPresetStrip(
     return { photoIds, placesTaken, largePhotoIds };
   }
 
+  /** The grid of a preset with wide places for groups. */
+  const withWideIn = (choices: CollageChoices) => (choices.keepLayout || !isEverybodyWanted() ? choices : inWidePlaces(choices));
+
   let lastChosen = { presetId: "", at: 0 };
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
@@ -195,7 +198,8 @@ export function createPresetStrip(
       if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
+    const wide = withWideIn({ ...choices, ...chosen });
+    editing.change("Preset", { ...chosen, layout: wide.layout, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters(wide))), presetId });
     lastChosen = { presetId, at: performance.now() };
     onLook();
     if (!editing.choices.keepBackground) onBackground();
@@ -335,7 +339,7 @@ export function createPresetStrip(
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
-    element("preset-name").textContent = presetsInOrder.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    element("preset-name").textContent = collagePresets.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
     if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
     isOutdated = true;
@@ -407,7 +411,10 @@ export function createPresetStrip(
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previewsInTurn()) {
-      const chosen = withOwnLetters({ ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) });
+      const usual = withOwnLetters({ ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) });
+      const wideFor = usual.layout.kind === "grid" && !shown.keepLayout ? JSON.stringify([sampleNow, usual.layout, usual.size, usual.margin, usual.gap, usual.photoStyle, usual.texts, isEverybodyWanted()]) : "";
+      if (preview.wideFor !== wideFor) [preview.wideFor, preview.wideLayout] = [wideFor, wideFor ? withWideIn({ ...usual, photoIds: sample.map(({ id }) => id) }).layout : undefined];
+      const chosen = preview.wideLayout ? { ...usual, layout: preview.wideLayout } : usual;
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);

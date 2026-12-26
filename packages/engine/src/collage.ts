@@ -53,6 +53,8 @@ export interface GridLayout {
   readonly strips?: "columns" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
+  /** Which photos, counted in their order, have two places side by side: wide ones with several people, who would be cut in one. Not with `strips`. */
+  readonly wide?: readonly number[];
 }
 
 /** Photos in a row share a height, and widths follow each photo's shape. */
@@ -105,11 +107,14 @@ export interface ScatterLayout {
 /** Whole hexagons of one size that fit together, in the middle of the canvas. Nothing is cut off at its edge. */
 export interface HoneycombLayout {
   readonly kind: "honeycomb";
+  /** Its rows change places so that it doesn't lean to one side. Unset in collages from before that, whose photos stay where they are. */
+  readonly isCentered?: true;
 }
 
 /** The same with circles. */
 export interface CirclesLayout {
   readonly kind: "circles";
+  readonly isCentered?: true;
 }
 
 /**

@@ -5,6 +5,9 @@ const ROW_DISTANCE = Math.sqrt(3) / 2;
 /** Rows and columns may be this much further apart than in an even honeycomb, to come closer to the edges. */
 const MOST_STRETCH = 1.08;
 
+/** Rows with one middle are taken when their photos have at least this part of the largest area. */
+const LEAST_CENTRED = 0.7;
+
 /** Rows of a honeycomb: how many photos each has, and how far its middle is moved, in photos. */
 interface Rows {
   readonly counts: readonly number[];
@@ -26,9 +29,10 @@ interface Size {
 /**
  * Whole hexagons or circles of one size, each in the hollow between two of the row above. Nothing is cut off at the
  * edge: the honeycomb is as large as fits, in the middle. Rows differ by one photo at most, and are read left to right.
+ * With `isCentered` all rows have the same middle, if that leaves the photos large enough.
  */
 export function honeycomb(
-  count: number, kind: "honeycomb" | "circles", x: number, y: number, width: number, height: number, gap: number,
+  count: number, kind: "honeycomb" | "circles", x: number, y: number, width: number, height: number, gap: number, isCentered = false,
 ): Float32Array {
   const placements = new Float32Array(count * 4);
   if (!(width > 0 && height > 0)) return placements;
@@ -48,6 +52,20 @@ export function honeycomb(
     const otherRows = rowsOf(count, rowCount);
     const other = sizeIn(otherRows, kind, width, height, gap);
     if (other.width * other.height > size.width * size.height) [rows, size] = [otherRows, other];
+  }
+  if (isCentered) {
+    const least = size.width * size.height * LEAST_CENTRED;
+    let largest = 0;
+    for (const rowCount of candidates) {
+      if (!(rowCount > 0 && rowCount <= count)) continue;
+      const usual = Math.ceil(count / rowCount);
+      for (const most of [usual, usual + 1, usual + 2]) for (const startsLong of [false, true]) {
+        const centred = centredRows(count, rowCount, most, startsLong);
+        const other = centred && sizeIn(centred, kind, width, height, gap);
+        if (!other || other.width * other.height < least || other.width * other.height <= largest) continue;
+        [rows, size, largest] = [centred, other, other.width * other.height];
+      }
+    }
   }
   let index = 0;
   rows.counts.forEach((inRow, row) => {
@@ -69,12 +87,29 @@ function rowsOf(count: number, rowCount: number): Rows {
   const longRows = count - short * rowCount;
   const counts = new Array<number>(rowCount).fill(short);
   for (let i = 0; i < longRows; i++) counts[Math.round(((i + 0.5) * rowCount) / longRows - 0.5)]!++;
+  return rowsWith(counts);
+}
+
+function rowsWith(counts: readonly number[]): Rows {
   // Next to a row of another length a row fits in the middle. Next to one as long it moves by half a photo.
   let shift = 0;
   const shifts = counts.map((inRow, row) => (shift = inRow === counts[row - 1] ? 0.5 - shift : shift));
   const left = counts.reduce((least, inRow, row) => Math.min(least, shifts[row]! - inRow / 2), Infinity);
   const right = counts.reduce((most, inRow, row) => Math.max(most, shifts[row]! + inRow / 2), -Infinity);
   return { counts, shifts, width: right - left, middle: (left + right) / 2 };
+}
+
+/**
+ * Rows that all have the same middle: each is one photo longer or shorter than the next, so it fits in the hollows without being moved.
+ * The longest has `most`. Where that is too many photos, rows at the top and bottom become shorter by two. None if it doesn't come out.
+ */
+function centredRows(count: number, rowCount: number, most: number, startsLong: boolean): Rows | undefined {
+  const counts = Array.from({ length: rowCount }, (_, row) => ((row % 2 === 0) === startsLong ? most : most - 1));
+  const tooMany = counts.reduce((sum, inRow) => sum + inRow, 0) - count;
+  const long = counts.flatMap((inRow, row) => (inRow === most ? [row] : []));
+  if (tooMany < 0 || tooMany % 2 !== 0 || tooMany / 2 >= long.length) return undefined;
+  for (let i = 0; i < tooMany / 2; i++) counts[long[i % 2 === 0 ? long.length - 1 - i / 2 : (i - 1) / 2]!]! -= 2;
+  return counts.every((inRow) => inRow > 0) ? rowsWith(counts) : undefined;
 }
 
 /** The largest photos with which the rows fit. */

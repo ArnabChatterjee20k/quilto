@@ -33,8 +33,8 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Patchwork", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
-  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
-  circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
+  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb", isCentered: true }) },
+  circles: { name: "Circles", withCount: () => ({ kind: "circles", isCentered: true }) },
   shape: { name: "Shape", withCount: shapeToStart },
   // Which photo they form is up to the panel, which has the photos.
   photomosaic: { name: "Photomosaic", withCount: () => ({ kind: "photomosaic", photoId: "", seed: 1, likeness: 0, gap: 0, corners: 0, lockedAt: {} }) },

@@ -8,6 +8,7 @@ import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { withWidePlaces } from "./wide-places.ts";
 
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
@@ -34,6 +35,8 @@ export interface ShowingEverybody {
   /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
   missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
+  /** Two places for groups in a grid that was just chosen. */
+  inWidePlaces(choices: CollageChoices): CollageChoices;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
 }
@@ -82,6 +85,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return {
+    inWidePlaces: (choices) => withWidePlaces(choices, library.photosOf(choices.photoIds), (tried) => placedIn(tried, undefined)),
     missingIn(choices, arrangement) {
       const placed = placedIn({ ...choices, captions: {} }, arrangement);
       return photosCuttingFaces(placed).map((index) => placed.ids[index]!);
