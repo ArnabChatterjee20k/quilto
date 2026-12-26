@@ -176,7 +176,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("passport", "Passport", "Handmade", mosaic(3), 20, 74, 0, pattern("postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"), ["Neutral", "Cool"], { frame: { kind: "stamp", width: 12 }, shadow: shadow(0.3, 12, 3) }),
   preset("checkerboard", "Checkerboard", "Colorful", rows, 9, 72, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(10, "#ffcf1f") }),
   preset("disco", "Disco", "Dark", { kind: "circles" }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
-  preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 6, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
+  preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
 ];
 
 /**
