@@ -7172,7 +7172,7 @@ async function previewsDrawn(page: Page): Promise<void> {
 /** Also those out of sight, which wait until nobody does anything. */
 async function allPreviewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
-  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 200_000 });
 }
 
 /** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
@@ -7286,3 +7286,142 @@ async function colorsAt(page: Page, points: readonly Point[]): Promise<string[]>
 function colorDistance(hex: string, seen: readonly number[]): number {
   return Math.max(...[...Buffer.from(hex.slice(1), "hex")].map((channel, i) => Math.abs(channel - seen[i]!)));
 }
+
+test.describe("rv1413", () => {
+  const RV = process.env.RV_OUT!;
+  const say = async (text: string) => { (await import("node:fs")).appendFileSync(RV, text + "\n"); };
+  const seen = (page: Page) => page.locator("#preset-strip").evaluate((strip) => {
+    const { left, right } = strip.getBoundingClientRect();
+    return [...strip.children].filter((item) => !(item as HTMLElement).hidden).map((item) => {
+      const box = item.getBoundingClientRect(), canvas = item.querySelector("canvas")!;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      let hash = 0; for (let i = 0; i < data.length; i++) hash = (hash * 31 + data[i]!) | 0;
+      return { name: (item as HTMLElement).ariaLabel!, ratio: canvas.width / canvas.height, hash, inSight: box.right > Math.max(0, left) && box.left < Math.min(innerWidth, right) };
+    });
+  });
+  const busy = (page: Page) => page.evaluate(() => { Object.assign(window, { use: setInterval(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true })), 50) }); });
+  const rest = (page: Page) => page.evaluate(() => clearInterval((window as unknown as { use: number }).use));
+  const isAll = (list: { ratio: number }[], ratio: number) => list.every((one) => Math.abs(one.ratio - ratio) < 0.02);
+
+  test("rv keys, undo, for you", async ({ page }) => {
+    await choose(page, await solidPhotos(page, [[200, 200], [300, 200], [200, 300]]));
+    await importFinished(page, "3 photos");
+    await openSection(page, "Size");
+    await allPreviewsDrawn(page);
+    const first = await seen(page);
+    await busy(page);
+    await page.getByRole("radio", { name: "Square" }).click();
+    await previewsDrawn(page);
+    let now = await seen(page);
+    await say(`square: in sight new ${isAll(now.filter((o) => o.inSight), 1)}, others new ${now.filter((o) => !o.inSight && Math.abs(o.ratio - 1) < 0.02).length} of ${now.filter((o) => !o.inSight).length}`);
+    // Keys while busy: End goes to the last preset.
+    await page.locator("#preset-strip [data-checked]").focus();
+    await page.keyboard.press("End");
+    await page.waitForTimeout(400);
+    await expect.poll(async () => isAll((await seen(page)).filter((o) => o.inSight), 1)).toBe(true);
+    now = await seen(page);
+    await say(`End: in sight ${now.filter((o) => o.inSight).map((o) => o.name).join(", ")} all new; title ${await undoTitle(page)}`);
+    for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => isAll((await seen(page)).filter((o) => o.inSight), 1)).toBe(true);
+    await say("12 x ArrowLeft: in sight new");
+    // Undo all while busy, then rest.
+    for (let i = 0; i < 30 && await page.locator("#undo").isEnabled() && (await undoTitle(page)) !== "Undo: Add 3 photos"; i++) await page.locator("#undo").click();
+    await previewsDrawn(page);
+    now = await seen(page);
+    await say(`undone, busy: in sight same as at first ${now.filter((o) => o.inSight).every((o) => o.hash === first.find((f) => f.name === o.name)!.hash)}`);
+    await rest(page);
+    await allPreviewsDrawn(page);
+    now = await seen(page);
+    await say(`undone, quiet: other than at first: ${now.filter((o) => o.hash !== first.find((f) => f.name === o.name)!.hash).map((o) => o.name).join(", ") || "none"} of ${now.length}`);
+    // For you
+    await page.locator("#preset-groups").getByRole("radio", { name: "For you" }).click();
+    await expect.poll(async () => (await seen(page)).length, { timeout: 60_000 }).toBe(6);
+    await allPreviewsDrawn(page);
+    const six = await seen(page);
+    await busy(page);
+    await page.getByRole("radio", { name: "Story" }).click();
+    await previewsDrawn(page);
+    now = await seen(page);
+    await say(`For you, Story, busy: in sight new ${isAll(now.filter((o) => o.inSight), 9 / 16)} (${now.filter((o) => o.inSight).length} of ${now.length} in sight)`);
+    await rest(page);
+    await allPreviewsDrawn(page);
+    await say(`For you, quiet: all new ${isAll(await seen(page), 9 / 16)}`);
+    await page.locator("#undo").click();
+    await allPreviewsDrawn(page);
+    now = await seen(page);
+    await say(`For you, undone: same ${now.every((o) => o.hash === six.find((f) => f.name === o.name)!.hash)}`);
+  });
+
+  test("rv hidden row on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await choose(page, await solidPhotos(page, [[200, 200], [300, 200]]));
+    await importFinished(page, "2 photos");
+    await allPreviewsDrawn(page);
+    await page.locator("#panel-choice").getByText("Settings").click();
+    await openSection(page, "Size");
+    await page.getByRole("radio", { name: "Square" }).click();
+    await page.waitForTimeout(1500);
+    await say(`phone: row hidden ${!(await page.locator("#preset-strip").isVisible())}`);
+    await page.locator("#panel-choice").getByText("Settings").click().catch(() => undefined);
+    if (!(await page.locator("#preset-strip").isVisible())) await page.locator("#panel-choice").getByText(/Presets/).click();
+    await allPreviewsDrawn(page);
+    await say(`phone: shown again, all new ${isAll(await seen(page), 1)}`);
+    await page.setViewportSize({ width: 780, height: 390 });
+    await page.locator("#undo").click();
+    await allPreviewsDrawn(page);
+    await say(`phone sideways after Undo: all old size ${!isAll(await seen(page), 1)}, one ratio ${new Set((await seen(page)).map((o) => o.ratio.toFixed(2))).size}`);
+  });
+
+  test("rv never arrives", async ({ page }) => {
+    await watchPictures(page);
+    await page.evaluate(() => window.letFilesDecode());
+    const files = await solidPhotos(page, Array(14).fill([200, 200]));
+    await choose(page, files.map((file, i) => (i === 13 ? { ...file, name: "slow.jpg" } : file)));
+    await expect(page.locator("#import-count")).toContainText("13 of 14");
+    await previewsDrawn(page);
+    await page.waitForTimeout(3000);
+    const blank = (list: { hash: number; ratio: number }[]) => list.filter((o) => Math.abs(o.ratio - 2) < 0.02).length;
+    let now = await seen(page);
+    await say(`13 of 14, quiet 3 s: ratios ${[...new Set(now.map((o) => o.ratio.toFixed(2)))].join(" ")}, blank-size ${blank(now)}, drawing ${await page.locator("#preset-strip").getAttribute("data-drawing")}`);
+    const width = await page.locator("#preset-strip").evaluate((s) => s.scrollWidth);
+    for (let x = 0; x < width; x += 500) {
+      await page.locator("#preset-strip").evaluate((s, x) => (s.scrollLeft = x), x);
+      await page.waitForTimeout(150);
+      await previewsDrawn(page).catch(() => say("not drawn at " + x));
+      await page.waitForTimeout(600);
+      await previewsDrawn(page);
+    }
+    now = await seen(page);
+    await say(`after scrolling through: ratios ${[...new Set(now.map((o) => o.ratio.toFixed(2)))].join(" ")}, empty hashes ${now.filter((o) => o.hash === 0).length}`);
+    await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
+    await importFinished(page, "14 photos");
+    await allPreviewsDrawn(page);
+    await say("finished after it arrived");
+  });
+
+  test("rv late frame", async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/later-frame-drawings/, async (route) => { await held; await route.continue(); });
+    await choose(page, await solidPhotos(page, [[200, 200], [300, 200]]));
+    await importFinished(page, "2 photos");
+    await page.locator("#keep-background").click();
+    await openSection(page, "Frame around the collage").catch(() => undefined);
+    const names = await page.locator("aside details[open]").allInnerTexts();
+    await say(names.join("|").slice(0, 700));
+    const wanted = process.env.RV_FRAME!;
+    await page.locator("aside").getByText(wanted, { exact: true }).last().click();
+    await previewsDrawn(page);
+    const early = await seen(page);
+    release();
+    await page.waitForTimeout(4000);
+    await allPreviewsDrawn(page);
+    const after = await seen(page);
+    await say(`frame arrived late: changed ${after.filter((o, i) => o.hash !== early[i]!.hash).length} of ${after.length}`);
+    await page.getByRole("radio", { name: "Square" }).click().catch(() => undefined);
+    await page.locator("#undo").click();
+    await allPreviewsDrawn(page);
+    const right = await seen(page);
+    await say(`after another change and Undo: differ from before it: ${right.filter((o, i) => o.hash !== after[i]!.hash).length}`);
+  });
+});

@@ -378,3 +378,27 @@ const countNear = (page: Page, picture: Buffer, color: readonly number[], reach 
   for (let i = 0; i < data.length; i += 4) if (color.every((channel, c) => Math.abs(data[i + c]! - channel) < reach)) count++;
   return count;
 }, [picture.toString("base64"), color, reach] as const);
+
+test("rv late frame", async ({ page, context }) => {
+  const say = async (text: string) => { (await import("node:fs")).appendFileSync(process.env.RV_OUT!, text + "\n"); };
+  const hashes = () => page.locator("#preset-strip").evaluate((strip) => [...strip.querySelectorAll("canvas")].map((canvas) => { const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height); let hash = 0; for (let i = 0; i < data.length; i++) hash = (hash * 31 + data[i]!) | 0; return hash; }));
+  const strip = page.locator("#preset-strip"), drawn = async () => { await page.waitForTimeout(200); await expect(strip).not.toHaveAttribute("data-drawing", { timeout: 200_000 }); };
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await context.route(DRAWINGS, async (route) => { await held; await route.continue(); });
+  await start(page);
+  await page.locator("#keep-background").click();
+  await openSection(page);
+  await kind(page, "Slide").click();
+  await page.waitForTimeout(500);
+  if (process.env.RV_WHEN === "all") await drawn(); else await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 200_000 });
+  release();
+  await page.waitForTimeout(3000);
+  await drawn();
+  const late = await hashes();
+  await page.locator("#undo").click(); await drawn();
+  await page.locator("#redo").click(); await drawn();
+  const right = await hashes();
+  await say(`late frame (${process.env.RV_WHEN}): ${late.filter((one, i) => one !== right[i]).length} of ${right.length} previews were without the frame`);
+  await strip.screenshot({ path: process.env.RV_OUT + ".png" });
+});
