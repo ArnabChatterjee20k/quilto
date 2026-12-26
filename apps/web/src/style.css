@@ -578,7 +578,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 16px;
+  padding-block: 16px 20px;
   border-top: 1px solid var(--edge);
 }
 

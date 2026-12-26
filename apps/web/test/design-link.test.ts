@@ -3,6 +3,7 @@ import { collagePresets, drawingFrom, lookOf } from "@quilto/engine";
 import type { CollageSticker, CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { choicesOfPage, withPageAdded } from "../src/pages.ts";
 import { changesFromDesign, designLink, hasWords, isDesignLink, LONGEST_LINK, lostOf, openDesignLink } from "../src/design-link.ts";
 import type { Design } from "../src/design-link.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
@@ -59,8 +60,18 @@ describe("a link to a design", () => {
     expect([hasWords(full), hasWords(collage())]).toEqual([true, false]);
   });
 
+  test("changes the open page of several, and the others only in what all pages share", async () => {
+    const first = collage({ photoIds: ["photo-1", "photo-2"], texts: [text("own", { words: "Hello" })] });
+    const other = { ...withPageAdded(first), photoIds: ["photo-8", "photo-9"] };
+    const next = { ...other, ...changesFromDesign(await open(await designLink(full, true)), other, 2) };
+    expect(next.photoIds).toEqual(["photo-8", "photo-9"]);
+    expect(next.layout.kind).toBe("shape");
+    const before = choicesOfPage(next, 0);
+    expect(before).toMatchObject({ photoIds: first.photoIds, layout: first.layout, texts: first.texts, stickers: [], background: full.background, size: full.size });
+  });
+
   test("leaves out the person's own picture behind the photos", async () => {
-    const link = await designLink(collage({ background: { kind: "image", imageId: "image-7", blur: 0, color: [1, 1, 1, 1], grain: 0 } }), true);
+    const link = await designLink(collage({ background: { kind: "image", imageId: "image-7", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } }), true);
     expect(await textIn(link)).not.toContain("image");
   });
 
@@ -77,7 +88,7 @@ describe("a link to a design", () => {
 
   test("from today still opens the same later", async () => {
     // Made on 26 December 2026. What it leaves out must keep its meaning.
-    const design = await open("#design=LcZNCsMgEIDRu3zroeiim7lKyEKMTaRphFHoj3j3EOjqvc6j2Cs01AtxKzmminZqy_GZrKJTJy8oFWGx8M7HirKlYA3hg7rbXfj-rfmXrnohHOt-XYhlL4ZOXpw48fOYxzgB");
+    const design = await open("#design=LcZJCgMhEAXQu_x1ETSQTR0gl2h6IbaxJQ6hypBBvHtoyOq9gVuT4jrYEvzekg8KHihOYqrgsyXow_mgV2kFXJ85E7Qnfw-i4GUgbWAoCJu4V6oRjD046SC8weZ0IXz-avqGo5bgaszHCb7lJuDFkiFDdp3rnD8");
     expect({ ...design.look.choices, size: design.size, stickers: design.stickers }).toMatchObject({
       layout: { kind: "justified", rows: "auto" }, margin: 21, corners: 0, photoStyle: {}, collageFrame: null, lightAndShadow: null, patternOnTop: null, background: { kind: "solid", color: [1, 1, 1, 1] }, size: "Photo 3:2",
       stickers: [{ drawing: "heart", x: 0.5, y: 0.5, size: 0.1, angle: 0, color: [1, 0, 0, 1] }],
