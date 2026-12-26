@@ -976,6 +976,93 @@ test.describe("on a phone", () => {
   });
 });
 
+test.describe("a pattern on top", () => {
+  const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
+  const row = (page: Page) => page.locator("#patterns-on-top");
+  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click();
+  const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
+  /** How many of many points in the margin, as people see it, aren't the background's color. */
+  const colored = async (page: Page, background = [255, 255, 255]) => {
+    const points = Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, i % 2 ? 0.04 : 0.96] as const);
+    return (await marginPixels(page, points)).filter((color) => color.some((value, i) => Math.abs(value - background[i]!) > 12)).length;
+  };
+
+  test("lies on any background, with its color, strength, size and turn, and each change is one undo step", async ({ page }) => {
+    test.slow();
+    const asked: string[] = [];
+    page.on("request", (request) => { if (request.url().includes("pattern-drawings")) asked.push(request.url()); });
+    await start(page, ["#d02020", "#2050d0"]);
+    await expect(chosen(page)).toHaveText("None");
+    expect(asked).toEqual([]);
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
+    await pick(page, "Graffiti");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(40);
+    expect(asked).toHaveLength(1);
+    await expect(summary(page)).toHaveText("White, graffiti");
+    // Auto is dark on white, and light on ink.
+    await pick(page, "Hearts");
+    await expect.poll(async () => { const count = await colored(page); return count > 5 && count < 160; }, { timeout: 30_000 }).toBe(true);
+    await page.getByRole("option", { name: "Ink" }).click();
+    await expect(summary(page)).toHaveText("Ink, hearts");
+    await expect.poll(async () => Math.max(...(await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).map(([red]) => red!)), { timeout: 30_000 }).toBeGreaterThan(150);
+    for (const name of ["Strength", "Size", "Turn"]) {
+      const slider = page.locator("#pattern-on-top").getByRole("slider", { name });
+      const before = await slider.getAttribute("aria-valuenow");
+      await slider.focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect(slider).not.toHaveAttribute("aria-valuenow", before!);
+      await undo(page).click();
+      await expect(slider).toHaveAttribute("aria-valuenow", before!);
+    }
+    await page.getByRole("radio", { name: "Own color" }).click();
+    await page.locator("#pattern-on-top-color").getByRole("option", { name: "Pink" }).click();
+    const pink = async () => (await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).some(([red, green, blue]) => red! > 180 && green! < 110 && blue! > 80);
+    await expect.poll(pink, { timeout: 30_000 }).toBe(true);
+    await undo(page).click();
+    await expect.poll(pink, { timeout: 30_000 }).toBe(false);
+    await pick(page, "None");
+    await expect(summary(page)).toHaveText("Ink");
+    await expect(page.locator("#pattern-on-top-controls")).toBeHidden();
+    await undo(page).click();
+    await expect(summary(page)).toHaveText("Ink, hearts");
+  });
+
+  test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
+    test.slow();
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Doodles");
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("option", { name }).or(page.locator("#preset-strip").getByRole("button", { name })).or(page.locator("#preset-strip").getByRole("radio", { name })).first().click();
+    await preset("Classic");
+    await expect(chosen(page)).toHaveText("None");
+    await undo(page).click();
+    await expect(chosen(page)).toHaveText("Doodles");
+    await page.getByRole("checkbox", { name: "Keep background" }).click();
+    await preset("Classic");
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    await expect(chosen(page)).toHaveText("Doodles");
+    await expect(page.locator("#kept-note, #keeping")).toContainText("Kept", { timeout: 30_000 }).catch(() => page.waitForTimeout(2000));
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos");
+    await openBackground(page);
+    await expect(chosen(page)).toHaveText("Doodles");
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(3);
+  });
+
+  test("says when its drawings can't be loaded, and choosing it again tries again", async ({ page }) => {
+    await page.route(/pattern-drawings/, (route) => route.abort());
+    await start(page, ["#d02020"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Stars");
+    await expect(page.locator("#pattern-on-top-problem")).toBeVisible();
+    await page.unroute(/pattern-drawings/);
+    await pick(page, "Graffiti");
+    await expect(page.locator("#pattern-on-top-problem")).toBeHidden();
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(20);
+  });
+});
+
 async function start(page: Page, colors: readonly string[]): Promise<void> {
   await addPhotos(page, colors, colors.length === 1 ? "1 photo" : `${colors.length} photos`);
   await openBackground(page);

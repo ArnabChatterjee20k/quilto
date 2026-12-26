@@ -341,7 +341,7 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(180_000); // Six pictures.
+    test.setTimeout(240_000); // Eight pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
@@ -373,6 +373,13 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await expect(summary).toHaveText("Your image");
     await page.getByRole("radio", { name: "Whole image" }).click();
     await saveAs("Your image");
+    await page.locator("#pattern-on-top > summary").click();
+    for (const name of ["Graffiti", "Leaves"]) {
+      await page.locator("#patterns-on-top").getByText(name, { exact: true }).click();
+      await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await saveAs(`Your image, ${name.toLowerCase()}`);
+    }
   });
 }
 
@@ -2391,6 +2398,20 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
 }
 
 /** Saves a picture and compares it with the fitted collage in the window. */
+/** How many colors there are in the margin above the photos. */
+async function colorsAtTop(page: Page): Promise<number> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const clip = { x: stage.x + 28 + offsetX + 4, y: stage.y + 28 + offsetY + 4, width: 2400 * scale - 8, height: 12 };
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (shot) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+    context.drawImage(picture, 0, 0);
+    return new Set(new Uint32Array(context.getImageData(0, 0, picture.width, picture.height).data.buffer)).size;
+  }, shot);
+}
+
 async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();

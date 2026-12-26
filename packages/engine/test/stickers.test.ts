@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
-import { laterPartsFile, laterPartsPath, shapesFile, shapesPath } from "../drawings/build.ts";
+import { laterPartsFile, laterPartsPath, patternsFile, patternsPath, shapesFile, shapesPath } from "../drawings/build.ts";
 import { addSticker, captionLimits, changeSticker, moveInPile, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
 import type { CollageSticker, Color, StickerPart } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
@@ -8,7 +8,7 @@ import { oklabFromSrgb } from "../src/oklab.ts";
 const heart: CollageSticker = { id: "a", drawing: "heart", x: 0.3, y: 0.4, size: 0.2, angle: 10, color: [0.9, 0.2, 0.3, 1], hasEdge: true };
 
 test("the shapes in the app are the ones that were drawn", async () => {
-  for (const [path, drawn] of [[shapesPath, shapesFile()], [laterPartsPath, laterPartsFile()]] as const) expect(await readFile(path, "utf8") === drawn, "Run npm run build:stickers, and commit the files.").toBe(true);
+  for (const [path, drawn] of [[shapesPath, shapesFile()], [laterPartsPath, laterPartsFile()], [patternsPath, patternsFile()]] as const) expect(await readFile(path, "utf8") === drawn, "Run npm run build:stickers, and commit the files.").toBe(true);
 });
 
 test("every group has drawings, and each has a name of its own", () => {
