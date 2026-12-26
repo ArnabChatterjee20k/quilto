@@ -18,7 +18,7 @@ export interface PictureEncoding {
  * start or no bytes may wait for it. The file is the same. `onBytes` gets it in order.
  */
 export async function startEncoding(module: WebAssembly.Module, settings: PictureSettings, onBytes: (bytes: Uint8Array<ArrayBuffer>) => void, workerUrl: string | undefined, mostWaitingBytes: number): Promise<PictureEncoding> {
-  if (workerUrl !== undefined && mostWaitingBytes > 0 && adjustingWorkersFor(settings) > 0) {
+  if (workerUrl !== undefined && mostWaitingBytes > 0 && adjustingWorkersFor(settings, false) > 0) {
     const encoding = await encodeBeside(workerUrl, module, settings, onBytes, mostWaitingBytes);
     if (encoding) return encoding;
   }
