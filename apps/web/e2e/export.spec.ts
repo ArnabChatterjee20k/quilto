@@ -1104,13 +1104,6 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
-  note("cancel");
-  await page.getByRole("button", { name: "Cancel" }).click();
-  note("canceled");
-  await expect.poll(workersAlive).toBe(0);
-  note("none alive");
-  await page.unrouteAll();
-  note("unrouted");
   const began = Date.now();
   const session = debuggerSession;
   const timer = setTimeout(async () => {
@@ -1130,7 +1123,16 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     await soon("screenshot", page.screenshot().then(({ length }) => length));
     try { console.log(execSync(`for p in $(pgrep -f "type=(renderer|gpu-process)"); do echo "== $p $(tr '\\0' ' ' < /proc/$p/cmdline | grep -oE 'type=[a-z-]+')"; sudo timeout 60 gdb -p $p -batch -ex "thread apply all bt 14" 2>/dev/null | grep -E "^(Thread|#)" | cut -c1-170; done`, { maxBuffer: 1e8 }).toString()); } catch (error) { console.log(String(error).slice(0, 300)); }
     await soon("page later", page.evaluate(() => 1 + 1));
-  }, 15_000);
+  }, 20_000);
+  note("cancel");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  note("canceled");
+  await expect.poll(workersAlive).toBe(0);
+  note("none alive");
+  await page.evaluate(() => 1);
+  note("page answers");
+  await page.unrouteAll();
+  note("unrouted");
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 160_000 }).catch(() => undefined), startExport(page, "JPEG", "Large print").then(() => note("pressed"))]);
   clearTimeout(timer);
   const took = Date.now() - began;
