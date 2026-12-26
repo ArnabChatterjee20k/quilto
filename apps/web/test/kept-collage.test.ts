@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -577,4 +578,18 @@ describe("pictureIdsOf", () => {
     expect([...pictureIdsOf(startingChoices)]).toEqual([]);
     expect([...pictureIdsOf({ ...choices, photoIds: [] })]).toEqual([]);
   });
+});
+
+it("places the photos of a kept collage where they were before, in every layout", () => {
+  // Written by the version before the presets from Diwali to Velvet. A new way to arrange needs a mark in the layout, never other numbers here.
+  const before = JSON.parse(readFileSync(new URL("places-before.json", import.meta.url), "utf8")) as { layout: Layout; angles: number[] | null; places: number[] }[];
+  expect(new Set(before.map(({ layout }) => layout.kind))).toEqual(new Set(["justified", "masonry", "grid", "mosaic", "feature", "scatter", "honeycomb", "circles", "shape"]));
+  const shapes = [[3, 2], [2, 3], [4, 3], [1, 1], [9, 16]] as const;
+  for (const { layout, angles, places } of before) {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, layout, isFreeform: false, arrangement: null } });
+    const photos = Array.from({ length: 30 }, (_, i) => ({ id: `photo-${i}`, width: shapes[i % 5]![0], height: shapes[i % 5]![1] }));
+    const placed = placeLayout(photos, { canvas: { width: 1080, height: 1920 }, layout: opened.layout, margin: 54, gap: 21.6, cornerRadius: 0, background: opened.background });
+    expect([...placed.placements], JSON.stringify(layout)).toEqual(places);
+    expect(placed.angles ? [...placed.angles] : null, JSON.stringify(layout)).toEqual(angles);
+  }
 });
