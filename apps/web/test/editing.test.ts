@@ -197,8 +197,9 @@ describe("forgetPhotos", () => {
     editing.change("Photo colors", { adjustments: { ...noAdjustments, warmth: 20 } });
     editing.change("Fade", { adjustments: { ...noAdjustments, warmth: 20, fade: 5 } });
     editing.change("Warmth", { ownAdjustments: { b: noAdjustments } });
+    editing.change("Match photos", { matching: { strength: 60, photoId: null } });
     editing.forgetPhotos(["a"]);
-    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth"]);
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth", "Match photos"]);
   });
 
   test("keeps the steps that changed a caption, and takes out those that only did it for a forgotten photo", () => {

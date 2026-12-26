@@ -46,5 +46,5 @@ function photoFrame(value: unknown): PhotoFrame {
       ...(edge !== undefined && { edge: number(edge, "frame.edge", 0, limits.maxFrameWidth) }), ...(most !== undefined && { most: number(most, "frame.most", 0, 1) }),
     };
   }
-  return kind === "double" || kind === "framed" || kind === "tape" ? { kind, width, color: color(from.color, "frame.color") } : { kind, width };
+  return kind === "double" || kind === "framed" || kind === "tape" || (kind === "magnet" && from.color !== undefined) ? { kind, width, color: color(from.color, "frame.color") } : { kind, width };
 }
