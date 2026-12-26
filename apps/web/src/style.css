@@ -365,15 +365,15 @@ ui-dialog-content:not([data-video]) > #video-choices {
 
 #video-looks {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 #video-preview {
   display: grid;
   place-items: center;
   overflow: hidden;
-  height: 232px;
+  height: 210px;
 }
 
 #video-preview > * {
@@ -397,11 +397,59 @@ ui-dialog-content:not([data-video]) > #video-choices {
   text-align: center;
 }
 
-#video-look ui-segmented-control-item {
-  flex-direction: column;
-  align-items: flex-start;
+#video-look-group.tabs {
+  display: flex;
+  flex-wrap: wrap; /* With large letters on a narrow phone. */
+}
+
+#video-look-group.tabs ui-segmented-control-item {
+  flex: 1 0 auto;
   justify-content: center;
-  padding-block: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+}
+
+#video-look {
+  display: flex;
+  gap: 8px;
+  margin-inline: -26px; /* As far as the edge of the dialog, so the next one is cut there. */
+  padding: 4px 26px 8px;
+  overflow-x: scroll; /* Not auto: the place for the bar is there in each group, so nothing below moves. */
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 26px;
+  scrollbar-width: thin;
+  scrollbar-color: #59595c transparent;
+}
+
+/* Wider than the space between two tiles, so it always reaches one. */
+#video-look[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+#video-look ui-segmented-control-item {
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  position: relative;
+  width: 6.75rem;
+  padding: 6px 2px 8px;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#video-look [hidden] {
+  display: none;
+}
+
+#video-look canvas {
+  width: 6rem;
+  height: 4.5rem;
+  border-radius: 6px;
+  background: var(--stage);
 }
 
 #video-look [disabled] {
@@ -409,17 +457,28 @@ ui-dialog-content:not([data-video]) > #video-choices {
   cursor: default;
 }
 
-#video-look [disabled] > span:first-child {
+#video-look [disabled] > span:not(.note) {
   opacity: 0.55;
 }
 
+#video-look [disabled] > canvas {
+  opacity: 0.2;
+}
+
+/* Why it can't be chosen, on its picture, so all are as high. */
 #video-look .note {
+  position: absolute;
+  inset: 6px 2px auto;
+  display: grid;
+  place-content: center;
+  white-space: normal;
+  height: 4.5rem;
   font-size: 0.8125rem;
   line-height: 1.25;
 }
 
 #video-length {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(4.875rem, 1fr)); /* Fewer beside each other with large letters. */
 }
 
 #video-length ui-segmented-control-item {
