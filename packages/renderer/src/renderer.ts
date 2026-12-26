@@ -140,9 +140,9 @@ export interface Renderer {
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
    * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
-   * photos, each in its `photoArea`. No thumbnails are needed.
+   * photos, each in its `photoArea`. No thumbnails are needed. With `size`, only so much from the top left is needed: a surface takes long for each pixel.
    */
-  drawUnderPhotos(level: number): void;
+  drawUnderPhotos(level: number, size?: CanvasSize): void;
   readonly stats: RendererStats;
   dispose(): void;
 }
@@ -273,6 +273,8 @@ export function createRenderer(
   let photoPlacements: Placements = placements;
   /** Set while only what lies under the photos of this level is drawn. */
   let levelToDraw: number | undefined;
+  /** Of the element, from its top left corner, when the rest isn't needed. */
+  let neededSize: CanvasSize | undefined;
   /** What the buffers hold. A whole photo comes after these, then its own shadow and tile if it has a style. */
   let tileInstanceCount = 0;
   let instanceCount = 0;
@@ -696,7 +698,7 @@ export function createRenderer(
     // The background is also around a frame.
     const outer = collage && wholeCanvas(collage);
     const behind = { ...place, offsetX: place.offsetX - (collage?.within?.x ?? 0) * place.scale, offsetY: place.offsetY - (collage?.within?.y ?? 0) * place.scale };
-    if (outer && !levelToDraw) backgroundDrawing.prepare(background, outer, behind, { width: widthPx, height: heightPx }, apart !== undefined);
+    if (outer && !levelToDraw) backgroundDrawing.prepare(background, outer, behind, neededSize ?? { width: widthPx, height: heightPx }, apart !== undefined);
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
     gl!.disable(gl!.SCISSOR_TEST);
@@ -1232,10 +1234,10 @@ export function createRenderer(
 
     draw,
 
-    drawUnderPhotos(level) {
-      levelToDraw = level;
+    drawUnderPhotos(level, size) {
+      [levelToDraw, neededSize] = [level, size];
       draw();
-      levelToDraw = undefined;
+      levelToDraw = neededSize = undefined;
     },
 
     drawApart,

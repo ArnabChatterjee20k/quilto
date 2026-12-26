@@ -4,8 +4,6 @@ import { hasWebGL } from "./picture-tiles.ts";
 
 export interface SurfaceRequest extends SheetRequest {
   readonly id: number;
-  /** Keeps the good drawing for whoever asks next, such as a picture that is saved. */
-  readonly isKept: boolean;
 }
 export interface SurfaceAnswer {
   readonly id: number;
@@ -22,6 +20,7 @@ interface Drawing {
 
 let draw: ReturnType<typeof createSheetDrawing> | undefined;
 const drawings = new Map<string, Drawing>();
+/** The last good one for the screen, for a picture that is saved later. */
 let kept: { readonly key: string; readonly sheet: SurfaceSheet } | undefined;
 let onScreen: string | undefined;
 
@@ -53,6 +52,6 @@ async function sheetFor(request: SurfaceRequest): Promise<SurfaceSheet | "imposs
   }
   if (!request.isForScreen) drawing.isNeeded = true;
   const sheet = await drawing.sheet;
-  if (sheet && request.isKept && !request.isQuick) kept = { key, sheet };
+  if (sheet && request.isForScreen && !request.isQuick) kept = { key, sheet };
   return sheet;
 }

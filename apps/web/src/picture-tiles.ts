@@ -3,6 +3,7 @@ import type { Collage, Placements } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { SurfaceSheet } from "@quilto/renderer";
 import { GraphicsStopped } from "./picture-problem.ts";
+import type { PictureSize } from "./picture.ts";
 
 /** What the graphics card draws of a saved picture: everything but the photos. */
 export interface TilesRequest {
@@ -27,6 +28,14 @@ export interface TilesPicture {
 
 export type OpenTiles = (request: TilesRequest) => Promise<PictureTiles>;
 
+export interface TilePart {
+  readonly x: number;
+  readonly y: number;
+  readonly level: number;
+  /** What isn't needed of the tile can be missing. */
+  readonly needed: PictureSize;
+}
+
 export interface PictureTiles {
   /** Of one tile. */
   readonly width: number;
@@ -36,7 +45,7 @@ export interface PictureTiles {
   /** Closes the bitmap. */
   setPicture(picture: TilesPicture): Promise<void>;
   /** Draws the tile that starts at `x` and `y` of the picture on the context, at `toX` and `toY`. */
-  draw(context: OffscreenCanvasRenderingContext2D, from: { readonly x: number; readonly y: number; readonly level: number }, toX: number, toY: number): Promise<void>;
+  draw(context: OffscreenCanvasRenderingContext2D, from: TilePart, toX: number, toY: number): Promise<void>;
   /** Throws if the graphics card stopped at any time, because parts can be empty then. */
   checkDrawn(): Promise<void>;
   dispose(): void;
@@ -71,10 +80,10 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (gl.isContextLost()) throw new GraphicsStopped("The graphics card stopped before it had the background's picture");
       if (gl.getError() !== gl.NO_ERROR) throw new RangeError("No graphics memory for the background's picture");
     },
-    async draw(context, { x, y, level }, toX, toY) {
+    async draw(context, { x, y, level, needed }, toX, toY) {
       await surface;
       renderer.setView({ scale, offsetX: (collage.within?.x ?? 0) * scale - x, offsetY: (collage.within?.y ?? 0) * scale - y });
-      renderer.drawUnderPhotos(level);
+      renderer.drawUnderPhotos(level, needed);
       context.drawImage(canvas, toX, toY);
     },
     async checkDrawn() {

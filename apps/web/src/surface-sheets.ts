@@ -4,7 +4,6 @@ import { sheetSide } from "@quilto/renderer";
 import type { DrawSheet, SheetRequest, SurfaceSheet } from "@quilto/renderer";
 import { surfaceWorker } from "./parts.ts";
 import type { PictureSize } from "./picture.ts";
-import { hasLittleMemory } from "./saving-memory.ts";
 import type { SurfaceAnswer, SurfaceRequest } from "./surface-worker.ts";
 
 /** Without a new request, the worker goes and frees its memory. */
@@ -20,7 +19,7 @@ export const drawSheet: DrawSheet = (request) => new Promise((done, failed) => {
   const id = ++lastId;
   waiting.set(id, { done, failed });
   clearTimeout(timer);
-  (worker ??= start()).then((worker) => worker.postMessage({ ...request, id, isKept: request.isForScreen && !hasLittleMemory() } satisfies SurfaceRequest), fail);
+  (worker ??= start()).then((worker) => worker.postMessage({ ...request, id } satisfies SurfaceRequest), fail);
 });
 
 /** The one on the screen, when a file of this size can use it. It is drawn only once then, also when it isn't finished yet. */

@@ -1,5 +1,5 @@
 import { createPictureTiles } from "./picture-tiles.ts";
-import type { PictureTiles, TilesPicture, TilesRequest } from "./picture-tiles.ts";
+import type { PictureTiles, TilePart, TilesPicture, TilesRequest } from "./picture-tiles.ts";
 
 /** Small, so the page draws one between two frames. */
 const MOST_PIXELS_PER_SIDE = 512;
@@ -7,7 +7,7 @@ const MOST_PIXELS_PER_SIDE = 512;
 type PageRequest =
   | { readonly task: "open"; readonly tiles: TilesRequest }
   | { readonly task: "set picture"; readonly picture: TilesPicture }
-  | { readonly task: "draw"; readonly x: number; readonly y: number; readonly level: number }
+  | ({ readonly task: "draw" } & TilePart)
   | { readonly task: "check" };
 
 /** `done` is what the task gives: the largest side for "open" and a bitmap for "draw". */

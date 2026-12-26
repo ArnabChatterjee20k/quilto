@@ -10,10 +10,12 @@ const LARGEST_SHEET = 2400;
 const SMALLEST_SHEET = 1024;
 /** As many pixels as the canvas has, if it can: a picture that is saved in its own size then uses the same one. */
 export const sheetSide = (canvas: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(SMALLEST_SHEET, Math.round(longerSide(canvas))));
-/** Of the drawing that is there at once, also in every step of a slider. The second one is for slow graphics. */
-const QUICK_SIDES = [512, 224] as const;
-/** Graphics that take longer for the first one are slow. */
-const QUICK_MS = 40;
+/** Of the drawing that is there at once, also in every step of a slider. The first one is for graphics that are slow, or not known yet. */
+const QUICK_SIDES = [224, 512] as const;
+/** Graphics that take at most this long for the first one are quick enough for the second. */
+const QUICK_MS = 15;
+/** The same when it is drawn elsewhere, with the way there and back. */
+const QUICK_THERE_MS = 40;
 /** The good drawing starts once nothing changed for this long. */
 const STILL_FOR_MS = 200;
 /** Previews that are asked for together. */
@@ -73,7 +75,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     const isOver = () => improving !== wanted || isGone();
     const askedAt = performance.now();
     if (!(await finished()) || isOver()) return;
-    if (performance.now() - askedAt > QUICK_MS) quickSide = QUICK_SIDES[1];
+    if (performance.now() - askedAt <= QUICK_MS) quickSide = QUICK_SIDES[1];
     await new Promise((resolve) => setTimeout(resolve, STILL_FOR_MS));
     if (isOver()) return;
     const { size, place } = wholeCanvas(canvas, side);
@@ -138,7 +140,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
           break;
         }
         if (!sheet) break;
-        if (isQuick && shown?.surface === background.surface && performance.now() - askedAt > QUICK_MS * 3) quickSide = QUICK_SIDES[1];
+        if (isQuick && performance.now() - askedAt <= QUICK_THERE_MS) quickSide = QUICK_SIDES[1];
         const drawn = await uploaded(sheet, background, canvas, !isQuick, isOver);
         if (!drawn) return;
         free(shown);
@@ -159,7 +161,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     if (shown?.key === key && (shown.isGood || longerSide(shown.size) >= side)) return shown;
     return previews.get(key);
   }
-  const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[0], longerSide(target)));
+  const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[1], longerSide(target)));
   const hasPreview = (key: string, target: CanvasSize) => previews.has(key) || forPreview(key, longerSide(target)) !== undefined;
 
   return {

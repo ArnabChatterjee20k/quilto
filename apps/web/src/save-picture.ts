@@ -93,7 +93,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       }) : undefined;
       const { light } = picture;
       const drawingShade = light ? loadShade(light.kind).then((sheet) => drawnLight(light, sheet)) : undefined;
-      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, shade, surfaceSheet, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, drawingShade, memory === "usual" ? sheetForPicture(picture.collage, { width, height }) : undefined, withReadableFiles(picture), areFilesHeld]);
+      const [url, encoderUrl, fontFiles, adjustingWorkerUrl, stickersUrl, shade, surfaceSheet, readable] = await Promise.all([pictureWorker.load(), encoder.load(), readingFonts, soon(adjustingWorker.load()), readingStickers, drawingShade, memory !== "least" ? sheetForPicture(picture.collage, { width, height }) : undefined, withReadableFiles(picture), areFilesHeld]);
       if (stopping.signal.aborted) return;
       // Nobody looks for a new version yet when it fails, because another try can still work.
       worker = new Worker(url, { type: "module", name: "picture-worker" });

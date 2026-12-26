@@ -101,7 +101,7 @@ export async function createPictureBackground(
           const isTouched = level === 0 || boxesOf[level]!.some((box) =>
             box.right > x && box.left < x + tiles.width && box.bottom > top + y && box.top < top + y + tiles.height);
           if (!isTouched) continue;
-          await tiles.draw(context, { x, y: top + y, level }, x, y);
+          await tiles.draw(context, { x, y: top + y, level, needed: { width: Math.min(tiles.width, width - x), height: Math.min(tiles.height, height - y) } }, x, y);
         }
       }
     },
