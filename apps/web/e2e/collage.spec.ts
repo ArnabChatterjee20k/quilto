@@ -237,6 +237,52 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
 });
 
+test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {
+  const photos = await solidPhotos(page, Array.from({ length: 5 }, () => [60, 60] as [number, number]));
+  const text = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("no photo") });
+  const [summary, names] = [page.locator("#skipped-summary"), page.locator("#skipped li")];
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  await choose(page, [photos[0]!, photos[1]!, { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") }, text("a.txt")]);
+  await expect(page.locator("#import-progress")).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles([photos[2]!, text("b.txt")]);
+  await page.locator("#choose-photos").setInputFiles(photos[3]!);
+  await expect(page.locator("#skipped")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(text("c.txt"));
+  await expect(summary).toHaveText("3 files aren’t photos");
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "4 photos");
+  await expect(summary).toHaveText("1 photo couldn’t be opened, and 3 files aren’t photos");
+  await expect(names).toHaveText(["broken.jpg", "a.txt", "b.txt", "c.txt"]);
+
+  await page.locator("#choose-photos").setInputFiles(photos[4]!);
+  await importFinished(page, "5 photos");
+  await expect(page.locator("#skipped")).toBeHidden(); // Those of an earlier import were told.
+});
+
+test("the other files of an import that was undone don't come up with the next photos", async ({ page }) => {
+  const photos = await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]);
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  await choose(page, [photos[0]!, { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") }]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(photos.slice(1));
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+test("a message about files that was dismissed while photos are added doesn't come again", async ({ page }) => {
+  const photos = await solidPhotos(page, [[60, 60], [60, 60]]);
+  await watchPictures(page);
+  await choose(page, photos);
+  await page.locator("#choose-photos").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") });
+  await expect(page.locator("#skipped-summary")).toHaveText("1 file isn’t a photo: a.txt");
+  await page.locator("#dismiss-skipped").click();
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
   const [photo] = await solidPhotos(page, [[60, 60]]);
   await watchPictures(page); // Nothing is decoded until letFilesDecode().

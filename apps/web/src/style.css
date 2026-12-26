@@ -1725,7 +1725,7 @@ ui-progress-indicator {
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
-#skipped[data-is-long] #skipped-summary {
+#skipped[data-is-long]:not([data-has-reason]) #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
