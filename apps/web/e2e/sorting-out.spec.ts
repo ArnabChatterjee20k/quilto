@@ -165,9 +165,14 @@ test("a photo that somebody made large isn't ticked", async ({ page }) => {
   await add(page, await photosToSort(page));
   await expect(note(page)).toBeVisible(LATER);
   for (let i = 0; i < 3; i++) { // The three that are alike.
-    await page.locator("#collage").focus();
+    await page.locator("#show-all-photos").click(); // Each large one changes their order.
+    await page.keyboard.press("Home");
+    await expect(status(page)).toContainText("Photo 1 of 9");
+    for (let at = 2; !(await status(page).textContent())!.includes(`beach-${i}.jpg`); at++) {
+      await page.keyboard.press("ArrowRight");
+      await expect(status(page)).toContainText(`Photo ${at} of 9`);
+    }
     await page.keyboard.press("Enter");
-    for (let step = 0; step < i; step++) await page.keyboard.press("ArrowRight");
     await page.getByRole("button", { name: "Make large" }).click();
     await page.keyboard.press("Escape");
   }
