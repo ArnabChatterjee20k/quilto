@@ -1153,6 +1153,13 @@ test.describe("on a phone", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => page.locator("#preset-strip").evaluate((element) => element.scrollLeft)).toBeGreaterThan(150);
     await expect(preset(page, "Gallery")).toBeChecked();
+    // While a row still glides after a swipe, a tap only stops it, in every page.
+    await page.locator("#preset-strip").evaluate(async (row) => {
+      for (let [last, stillSince] = [row.scrollLeft, performance.now()]; performance.now() - stillSince < 300;) {
+        await new Promise(requestAnimationFrame);
+        if (row.scrollLeft !== last) [last, stillSince] = [row.scrollLeft, performance.now()];
+      }
+    });
     await preset(page, "Darkroom").tap();
     await expect(page.locator("#layout-summary")).toHaveText("Columns");
     await expect(preset(page, "Darkroom")).toBeChecked();
