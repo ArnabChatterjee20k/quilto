@@ -225,6 +225,15 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await expect(light).toContainText("Only the shadow moves");
   await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  for (const name of ["Water", "Fairy lights"]) {
+    await page.locator("#light-kind").getByRole("radio", { name }).click();
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await openVideo(page);
+    await expect(light).toBeChecked();
+    await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+  }
   await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
   await openVideo(page);
   await expect(light).toBeDisabled();

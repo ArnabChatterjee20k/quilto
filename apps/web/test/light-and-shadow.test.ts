@@ -243,6 +243,14 @@ describe("more light", () => {
     expect(lightFor("spotlight", nowhere, canvas, [], true)).toEqual(plain);
   });
 
+  it("starts each kind so that a face stays clear in its shade and in its light, on light and on dark", () => {
+    for (const kind of kinds) for (const isDark of [false, true]) for (const [skin, features] of [[80, 25], [65, 25], [45, 20], [32, 14]] as const)
+      for (const [sheet, covered] of [[everywhere, 1], [nowhere, 0]] as const) {
+        const light = lightFor(kind, sheet, canvas, [{ skin, features, area: { left: 100, right: 200, top: 50, bottom: 150 } }], isDark);
+        expect(keptIn({ skin, features }, light, covered), `${kind} ${isDark} ${skin} ${covered}`).toBeGreaterThan(0.66);
+      }
+  });
+
   it("parts and shimmers in a video, and is as it was without a movement", () => {
     const stripes = sheetOf((x) => (Math.floor(x * 8) % 2)), light = startingLight("water"), gray = [120, 120, 120, 255] as const;
     const rows = (moved?: Parameters<typeof shadeRows>[4]) => {
