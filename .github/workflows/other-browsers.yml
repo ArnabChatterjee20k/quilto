@@ -5,19 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
-  repeat:
+  cancel:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-        tests: ["canceling stops all"]
-        include: [{ part: 9, tests: "every worker that changes its colors fails" }]
+        attach: ["", "1"]
+        stub: ["", "1"]
+        part: [1, 2]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- export.spec.ts --grep="${{ matrix.tests }}" --repeat-each=40 --workers=2
+      - env: { ATTACH: "${{ matrix.attach }}", STUB: "${{ matrix.stub }}", TIMES: "300" }
+        run: |
+          cd apps/web && npx vite build --logLevel error
+          if [ -n "$STUB" ]; then for f in dist/assets/picture-worker-*.js; do cat ../../.github/stub.js "$f" > x.tmp; mv x.tmp "$f"; done; fi
+          npx vite preview --port 4183 --strictPort &
+          sleep 5
+          CHROME=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1) node ../../.github/cancel-again.mjs
