@@ -9,7 +9,8 @@ export const SOFT_COLUMNS = 5;
 
 /** Reads the effect of a photo from its four packed numbers: see `packedEffect`. */
 export const EFFECT_OF_PHOTO = `
-flat in vec4 packedEffect;
+flat in vec3 packedEffect;
+flat in int middleTone;
 int effectKind;
 int effectSeed;
 float effectStrength;
@@ -21,8 +22,8 @@ void readEffect() {
 }
 /** Of the three tones of a chosen color, or the effect's own. A glow has only the one in the middle, because the others' places say where its soft copy is. */
 vec3 toneOr(vec3 own, int i) {
-  if (packedEffect.w < 0.0) return own;
-  int tone = int(i == 0 ? packedEffect.y : i == 1 ? packedEffect.w : packedEffect.z);
+  if (middleTone < 0) return own;
+  int tone = i == 1 ? middleTone : int(i == 0 ? packedEffect.y : packedEffect.z);
   return vec3(tone >> 16, tone >> 8 & 255, tone & 255) / 255.0;
 }
 bool hasGlow() { return effectKind == ${GLOW} && packedEffect.z >= 0.0; }
@@ -140,7 +141,7 @@ void softLights(vec2 spot, vec2 halfSize, float pixel, int seed) {
     float outward = smoothstep(0.35, 1.05, length(middle / halfSize));
     float radius = size * (0.22 + 0.24 * numberAt(cell, here + 3)), away = distance(spot, middle);
     float disc = (1.0 - smoothstep(radius - 0.025 - pixel, radius + 0.01 + pixel, away)) * (0.7 + 0.45 * smoothstep(radius * 0.6, radius, away));
-    leak(mix(toneOr(vec3(1, 0.62, 0.22), 1), toneOr(vec3(1, 0.84, 0.6), 2), numberAt(cell, here + 4)), disc * (packedEffect.w < 0.0 ? 1.0 : 1.45) * (i < 9 ? 0.5 : 0.44) * outward * (0.5 + numberAt(cell, here + 5)));
+    leak(mix(toneOr(vec3(1, 0.62, 0.22), 1), toneOr(vec3(1, 0.84, 0.6), 2), numberAt(cell, here + 4)), disc * (middleTone < 0 ? 1.0 : 1.45) * (i < 9 ? 0.5 : 0.44) * outward * (0.5 + numberAt(cell, here + 5)));
   }
 }
 
@@ -199,7 +200,7 @@ vec3 dotted(vec3 color, vec2 spot, float pixel, float speck) {
   from *= from * (3.0 - 2.0 * from);
   float share = 1.0 - clamp(0.05 + lightness * 1.02, 0.0, 1.0);
   float inked = (1.0 - smoothstep(share - soft, share + soft, 0.5 * (from.x + from.y))) * smoothstep(0.0, 0.08, share);
-  if (packedEffect.w >= 0.0) {
+  if (middleTone >= 0) {
     vec3 ink = toneOr(vec3(0), 1);
     return mix(mix(vec3(0.99, 0.97, 0.91), ink, 0.12), ink, inked);
   }
@@ -222,7 +223,7 @@ vec4 glowing(vec4 photo, vec3 own) {
   keeps = vec3(1);
   adds = vec3(0);
   shade(vec3(0.88, 0.87, 0.86));
-  vec3 near = packedEffect.w < 0.0 ? own : mix(own, max(max(own.r, own.g), own.b) * toneOr(own, 1), 0.75);
+  vec3 near = middleTone < 0 ? own : mix(own, max(max(own.r, own.g), own.b) * toneOr(own, 1), 0.75);
   cover(near, 0.16);
   light(near, 0.15 + 0.6 * smoothstep(0.12, 0.8, dot(own, vec3(0.299, 0.587, 0.114))));
   return vec4(clamp(veiled(photo.rgb / photo.a) + roundingAt(ivec2(gl_FragCoord.x, elementPx.y - gl_FragCoord.y) - ivec2(floor(viewPx.yz))), 0.0, 1.0) * photo.a, photo.a);

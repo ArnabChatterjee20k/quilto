@@ -76,7 +76,8 @@ flat out vec3 screenWith;
 #endif
 #ifdef EFFECTS
 layout(location = 14) in vec4 effectOfPhoto;
-flat out vec4 packedEffect;
+flat out vec3 packedEffect;
+flat out int middleTone; // beside the other whole numbers, because a fourth float would take a row more than every device has
 #endif
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
@@ -168,7 +169,8 @@ void main() {
   if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBluesAndMore.xyz == vec3(0)) fadeAndMore.x = -1.0;
 #endif
 #ifdef EFFECTS
-  packedEffect = effectOfPhoto;
+  packedEffect = effectOfPhoto.xyz;
+  middleTone = int(effectOfPhoto.w);
 #endif
 #ifdef TINTED
   multiplyBy = multiplyOfTile;
