@@ -6,7 +6,7 @@ import { drawnLight } from "./light-and-shadow.ts";
 import type { Picture, PictureSize } from "./picture.ts";
 import { createVideoPictures, movingCollage, viewFor } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
-import { CLOSEST_AT, movement } from "./video-looks.ts";
+import { closestIn, movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
 
 /** Enough to see how it moves. */
@@ -96,7 +96,7 @@ export function createVideoPreview(
     const { size, flat, pictures } = prepared;
     const at = movement(look, movingCollage(picture, seconds));
     // A look that begins close needs more pixels than the preview has.
-    const drawn = sizeAt(picture, devicePixelRatio * Math.max(1, Math.min(at(CLOSEST_AT).zoom, MOST_PIXELS_ACROSS / Math.max(size.width, size.height))));
+    const drawn = sizeAt(picture, devicePixelRatio * Math.max(1, Math.min(closestIn(at, seconds), MOST_PIXELS_ACROSS / Math.max(size.width, size.height))));
     prepared.photosOf = canvasFor(drawn);
     let startedAt: number | undefined;
     while (!signal.aborted) {
