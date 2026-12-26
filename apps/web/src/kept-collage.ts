@@ -26,13 +26,17 @@ export const NEW_PATTERNS_FORMAT = 7;
 export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
-export const NEWEST_FORMAT = CIRCLE_FORMAT;
+/** Has a pattern or a layout that came with the twenty presets from Diwali to Linen: "lights", "paws", or a grid in strips. */
+export const MORE_PRESETS_FORMAT = 10;
+export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
+const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
@@ -433,10 +437,10 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, order } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, order, strips } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid":
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }) };
     case "masonry": return { kind, columns: count(columns) };
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };

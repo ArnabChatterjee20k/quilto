@@ -4,7 +4,7 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
 }`;
 
-export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18 } as const;
+export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18, lights: 19, paws: 20 } as const;
 
 const PRECISION = `#version 300 es
 precision highp float;
@@ -149,6 +149,14 @@ float outsideStar(vec2 at) {
   return length(at) * (at.x < 0.0 ? -1.0 : 1.0); // Never 0 on the line through a point.
 }
 
+/** How far outside a paw print that is 1 wide. */
+float outsidePaw(vec2 at) {
+  at.x = abs(at.x);
+  float toes = min(length((at - vec2(0.15, -0.3)) * vec2(1.25, 1)) - 0.155, length((at - vec2(0.39, -0.05)) * vec2(1.25, 1)) - 0.135);
+  float pad = max(length(at - vec2(0, 0.2)) - 0.25, -length(at - vec2(0, 0.68)) + 0.3);
+  return min(toes, min(pad, length(at - vec2(0.15, 0.3)) - 0.13));
+}
+
 /** The shapes that came later, in tiles. */
 float laterCoverage(vec2 at, float pixel) {
   float isMerged = smoothstep(0.35, 0.7, pixel); // Too small to tell apart, shapes become their average.
@@ -196,6 +204,26 @@ float laterCoverage(vec2 at, float pixel) {
         covered = mix(covered, 0.35 + 0.65 * look.y, clamp(0.5 - past / pixel, 0.0, 1.0));
       }
       return mix(covered, 0.23 * shapeSize * shapeSize, isMerged);
+    }
+    case ${SHAPE_KINDS.lights}: {
+      float light = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec2 cell = floor(at - 0.5) + vec2(i % 2, i / 2);
+        vec3 place = randomIn(cell, 12u);
+        float radius = shapeSize * 0.5 * (0.25 + 0.75 * place.z);
+        float away = length(at - cell - 0.5 - (place.xy - 0.5) * (1.0 - shapeSize)) / radius;
+        float strength = 0.15 + 0.75 * pow(randomIn(cell, 13u).x, 2.0);
+        // A bright middle in a wide glow.
+        light += strength * (0.55 * (1.0 - smoothstep(0.3, 1.0, away)) + 0.75 * (1.0 - smoothstep(0.24, 0.34 + pixel / radius, away)));
+      }
+      return min(light, 1.0);
+    }
+    case ${SHAPE_KINDS.paws}: {
+      float row = floor(at.y + 0.5), column = floor(at.x + 0.5 * mod(row, 2.0) + 0.5);
+      vec2 inTile = vec2(at.x + 0.5 * mod(row, 2.0) - column, at.y - row) / max(shapeSize, 1e-3);
+      float turn = mod(row, 2.0) < 0.5 ? 0.4 : -0.35;
+      inTile *= mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+      return mix(clamp(0.5 - outsidePaw(inTile) * shapeSize / pixel, 0.0, 1.0), 0.45 * shapeSize * shapeSize, isMerged);
     }
     case ${SHAPE_KINDS.linen}: {
       // Threads as thick as an eighth of a tile, over and under each other.
@@ -258,7 +286,9 @@ vec4 backgroundAt(vec2 point) {
     case ${SHAPE_KINDS.scales}:
     case ${SHAPE_KINDS.confetti}:
     case ${SHAPE_KINDS.linen}:
-    case ${SHAPE_KINDS.paper}: return over(shapeColor * patternCoverage(point), color);
+    case ${SHAPE_KINDS.paper}:
+    case ${SHAPE_KINDS.lights}:
+    case ${SHAPE_KINDS.paws}: return over(shapeColor * patternCoverage(point), color);
     case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
     case ${SHAPE_KINDS.blurred}: return texture(blurredPicture, point * blurredArea.xy + blurredArea.zw);
   }

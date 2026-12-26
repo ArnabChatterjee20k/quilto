@@ -152,7 +152,7 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
 }
 
 const shapeNames: Readonly<Record<PatternShape, string>> = {
-  dots: "Dots", lines: "Lines", checks: "Checks", grid: "Grid", waves: "Waves", zigzag: "Zigzag", gingham: "Gingham", hearts: "Hearts", stars: "Stars", scales: "Scales", confetti: "Confetti", linen: "Linen", paper: "Paper",
+  dots: "Dots", lines: "Lines", checks: "Checks", grid: "Grid", waves: "Waves", zigzag: "Zigzag", gingham: "Gingham", hearts: "Hearts", stars: "Stars", scales: "Scales", confetti: "Confetti", linen: "Linen", paper: "Paper", lights: "Lights", paws: "Paws",
 };
 
 /** The background with its lengths in canvas pixels, for the engine and the renderer. Its lists stay the same ones. */

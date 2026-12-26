@@ -9,6 +9,7 @@ import { placesInShape, usableOrder } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
+import { placeStrips } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
@@ -96,6 +97,8 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
+
+  if (layout.strips) return { placements: placeStrips(photos, layout.strips, { x: margin, y: top, width, height }, requestedGap) };
 
   const requested = layout.columns;
   const columns =

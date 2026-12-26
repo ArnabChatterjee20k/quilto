@@ -48,6 +48,8 @@ export interface CanvasSize {
 
 export interface GridLayout {
   readonly kind: "grid";
+  /** Photos join into strips, and the gap is only between those. "columns" hang from above, and "film" runs the way its pictures are longer. */
+  readonly strips?: "columns" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
 }
