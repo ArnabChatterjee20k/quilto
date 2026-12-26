@@ -297,3 +297,26 @@ test("the collage doesn't change with the size of the letters", async () => {
   expect(saved[0]!.length).toBeGreaterThan(1000);
   expect(saved[0]!.equals(saved[1]!)).toBe(true);
 });
+
+for (const size of [{ width: 320, height: 568 }, { width: 480, height: 320 }])
+  test(`with large letters at ${size.width}x${size.height}, nothing in Export reaches over the window's edge`, async () => {
+    for (const percent of [130, 150, 200])
+      await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
+        await addPhotos(page);
+        await page.locator("#export").click();
+        await expect(page.locator("#export-scale ui-segmented-control-item:visible").first()).toBeVisible();
+        for (const canShare of [false, true])
+          expect(await page.locator("#export-dialog ui-dialog-content").evaluate((dialog, canShare) => {
+            document.getElementById("share-picture")!.hidden = !canShare;
+            document.getElementById("go-to-note")!.hidden = false; // As when there is more to read.
+            const { left, right } = dialog.getBoundingClientRect();
+            const isOutside = (box: DOMRect) => box.width > 0 && (box.left < left || box.right > right);
+            const words = (part: Element) => {
+              const range = document.createRange();
+              range.selectNodeContents(part);
+              return range.getBoundingClientRect();
+            };
+            return [...dialog.querySelectorAll("button, span, strong, ui-segmented-control-item")].filter((part) => isOutside(part.getBoundingClientRect()) || isOutside(words(part))).map((part) => part.id || part.textContent);
+          }, canShare), `${percent} %`).toEqual([]);
+      });
+  });
