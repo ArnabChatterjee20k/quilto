@@ -39,7 +39,14 @@
             <ui-segmented-control-item value="video">Video</ui-segmented-control-item>
           </ui-segmented-control>
           <div id="video-choices">
-            <p>Your photos fly in, one after the other, and end as the collage that you see.</p>
+            <div id="video-looks">
+              <div id="video-preview"><canvas aria-hidden="true"></canvas></div>
+              <ui-segmented-control id="video-look" aria-label="How it moves" orientation="vertical" default-value="fly-in">
+                <ui-segmented-control-item value="fly-in"><span>Fly in</span><span class="note">The photos come in from below</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="one-by-one"><span>One by one</span><span class="note">Each grows in its place</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="slow-zoom"><span>Slow zoom</span><span class="note">Starts close, ends wide</span></ui-segmented-control-item>
+              </ui-segmented-control>
+            </div>
             <ui-segmented-control id="video-length" aria-label="Length" default-value="8">
               <ui-segmented-control-item value="5">5 seconds</ui-segmented-control-item>
               <ui-segmented-control-item value="8">8 seconds</ui-segmented-control-item>

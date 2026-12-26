@@ -24,7 +24,7 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies around and over the photos " : ""}begins and ends as the saved picture, with the photos flying in between, and nothing of it is loaded before`, async ({ page }) => {
+for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of look === "Slow zoom" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
   if (isRich) test.setTimeout(300_000); // Software takes long for the pattern in each picture.
   if (isRich) {
@@ -66,6 +66,7 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies
   await openVideo(page);
   await expect(page.locator("#video-note")).toHaveText("1080 × 270 pixels, about 6 MB, without sound.");
   await expect(page.locator("#export-scale")).toBeHidden();
+  await page.locator("#video-look").getByRole("radio", { name: look }).click();
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   await expect(page.locator("#video-note")).toContainText("about 4 MB");
   expect(asked.filter((url) => url.includes("video"))).toEqual([]);
@@ -113,8 +114,7 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies
   // With the pattern, a slow device makes the smaller one.
   expect([[1080, 270], ...(isRich ? [[720, 180]] : [])]).toContainEqual([seen.width, seen.height]);
   expect(seen.seconds).toBeCloseTo(5, 1);
-  // Three of eight photos are there.
-  expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2);
+  expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2); // Photos are missing, or not all of them are in sight.
   expect(seen.start.different).toBeLessThan(0.9);
   if (!isRich) expect(seen.middle.different).toBeLessThan(seen.start.different); // The pattern is a little larger then, so each of its lines differs.
   for (const { different, others, firstPhoto } of [seen.first, seen.last, seen.end]) {
@@ -123,6 +123,72 @@ for (const isRich of [false, true]) test(`a video ${isRich ? "with all that lies
     expect(others).toBeLessThan(isRich ? 5 : 3);
     if (isRich) expect(firstPhoto).toBeLessThan(10); // Unmatched, its color is another one.
   }
+});
+
+/** What the preview shows, and whether that changes within a second. */
+async function previewMoves(page: Page): Promise<boolean> {
+  return page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+    const first = canvas.toDataURL();
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (canvas.toDataURL() !== first) return true;
+    }
+    return false;
+  });
+}
+
+test("the preview moves with each look, and rests once the dialog is closed", async ({ page }) => {
+  await openVideo(page);
+  const canvas = page.locator("#video-preview canvas");
+  await expect.poll(() => canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(4, 0);
+  for (const look of ["Slow zoom", "One by one", "Fly in"]) {
+    await page.locator("#video-look").getByRole("radio", { name: look }).click();
+    await expect.poll(() => previewMoves(page), { message: look, timeout: 15_000 }).toBe(true); // The pictures of the presets can come first.
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#video-preview")).toBeHidden();
+  await page.waitForTimeout(500); // The last one can still be on its way.
+  expect(await previewMoves(page)).toBe(false);
+});
+
+test("for people who want less motion, the preview is the finished collage", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openVideo(page);
+  const colors = () => page.locator("#video-preview canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, canvas.height / 2, canvas.width, 1);
+    return new Set(Array.from({ length: canvas.width }, (_, i) => [0, 1, 2].map((channel) => Math.round(data[i * 4 + channel]! / 40)).join())).size;
+  });
+  await expect.poll(colors).toBeGreaterThan(8); // All eight photos and the background.
+  expect(await previewMoves(page)).toBe(false);
+});
+
+test("the preview has the colors of the saved picture, with matched photos on a glow", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("summary:has(#background-summary)").click();
+  await page.getByRole("radio", { name: "Glow", exact: true }).click();
+  await page.locator("aside label", { has: page.getByRole("radio", { name: "Two corners", exact: true }) }).first().click();
+  await page.locator("#photo-colors-section > summary").click();
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const saved = (await readFile(await picture.path())).toString("base64");
+  await openVideo(page);
+  /** In the middle of the first photo and in two corners. */
+  const furthestApart = () => page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement, saved) => {
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${saved}` });
+    await image.decode();
+    const colorsOf = (source: CanvasImageSource) => {
+      const context = new OffscreenCanvas(108, 27).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, 108, 27);
+      return [[8, 13], [2, 2], [105, 24]].flatMap(([x, y]) => [...context.getImageData(x!, y!, 1, 1).data.subarray(0, 3)]);
+    };
+    const expected = colorsOf(image);
+    return Math.max(...colorsOf(canvas).map((value, i) => Math.abs(value - expected[i]!)));
+  }, saved);
+  await expect.poll(furthestApart, { timeout: 15_000 }).toBeLessThan(10); // Unmatched it is 21.
 });
 
 test("a video that is canceled leaves nothing, and the choice is there again", async ({ page }) => {

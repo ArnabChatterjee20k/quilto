@@ -363,6 +363,35 @@ ui-dialog-content:not([data-video]) > #video-choices {
   font-size: 0.875rem;
 }
 
+#video-looks {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+
+#video-preview {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: 172px;
+}
+
+#video-preview canvas {
+  border-radius: 4px;
+}
+
+#video-look ui-segmented-control-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-block: 4px;
+}
+
+#video-look .note {
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
 #video-length {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

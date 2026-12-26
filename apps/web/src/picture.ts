@@ -28,6 +28,8 @@ export interface Picture {
   /** In the same order. A photo keeps the color of its magnet by its id, and in a video its dust. */
   readonly photoIds: readonly string[];
   readonly placements: Placements;
+  /** What matters most in it, such as a face. Only for a video. */
+  readonly focus?: Area;
   /** Which part of each photo shows. Undefined for the usual part. */
   readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */

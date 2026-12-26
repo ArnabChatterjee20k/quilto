@@ -1,13 +1,7 @@
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
-import type { Renderer } from "@quilto/renderer";
-import { wholeCanvas } from "@quilto/engine";
-import { drawCaptions, placeCaptions } from "./captions.ts";
-import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
-import { shadeCanvas } from "./light-and-shadow.ts";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
 import { sampleOf } from "./photo-sample.ts";
-import { drawnScale } from "./picture-background.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { decode, whenSilent } from "./picture-drawing.ts";
 import { GraphicsStopped, problemOf, UnreadablePhotos } from "./picture-problem.ts";
@@ -16,15 +10,16 @@ import { chosenIn } from "./picture.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { savingMemory } from "./saving-memory.ts";
 import { smallerBy } from "./smaller-decoding.ts";
-import { drawStickers } from "./sticker-drawing.ts";
-import { drawTexts } from "./text-drawing.ts";
 import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
-import { movement } from "./video-looks.ts";
-import type { VideoStill } from "./video-looks.ts";
+import { collageAt, createVideoPictures, movingCollage, viewFor } from "./video-frame.ts";
+import type { VideoPictures } from "./video-frame.ts";
+import { CLOSEST_AT, movement } from "./video-looks.ts";
+import type { VideoLook, VideoStill } from "./video-looks.ts";
 
 export interface VideoRequest {
   readonly picture: Picture;
+  readonly look: VideoLook;
   readonly seconds: number;
   /** The best first. The next one is for when that would take too long. */
   readonly kinds: readonly VideoKind[];
@@ -66,15 +61,16 @@ addEventListener("message", async ({ data }: MessageEvent<VideoRequest>) => {
   }
 }, { once: true });
 
-async function makeVideo({ picture, seconds, kinds, memory, parts }: VideoRequest): Promise<Blob> {
+async function makeVideo({ picture, look, seconds, kinds, memory, parts }: VideoRequest): Promise<Blob> {
   await openPictureParts(picture, parts);
   tell({ progress: 0 });
-  const drawing = await openDrawing(picture, kinds[0]!, memory, parts);
+  const at = movement(look, movingCollage(picture, seconds));
+  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, at(CLOSEST_AT).zoom);
   try {
     for (const [i, kind] of kinds.entries()) {
       const config = await videoConfig(kind);
       if (!config) continue;
-      const video = await encode(picture, drawing, kind, config, seconds, i + 1 === kinds.length ? Infinity : LONGEST_SECONDS);
+      const video = await encode(at, drawing, kind, config, seconds, i + 1 === kinds.length ? Infinity : LONGEST_SECONDS);
       if (video) return video;
     }
     throw new Error("The browser can't make this video");
@@ -84,11 +80,10 @@ async function makeVideo({ picture, seconds, kinds, memory, parts }: VideoReques
 }
 
 /** Nothing when it would take more than `mostSeconds`. */
-async function encode(picture: Picture, drawing: Drawing, kind: VideoKind, config: VideoEncoderConfig, seconds: number, mostSeconds: number): Promise<Blob | undefined> {
-  drawing.resize(kind);
+async function encode(at: (second: number) => VideoStill, drawing: Drawing, kind: VideoKind, config: VideoEncoderConfig, seconds: number, mostSeconds: number): Promise<Blob | undefined> {
+  await drawing.resize(kind);
   const encoding = createVideoEncoding(config, kind);
   try {
-    const at = movement({ canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: drawing.hasTexts });
     const count = seconds * kind.picturesPerSecond;
     let [toldAt, brokeAt] = [0, performance.now()];
     const doneAt: number[] = [];
@@ -96,7 +91,7 @@ async function encode(picture: Picture, drawing: Drawing, kind: VideoKind, confi
     for (let i = 0; i < count; i++) {
       // The last picture is the finished collage, and also what is seen when a player stops there.
       const still = at(i / kind.picturesPerSecond);
-      await encoding.add(drawing.draw(still), still.whole === 0 && wholeBefore > 0); // Else the finished collage would show faintly for a while.
+      await encoding.add(await drawing.draw(still), still.whole === 0 && wholeBefore > 0); // Else the finished collage would show faintly for a while.
       wholeBefore = still.whole;
       const now = performance.now();
       if (still.whole < 1) doneAt.push(now); // The finished collage at the beginning takes hardly any time.
@@ -122,21 +117,21 @@ async function encode(picture: Picture, drawing: Drawing, kind: VideoKind, confi
 }
 
 interface Drawing {
-  readonly hasTexts: boolean;
-  resize(size: PictureSize): void;
+  resize(size: PictureSize): Promise<void>;
   /** Opaque RGBA pixels. */
-  draw(still: VideoStill): Uint8ClampedArray;
+  draw(still: VideoStill): Promise<Uint8ClampedArray>;
   /** Throws if the graphics stopped at any time, because parts can be empty then. */
   check(): void;
   dispose(): void;
 }
 
 /** Draws with the screen's renderer, which has all photos on the graphics card. `size` is the largest that will be asked for. */
-async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, { shade, fontFiles: _fonts, stickersUrl: _stickers, patternsUrl: _patterns, ...otherParts }: PictureParts): Promise<Drawing> {
+async function openDrawing(picture: Picture, size: PictureSize, memory: keyof typeof savingMemory, { shade, fontFiles: _fonts, stickersUrl: _stickers, patternsUrl: _patterns, ...otherParts }: PictureParts, closest: number): Promise<Drawing> {
   const { collage, photos, placements, angles, crops, adjustments, matches, effects, tints, backgroundPhoto } = picture;
   mustBeEmpty(otherParts);
   mustBeEmpty(notDrawnYet(picture));
   const { background, canvas } = collage;
+  const middle = { x: canvas.width / 2, y: canvas.height / 2 };
   const element = new OffscreenCanvas(size.width, size.height);
   let hasStopped = false;
   element.addEventListener("webglcontextlost", () => {
@@ -164,8 +159,8 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     copy.close();
   }
   renderer.resize(size.width, size.height, 1);
-  renderer.setView(viewFor(picture, size, 1.05));
-  await giveSharperCopies();
+  renderer.setView(viewFor(collage, size, { zoom: 1.05, fixed: middle }));
+  await giveSharperCopies((part) => tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * part }));
   if ("kind" in background && background.kind === "glow") await renderer.prepareGlow();
   await renderer.preparePattern();
   check();
@@ -173,76 +168,30 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
   const flat = new OffscreenCanvas(size.width, size.height);
   const context = flat.getContext("2d", { alpha: false, willReadFrequently: true });
   if (!context) throw new RangeError("No memory for the canvas");
-  const captions = placeCaptions(picture);
-  const hasTexts = captions.length > 0 || picture.stickers.length > 0 || picture.texts.length > 0;
-  let above: OffscreenCanvas | undefined;
-  /** With a frame around the collage: what is outside of it, and the frame. Both stand still. */
-  let around: OffscreenCanvas | undefined, frame: OffscreenCanvas | undefined;
-  /** Light and shadow, to be laid over everything: half gray changes nothing, darker multiplies and lighter adds light. */
-  let light: OffscreenCanvas | undefined;
-  /** The finished collage, from the first picture on. */
-  let whole: OffscreenCanvas | undefined;
-  let now = size;
-  const drawAt = (still: VideoStill) => {
-    renderer.setView(viewFor(picture, now, still.zoom));
-    renderer.setCollage(collage, ids, still.placements, still.angles, crops, undefined, adjustments, tints, matches);
+  let [now, pictures]: [PictureSize, VideoPictures | undefined] = [size, undefined];
+  /** Slow zoom begins closer than the copies are made for, and each moment shows other parts. */
+  const needsCloserCopies = closest > 1.1;
+  let zoomBefore = 1.05;
+  const drawPhotos = async (still: VideoStill | undefined) => {
+    renderer.setView(viewFor(collage, now, still ?? { zoom: 1, fixed: middle }));
+    if (still) renderer.setCollage(collageAt(collage, still), ids, still.placements, still.angles, crops, undefined, adjustments, tints, matches);
+    else renderer.setCollage(collage, [], new Float32Array());
+    if (still && needsCloserCopies && still.zoom !== zoomBefore) {
+      await giveSharperCopies();
+      zoomBefore = still.zoom;
+    }
     renderer.draw();
-    context.globalAlpha = 1;
-    context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
-    context.fillRect(0, 0, now.width, now.height);
-    if (around) context.drawImage(around, 0, 0);
-    const closeCollage = openCollage(context, collage, viewIn(collage, now));
-    context.drawImage(element, 0, 0);
-    context.globalAlpha = still.textOpacity;
-    if (above && still.textOpacity > 0) context.drawImage(above, 0, 0);
-    context.globalAlpha = 1;
-    closeCollage();
-    if (frame) context.drawImage(frame, 0, 0);
-    if (!light) return;
-    context.globalCompositeOperation = "hard-light";
-    context.drawImage(light, 0, 0);
-    context.globalCompositeOperation = "source-over";
+    return (onto: { drawImage(image: OffscreenCanvas, x: number, y: number): void }) => onto.drawImage(element, 0, 0);
   };
   return {
-    hasTexts,
-    resize(size) {
+    async resize(size) {
       now = size;
-      whole = undefined;
       for (const one of [element, flat]) [one.width, one.height] = [size.width, size.height];
       renderer.resize(size.width, size.height, 1);
-      const view = viewIn(collage, size);
-      if (picture.frame) {
-        renderer.setView(viewFor(picture, size, 1));
-        renderer.setCollage(collage, [], new Float32Array());
-        renderer.draw();
-        const outside = layerOf(size), onTop = layerOf(size);
-        outside.drawImage(element, 0, 0);
-        drawFrameAround(onTop, picture.frame, collage, view);
-        [around, frame] = [outside.canvas, onTop.canvas];
-      }
-      if (shade) {
-        const context = layerOf(size);
-        context.fillStyle = "rgb(128 128 128)";
-        context.fillRect(0, 0, size.width, size.height);
-        shadeCanvas(context, shade);
-        light = context.canvas;
-      }
-      if (!hasTexts) return;
-      const context = layerOf(size);
-      above = context.canvas;
-      drawCaptions(context, captions, picture.captionFont, view);
-      drawStickers(context, picture.stickers, canvas, view);
-      drawTexts(context, picture.texts, canvas, view);
+      pictures = await createVideoPictures(context, picture, shade, drawPhotos);
     },
-    draw(still) {
-      if (still.whole < 1 || !whole) drawAt(still.whole < 1 ? still : { ...still, placements: picture.placements, angles: picture.angles ?? new Float32Array(photos.length), zoom: 1, textOpacity: 1 });
-      if (!whole) {
-        whole = new OffscreenCanvas(now.width, now.height);
-        whole.getContext("2d", { alpha: false, willReadFrequently: true })!.drawImage(flat, 0, 0);
-      } else if (still.whole > 0) {
-        context.globalAlpha = still.whole;
-        context.drawImage(whole, 0, 0);
-      }
+    async draw(still) {
+      await pictures!.draw(still);
       return context.getImageData(0, 0, now.width, now.height).data;
     },
     check,
@@ -267,7 +216,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
     }
   }
 
-  async function giveSharperCopies(): Promise<void> {
+  async function giveSharperCopies(onPart = (_part: number) => {}): Promise<void> {
     const photoAt = new Map(ids.map((id, i) => [id, photos[i]!]));
     let done = 0;
     for (let missing = renderer.updateSharperCopies(); missing.length > 0; missing = renderer.updateSharperCopies()) {
@@ -281,7 +230,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
         while (renderer.setSharperCopy(copy, part));
         part.close();
         check();
-        tell({ progress: READING_SHARE / 2 + (READING_SHARE / 2) * (++done / all) });
+        onPart(++done / all);
       }
     }
   }
@@ -289,18 +238,12 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
-  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
-  captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _21, captionSides: _18, faces: _19, ...others
+  collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, focus: _21, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
+  captions: _15, captionFont: _16, hasOneSize: _17, captionSize: _22, captionSides: _18, faces: _19, ...others
 }: Picture) => others;
 
 /** Checked with the types only. */
 const mustBeEmpty = (_: Record<string, never>) => {};
-
-function layerOf({ width, height }: PictureSize): OffscreenCanvasRenderingContext2D {
-  const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
-  if (!context) throw new RangeError("No memory for the canvas");
-  return context;
-}
 
 /** Closes the original. Never larger than that. */
 function shrunk(original: ImageBitmap, scale: number): ImageBitmap {
@@ -310,15 +253,4 @@ function shrunk(original: ImageBitmap, scale: number): ImageBitmap {
   } finally {
     original.close();
   }
-}
-
-/** The collage fills the picture, or its place in the frame, also where rounding made that a little wider or higher. */
-function viewFor({ collage }: Picture, size: PictureSize, zoom: number): Parameters<Renderer["setView"]>[0] {
-  const { canvas, within } = collage, whole = wholeCanvas(collage);
-  const scale = drawnScale(collage, size);
-  return {
-    scale: scale * zoom,
-    offsetX: (size.width - whole.width * scale) / 2 + ((within?.x ?? 0) + (canvas.width * (1 - zoom)) / 2) * scale,
-    offsetY: (size.height - whole.height * scale) / 2 + ((within?.y ?? 0) + (canvas.height * (1 - zoom)) / 2) * scale,
-  };
 }

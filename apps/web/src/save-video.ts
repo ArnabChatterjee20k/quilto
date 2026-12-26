@@ -12,6 +12,7 @@ import { hasLittleMemory } from "./saving-memory.ts";
 import { videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
 import { videoSize } from "./video-looks.ts";
+import type { VideoLook } from "./video-looks.ts";
 import type { VideoNews, VideoRequest } from "./video-worker.ts";
 
 const MP4 = "video/mp4";
@@ -22,6 +23,11 @@ export function videoKinds(canvas: CanvasSize): readonly [VideoKind, VideoKind] 
     { ...videoSize(canvas), picturesPerSecond: 30, bitsPerSecond: 6_000_000 },
     { ...videoSize(canvas, 2 / 3), picturesPerSecond: 24, bitsPerSecond: 3_500_000 },
   ];
+}
+
+export interface VideoChoices {
+  readonly look: VideoLook;
+  readonly seconds: number;
 }
 
 export interface VideoProgress {
@@ -62,14 +68,14 @@ async function hasWebGLInWorkers(): Promise<boolean> {
 }
 
 /** Makes the video in a worker of its own. `name` is without the ending. */
-export function saveVideo(picture: Picture, seconds: number, name: string, onProgress: (progress: VideoProgress) => void): PictureSaving {
+export function saveVideo(picture: Picture, { look, seconds }: VideoChoices, name: string, onProgress: (progress: VideoProgress) => void): PictureSaving {
   const stopping = new AbortController();
   const kinds = videoKinds(wholeCanvas(picture.collage));
   let worker: Worker | undefined;
   let progress: number | undefined;
   const unknown = (reason: string): PictureProblem => ({
     kind: "unknown", hasStarted: progress !== undefined,
-    reason: `${kinds[0].width} × ${kinds[0].height} video of ${seconds} seconds, ${picture.photos.length} photos, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
+    reason: `${kinds[0].width} × ${kinds[0].height} video of ${seconds} seconds, ${look}, ${picture.photos.length} photos, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
   });
   const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? unknown(problem.reason) : problem);
   const stop = () => {
@@ -102,7 +108,7 @@ export function saveVideo(picture: Picture, seconds: number, name: string, onPro
         else finish(problemHere(data.problem));
       };
       worker.onerror = ({ message }) => finish(unknown(message || "The worker stopped"));
-      worker.postMessage({ picture: readable, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest);
+      worker.postMessage({ picture: readable, look, seconds, kinds, memory: hasLittleMemory() ? "little" : "usual", parts } satisfies VideoRequest);
     };
     void start().catch((error: unknown) => finish(problemHere(problemOf(error))));
   });
