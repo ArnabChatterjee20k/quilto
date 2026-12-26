@@ -20,6 +20,7 @@ export function fitTestsTo(browserType: BrowserType): void {
         context.on("page", withoutCanceledRequests);
         await context.route(/\.woff2/, withoutCache);
         await emptyPrivateFolder(context, ofTest?.baseURL);
+        console.log("DBG of test", ofTest?.hasTouch, ofTest?.isMobile);
         if (ofTest?.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
       }
       // The tests read the choices as a file, but in WebKit they are bytes.

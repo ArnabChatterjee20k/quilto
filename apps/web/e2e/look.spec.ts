@@ -1,42 +1,24 @@
-import { rm, writeFile } from "node:fs/promises";
 import { test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 const say = (...words: unknown[]) => console.log("DBG", ...words.map((word) => typeof word === "string" ? word : JSON.stringify(word)));
-for (const [count, waitMs] of [[2, 0], [2, 30_000], [40, 0], [40, 30_000]] as const) test(`look: ${count} gone after ${waitMs}`, async ({ page }, info) => {
-  test.setTimeout(240_000);
-  await page.goto("/");
-  const files = await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: "#a02030" })));
-  const paths = files.map(({ name }) => info.outputPath(name)); for (const [i, p] of paths.entries()) await writeFile(p, files[i]!.buffer);
-  await page.locator("#choose-photos").setInputFiles(paths);
-  await page.locator("#keeping").filter({ hasText: "Kept on this device" }).waitFor({ timeout: 60_000 });
-  await page.waitForTimeout(waitMs);
-  for (const p of paths) await rm(p);
-  const from = Date.now();
-  const stored = () => page.evaluate(async () => {
-    const ask = (r: IDBRequest) => new Promise<any>((done, fail) => { r.onsuccess = () => done(r.result); r.onerror = () => fail(r.error); });
-    const names = (await indexedDB.databases()).map(({ name }) => name!); let good = 0, all = 0;
-    for (const name of names) { const db = await ask(indexedDB.open(name)); if (db.objectStoreNames.contains("originals")) for (const file of await ask(db.transaction("originals").objectStore("originals").getAll())) { all++; if (await file.slice(0, 1).arrayBuffer().then(() => true, () => false)) good++; } db.close(); }
-    return `${good}/${all}`;
+test.describe("look: phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
+  test("look: tap", async ({ page }) => {
+    page.on("console", (m) => say("console", m.text().slice(0, 200)));
+    await page.context().addInitScript(() => { try { Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 7 }); } catch (e) { console.log("failed", String(e)); } console.log("init", navigator.maxTouchPoints, location.href, typeof TouchEvent, "ontouchstart" in window, matchMedia("(pointer: coarse)").matches); (window as any).ran = 1; });
+    await page.goto("/");
+    say("tap", await page.evaluate(() => [navigator.maxTouchPoints, (window as any).ran ?? "no", "maxTouchPoints" in Navigator.prototype, "maxTouchPoints" in navigator, String(Object.getOwnPropertyDescriptor(Navigator.prototype, "maxTouchPoints")?.get)]));
   });
-  for (let i = 0; i < 4; i++) {
-    say(count, waitMs, `after ${Date.now() - from} ms stored`, await stored());
-    await page.getByRole("button", { name: "Export" }).click(); await page.getByRole("radio", { name: "Quick share" }).click(); await page.getByRole("button", { name: "Save image" }).click();
-    await page.waitForTimeout(8000); say(count, waitMs, `after ${Date.now() - from} ms`, await page.evaluate(() => document.querySelector("#saving-result-text")?.textContent), await stored());
-    await page.waitForTimeout(8000);
-  }
 });
-import { execSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-test("look: memory", async ({ page }, info) => {
-  test.setTimeout(400_000);
+test("look: message", async ({ page }) => {
   await page.goto("/");
-  const [one] = await generatePhotos(page, [{ name: "a.jpg", width: 1600, height: 1200, color: "#a02030" }]);
-  const paths: string[] = []; for (let i = 0; i < 150; i++) { const path = info.outputPath(`${i}.jpg`); await writeFile(path, Buffer.concat([one!.buffer, randomBytes(8_000_000)])); paths.push(path); }
-  const most: Record<string, number> = {};
-  const look = () => { for (const line of execSync("ps -axo rss=,comm=").toString().split("\n")) { const [, rss, name] = /(\d+)\s+.*?([^/]*)$/.exec(line.trim()) ?? []; if (name && /WebKit/.test(name)) most[name] = Math.max(most[name] ?? 0, Math.round(Number(rss) / 1024)); } };
-  look(); say("memory before", most); const timer = setInterval(look, 300);
-  const from = Date.now(); await page.locator("#choose-photos").setInputFiles(paths);
-  await page.evaluate(() => { const w = window as any; w.longest = 0; let last = performance.now(); const step = () => { const now = performance.now(); w.longest = Math.max(w.longest, now - last); last = now; requestAnimationFrame(step); }; requestAnimationFrame(step); });
-  await page.locator("#keeping").filter({ hasText: "Kept on this device" }).waitFor({ timeout: 300_000 });
-  clearInterval(timer); say("memory most", most, `kept after ${Date.now() - from} ms`, `longest frame ${await page.evaluate(() => Math.round((window as any).longest))}`);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "a.jpg", width: 600, height: 400, color: "#a02030" }]));
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Export" }).click(); await page.getByRole("radio", { name: "Quick share" }).click(); await page.getByRole("button", { name: "Save image" }).click();
+  await page.locator("#saving-result").waitFor(); await page.locator("#saving-result").hover(); await page.waitForTimeout(8000);
+  const { x, y } = (await page.locator("#stage").boundingBox())!; await page.mouse.move(x + 20, y + 20); await page.waitForTimeout(100);
+  const look = () => page.evaluate(() => { const m = document.querySelector<HTMLElement>("#saving-result")!; return [m.hidden, m.matches(":hover"), m.matches(":focus-within"), document.activeElement?.outerHTML.slice(0, 80), document.elementFromPoint(20, 20)?.id]; });
+  say("message before", await look()); await page.mouse.down(); const from = Date.now();
+  for (let i = 0; i < 8; i++) { say("message down", Date.now() - from, await look()); await page.waitForTimeout(500); }
+  await page.mouse.up(); for (let i = 0; i < 4; i++) { say("message up", Date.now() - from, await look()); await page.waitForTimeout(500); }
 });
