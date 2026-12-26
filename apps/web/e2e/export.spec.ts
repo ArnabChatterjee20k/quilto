@@ -1466,6 +1466,31 @@ test("where there is no memory for the usual way, the same picture is made in sm
   expect(inSteps.subarray(16, 24)).toEqual(usual.subarray(16, 24)); // Width and height.
 });
 
+for (const failing of ["chosen file", "chosen and kept file"] as const)
+  test(`a photo that is there but can't be decoded from its ${failing} is ${failing === "chosen file" ? "saved from the kept one, in one try" : "named after every try"}`, async ({ page }, testInfo) => {
+    await beforePictureWorker(page, `{
+      console.log("Try to save");
+      let broken = [];
+      addEventListener("message", ({ data }) => {
+        const { file, kept } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && kept);
+        broken = ${failing === "chosen file" ? "[file]" : "[file, kept]"};
+      });
+      const create = createImageBitmap;
+      globalThis.createImageBitmap = (file, ...rest) => (broken.includes(file) ? Promise.reject(new DOMException("The source image could not be decoded.", "InvalidStateError")) : create(file, ...rest));
+    }`);
+    let tries = 0;
+    page.on("console", (message) => (tries += Number(message.text() === "Try to save")));
+    await addFromDisk(page, testInfo.outputPath(), true);
+    if (failing === "chosen file") {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      expect(tries).toBe(1);
+      return;
+    }
+    await startExport(page, "PNG", "Full quality");
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The photo b.jpg couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.");
+    expect(tries).toBeGreaterThan(1); // It can have been for want of memory.
+  });
+
 test("where a size can't be made, a smaller one is saved and the message says so", async ({ page }) => {
   await beforePictureWorker(page, `Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
     return this.width > 2000 ? null : getContext.apply(this, asked);
