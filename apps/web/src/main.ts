@@ -54,6 +54,10 @@ import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } fr
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
+import { createPageSpreading } from "./page-spreading.ts";
+import { createPageStrip } from "./page-strip.ts";
+import { choicesOfPage, openPageIndex, pageCount } from "./pages.ts";
+import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -304,7 +308,7 @@ const searchPause = createQuietTime(500, () => {
 });
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
 function loadPartsSoon(): void {
-  if (editing.choices.photoIds.length === 0 || library.isImporting || library.isBringingBack) return;
+  if (allPhotoIds().length === 0 || library.isImporting || library.isBringingBack) return;
   void loadPartsAhead().then(() => {
     const { texts } = editing.choices;
     if (hasAskedForFonts || texts.length === 0) return;
@@ -319,7 +323,7 @@ addEventListener("online", () => {
   loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
-const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
+const alikePhotos = createAlikePhotos(library, allPhotoIds, () => isPressed || !searchPause.isQuiet);
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -366,7 +370,14 @@ const editing = createEditing(startingChoices, (before) => {
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) laidInShape = next;
   return next;
-});
+}, (choices) => placesToKeep(choices));
+/** Of all pages, those of the open one first. The same list as in the choices with one page. */
+let allIds: { readonly choices: CollageChoices; readonly ids: readonly string[] } | undefined;
+function allPhotoIds(): readonly string[] {
+  const { choices } = editing;
+  if (allIds?.choices !== choices) allIds = { choices, ids: choices.pages ? [...new Set([...choices.photoIds, ...photoIdsOfAllPages(choices)])] : choices.photoIds };
+  return allIds.ids;
+}
 /** The last choices whose photos were laid in a shape by themselves. */
 let laidInShape: CollageChoices | undefined;
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
@@ -403,6 +414,9 @@ function showChange(before: CollageChoices): void {
     return;
   }
   hideRemoved();
+  noteOtherPage(before);
+  pageStrip.show(choices);
+  pageSpreading.show(choices);
   if (choices.background !== before.background) keepingNotes.noteBackground();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
@@ -434,10 +448,30 @@ function showChange(before: CollageChoices): void {
   requestFrame();
 }
 
+/** When another page is open than before: also after Undo, and when pages came or went. */
+function noteOtherPage(before: CollageChoices): void {
+  const { choices } = editing;
+  if (choices.photoIds === before.photoIds || (openPageIndex(choices) === openPageIndex(before) && pageCount(choices) === pageCount(before))) return;
+  const places = [...(before.pages?.before ?? []), ...(before.pages?.after ?? [])].find(({ photoIds }) => photoIds === choices.photoIds)?.places;
+  layoutPlaces.open(choices, places);
+  picking.unpick();
+  textPicking.pick(undefined);
+  viewIsFitted = allPlacesAreNew = true;
+}
+
+function openPage(index: number): void {
+  if (index === openPageIndex(editing.choices) || !choicesOfPage(editing.choices, index)) return;
+  settlePicked();
+  editing.openPage(index);
+  keepFocus(showScreen);
+  const { photoIds } = editing.choices;
+  announce(`Page ${index + 1} of ${pageCount(editing.choices)}, ${photoIds.length === 0 ? "no photos yet" : photoCountText(photoIds.length)}`);
+}
+
 /** Makes sure that all photos of the collage have thumbnails, and those that will come into it. Those are first, because someone waits for that one photo. */
 function loadPhotos(): void {
-  const { photoIds, background } = editing.choices;
-  library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
+  const { background } = editing.choices;
+  library.show([...replacements.keys(), ...allPhotoIds()], background.kind === "photo" ? background.photoId : undefined);
   noteSilent();
 }
 
@@ -516,18 +550,34 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
     return facesInLight();
   },
   async drawSmall(width, height) {
-    await matchedPhotos.allMatched(() => editing.choices);
+    await matchedPhotos.allMatched(whatToMatch);
     const { ids, placements, angles, tints } = drawn;
     return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf));
   },
 });
+const whatToMatch = () => ({ photoIds: allPhotoIds(), matching: editing.choices.matching });
 const matchedPhotos = createMatchedPhotos(library, () => {
+  pageStrip.noteLooks();
   cropsChanged = true;
   exporting.noteChange();
   requestFrame();
 });
 const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, () => isPressed || !searchPause.isQuiet);
+const pageStrip = createPageStrip(editing, {
+  draw: pictureOfPage,
+  isReady: ({ photoIds }) => !library.isBringingBack && library.photosOf(photoIds).every(({ id }) => library.hasThumbnail(id)),
+  looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
+  get shape() {
+    const { width, height } = wholeCanvas(collageNow());
+    return width / height;
+  },
+  get isInUse() {
+    return isPressed || library.isImporting || layoutChanged || cropsChanged;
+  },
+}, openPage, announce);
+const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
+const pageSpreading = createPageSpreading(editing, spreadingDates, keepFocus, onLook, announce);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -762,9 +812,9 @@ const exporting = createExporting({
     };
   },
   get isMatchingDue() {
-    return matchedPhotos.isDue(editing.choices.photoIds, editing.choices.matching);
+    return matchedPhotos.isDue(allPhotoIds(), editing.choices.matching);
   },
-  allMatched: () => matchedPhotos.allMatched(() => editing.choices),
+  allMatched: () => matchedPhotos.allMatched(whatToMatch),
   get size() {
     return editing.choices.size;
   },
@@ -919,7 +969,8 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
   choicesBeingRead++;
   element("choose-again").hidden = false; // Only in sight when the storage's script doesn't arrive.
   const idsToComplete = () => {
-    const { photoIds, background } = editing.choices;
+    const { background } = editing.choices;
+    const photoIds = allPhotoIds();
     return [...photoIds, ...(background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [])];
   };
   askBeforeLosing();
@@ -1224,7 +1275,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
 function setAsideHidden(problem: string): boolean {
-  const { photoIds } = editing.choices;
+  const photoIds = allPhotoIds();
   if (photoIds.length === 0 || library.isImporting || library.silentIds.length > 0 || library.photosOf(photoIds).length > 0) return false;
   void setAside(problem);
   return true;
@@ -1339,7 +1390,7 @@ function addPhotos(files: readonly File[]): void {
 
 function showRemoved(text: string): void {
   removed.firstElementChild!.textContent = text;
-  removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
+  removed.hidden = allPhotoIds().length === 0; // On the start screen, Undo is at the top.
 }
 
 /** Its Undo would be for something else then. */
@@ -1400,7 +1451,7 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  const { photoIds } = editing.choices;
+  const photoIds = allPhotoIds();
   const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
   const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
   announce(keepingNotes.showCompleted(completedIds.length, namesOf(photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall().filter((id) => visible.has(id))), namesOf(photoIds.filter((id) => !visible.has(id) && !library.isAbsent(id)))));
@@ -1428,12 +1479,29 @@ function whatIsLost(): string {
 /** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
 function keepPictureOfCollage(): Promise<void> {
   return keeping.keepPicture(async () => {
-    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue || matchedPhotos.isDue(editing.choices.photoIds, editing.choices.matching)) return undefined;
+    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue || matchedPhotos.isDue(allPhotoIds(), editing.choices.matching)) return undefined;
+    if (openPageIndex(editing.choices) > 0) return pictureOfPage(choicesOfPage(editing.choices, 0));
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
     return collagePicture({ ...captionsNow(), collage, placements, angles }, frameIn(editing.choices), editing.choices.lightAndShadow, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
       loadPattern(collage.patternOnTop).then(() => renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints, ids.map(matchedPhotos.matchOf)), () => undefined));
   });
+}
+
+/** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
+function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
+  const photos = photosInPlaces(library.photosOf(page.photoIds), page);
+  const places = createLayoutPlaces();
+  const { before = [], after = [] } = editing.choices.pages ?? {};
+  places.open(page, [...before, ...after].find(({ photoIds }) => photoIds === page.photoIds)?.places);
+  const isOpen = page.photoIds === editing.choices.photoIds;
+  const arrangement = !page.isFreeform ? undefined : isOpen ? freeform.arrangement : page.arrangement;
+  const collage = collageFrom(page, photos.length);
+  const { photoIds: ids, placements, angles, tints } = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
+  const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
+  const withOutline = { ...collage, outline };
+  return collagePicture({ ...captionsIn(page, ids), faces: [], collage: withOutline, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
+    renderer.drawApart(width, height, withOutline, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf)));
 }
 
 /** The copy opens at once, unless the person went on with something else meanwhile. Then it is in the list. */
@@ -1977,7 +2045,7 @@ function drawCollageFrame(): void {
   }
   showWithoutRoom();
   finishReplacing();
-  if (whatIsPicked() || editing.choices.photoIds.length === 0) allPhotos.close(); // The panels and the export can pick, too.
+  if (whatIsPicked() || allPhotoIds().length === 0) allPhotos.close(); // The panels and the export can pick, too.
   showProgress();
   letSkippedGiveWay();
   makeRoomForTitle();
@@ -1986,6 +2054,7 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
+    pageStrip.noteLooks();
     showFoundPeopleInShape();
     textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
@@ -1993,7 +2062,7 @@ function drawCollageFrame(): void {
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;
   }
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
-  matchedPhotos.follow(editing.choices.photoIds, editing.choices.matching);
+  matchedPhotos.follow(allPhotoIds(), editing.choices.matching);
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
@@ -2122,7 +2191,8 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + untriedIds.length + keptIds.length > 0) picking.stopCropping();
-  const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
+  const idsNow = new Set(allPhotoIds());
+  const openedCount = openedIds.filter((id) => idsNow.has(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
   // Adding others took the message away, and those before are still waited for.
@@ -2135,7 +2205,9 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   editing.forgetPhotos([...unreadableIds, ...untriedIds]);
   if (editing.choices.isFreeform && !isComingBack) editing.notePlaces(freeform.kept);
   keeping.notePlaces();
-  if (editing.choices.photoIds.length === 0) {
+  pageStrip.show(editing.choices);
+  if (!isComingBack && openedCount > 0) pageSpreading.offer();
+  if (allPhotoIds().length === 0) {
     textPanel.stopTyping();
     textPicking.pick(undefined);
   }
@@ -2263,19 +2335,21 @@ function placeOverCollage({ style }: HTMLElement, { width, height }: CanvasSize)
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
-  if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.listOthers();
-  if (document.body.hasAttribute("data-empty") !== (count === 0)) stageResized = true; // The observer tells only after this frame.
-  document.body.toggleAttribute("data-empty", count === 0);
-  element("empty").hidden = count > 0;
-  canvas.hidden = count === 0;
-  element("collage-facts").hidden = count === 0;
+  const isEmpty = library.photosOf(allPhotoIds()).length === 0;
+  if (isEmpty && !document.body.hasAttribute("data-empty")) keeping.listOthers();
+  if (document.body.hasAttribute("data-empty") !== isEmpty) stageResized = true; // The observer tells only after this frame.
+  document.body.toggleAttribute("data-empty", isEmpty);
+  element("empty").hidden = !isEmpty;
+  canvas.hidden = isEmpty;
+  element("fill-page").hidden = isEmpty || editing.choices.photoIds.length > 0;
+  element("collage-facts").hidden = isEmpty;
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   const words = frameInWords(frameIn(editing.choices));
-  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
-  keepingNotes.follow(count > 0);
-  exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
+  canvas.ariaLabel = count === 0 ? "A page without photos" : `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
+  keepingNotes.follow(!isEmpty);
+  exporting.follow(allPhotoIds(), count > 0 && !library.isImporting && !isMosaicDue, count === 0 && !library.isImporting ? "This page has no photos yet." : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
   if (isOrderDue(editing.choices)) setTimeout(() => arrowDates.sort()); // Photos have come.
   const { undoSteps, redoSteps, gesture } = editing.history;

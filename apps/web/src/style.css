@@ -1674,20 +1674,24 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note, #pages-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note),
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #pages-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #pages-note),
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #photo-round),
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #pages-note, #photo-round),
 #stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
+  display: none;
+}
+
+#stage:has(:is(#everybody-note, #covering-note):not([hidden])) #pages-note {
   display: none;
 }
 
@@ -1982,6 +1986,156 @@ details.names > div {
 
 [data-dragging-files="one photo"]:not([data-empty]) #drop-hint .on-photos {
   display: block;
+}
+
+/* Pages, in the room of the canvas area, so that the rows of the page stay the same */
+
+body[data-pages]:not([data-empty], [data-keyboard], [data-photo-look]) {
+  --strip: 76px;
+
+  & #stage,
+  & #page-strip {
+    grid-area: 2 / 1;
+  }
+
+  & #stage {
+    margin-bottom: var(--strip);
+  }
+}
+
+#page-strip {
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--strip);
+  min-width: 0;
+  padding: 0 16px 0 10px;
+  border-top: 1px solid var(--line);
+
+  /* With room for the line around the open one. */
+  & ol {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    scroll-padding-inline: 48px; /* What comes next is in sight, too. */
+    list-style: none;
+    touch-action: pan-x;
+  }
+
+  & li {
+    flex: none;
+    transition: translate 0.15s;
+  }
+
+  & li[data-carried] {
+    z-index: 1;
+    position: relative;
+    transition: none;
+    scale: 1.08;
+    filter: drop-shadow(0 4px 10px rgb(0 0 0 / 50%));
+  }
+
+  & li button {
+    position: relative;
+    display: grid;
+    place-content: center;
+    width: clamp(44px, calc(var(--shape) * 56px), 112px);
+    height: 56px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 6px;
+    background: var(--tile);
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  & img {
+    display: block;
+    max-width: 100%;
+    max-height: 56px;
+  }
+
+  & span {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: rgb(0 0 0 / 65%);
+    font-size: 0.75rem;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  & [aria-current] {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  & li button:focus-visible {
+    outline-offset: 5px;
+  }
+}
+
+#add-page {
+  flex: none;
+  width: 44px;
+  height: 56px;
+  padding: 0;
+  border-style: dashed;
+  font-size: 1.375rem;
+}
+
+[data-empty] #page-strip,
+[data-keyboard] #page-strip,
+[data-photo-look] #page-strip {
+  display: none;
+}
+
+/* In the middle of an empty page. */
+#fill-page {
+  position: absolute;
+  top: calc((100% - var(--room-for-messages, 0px)) / 2);
+  left: 50%;
+  translate: -50% -50%;
+  border-color: transparent;
+  background: rgb(0 0 0 / 55%);
+}
+
+#pages {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+
+  & h2,
+  & p {
+    margin: 0;
+  }
+
+  & h2 {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  & p {
+    color: var(--quiet);
+    font-size: 0.875rem;
+  }
+
+  & .page-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 
 /* Presets */
@@ -4541,7 +4695,7 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #photo-round) button,
+  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #pages-note, #photo-round) button,
   :is(#added-twice, #kept-note) summary {
     padding-inline: 9px;
   }
@@ -4564,13 +4718,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #pages-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #pages-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

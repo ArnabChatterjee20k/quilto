@@ -176,6 +176,8 @@
       <div id="photo-note" aria-hidden="true" hidden></div>
       <div id="nothing-new-note" aria-hidden="true" hidden></div>
 
+      <button type="button" id="fill-page" data-choose="photos" hidden>Add photos</button>
+
       <p id="opening" hidden>Opening your collage…</p>
 
       <section id="no-graphics" class="no-drawing" role="alert" hidden>
@@ -417,6 +419,12 @@
         <button type="button" id="dismiss-covering-note" class="quiet">Dismiss</button>
       </div>
 
+      <div id="pages-note" class="message" hidden>
+        <span id="pages-note-text"></span>
+        <button type="button" id="spread-many" class="quiet accent"></button>
+        <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
         <button type="button" id="solve-round" class="quiet" hidden></button>
@@ -496,6 +504,11 @@
         <button type="button" class="quiet" data-zoom="fit">Fit</button>
       </div>
     </main>
+
+    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order." hidden>
+      <ol></ol>
+      <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
+    </nav>
 
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
@@ -791,6 +804,24 @@
             <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
+          <div id="pages" role="group" aria-labelledby="pages-title">
+            <h2 id="pages-title">Pages</h2>
+            <ui-slider id="page-count" min="2" max="10" default-value="2">
+              <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Number of pages"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p id="page-plan" aria-live="polite"></p>
+            <div class="page-buttons">
+              <button type="button" id="spread-photos"></button>
+              <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
+              <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
+            </div>
+          </div>
         </div>
       </details>
 
