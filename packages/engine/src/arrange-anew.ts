@@ -9,10 +9,14 @@ const SAME_ANGLE = 0.01;
 const STILL_IN_SIGHT = 0.6;
 /** With so much of it over an edge, a photo was put there on purpose. In some layouts photos touch the edge, and a small move brings them a little over it. */
 const ON_PURPOSE = 0.15;
-/** Tried one after the other. Between two photos it hides less of each. */
-const SLIDES = [0, 0.5, -0.5, 1, -1, 1.5, -1.5];
-/** With more photos over an edge, trying takes too long and hardly ever helps. */
-const MOST_TO_SLIDE = 10;
+/** Where else a photo that hides others is tried, in halves of its size: nearer places first. */
+const SHIFTS = [1, 2, 3].flatMap((far) => [[far, 0], [-far, 0], [0, far], [0, -far], [far, far], [-far, far], [far, -far], [-far, -far]] as const);
+/** Each photo is tried again after the others got their places. */
+const MOST_TURNS = 2;
+/** No further place is tried after so many photos were looked at. */
+const MOST_LOOKED_AT = 1000;
+/** Finding out which ones changed takes so much of looking at each. */
+const WITHOUT_LOOKING = 0.05;
 /** How often photos are brought to the front for that. Each can cover another one. */
 const MOST_ROUNDS = 3;
 /** On the way back a photo that was changed goes to its old place in at most so many steps, while it is in the way. */
@@ -23,8 +27,10 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
 
 /**
  * An arrangement for another canvas that fills it: the photos are where the layout has them there, and what was done by hand is
- * done again. A photo that was whole on the canvas is so there, and one over an edge is over it by the same part of itself. A photo goes to the one that it was put next to, or on, and one that would lose much of what was in sight of it comes to the front. `before` and `after` are what the layout alone gives, for the
- * arrangement's own canvas and for the other one. Null when most photos were moved, because then only the whole
+ * done again. A photo goes to the one that it was put next to, or on, and one that would lose much of what was in sight of it comes to
+ * the front. One that was whole on the canvas stays so, and one over an edge is over it by the same part of itself. Where others would
+ * still lose much, a changed photo takes a place beside, and if that isn't enough, one over an edge is over it by more or less. `before`
+ * and `after` are what the layout alone gives, for the arrangement's own canvas and for the other one. Null when most photos were moved, because then only the whole
  * of them makes sense, or when some would still lose that.
  *
  * It is also the way back: `before` is then what this function made of `after`, and `arrangement` that with some changes. Photos that
@@ -44,8 +50,8 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
   const untouched = tiles.filter(isUntouched).length;
   if (isWayBack ? untouched === 0 : untouched * 2 < tiles.length) return null;
 
-  /** A photo over an edge can hide one there that was in sight before. Then `slide` moves it along that edge, by so many times its size. */
-  const placedWith = (slide: number) => tiles.map((tile): Tile => {
+  /** `shift` is in halves of a photo's size. One over an edge only goes along it, unless that is given up with `isLoose`. */
+  const placed = (tile: Tile, [shiftX, shiftY]: Shift, isLoose: boolean): Tile => {
     const own = slots.get(tile.photoId)!;
     const stays = (axis: "x" | "y") => isWayBack && Math.abs(tile[axis] - own.before[axis]) < SAME && hasSameForm(tile, own.before);
     if (isUntouched(tile)) return { ...own.after, locked: tile.locked };
@@ -61,41 +67,65 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
     };
     const [reachBefore, reach] = [reachOf(tile), reachOf(form)];
     const [overX, overY] = [partOver(tile.x, reachBefore.across, arrangement.width), partOver(tile.y, reachBefore.down, arrangement.height)];
-    const [slideX, slideY] = [overY.isOnPurpose ? slide * reach.across * 2 : 0, overX.isOnPurpose ? slide * reach.down * 2 : 0];
+    const [toX, toY] = [near.after.x + (tile.x - near.before.x) * across + shiftX * reach.across, near.after.y + (tile.y - near.before.y) * down + shiftY * reach.down];
     return {
       ...tile, ...form,
-      x: stays("x") ? own.after.x : asFarOver(overX, near.after.x + (tile.x - near.before.x) * across + slideX, reach.across, after.width),
-      y: stays("y") ? own.after.y : asFarOver(overY, near.after.y + (tile.y - near.before.y) * down + slideY, reach.down, after.height),
+      x: stays("x") ? own.after.x : asFarOver(overX, toX, reach.across, after.width, isLoose),
+      y: stays("y") ? own.after.y : asFarOver(overY, toY, reach.down, after.height, isLoose),
     };
-  });
+  };
   const partsBefore = partsInSight({ ...arrangement, tiles });
   if (isWayBack) {
     for (const [id, part] of partsInSight(after)) partsBefore.set(id, Math.min(part, partsBefore.get(id)!));
     const changed = new Set(tiles.filter((tile) => !isUntouched(tile)).map(({ photoId }) => photoId));
-    return givingWay({ ...after, tiles: stackedAsIn(after.tiles, before.tiles, placedWith(0)) }, after, changed, partsBefore);
+    return givingWay({ ...after, tiles: stackedAsIn(after.tiles, before.tiles, tiles.map((tile) => placed(tile, [0, 0], false))) }, after, changed, partsBefore);
   }
-  const overOnPurpose = tiles.filter((tile) => {
+  const changed = tiles.filter((tile) => !isUntouched(tile)).map(({ photoId }) => photoId);
+  const tileOf = new Map(tiles.map((tile) => [tile.photoId, tile]));
+  const isOver = tiles.some((tile) => {
     const { across, down } = reachOf(tile);
     return !isUntouched(tile) && (partOver(tile.x, across, arrangement.width).isOnPurpose || partOver(tile.y, down, arrangement.height).isOnPurpose);
   });
-  for (const slide of overOnPurpose.length > 0 && overOnPurpose.length <= MOST_TO_SLIDE ? SLIDES : [0]) {
-    const anew = withAllInSight({ ...after, tiles: placedWith(slide) }, partsBefore);
+  for (const isLoose of isOver ? [false, true] : [false]) {
+    const anew = withPlacesFor(changed, { ...after, tiles: tiles.map((tile) => placed(tile, [0, 0], isLoose)) }, (id, shift) => placed(tileOf.get(id)!, shift, isLoose), partsBefore);
     if (anew) return anew;
   }
   return null;
 }
 
-/** Brings photos to the front that would lose much of what was in sight of them. Null when that isn't enough. */
-function withAllInSight(arrangement: Arrangement, partsBefore: ReadonlyMap<string, number>): Arrangement | null {
-  let anew = arrangement;
-  for (let round = 0; round <= MOST_ROUNDS; round++) {
-    const parts = partsInSight(anew);
-    const isLost = ({ photoId }: Tile) => parts.get(photoId)! < partsBefore.get(photoId)! * STILL_IN_SIGHT;
-    const lost = anew.tiles.filter(isLost);
-    if (lost.length === 0) return anew;
-    anew = { ...anew, tiles: [...anew.tiles.filter((tile) => !isLost(tile)), ...lost] };
+type Shift = readonly [number, number];
+
+/** Gives each of the changed photos the place near its own where the least is lost, one after the other. Null when some still lose much. */
+function withPlacesFor(changed: readonly string[], first: Arrangement, placed: (id: string, shift: Shift) => Tile, partsBefore: ReadonlyMap<string, number>): Arrangement | null {
+  const looks: Looks = { last: new Map(), count: 0 };
+  let order = first; // Before any photo comes to the front.
+  let best = withMostInSight(order, partsBefore, looks);
+  for (let turn = 0; turn < MOST_TURNS; turn++) {
+    for (const id of changed) {
+      const tile = best.arrangement.tiles.find(({ photoId }) => photoId === id)!;
+      if (!best.lost.some((other) => other === tile || reachesOver(tile, other))) continue;
+      for (const shift of SHIFTS) {
+        if (best.lost.length === 0 || looks.count >= MOST_LOOKED_AT) break;
+        const there = placed(id, shift);
+        const tried = { ...order, tiles: order.tiles.map((each) => (each.photoId === id ? there : each)) };
+        const next = withMostInSight(tried, partsBefore, looks);
+        if (next.missing < best.missing) [best, order] = [next, tried];
+      }
+    }
   }
-  return null;
+  return best.lost.length === 0 ? best.arrangement : null;
+}
+
+/** Brings photos to the front that would lose much of what was in sight of them. `lost` are those that still do, and `missing` how much of them. */
+function withMostInSight(arrangement: Arrangement, partsBefore: ReadonlyMap<string, number>, looks: Looks): { arrangement: Arrangement; lost: readonly Tile[]; missing: number } {
+  let anew = arrangement;
+  for (let round = 0; ; round++) {
+    const parts = partsInSight(anew, looks);
+    const missingOf = ({ photoId }: Tile) => Math.max(0, partsBefore.get(photoId)! * STILL_IN_SIGHT - parts.get(photoId)!);
+    const lost = anew.tiles.filter((tile) => missingOf(tile) > 0);
+    if (lost.length === 0 || round === MOST_ROUNDS) return { arrangement: anew, lost, missing: lost.reduce((sum, tile) => sum + missingOf(tile), 0) };
+    anew = { ...anew, tiles: [...anew.tiles.filter((tile) => missingOf(tile) === 0), ...lost] };
+  }
 }
 
 interface PartOver {
@@ -113,10 +143,11 @@ function partOver(middle: number, reach: number, size: number): PartOver {
 
 /**
  * Where the middle of a photo comes on one axis, wanted at `to`. One that was over an edge on purpose is over it by the same part
- * again, and any other one no further than before: mostly not at all. Where it doesn't fit, only its middle is on the canvas.
+ * again, and any other one no further than before: mostly not at all. Where it doesn't fit, or `isLoose`, only its middle is on the canvas.
  */
-function asFarOver({ left, right, isOnPurpose }: PartOver, to: number, reach: number, size: number): number {
+function asFarOver({ left, right, isOnPurpose }: PartOver, to: number, reach: number, size: number, isLoose: boolean): number {
   const farthest = (part: number) => size / 2 - reach + part * reach * 2;
+  if (isOnPurpose && isLoose) return clamp(to, -size / 2, size / 2);
   if (isOnPurpose) return left > 0 ? -farthest(left) : farthest(right);
   const [least, most] = [-farthest(left), farthest(right)];
   return least > most ? clamp(to, -size / 2, size / 2) : clamp(to, least, most);
@@ -183,10 +214,10 @@ function notInOrder(before: readonly string[], now: readonly string[]): Set<stri
 }
 
 /** How much of each photo is on the canvas and under no other one. */
-function partsInSight({ width, height, outline = "rectangle", tiles }: Arrangement): Map<string, number> {
+function partsInSight({ width, height, outline = "rectangle", tiles }: Arrangement, looks: Looks = { last: new Map(), count: 0 }): Map<string, number> {
   const all = tiles.map((tile) => {
     const { cos, sin, across, down } = reachOf(tile);
-    return { ...tile, cos, sin, left: tile.x - across, right: tile.x + across, top: tile.y - down, bottom: tile.y + down };
+    return { ...tile, tile, cos, sin, left: tile.x - across, right: tile.x + across, top: tile.y - down, bottom: tile.y + down };
   });
   // From left to right, so each photo is compared only with the ones that start before it ends.
   const above = all.map((): (typeof all)[number][] => []);
@@ -198,10 +229,9 @@ function partsInSight({ width, height, outline = "rectangle", tiles }: Arrangeme
       if (other.top < tile.bottom - SAME && tile.top < other.bottom - SAME) above[Math.min(i, order[k]!)]!.push(all[Math.max(i, order[k]!)]!);
     }
   });
-  return new Map(all.map((tile, i) => {
-    const covering = above[i]!;
+  const partOf = (tile: (typeof all)[number], covering: typeof all) => {
     const isInside = tile.left > -width / 2 && tile.right < width / 2 && tile.top > -height / 2 && tile.bottom < height / 2;
-    if (covering.length === 0 && isInside) return [tile.photoId, 1];
+    if (covering.length === 0 && isInside) return 1;
     const isInSight = (x: number, y: number) => {
       if (Math.abs(x) > width / 2 || Math.abs(y) > height / 2) return false;
       for (const other of covering) {
@@ -217,8 +247,25 @@ function partsInSight({ width, height, outline = "rectangle", tiles }: Arrangeme
       points++;
       if (isInSight(tile.x + x * tile.cos - y * tile.sin, tile.y + x * tile.sin + y * tile.cos)) seen++;
     }
-    return [tile.photoId, seen / points];
+    return seen / points;
+  };
+  looks.count += all.length * WITHOUT_LOOKING;
+  return new Map(all.map((each, i) => {
+    const { photoId, tile } = each;
+    const under = above[i]!.map((other) => other.tile);
+    const last = looks.last.get(photoId);
+    if (last?.tile === tile && last.under.length === under.length && under.every((other) => last.under.includes(other))) return [photoId, last.part];
+    looks.count++;
+    const part = partOf(each, above[i]!);
+    looks.last.set(photoId, { tile, under, part });
+    return [photoId, part];
   }));
+}
+
+/** What was seen last of each photo. It is only looked at again when it or one of those over it changed. */
+interface Looks {
+  readonly last: Map<string, { readonly tile: Tile; readonly under: readonly Tile[]; readonly part: number }>;
+  count: number;
 }
 
 /** How far a turned photo goes from its middle, to each side. */

@@ -113,10 +113,10 @@ function partsOver(tile: Tile, canvas: CanvasSize): number[] {
   return [[-tile.x, across, canvas.width], [tile.x, across, canvas.width], [-tile.y, down, canvas.height], [tile.y, down, canvas.height]].map(([at, size, room]) => Math.max(0, (at! + size! / 2 - room! / 2) / size!));
 }
 
-it("keeps a photo whole on the canvas that was whole on it, and one over an edge as far over it, also on the way back", () => {
+it("keeps a photo whole on the canvas that was whole on it, and nearly always one over an edge as far over it, also on the way back", () => {
   let seed = 7;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  let [whole, over] = [0, 0];
+  let [whole, over, moreOrLess] = [0, 0, 0];
   for (const layout of [undefined, { kind: "grid", columns: "auto" }, { kind: "scatter" }] as const)
     for (const [from, to] of [[square, story], [square, banner], [story, banner], [banner, story]] as const)
       for (let i = 0; i < 60; i++) {
@@ -133,7 +133,9 @@ it("keeps a photo whole on the canvas that was whole on it, and one over an edge
           const [first, second] = [partsOver(one, canvas), partsOver(other, otherCanvas)];
           first.some((part) => part > 0) ? over++ : whole++;
           first.forEach((part, side) => {
-            if (part >= 0.15 && first[side ^ 1] === 0) expect(second[side], `side ${side} of ${label}`).toBeCloseTo(part, 5);
+            if (part >= 0.15 && first[side ^ 1] === 0) {
+              if (Math.abs(second[side]! - part) > 1e-5) moreOrLess++; // Others would be hidden there.
+            }
             else expect(second[side], `side ${side} of ${label}`).toBeLessThanOrEqual(part + 1e-5);
           });
         };
@@ -150,6 +152,38 @@ it("keeps a photo whole on the canvas that was whole on it, and one over an edge
       }
   expect(whole).toBeGreaterThan(200);
   expect(over).toBeGreaterThan(100);
+  expect(moreOrLess).toBeLessThan(over * 0.15); // Otherwise there would be nothing.
+});
+
+it("hardly ever gives nothing when one photo was moved and another one put over an edge, and the moved one stays whole", () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const within = (at: number, most: number) => Math.min(Math.max(at, -most), most);
+  let [nothing, asFarOver, total] = [0, 0, 0];
+  for (const layout of [undefined, { kind: "grid", columns: "auto" }, { kind: "scatter" }] as const)
+    for (const [from, to] of [[{ width: 1620, height: 1080 }, story], [square, story]] as const)
+      for (let i = 0; i < 100; i++) {
+        const [before, after] = [laidOut(20, from, layout), laidOut(20, to, layout)];
+        const [id, other] = [`${i % 20}`, `${(i + 1 + Math.floor(random() * 19)) % 20}`];
+        const moved = changed(before, id, (tile) => {
+          const [across, down] = boxOf(tile);
+          return { x: within(tile.x + (random() - 0.5) * tile.width * 1.6, (from.width - across) / 2), y: within(tile.y + (random() - 0.5) * tile.height * 1.6, (from.height - down) / 2) };
+        });
+        const byHand = changed(moved, other, ({ width, height, ...tile }) => {
+          const larger = { ...tile, width: width * 1.4, height: height * 1.4 };
+          return { ...larger, y: from.height / 2 + (random() * 0.3 - 0.35) * boxOf(larger)[1] };
+        });
+        const there = arrangedAnew(byHand, before, after);
+        total++;
+        if (!there) {
+          nothing++;
+          continue;
+        }
+        if (fits(tileOf(there, id), to)) for (const part of partsOver(tileOf(there, id), to)) expect(part, `photo ${id}, ${i}`).toBeCloseTo(0, 5);
+        if (Math.abs(partsOver(tileOf(there, other), to)[3]! - partsOver(tileOf(byHand, other), from)[3]!) < 1e-5) asFarOver++;
+      }
+  expect(nothing / total).toBeLessThan(0.02);
+  expect(asFarOver / total).toBeGreaterThan(0.95);
 });
 
 it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
