@@ -2542,8 +2542,14 @@ ui-checkbox svg {
   text-align: center;
 }
 
+/* Fewer in a row when the names need more room. */
+#text-looks {
+  grid-template-columns: repeat(auto-fill, minmax(max(30%, 5.5rem), 1fr));
+}
+
 #text-looks ui-segmented-control-item {
   gap: 4px;
+  font-size: 0.8125rem;
   padding: 5px 5px 6px;
   text-align: center;
 }
