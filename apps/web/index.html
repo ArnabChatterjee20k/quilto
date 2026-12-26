@@ -506,10 +506,11 @@
         <select id="preset-group" aria-label="Kind of presets"></select>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <div id="own-letters" hidden><button type="button" id="change-letters"><span>Change </span><b></b></button></div>
     </section>
 
     <aside aria-label="Settings">
-      <details name="settings" open>
+      <details name="settings" id="layout-section" open>
         <summary><span>Layout</span><span class="summary"><span id="layout-summary"></span></span></summary>
         <div class="controls">
           <ui-segmented-control id="layout" class="tiles" aria-label="Layout" default-value="justified">

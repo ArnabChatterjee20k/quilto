@@ -837,7 +837,7 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
-makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"));
+makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]] as const) button.addEventListener("click", ({ detail }) => {
