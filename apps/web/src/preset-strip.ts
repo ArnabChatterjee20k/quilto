@@ -187,7 +187,7 @@ export function createPresetStrip(
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
+    editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
     lastChosen = { presetId, at: performance.now() };
     onLook();
     if (!editing.choices.keepBackground) onBackground();
