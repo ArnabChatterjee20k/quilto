@@ -61,7 +61,7 @@ function text(value: unknown, name: string): CollageText {
     align: oneOf(from.align, `${name}.align`, ["left", "center", "right"]),
     backing: backing(from.backing, `${name}.backing`),
     ...(from.titleAt !== undefined && { titleAt: oneOf(from.titleAt, `${name}.titleAt`, ["top", "bottom"]) }),
-    ...(from.followsBackground === true && { followsBackground: true }),
+    ...(from.followsBackground === true && { followsBackground: true, ...(from.withShadow === true && { withShadow: true }) }),
     ...(from.clearOfApps === true && { clearOfApps: true }),
   };
 }
