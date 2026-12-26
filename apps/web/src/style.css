@@ -3856,8 +3856,14 @@ body[data-keyboard] {
     gap: 0;
   }
 
+  /* Once the view was moved, somebody needs Fit. Else they take the place of the buttons, so that the collage is larger. */
+  body[data-view-moved]:not([data-all-photos]) .message:where(:not([role="toolbar"], #import-progress)) {
+    bottom: 64px;
+  }
+
   .hint,
-  .message:not([hidden], #kept-note, #import-progress) ~ #zoom {
+  body:not([data-view-moved]) .message:not([hidden], #kept-note, #import-progress) ~ #zoom,
+  .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
 }
