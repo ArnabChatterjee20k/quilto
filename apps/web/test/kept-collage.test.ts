@@ -14,7 +14,7 @@ import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, IN_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -431,7 +431,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![19, 25].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![19, 25, 28, 29].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -470,10 +470,28 @@ describe("readCollage", () => {
     }
   });
 
+  it("keeps letters and strips in several rows, and says so to an older Quilto", () => {
+    for (const layout of [{ kind: "shape", form: "letters", words: "2027", isTall: true }, { kind: "grid", columns: "auto", strips: "rows" }, { kind: "grid", columns: "auto", strips: "reels" }] as const) {
+      expect(formatFor({ ...choices, layout, patternOnTop })).toBe(IN_ROWS_FORMAT);
+      expect(readCollage({ ...stored, format: IN_ROWS_FORMAT as never, choices: { ...choices, layout } }, pictures)).toMatchObject({ choices: { layout } });
+    }
+    // Where they can't stand in rows, an older one shows the same.
+    for (const words of ["7", "50", "MIA"]) expect(formatFor({ ...choices, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } })).toBe(NEAT_LETTERS_FORMAT);
+  });
+
+  it("keeps the way letters place their photos, new or former", () => {
+    const former = { kind: "shape", form: "letters", words: "25" } as const, neat = { ...former, isNeat: true } as const;
+    expect(formatFor({ ...choices, layout: neat, patternOnTop })).toBe(NEAT_LETTERS_FORMAT);
+    expect(formatFor({ ...choices, layout: former })).toBeLessThan(NEAT_LETTERS_FORMAT);
+    expect(read({ ...stored, format: NEAT_LETTERS_FORMAT as never, choices: { ...choices, layout: neat } }).choices.layout).toEqual(neat);
+    expect(read({ ...stored, choices: { ...choices, layout: former } }).choices.layout).toEqual(former);
+    expect(read({ ...stored, choices: { ...choices, layout: { ...former, isNeat: "yes" } } }).choices.layout).toEqual(former);
+  });
+
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [19, 25, 28, 29]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
