@@ -14,8 +14,8 @@ export interface ShapePlace extends Area {
 
 /** Less than this of a photo, and nobody can tell what it is. A little more than a third, because the raster is coarse. */
 const LEAST_SEEN = 0.38;
-/** In letters from a font, a photo that would show less than this gives a part of its place to the one above or below, or the rows are found again with a finer raster. */
-const LEAST_SEEN_DRAWN = 1 / 3, FINER = [1.15, 1.3, 1.5, 1.75];
+/** In letters from a font, a photo that would show less than this has the rows found again, as if the photos were that much wider. That moves the rows, and with them what falls into one photo. */
+const LEAST_SEEN_DRAWN = 1 / 3, AS_IF_WIDER = [1.15, 0.87, 1.3, 0.77];
 /** Width over height, or height over width. A longer strip hardly shows anything. */
 const LONGEST = 2.9;
 /** Lines of the raster for each row of photos. More of them only take longer. */
@@ -78,8 +78,8 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   const map = form.drawn && mapOf(form.drawn);
   if (last?.key === key && last.map === map) return last.places;
   let places = yield* findPlaces(photos.length, usual, form, area, gap);
-  for (let i = 0; form.drawn && leastSeen(places) < LEAST_SEEN_DRAWN && i < FINER.length; i++) {
-    const others = yield* findPlaces(photos.length, usual, form, area, gap, FINER[i]);
+  for (let i = 0; form.drawn && leastSeen(places) < LEAST_SEEN_DRAWN && i < AS_IF_WIDER.length; i++) {
+    const others = yield* findPlaces(photos.length, usual * AS_IF_WIDER[i]!, form, area, gap);
     if (leastSeen(others) > leastSeen(places)) places = others;
   }
   last = { key, map, places };
@@ -89,7 +89,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
 const leastSeen = (places: readonly ShapePlace[]) => places.reduce((least, { seen }) => Math.min(least, seen), 1);
 
 /** `usual` is the average shape of the photos, width over height. */
-function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number, finer = 1): Generator<undefined, ShapePlace[]> {
+function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
   const figures = figuresIn(form, area, true);
   const coarse: Raster[] = [];
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
@@ -97,7 +97,7 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [];
   for (const raster of coarse) {
-    const lines = Math.min(MOST_LINES, Math.round(finer * Math.max(finer > 1 ? FEWEST_LINES : 0, (raster.figure.box.height / rowHeight) * LINES_PER_ROW)));
+    const lines = Math.min(MOST_LINES, Math.round((raster.figure.box.height / rowHeight) * LINES_PER_ROW));
     searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual));
   }
   // A letter can need more photos than its size gives it: one for each part of each row.
@@ -111,7 +111,7 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
     if (short < 0) break;
     fewest[short] = runs[short]!.length;
   }
-  const places = searches.flatMap((search, i) => (form.drawn ? withoutScraps(search.raster, piecesOf(search, runs[i]!)) : piecesOf(search, runs[i]!)).map((piece) => placeOf(search.raster, piece, gap)));
+  const places = searches.flatMap((search, i) => piecesOf(search, runs[i]!).map((piece) => placeOf(search.raster, piece, gap)));
   if (form.form !== "arrow") return places;
   // The first photo is where the arrow begins, and the last one at its tip.
   const along = pointsUp(area) ? ({ y, height }: ShapePlace) => -y - height / 2 : ({ x, width }: ShapePlace) => x + width / 2;
@@ -307,45 +307,6 @@ function* runsFor({ raster, rowsFor, costOf }: Search, count: number): Generator
     costs[at] = more(runs[at], step);
   }
   return runs;
-}
-
-/** A photo can have the end of one stroke and the first bit of the next one below it. That bit goes to the photo that has the rest. */
-function withoutScraps(raster: Raster, pieces: Piece[]): Piece[] {
-  const { columns, above } = raster;
-  const cells = (from: number, to: number, top: number, bottom: number) => {
-    let sum = 0;
-    for (let column = Math.max(0, Math.floor(from + 0.01)); column < Math.min(columns, Math.ceil(to - 0.01)); column++) sum += above[bottom * columns + column]! - above[top * columns + column]!;
-    return sum;
-  };
-  const seen = (piece: Piece) => seenOf(raster, piece).seen;
-  const tightened = (piece: Piece): Piece => {
-    let { from, to } = piece;
-    while (to - from > 2 && cells(from, from + 1, piece.top, piece.bottom) === 0) from++;
-    while (to - from > 2 && cells(to - 1, to, piece.top, piece.bottom) === 0) to--;
-    return { ...piece, from, to };
-  };
-  for (const piece of pieces) {
-    let best = seen(piece);
-    if (best >= LEAST_SEEN_DRAWN) continue;
-    let change: (() => void) | undefined;
-    for (const other of pieces) for (const side of ["top", "bottom"] as const) {
-      if (other[side === "top" ? "bottom" : "top"] !== piece[side] || other.from >= piece.to || other.to <= piece.from) continue;
-      for (let lines = 1; lines < piece.bottom - piece.top; lines++) {
-        const edge = side === "top" ? piece.top + lines : piece.bottom - lines;
-        const [top, bottom] = side === "top" ? [piece.top, edge] : [edge, piece.bottom];
-        const scrap = cells(piece.from, piece.to, top, bottom);
-        // All of it is beside the other photo, and nothing of a third one.
-        if (scrap !== cells(Math.max(piece.from, other.from), Math.min(piece.to, other.to), top, bottom) || scrap !== cells(other.from, other.to, top, bottom)) break;
-        const [smaller, larger] = [tightened({ ...piece, [side]: edge }), { ...other, [side === "top" ? "bottom" : "top"]: edge }];
-        const least = Math.min(seen(smaller), seen(larger));
-        if (least <= best) continue;
-        best = least;
-        change = () => void [Object.assign(piece, smaller), Object.assign(other, larger)];
-      }
-    }
-    change?.();
-  }
-  return pieces;
 }
 
 /** Each photo's piece of the raster. */

@@ -17,6 +17,8 @@ const MUCH_EMPTY = 1 / 3;
 /** That much more of it must be filled then. */
 const CLEARLY_MORE = 0.15;
 
+const GETTING_READY = "Getting these letters ready …";
+const LONG_WAIT_MS = 400;
 const NOT_LOADED = "These letters couldn’t be loaded. Check the connection, and write them again.";
 const ALL_THAT_WORK = "Numbers, letters, Hindi, Bengali, & and ♥";
 
@@ -117,6 +119,11 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   async function draw(words: string): Promise<void> {
     underway = words;
     const before = shapeIn(editing.choices)?.words;
+    const waiting = setTimeout(() => {
+      if (underway !== words || leftOut) return;
+      note.textContent = GETTING_READY;
+      note.hidden = false;
+    }, LONG_WAIT_MS);
     try {
       const drawn = await drawingOf(words);
       if (underway !== words || !drawn) return;
@@ -132,6 +139,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
       if (underway !== words) return;
       underway = undefined;
       leftOut = NOT_LOADED;
+    } finally {
+      clearTimeout(waiting);
     }
     showWritten(shapeIn(editing.choices)?.words ?? "");
   }

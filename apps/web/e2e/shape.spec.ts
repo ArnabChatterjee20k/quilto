@@ -146,8 +146,12 @@ test("letters from a font come back after a reload and with Undo, without their 
 });
 
 test("without a connection the field says that the letters can't be loaded, and takes them once it is back", async ({ page }) => {
-  let isOffline = true;
-  await page.route(/devanagari.*woff2/, (route) => (isOffline ? route.abort() : route.continue()));
+  let isOffline = true, letIn = () => {};
+  await page.route(/devanagari.*woff2/, async (route) => {
+    if (isOffline) return route.abort();
+    await new Promise<void>((resolve) => { letIn = resolve; });
+    await route.continue();
+  });
   await start(page, 12);
   await section(page, "Layout");
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
@@ -159,6 +163,9 @@ test("without a connection the field says that the letters can't be loaded, and 
   await expect(field).toHaveValue("A");
   isOffline = false;
   await field.fill("माँ");
+  await expect(note).toHaveText("Getting these letters ready …");
+  await expect(field).toHaveValue("माँ");
+  letIn();
   await expect(page.locator("#change-letters")).toHaveText("Change माँ", { timeout: 20_000 });
   await expect(note).toBeHidden();
 });

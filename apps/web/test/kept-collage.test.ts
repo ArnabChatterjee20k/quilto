@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
+import { arrangementOf, collagePresets, drawingFrom, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CIRCLE_FORMAT, formatFor, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CIRCLE_FORMAT, formatFor, isTooNew, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SCRIPTS_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -245,9 +245,26 @@ describe("readCollage", () => {
     expect(formatOf({ form: "heart", words: "É" })).toBe(SHAPE_FORMAT);
   });
 
+  it("keeps Hindi and Bengali letters with how they look, in a format of their own", async () => {
+    const drawn = drawingFrom({ columns: 40, lines: 30, distances: Float32Array.from({ length: 1200 }, (_, i) => Math.hypot(i % 40 - 20, Math.floor(i / 40) - 15) - 12) });
+    const written: CollageChoices = { ...choices, layout: { kind: "shape", form: "letters", words: "শ্রী♥", drawn } };
+    const packed = packCollage({ ...stored, choices: written }, false);
+    expect(packed.format).toBe(SCRIPTS_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: written.layout } });
+    const readLayout = (layout: Record<string, unknown>) => read({ ...stored, format: SCRIPTS_FORMAT, choices: { ...choices, layout: { kind: "shape", form: "letters", ...layout } as never } }).choices.layout;
+    // Without a usable drawing, what needs none is left. A drawing that nothing needs goes.
+    for (const broken of [undefined, null, "x", { columns: 7, cells: drawn.cells }, { columns: 40, cells: 5 }]) {
+      expect(readLayout({ words: "A ক", drawn: broken })).toEqual({ kind: "shape", form: "letters", words: "A" });
+      expect(readLayout({ words: "ক", drawn: broken })).toEqual({ kind: "shape", form: "letters" });
+    }
+    expect(readLayout({ words: "AB", drawn })).toEqual({ kind: "shape", form: "letters", words: "AB" });
+    expect(readLayout({ words: `ক<b>${"খ".repeat(90)}`, drawn })).toEqual({ kind: "shape", form: "letters", words: "কBখখ", drawn });
+    expect(formatFor({ layout: { ...written.layout, form: "heart" } as never })).toBe(SHAPE_FORMAT);
+  });
+
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = format <= ARROW_FORMAT || format === ACCENTS_FORMAT;
+      const isKnown = format <= ARROW_FORMAT || format === ACCENTS_FORMAT || format === SCRIPTS_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
