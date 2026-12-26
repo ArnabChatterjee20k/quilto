@@ -9,6 +9,7 @@ import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import { noteSaving, takeCutOffSaves } from "./cut-off-saves.ts";
 import type { SavedKind } from "./cut-off-saves.ts";
 import { missingText } from "./everybody-note.ts";
+import { watchLeaving } from "./file-reading.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, tellNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
@@ -464,17 +465,30 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       writing.abort();
       thisSaving.cancel();
     });
-    let drawn = await thisSaving.result; // Never settles when it is canceled.
+    const leaving = watchLeaving();
+    writing.signal.addEventListener("abort", leaving.end);
+    /** One that failed only because the page was about to go begins again when the person stays. If the page goes, the next visit tells of it. */
+    const result = async () => {
+      let drawn = await thisSaving.result; // Never settles when it is canceled.
+      while (drawn.kind !== "finished" && await leaving.hasStayed() && !writing.signal.aborted) {
+        noteTryingAgain();
+        thisSaving = saveAt(drawnScale);
+        drawn = await thisSaving.result;
+      }
+      return drawn;
+    };
+    let drawn = await result();
     const reasons: string[] = [];
-    while (drawn.kind === "unknown" && drawn.hasStarted && collage.graphicsStops === stopsBefore) {
+    while (drawn.kind === "unknown" && drawn.hasStarted && !writing.signal.aborted && collage.graphicsStops === stopsBefore) {
       reasons.push(drawn.reason);
       const smaller = nextSmaller(drawnScale, canvas, zoomOf(picture).scale);
       if (!smaller) break;
       drawnScale = smaller;
       noteTryingAgain();
       thisSaving = saveAt(smaller);
-      drawn = await thisSaving.result;
+      drawn = await result();
     }
+    leaving.end();
     if (drawn.kind !== "finished") {
       const isOutdated = await needsNewVersion(drawn);
       if (writing.signal.aborted) return;
@@ -577,7 +591,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       packed = await collage.asFile();
       return packed && new File([packed.file], name, { type: "application/octet-stream" });
     };
+    const leaving = watchLeaving();
     const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part));
+    if (saved !== "canceled" && saved.kind !== "saved") await leaving.hasStayed(); // If the page goes, the next visit tells of it.
+    leaving.end();
     isChoosingPlace = false;
     const isSaved = saved !== "canceled" && saved.kind === "saved";
     const isOutdated = saved !== "canceled" && await needsNewVersion(saved);
