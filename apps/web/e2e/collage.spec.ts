@@ -3180,7 +3180,7 @@ test("on a phone the layouts are in two rows that show there are more, also the 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Freeform"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Shape", "Freeform"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });
