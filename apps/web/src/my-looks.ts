@@ -1,6 +1,6 @@
 import type { Editing } from "./editing.ts";
 import { saveFile } from "./save-file.ts";
-import { isFromNewer, isStoredLooks, keepLooks, lookFile, lookFrom, lookToSave, MOST_LOOKS, renamed, savedLooks, usableName } from "./saved-looks.ts";
+import { isFromNewer, isStoredLooks, keepLooks, lookFile, lookFrom, lookToSave, MOST_LOOKS, namedOf, renamed, savedLooks, usableName } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 
@@ -208,7 +208,7 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     if (!change((all) => [look, ...all])) return say("This browser doesn’t let Quilto keep looks now.");
     showMine(look.id);
     const { name, lost } = look;
-    say(lost.length > 0 ? `Added “${name}” to your looks. This Quilto can’t use its ${lists.format(lost)}, so your collage keeps its own.`
+    say(lost.length > 0 ? `Added “${name}” to your looks. This Quilto can’t use its ${lists.format(namedOf(lost))}, so your collage keeps its own.`
       : isFromNewer(look) ? `Added “${name}” to your looks. It comes from a newer Quilto and can look a little different here.` : `Added “${name}” to your looks. Choose it to use it.`);
   }
 

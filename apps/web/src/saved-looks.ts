@@ -8,7 +8,7 @@ import { withFont } from "./text-fitting.ts";
 /** What belongs to a look, in the words that a person reads when a Quilto can't use one. A file has them beside each part, for one that doesn't know the part at all. */
 const partNames = {
   layout: "layout", gap: "gap", margin: "padding", spacesFrom: "spaces", corners: "corners", cornersFrom: "corners", photoStyle: "photo frame", collageFrame: "frame", lightAndShadow: "light and shadow",
-  adjustments: "filter", captionLook: "look of captions", background: "background", patternOnTop: "pattern on top", texts: "look of texts",
+  adjustments: "filter", matching: "Match photos", captionLook: "look of captions", background: "background", patternOnTop: "pattern on top", texts: "look of texts",
 } as const satisfies Partial<Record<keyof CollageChoices, string>>;
 type Part = keyof typeof partNames;
 const parts = Object.keys(partNames) as Part[];
@@ -52,6 +52,7 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
     corners: few(cornersFrom)?.corners ?? choices.corners,
     spacesFrom, cornersFrom,
     photoStyle: choices.photoStyle, collageFrame: choices.collageFrame, lightAndShadow: choices.lightAndShadow, adjustments: choices.adjustments,
+    matching: withoutPhoto(choices.matching),
     captionLook: choices.captionLook ?? {},
     // A picture of the person's own is no part of a look, and a photo of the collage stands for the first one.
     background: background.kind === "photo" ? { ...background, photoId: FIRST_PHOTO } : background,
@@ -63,14 +64,18 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
   };
 }
 
-/** What the photos form says something, and which photo is where belongs to the collage. */
-function withoutPersonalParts(layout: CollageChoices["layout"]): CollageChoices["layout"] {
+/** The photos match each other then, and not one of them. */
+const withoutPhoto = (matching: CollageChoices["matching"]): CollageChoices["matching"] => ({ ...matching, photoId: null });
+
+/** What the photos form says something, which photo is where belongs to the collage, and so does the smaller area that shows everybody on its photos. */
+function withoutPersonalParts(from: CollageChoices["layout"]): CollageChoices["layout"] {
+  const { fit: _, ...layout } = { fit: undefined, ...from };
   if (layout.kind === "photomosaic") {
     const { known: _, ...rest } = layout;
     return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
   }
   if (layout.kind !== "shape") return layout;
-  const { words: _, order: __, ...rest } = layout;
+  const { words: __, order: ___, ...rest } = layout;
   return rest;
 }
 
@@ -106,14 +111,34 @@ export function readLook(value: unknown): SavedLook | undefined {
     } else if (part === "spacesFrom" || part === "cornersFrom" || isSame(value, asWritten[part])) choices[part] = read.choices[part]; // Another Quilto can have other presets, and the lengths are there.
     else lost.add(partNames[part]);
   }
-  return { id: stored.id, name: usableName(stored.name) || "My look", stored, lost: [...lost], choices };
+  // A file can come from anywhere, and what a look never has isn't used from it either.
+  const { layout, matching } = choices as LookChoices;
+  return { id: stored.id, name: usableName(stored.name) || "My look", stored, lost: [...lost], choices: { ...choices, ...(layout && { layout: withoutPersonalParts(layout) }), ...(matching && { matching: withoutPhoto(matching) }) } };
 }
 const isPart = (name: string): name is Part => Object.hasOwn(partNames, name);
 
-/** On one line, without what can't be seen. */
+const letters = new Intl.Segmenter("und", { granularity: "grapheme" });
+/** One letter can carry any number of marks. */
+const MOST_CODE_UNITS = LONGEST_LOOK_NAME * 8;
+
+/** On one line, without what can't be seen. Only the joiners stay, which hold an emoji or a word together. */
 export function usableName(name: unknown): string {
-  return typeof name === "string" ? [...name.normalize("NFC").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()].slice(0, LONGEST_LOOK_NAME).join("").trim() : "";
+  if (typeof name !== "string") return "";
+  const line = name.slice(0, MOST_CODE_UNITS * 4).normalize("NFC").replace(/(?:(?![\u200C\u200D])[\p{Cc}\p{Cf}\s])+/gu, " ").trim();
+  if (!/[^\u200C\u200D\s]/u.test(line)) return "";
+  let usable = "";
+  for (const { segment, index } of letters.segment(line)) {
+    if (index + segment.length > MOST_CODE_UNITS || lengthOf(usable) >= LONGEST_LOOK_NAME) break;
+    usable += segment;
+  }
+  return usable.trim();
 }
+const lengthOf = (text: string) => [...letters.segment(text)].length;
+
+/** How many of the parts that can't be used are named. */
+const MOST_NAMED = 4;
+/** For a sentence. A file can name any number of parts. */
+export const namedOf = (lost: readonly string[]): readonly string[] => [...lost.slice(0, MOST_NAMED).map((name) => (lengthOf(name) > 24 ? `${name.slice(0, 23)}…` : name)), ...(lost.length > MOST_NAMED ? ["more"] : [])];
 
 /** What changes when a collage gets this look. `photoCount` is how many photos it has. */
 export function changesFrom({ choices: look }: SavedLook, current: CollageChoices, photoCount: number): Partial<CollageChoices> {
@@ -124,7 +149,7 @@ export function changesFrom({ choices: look }: SavedLook, current: CollageChoice
   const followed = spacesOfLook && spacesOf(spacesOfLook, photoCount);
   return {
     ...(look.corners !== undefined && { corners: cornersOfLook ? spacesOf(cornersOfLook, photoCount).corners : look.corners, cornersFrom: cornersFrom ?? null }),
-    ...(look.photoStyle && { photoStyle: look.photoStyle }), ...(look.adjustments && { adjustments: look.adjustments }), ...(look.captionLook && { captionLook: look.captionLook }),
+    ...(look.photoStyle && { photoStyle: look.photoStyle }), ...(look.adjustments && { adjustments: look.adjustments }), ...(look.matching && { matching: look.matching }), ...(look.captionLook && { captionLook: look.captionLook }),
     ...(look.lightAndShadow !== undefined && { lightAndShadow: look.lightAndShadow }),
     ...(texts && { texts: withLookOf(texts, current) }),
     ...(!current.keepLayout && {
