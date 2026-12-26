@@ -8,7 +8,7 @@ import type { PhotoLibrary } from "../../src/photo-library.ts";
 import type { Collage, PhotoFrame } from "@quilto/engine";
 import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
-import { stripsInDrag } from "../../src/caption-strips.ts";
+import { isSizeInVain, stripsInDrag } from "../../src/caption-strips.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -48,6 +48,17 @@ const lowerEdge = ({ y, height }: PlacedCaption) => y + height / 2;
 
 function expect(holds: boolean, what: string): void {
   if (!holds) throw new Error(what);
+}
+
+/** Whether it lies on more than an edge of one, as an oval. */
+function isOnFace({ x, y, width, height, angle }: PlacedCaption, faces: readonly { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }[]): boolean {
+  const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+  const points = Array.from({ length: 900 }, (_, i) => [((i % 30) + 0.5) / 15 - 1, (Math.floor(i / 30) + 0.5) / 15 - 1] as const).filter(([across, down]) => across ** 2 + down ** 2 <= 1);
+  const under = faces.flatMap(({ left, right, top, bottom }) => points.filter(([across, down]) => {
+    const [fromX, fromY] = [(left + right + across * (right - left)) / 2 - x, (top + bottom + down * (bottom - top)) / 2 - y];
+    return Math.abs(fromX * cos + fromY * sin) < width / 2 && Math.abs(fromY * cos - fromX * sin) < height / 2;
+  }));
+  return under.length > points.length * 0.05;
 }
 
 export const captionChecks: Record<string, () => Promise<void>> = {
@@ -237,7 +248,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     }
   },
   "captions: with a chosen size, photos of about the same size share it, and a small one changes nothing for a large one": async () => {
-    const least = 0.0165 * Math.sqrt(CANVAS.width * CANVAS.height);
+    const leasts = [0.0125, 0.0165, 0.0215].map((part) => part * Math.sqrt(CANVAS.width * CANVAS.height));
     const sizes = async (captionSize: CaptionSize, isUnder: boolean, withSmall = true) => {
       const all = [[0, 0, 400, 400], [400, 0, 340, 400], [740, 0, 200, 200], [940, 0, 60, 60]].slice(0, withSmall ? 4 : 2);
       const photos = captioned({ captions: ["Mia", "Tom", "Ida", "Bo"].slice(0, all.length), placements: Float32Array.from(all.flat()), hasOneSize: true, captionSize });
@@ -246,15 +257,18 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     };
     for (const isUnder of [false, true]) {
       const [small, medium, large] = [await sizes("small", isUnder), await sizes("medium", isUnder), await sizes("large", isUnder)];
-      for (const [one, other, little, tiny] of [small, medium, large]) {
-        expect(one === other && one! >= little! && little! >= least * 0.999 && tiny! < least, `${isUnder}: ${small}; ${medium}; ${large}`);
+      for (const [i, [one, other, little, tiny]] of [small, medium, large].entries()) {
+        expect(one === other && one! >= little! && little! >= leasts[i]! * 0.999 && tiny! < leasts[i]!, `${isUnder}: ${small}; ${medium}; ${large}`);
       }
+      const near = captioned({ captions: ["Mia", "Tom"], placements: Float32Array.of(0, 0, 240, 240, 400, 0, 200, 200), hasOneSize: true, captionSize: "large" });
+      const [one, other] = placeCaptions(isUnder ? withStrips(near) : near);
+      expect(one!.size === other!.size, `${isUnder}: photos of 240 and 200 have ${one!.size} and ${other!.size}`);
       expect(small[0]! < medium[0]! && medium[0]! < large[0]!, `${small[0]}, ${medium[0]}, ${large[0]}`);
       expect((await sizes("medium", isUnder, false))[0] === medium[0], "a small photo makes the letters on a large one smaller");
     }
   },
   "captions: with a chosen size a long one takes two lines, then smaller letters, and ends in … only in the least ones": async () => {
-    const least = 0.0165 * Math.sqrt(CANVAS.width * CANVAS.height);
+    const least = 0.0115 * Math.sqrt(CANVAS.width * CANVAS.height);
     const on = async (words: string, changes: Partial<CaptionsOfPhotos> = {}, isUnder = false) => {
       const photos = captioned({ captions: [words], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", ...changes });
       await loadTextFonts([{ font: photos.captionFont, words }]);
@@ -276,7 +290,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
         }
       }
       const word = await on("Sommerfest", { placements: Float32Array.of(100, 100, 108, 300) }, isUnder);
-      expect(!word.isCut && word.lines.length === 1 && word.size < least && word.size >= least * 0.78, `a long word is ${JSON.stringify(word)}`);
+      expect(!word.isCut && word.lines.length === 1 && word.size > least && word.size < least * 1.4, `a long word is ${JSON.stringify(word)}`);
     }
     for (const captionFont of textFonts) {
       const caption = await on("ĂẤỆ (Qyjg) and Ångström", { captionFont });
@@ -284,18 +298,91 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       expect(darkTop > caption.y - caption.height / 2 && darkBottom < lowerEdge(caption) && darkWidth < caption.width, `in ${captionFont} the letters are from ${darkTop} to ${darkBottom}`);
     }
   },
+  "captions: with a chosen size no more faces are covered than with the small letters from before, and in Snapshots all stay on their strip": async () => {
+    const words = ["Us", "Aunt Grace", "Uncle Raj and Tom", "Sommerfest", "First day at work", "Our neighbors", "Grandma's 80th birthday in the garden", "We laughed until it was dark and nobody wanted to go home", "Oslo", "Dinner at Luigi's"];
+    const shapes = [[1200, 800], [800, 1200], [1000, 1000], [1200, 900], [900, 1200]] as const;
+    /** Parts of the photo: one near, two, four in a row, one low, and nobody. */
+    const people = [[[0.3, 0.2, 0.4, 0.6]], [[0.15, 0.3, 0.25, 0.4], [0.55, 0.25, 0.25, 0.4]], [[0.05, 0.35, 0.15, 0.28], [0.28, 0.3, 0.15, 0.28], [0.52, 0.33, 0.15, 0.28], [0.76, 0.36, 0.15, 0.28]], [[0.3, 0.45, 0.4, 0.4]], []] as const;
+    const album = Array.from({ length: 20 }, (_, i) => ({ id: `${i}`, width: shapes[i % 5]![0], height: shapes[i % 5]![1] }));
+    const covered = { before: 0, small: 0, medium: 0, large: 0 };
+    for (const id of ["classic", "prints", "snapshots", "beehive", "pebbles", "living-room"]) {
+      const { layout, photoStyle, margin, gap, corners } = collagePresets.find((preset) => preset.id === id)!;
+      const look = collageFrom({ ...startingChoices, layout, photoStyle, margin, gap, corners } as never, album.length);
+      const { placements, angles } = placeLayout(album, look);
+      const faces = album.map((photo, i) => {
+        const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+        const scale = Math.max(width / photo.width, height / photo.height);
+        const [left, top] = [x + (width - photo.width * scale) / 2, y + (height - photo.height * scale) / 2];
+        const at = (across: number, down: number) => [left + across * photo.width * scale, top + down * photo.height * scale] as const;
+        return people[(i * 3) % 5]!.map(([across, down, wide, high]) => ({ left: at(across, 0)[0], right: at(across + wide, 0)[0], top: at(0, down)[1], bottom: at(0, down + high)[1] }));
+      });
+      for (const name of ["before", "small", "medium", "large"] as const) {
+        const photos = captioned({ collage: look, placements, angles, faces, captions: album.map((_, i) => words[i % words.length]), hasOneSize: true, ...(name !== "before" && { captionSize: name }) });
+        await loadTextFonts([{ font: "montserrat", words: "A" }]);
+        const captions = placeCaptions(id === "snapshots" ? withStrips(photos) : photos);
+        expect(captions.length === album.length, `${id}, ${name}: ${captions.length} captions`);
+        if (id === "snapshots") expect(captions.every(({ isOnPaper }) => isOnPaper), `${id}, ${name}: ${captions.filter(({ isOnPaper }) => !isOnPaper).map(({ index }) => index)} are on their photos`);
+        const over = captions.filter((caption) => !caption.isOnPaper && isOnFace(caption, faces[caption.index]!));
+        covered[name] += over.length;
+        if (name !== "before") expect(over.every(({ hidesFace }) => hidesFace), `${id}, ${name}: a caption doesn't know that it covers a face`);
+      }
+    }
+    expect(["small", "medium", "large"].every((name) => covered[name as CaptionSize] <= covered.before), JSON.stringify(covered));
+  },
+  "captions: one beside faces gets smaller, or loses its end, before it covers one, and says so when it has to": async () => {
+    const at = async (words: string, faces: CaptionsOfPhotos["faces"], captionSides: CaptionsOfPhotos["captionSides"] = []) =>
+      (await placed(captioned({ captions: [words], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", faces, captionSides })))[0]!;
+    const face = (top: number, bottom: number) => [[{ left: 80, right: 420, top, bottom }]];
+    const free = await at("Mia", []);
+    const beside = await at("Mia", face(60, 372));
+    expect(!isOnFace(beside, face(60, 372)[0]!) && beside.size < free.size && !beside.hidesFace, `${beside.size} of ${free.size} at ${beside.y}`);
+    const crowd = [Array.from({ length: 25 }, (_, i) => ({ left: 75 + (i % 5) * 75, right: 175 + (i % 5) * 75, top: 75 + Math.floor(i / 5) * 75, bottom: 175 + Math.floor(i / 5) * 75 }))];
+    const sentence = "All of us by the sea in our last summer together";
+    expect((await at(sentence, crowd)).hidesFace && !(await at(sentence, crowd, ["bottom"])).hidesFace, "it doesn't say that it covers a face, or does where the person put it");
+    // Dragging a slider doesn't move it or change its size.
+    const photos = captioned({ captions: ["Mia"], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", faces: face(60, 372) });
+    const [again] = placeCaptions({ ...photos, faces: [] }, [beside]);
+    expect(Math.abs(again!.size - beside.size) < 0.01 && Math.abs(again!.y - beside.y) < 1, `${again!.size} at ${again!.y}, before ${beside.size} at ${beside.y}`);
+    const dragged = captionInDrag(photos, beside, { x: 250, y: 250, width: 300, height: 300, angle: 0 })!;
+    expect(Math.abs(dragged.size - beside.size) < 0.01, `it is ${dragged.size} when a drag starts, not ${beside.size}`);
+  },
+  "captions: under a photo with round corners the letters stay within them": async () => {
+    const radius = 80;
+    const photos = withStrips(captioned({ collage: { ...collage, cornerRadius: radius }, captions: ["Our neighbour who always brings the best cake"], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium" }));
+    const [caption] = await placed(photos);
+    const { darkBottom, darkWidth } = await drawn(photos);
+    const [long] = await placed(captioned({ captions: ["Grandmother's birthday"], placements: Float32Array.of(100, 100, 110, 300), hasOneSize: true, captionSize: "medium" }));
+    expect(long!.lines.every(({ words }) => "Grandmother's birthday".split(" ").includes(words)) || long!.lines.length === 1, `a word is broken: ${long!.lines.map(({ words }) => words).join(" / ")}`);
+    const [across, down] = [darkWidth / 2, darkBottom - 100 - 300 + radius];
+    expect(caption!.isOnPaper && Math.hypot(Math.max(0, across - 150 + radius), Math.max(0, down)) < radius, `they are ${darkWidth} wide and end at ${darkBottom}`);
+  },
+  "captions: a size that no photo has room for is known": async () => {
+    const isInVain = async (words: string, captionSize: CaptionSize, width: number) => {
+      const photos = captioned({ captions: [words], placements: Float32Array.of(100, 100, width, 300), hasOneSize: true, captionSize });
+      return isSizeInVain(photos, await placed(photos));
+    };
+    for (const size of ["small", "medium", "large"] as const) expect(!(await isInVain("Mia", size, 300)), `${size} has room`);
+    expect(await isInVain("Sommerfest", "large", 90) && await isInVain("Sommerfest", "small", 90), "a word on a narrow photo has room for more");
+    expect(!isSizeInVain(captioned(), await placed(captioned())), "without a chosen size there is nothing to say");
+  },
   "captions: resized in Freeform, one with a chosen size ends as large as it is after that": async () => {
     for (const isUnder of [false, true]) {
       const at = (width: number) => {
         const photos = captioned({ captions: ["Mia", "Tom"], placements: Float32Array.of(0, 100, width, 300, 700, 100, 300, 300), hasOneSize: true, captionSize: "medium" });
         return isUnder ? withStrips(photos) : photos;
       };
+      const twoSmall = captioned({ captions: ["Mia", "Tom"], placements: Float32Array.of(100, 100, 100, 100, 700, 100, 80, 80), hasOneSize: true, captionSize: "medium" });
+      await placed(twoSmall);
+      const small = isUnder ? withStrips(twoSmall) : twoSmall;
+      const [before] = placeCaptions(small);
+      const moved = captionInDrag(small, before!, { x: 160, y: 150, width: 100, height: 100, angle: 0 })!;
+      expect(Math.abs(moved.size - before!.size) < 0.01, `${isUnder}: on a small photo that is only moved it is ${moved.size}, not ${before!.size}`);
       await placed(at(300));
       const [start] = placeCaptions(at(300));
       const still = captionInDrag(at(300), start!, { x: 150, y: 250, width: 300, height: 300, angle: 0 })!;
       expect(Math.abs(still.size - start!.size) < 0.01, `${isUnder}: it is ${still.size} at the start, not ${start!.size}`);
-      const small = captionInDrag(at(300), start!, { x: 90, y: 250, width: 180, height: 300, angle: 0 })!;
-      expect(Math.abs(small.size - placeCaptions(at(180))[0]!.size) < 0.01, `${isUnder}: it is ${small.size} at the end, and then ${placeCaptions(at(180))[0]!.size}`);
+      const narrow = captionInDrag(at(300), start!, { x: 90, y: 250, width: 180, height: 300, angle: 0 })!;
+      expect(Math.abs(narrow.size - placeCaptions(at(180))[0]!.size) < 0.01, `${isUnder}: it is ${narrow.size} at the end, and then ${placeCaptions(at(180))[0]!.size}`);
     }
   },
   "captions: 1,000 with a chosen size are worked out in less than 50 ms": async () => {

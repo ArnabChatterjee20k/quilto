@@ -374,6 +374,33 @@ test("a caption that loses its last words says so in the field and before the pi
   await expect(page.locator("#text-note")).toBeHidden();
 });
 
+test("a caption that covers a face says so and leads to a place under the photos", async ({ page }) => {
+  const crowd = Array.from({ length: 25 }, (_, i) => ({ x: (i % 5) * 0.19, y: Math.floor(i / 5) * 0.19, width: 0.24, height: 0.24 }));
+  await openWithCaption(page, 0, "All of us by the sea in our last summer together, and the dog", crowd);
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  const [hint, under] = [page.locator("#caption-hidden"), page.getByRole("button", { name: "Put captions under the photos" })];
+  await expect(hint).toHaveText(/^This caption covers a part of a face/);
+  await under.click();
+  await expect(under).toBeHidden();
+  await expect(hint).toBeHidden();
+  await expect(page.getByLabel("Caption of this photo")).toBeFocused();
+  await page.locator("#undo").click();
+  await expect(under).toBeVisible();
+});
+
+test("a size that changes nothing says that there is no room", async ({ page }) => {
+  await openWithCaption(page, 0, "Hottentottenpotentatentantenattentat".repeat(2));
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const note = page.locator("#caption-size-note");
+  await page.locator("#caption-size").getByRole("radio", { name: "Large" }).click();
+  await expect(note).toHaveText("These photos have no room for larger letters.");
+  await pickFirst(page);
+  await page.getByLabel("Caption of this photo").fill("Mia");
+  await expect(note).toBeHidden();
+});
+
 test("on a phone a caption is written beside the fonts, because those on the collage are too small to read", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithCaption(page, 2, "Grandma");
@@ -716,7 +743,7 @@ async function pickFirst(page: Page): Promise<void> {
 
 /** Writes it into the kept collage. */
 /** `isOlder` for a collage from before the size of captions could be chosen. */
-async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox, isOlder = false): Promise<void> {
+async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox | FaceBox[], isOlder = false): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
   await page.evaluate(async ({ index, words, face, isOlder }) => {
@@ -742,7 +769,7 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
         kept = await read();
       }
       const { picture, textEnd, about } = kept;
-      const text = new TextEncoder().encode(JSON.stringify({ ...about, faces: [face] }));
+      const text = new TextEncoder().encode(JSON.stringify({ ...about, faces: [face].flat() }));
       await ask(database.transaction("pictures", "readwrite").objectStore("pictures").put(new Blob([new Uint32Array([text.length]), text, picture.slice(textEnd)]), id));
     }
     database.close();

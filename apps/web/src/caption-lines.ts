@@ -18,7 +18,7 @@ export const PADDING = 0.45 * EM;
 export const widthOf = (lines: readonly TextLine[], size: number) => ((Math.max(...lines.map(({ width }) => width)) + PADDING * 2) * size) / EM;
 
 /** Measured for one font. The other files of a font can come later. */
-let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, CaptionLine>; readonly halves: Map<string, readonly CaptionLine[]>; readonly ends: Map<string, readonly number[]> } | undefined;
+let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, CaptionLine>; readonly halves: Map<string, readonly CaptionLine[]>; readonly ends: Map<string, readonly number[]>; readonly widest: Map<string, number> } | undefined;
 let measuring: OffscreenCanvasRenderingContext2D | undefined;
 const characters = new Intl.Segmenter("und", { granularity: "grapheme" });
 /** Then the ones that nobody uses any more go. */
@@ -30,7 +30,7 @@ let fileCountNow: number | undefined;
 function measuredFor(font: TextFont) {
   if (fileCountNow === undefined) queueMicrotask(() => (fileCountNow = undefined));
   const fileCount = (fileCountNow ??= loadedFileCount());
-  if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES) measured = { font, fileCount, lines: new Map(), halves: new Map(), ends: new Map() };
+  if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES) measured = { font, fileCount, lines: new Map(), halves: new Map(), ends: new Map(), widest: new Map() };
   return measured;
 }
 
@@ -48,6 +48,14 @@ export function lineOf(words: string, font: TextFont): CaptionLine {
   return line;
 }
 
+/** A line that is narrower would break it. */
+export function widestWord(words: string, font: TextFont): number {
+  const { widest } = measuredFor(font);
+  let width = widest.get(words);
+  if (width === undefined) widest.set(words, (width = widthsNeeded(words, (part) => measuringContext(font).measureText(part).width).word));
+  return width;
+}
+
 /** In two lines that are about as long, or in one when there is no place to break it. */
 export function halvesOf(words: string, font: TextFont): readonly CaptionLine[] {
   const { halves } = measuredFor(font);
@@ -56,7 +64,7 @@ export function halvesOf(words: string, font: TextFont): readonly CaptionLine[] 
     const measure = (part: string) => measuringContext(font).measureText(part).width;
     const whole = lineOf(words, font);
     const room = whole.width * 0.999;
-    lines = widthsNeeded(words, measure).word > room ? [whole] : breakLines(words, room, measure).map((line) => ({ ...line, reach: lineOf(line.words, font).reach }));
+    lines = widestWord(words, font) > room ? [whole] : breakLines(words, room, measure).map((line) => ({ ...line, reach: lineOf(line.words, font).reach }));
     halves.set(words, lines);
   }
   return lines;

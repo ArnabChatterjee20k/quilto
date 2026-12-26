@@ -19,6 +19,8 @@ export interface CaptionedPhotos {
   readonly isInShape: boolean;
   /** Whether the photo's caption is on a strip under it. */
   isUnder(photoId: string): boolean;
+  /** Whether captions are on the photos and could go on strips under them. */
+  canGoUnder(): boolean;
   problemOf(photoId: string): CaptionProblem | undefined;
   pick(photoId: string): void;
 }
@@ -35,6 +37,7 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
   const field = element<HTMLInputElement>("caption-words");
   const nextButton = element<HTMLButtonElement>("next-caption");
   const side = element<HTMLElementTagNameMap["ui-segmented-control"]>("caption-side");
+  const underButton = element<HTMLButtonElement>("captions-under");
   const section = element<HTMLDetailsElement>("text-section");
   field.maxLength = captionLimits.length;
   let shownId: string | undefined;
@@ -68,6 +71,10 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
   nextButton.addEventListener("click", goOn);
   side.addEventListener("valuechange", ({ detail }) => {
     editing.change("Move caption", { captions: withCaptionSide(editing.choices.captions, shownId!, detail.value === "auto" ? undefined : (detail.value as CaptionSide)) });
+  });
+  underButton.addEventListener("click", () => {
+    editing.change("Move captions", { captionLook: { ...editing.choices.captionLook, place: "under" } });
+    field.focus({ preventScroll: true }); // The button is gone then.
   });
   document.querySelector("#photo-toolbar [data-photo=caption]")!.addEventListener("click", () => {
     showTexts();
@@ -108,8 +115,10 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
       : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
       : problem === "cut" ? "The last words don’t fit and are left out. Fewer words or a larger photo help."
+      : problem === "face" ? "This caption covers a part of a face, because there is no other place for it on this photo."
       : problem === "small" ? "This caption is too small to read in the picture. A larger photo helps."
       : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
+    underButton.hidden = hidden.hidden || isMosaic || isInShape || !photos.canGoUnder();
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;
     const caption = captionOf(pickedId);
