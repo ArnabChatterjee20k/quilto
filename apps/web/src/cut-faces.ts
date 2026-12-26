@@ -37,11 +37,21 @@ export interface PhotosInPlaces {
 }
 
 /** Which photos don't show everybody in them. */
-export function photosCuttingFaces({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): number[] {
+export const photosCuttingFaces = (placed: Omit<PhotosInPlaces, "ids">): number[] => inOneGo(cuttingFacesInSteps(placed));
+
+/** So many photos are looked at before it stops for a moment. */
+const PHOTOS_AT_ONCE = 50;
+
+function* cuttingFacesInSteps({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): Generator<void, number[]> {
   const { isCut } = faceLooker(collage, placements, angles);
   const { width, height } = collage.canvas;
   const smallest = SMALLEST * Math.min(width, height);
-  return photos.flatMap((photo, i) => (isCut(photo, crops[i], i, smallest) ? [i] : []));
+  const cut: number[] = [];
+  for (const [i, photo] of photos.entries()) {
+    if (i % PHOTOS_AT_ONCE === 0) yield;
+    if (isCut(photo, crops[i], i, smallest)) cut.push(i);
+  }
+  return cut;
 }
 
 /** How many people are missing, how many faces lose anything at all, and how many show no hair. */
@@ -78,14 +88,15 @@ export type Swap = readonly [photoId: string, otherId: string];
  * It can be left alone for a while after each step.
  */
 export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<string>, placedAfter: (swaps: readonly Swap[]) => PhotosInPlaces, hasTime: () => boolean): Generator<void, readonly Swap[]> {
-  let cut = photosCuttingFaces(before);
+  let cut = yield* cuttingFacesInSteps(before);
   let [swaps, now]: [readonly Swap[], PhotosInPlaces] = [[], before];
   function* goOnWith(more: readonly Swap[]): Generator<void, boolean> {
     if (more.length === 0) return false;
     yield;
     const next = [...swaps, ...more];
     const after = placedAfter(next);
-    const stillCut = photosCuttingFaces(after);
+    yield;
+    const stillCut = yield* cuttingFacesInSteps(after);
     if (stillCut.length >= cut.length || !areStill(staying, before, after)) return false;
     [swaps, now, cut] = [next, after, stillCut];
     return true;
@@ -93,21 +104,26 @@ export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<s
   // In a grid or among hexagons, all places are alike.
   const isUneven = before.ids.some((_, i) => [2, 3].some((side) => Math.abs(before.placements[i * 4 + side]! - before.placements[side]!) > 1));
   /** What the fitted cells still make possible: the swaps that suit the photos best come first. */
-  const otherSwaps = (): Swap[] => {
+  function* otherSwaps(): Generator<void, Swap[]> {
     const { ids } = now;
     const misfit = misfitIn(now);
     const canMove = ids.map((id) => !staying.has(id));
-    const pairs = cut.filter((from) => canMove[from]).slice(0, Math.ceil(MOST_PAIRS / ids.length))
-      .flatMap((from) => ids.flatMap((_, to) => (to !== from && canMove[to] ? [{ from, to, cost: misfit(from, to) + misfit(to, from) - misfit(from, from) - misfit(to, to) }] : [])));
+    const pairs: { readonly from: number; readonly to: number; readonly cost: number }[] = [];
+    for (const from of cut.filter((from) => canMove[from]).slice(0, Math.ceil(MOST_PAIRS / ids.length))) {
+      yield;
+      for (let to = 0; to < ids.length; to++) if (to !== from && canMove[to]) pairs.push({ from, to, cost: misfit(from, to) + misfit(to, from) - misfit(from, from) - misfit(to, to) });
+    }
+    yield;
     return pairs.sort((one, other) => one.cost - other.cost).map(({ from, to }) => [ids[from]!, ids[to]!]);
-  };
+  }
   function* tryOneOf(some: readonly Swap[]): Generator<void, boolean> {
     for (const swap of some) if (hasTime() && (yield* goOnWith([swap]))) return true;
     return false;
   }
   for (let hasChanged = true; hasChanged && cut.length > 0 && hasTime();) {
-    const inPlaces = swapsInPlaces(now, cut, staying);
-    hasChanged = (yield* goOnWith(inPlaces)) || (inPlaces.length > 1 && (yield* tryOneOf(inPlaces))) || (isUneven && hasTime() && (yield* tryOneOf(otherSwaps())));
+    const inPlaces = yield* swapsInPlaces(now, cut, staying);
+    yield;
+    hasChanged = (yield* goOnWith(inPlaces)) || (inPlaces.length > 1 && (yield* tryOneOf(inPlaces))) || (isUneven && hasTime() && (yield* tryOneOf(yield* otherSwaps())));
   }
   return swaps;
 }
@@ -140,7 +156,7 @@ function misfitIn({ photos, placements }: PhotosInPlaces) {
 }
 
 /** The swaps for the photos at `cut` when every place stays as it is. None makes it worse for a photo. */
-function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces, cut: readonly number[], staying: ReadonlySet<string>): Swap[] {
+function* swapsInPlaces({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces, cut: readonly number[], staying: ReadonlySet<string>): Generator<void, Swap[]> {
   const { isCut, isApart } = faceLooker(collage, placements, angles);
   /** Which photo is in each place. */
   const photoAt = photos.map((_, i) => i);
@@ -163,6 +179,7 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
   const misfit = misfitIn({ photos, placements } as PhotosInPlaces);
   const swaps: Swap[] = [];
   for (const from of cut) {
+    yield;
     const photo = photoAt[from]!;
     if (!canMove[photo] || !cuts(photo, from)) continue; // An earlier swap can have been good for it, too.
     const costOf = (to: number) => misfit(photo, to) + misfit(photoAt[to]!, from) - misfit(photoAt[to]!, to);
