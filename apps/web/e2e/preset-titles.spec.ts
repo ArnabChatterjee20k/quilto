@@ -145,7 +145,7 @@ test("an offered title looks readable on every preset, until its color is chosen
   await offer(page).click();
   const text = page.locator("#text-section");
   await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
-  const [white, ink, shadow, nothing] = [["#text-color", "White"], ["#text-color", "Ink"], ["#text-backing", "Shadow"], ["#text-backing", "Nothing"]].map(([part, name]) => text.locator(part!).getByRole("radio", { name: name!, exact: true })) as [Locator, Locator, Locator, Locator];
+  const [white, ink, shadow, nothing] = [["", "White"], ["", "Ink"], ["#text-backing ", "Shadow"], ["#text-backing ", "Nothing"]].map(([part, name]) => page.locator(`#text-section ${part}`.trim()).getByRole("radio", { name: name!, exact: true })) as [Locator, Locator, Locator, Locator];
   const pickTitle = () => text.getByRole("button", { name: "Happy birthday" }).click();
   /** Choosing a preset puts the title down. */
   const choosePreset = async (name: string) => {
@@ -169,6 +169,22 @@ test("an offered title looks readable on every preset, until its color is chosen
   await choosePreset("Holidays");
   await expect(red).toBeChecked();
   await expect(nothing).toBeChecked();
+});
+
+test("another offered title keeps the look that was chosen, also when its font is the one that was offered", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await offer(page).click();
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const sticker = page.locator("#text-looks").getByRole("radio", { name: "Sticker" });
+  await sticker.click();
+  await expect(sticker).toBeChecked();
+  await preset(page, "Wedding").click();
+  await expect(offer(page)).toHaveAccessibleName("Change title to “Our wedding”");
+  await offer(page).click();
+  await expect(texts(page)).toContainText("Our wedding");
+  await expect(sticker).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Pacifico", includeHidden: true })).toBeChecked();
 });
 
 test("a year is only offered when photos say when they were taken", async ({ page }) => {
