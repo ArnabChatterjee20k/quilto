@@ -1,0 +1,1 @@
+{let e=new OffscreenCanvas(1,1).getContext(`webgl2`);e?.getExtension(`WEBGL_lose_context`)?.loseContext(),postMessage(e!==null)}

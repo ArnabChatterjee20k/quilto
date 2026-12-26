@@ -1,0 +1,1620 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Quilto</title>
+    <link rel="icon" href="data:," />
+    <script type="module" crossorigin src="/assets/index-BX0VmoB3.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/style-CcJJOZWa.js">
+    <link rel="modulepreload" crossorigin href="/assets/keyboard-Chr-mZur.js">
+    <link rel="modulepreload" crossorigin href="/assets/collage-frame-Dy7rNFw0.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-TwED4nGP.css">
+  </head>
+  <body data-empty data-opening>
+    <p id="status" role="status" class="visually-hidden"></p>
+    <input type="file" id="choose-photos" accept="image/*" multiple hidden />
+    <input type="file" id="choose-replacement" accept="image/*" hidden />
+    <input type="file" id="choose-folder" webkitdirectory hidden />
+    <input type="file" id="choose-look" accept=".txt" hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto,.txt" hidden />
+    <header>
+      <strong>Quilto</strong>
+      <!-- Without autocomplete="off", Firefox enables them again when the page is loaded anew. -->
+      <button type="button" id="undo" class="icon" autocomplete="off" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M7 4 3 8l4 4" /><path d="M3 8h8.5a4.5 4.5 0 0 1 0 9H8" /></svg>
+      </button>
+      <button type="button" id="redo" class="icon" autocomplete="off" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4 4 4-4 4" /><path d="M17 8H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
+      </button>
+      <div id="collage-facts" hidden><span id="photo-count"><span></span><span></span></span><button type="button" id="show-size"></button></div>
+      <span class="spacer"></span>
+      <span id="keeping"></span>
+      <button type="button" id="new-collage" class="quiet" aria-label="New collage">New</button>
+      <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
+      <ui-dialog id="export-dialog">
+        <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content initial-focus="content" hidden>
+          <ui-dialog-title>Export your collage</ui-dialog-title>
+          <ui-segmented-control id="export-kind" class="tabs" aria-label="What to make" default-value="picture" hidden>
+            <ui-segmented-control-item value="picture">Picture</ui-segmented-control-item>
+            <ui-segmented-control-item value="video">Video</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="video-choices">
+            <div id="video-looks">
+              <div id="video-preview"><canvas aria-hidden="true"></canvas><span hidden>Preparing the preview</span></div>
+              <ui-segmented-control id="video-look" aria-label="How it moves" orientation="vertical" default-value="fly-in">
+                <ui-segmented-control-item value="fly-in"><span>Fly in</span><span class="note">The photos come in from below</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="one-by-one"><span>One by one</span><span class="note">Each grows in its place</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="slow-zoom"><span>Slow zoom</span><span class="note">Starts close, ends wide</span></ui-segmented-control-item>
+                <ui-segmented-control-item value="light"><span>Light</span><span class="note" id="video-light-note">Only the shadow moves</span></ui-segmented-control-item>
+              </ui-segmented-control>
+            </div>
+            <ui-segmented-control id="video-length" aria-label="Length" default-value="8">
+              <ui-segmented-control-item value="5">5 seconds</ui-segmented-control-item>
+              <ui-segmented-control-item value="8">8 seconds</ui-segmented-control-item>
+              <ui-segmented-control-item value="12">12 seconds</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="video-note"></p>
+          </div>
+          <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
+            <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
+            <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="jpeg-note" aria-live="polite"></p>
+          <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
+            <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="print-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-soft-photo" hidden></button>
+          <button type="button" id="blur-background" hidden>Blur the background</button>
+          <p id="faces-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-cut-faces" hidden>See who is missing</button>
+          <p id="text-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-text" hidden></button>
+          <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+          <div id="collage-file">
+            <p>To go on later or on another device, save the collage itself, with its photos. <span id="collage-file-size"></span></p>
+            <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
+            <button type="button" id="save-collage-file">Save as a file…</button>
+          </div>
+          <p id="export-page" class="note" hidden></p>
+          <div class="dialog-buttons">
+            <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
+            <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
+            <button type="button" id="share-picture" hidden>Share</button>
+            <button type="button" id="save-picture" class="primary">Save image</button>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="leave-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="leave-text" hidden>
+          <ui-dialog-title id="leave-title"></ui-dialog-title>
+          <p id="leave-text"></p>
+          <div class="dialog-buttons">
+            <button type="button" id="leave-anyway" class="quiet">Leave anyway</button>
+            <button type="button" id="stay" class="primary"></button>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="open-file-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="open-file-text" hidden>
+          <ui-dialog-title id="open-file-title"></ui-dialog-title>
+          <p id="open-file-text"></p>
+          <ui-progress aria-label="Opening the collage" value="0" max="1"><ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track></ui-progress>
+          <div class="dialog-buttons"><button type="button" id="stop-opening-file" class="primary"></button></div>
+        </ui-dialog-content>
+      </ui-dialog>
+    </header>
+
+    <main id="stage" aria-label="Canvas">
+      <div id="checkerboard" hidden></div>
+      <canvas id="collage" tabindex="0" role="application" aria-label="Collage" hidden></canvas>
+      <div id="collage-edge" hidden></div>
+      <canvas id="collage-frame" aria-hidden="true" hidden></canvas>
+      <canvas id="captions" aria-hidden="true" hidden></canvas>
+      <canvas id="dragged-caption" aria-hidden="true" hidden></canvas>
+      <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
+      <div id="covered-by-apps" aria-hidden="true"><span>Apps cover this</span><span>Apps cover this</span></div>
+      <canvas id="texts" aria-hidden="true" hidden></canvas>
+      <canvas id="light-and-shadow" aria-hidden="true" hidden></canvas>
+      <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
+      <canvas id="photo-names" aria-hidden="true" hidden></canvas>
+      <section id="all-photos" aria-labelledby="all-photos-title" hidden>
+        <div id="all-photos-bar">
+          <h2 id="all-photos-title">All photos</h2>
+          <ui-segmented-control id="photo-order" class="tabs" aria-label="Order" default-value="collage">
+            <ui-segmented-control-item value="collage" aria-label="As in the collage"><span class="label"><span class="more">As in the </span><span>collage</span></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="date">By date</ui-segmented-control-item>
+          </ui-segmented-control>
+          <span id="photo-order-note" hidden><span class="more">Reading </span><span>dates…</span></span>
+          <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
+            <div id="ticked-actions">
+              <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"><span></span> <small id="ticked-locks"></small></button>
+              <button type="button" id="keep-ticked"><span>Keep only these</span> <small></small></button>
+            </div>
+            <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
+            <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
+          </div>
+          <button type="button" id="tick-all" class="quiet">Tick all</button>
+          <button type="button" id="photo-size" class="quiet"><svg aria-hidden="true" viewBox="0 0 20 20"><path /></svg><span></span></button>
+          <button type="button" id="all-photos-done" class="quiet accent">Done</button>
+        </div>
+        <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" /></svg>
+        </button></div></div>
+      </section>
+      <section id="photo-look" role="dialog" aria-labelledby="look-title" aria-description="Plus and minus zoom. Shift and the arrow keys move a zoomed photo." tabindex="-1" hidden>
+        <div id="look-head">
+          <button type="button" id="look-back" class="quiet" aria-label="Back to all photos" title="Back to all photos">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+          </button>
+          <span id="look-title"></span>
+        </div>
+        <div id="look-photos">
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+          <span id="look-hint" aria-hidden="true" hidden>Pinch to zoom</span>
+          <span id="look-no-more" hidden>This photo has no more detail</span>
+          <span id="look-note" hidden>The original can’t be read now. This is its small copy.</span>
+        </div>
+        <div id="look-zoom" role="group" aria-label="Zoom">
+          <button type="button" id="look-zoom-out" class="quiet" aria-label="Zoom out" title="Zoom out">&minus;</button>
+          <button type="button" id="look-zoom-in" class="quiet" aria-label="Zoom in" title="Zoom in">+</button>
+        </div>
+        <div id="look-buttons">
+          <button type="button" id="look-before" class="icon" aria-label="Photo before" title="Photo before"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></svg></button>
+          <button type="button" id="look-tick" aria-pressed="false">Tick</button>
+          <button type="button" id="look-remove">Remove</button>
+          <button type="button" id="look-after" class="icon" aria-label="Next photo" title="Next photo"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 4.5 5.5 5.5L8 15.5" /></svg></button>
+        </div>
+      </section>
+      <i class="guide" hidden></i>
+      <i class="guide" hidden></i>
+      <div id="picked-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
+        <i data-handle="turn"></i>
+        <i data-handle="n"></i><i data-handle="e"></i><i data-handle="s"></i><i data-handle="w"></i>
+        <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="se"></i><i data-handle="sw"></i>
+      </div>
+      <div id="text-ring" class="ring" data-has-handles hidden>
+        <i data-handle="turn"></i>
+        <i data-handle="e"></i><i data-handle="w"></i>
+        <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="se"></i><i data-handle="sw"></i>
+      </div>
+      <div id="swap-target-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
+      <canvas id="carried-photo" aria-hidden="true" hidden></canvas>
+      <div id="crop-whole" aria-hidden="true" hidden></div>
+      <div id="crop-frame" aria-hidden="true" hidden>
+        <svg viewBox="0 0 4 4" preserveAspectRatio="none"><path d="M2 0 4 1V3L2 4 0 3V1zM-400-400H400V400H-400z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
+      <div id="crop-note" aria-hidden="true" hidden></div>
+      <div id="photo-note" aria-hidden="true" hidden></div>
+      <div id="nothing-new-note" aria-hidden="true" hidden></div>
+
+      <div id="fill-page" hidden>
+        <button type="button" data-choose="photos">Add photos</button>
+        <p id="page-note" hidden></p>
+      </div>
+
+      <p id="opening" hidden>Opening your collage…</p>
+
+      <section id="no-graphics" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1>Quilto can’t draw here</h1>
+          <p class="in-browser">Quilto draws with your device’s graphics (WebGL&nbsp;2), and this browser doesn’t offer them right now.</p>
+          <p class="in-app">Quilto draws with your device’s graphics (WebGL&nbsp;2), and they aren’t available right now.</p>
+        </div>
+        <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
+        <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
+        <p>A collage you made here before is still kept.</p>
+        <button type="button" class="primary">Try again</button>
+      </section>
+
+      <section id="too-old" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1>This browser is too old for Quilto</h1>
+          <p>Quilto needs Safari 16.4, Firefox 125, Chrome 111 or Edge 111, or a newer one.</p>
+        </div>
+        <p>Update your browser and open Quilto again. On an iPhone or iPad, that means updating iOS or iPadOS, and other browsers there don’t help.</p>
+        <p>A collage you made here before is still kept.</p>
+      </section>
+      <script>
+        // Before anything else, and in words that an old browser knows. Saving draws on a canvas in a worker, which Safari
+        // got last. Chrome got Array.prototype.with last, and Firefox Intl.Segmenter, which finds the letters of texts.
+        if (typeof OffscreenCanvas === "undefined" || !Array.prototype.with || !Intl.Segmenter) document.getElementById("too-old").hidden = false;
+      </script>
+
+      <section id="not-loaded" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1>Quilto couldn’t be loaded completely</h1>
+          <p>Check your connection, then try again. <span id="choose-again" hidden>After that, choose your files once more.</span></p>
+        </div>
+        <p id="is-still-kept" hidden>Your collage is still on this device.</p>
+        <button type="button" class="primary" data-load-again>Try again</button>
+      </section>
+
+      <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1></h1>
+          <p>The graphics of this device stopped, and they didn’t come back on their own.</p>
+        </div>
+        <p id="kept-without-graphics"></p>
+        <button type="button" class="primary">Try again</button>
+      </section>
+
+      <div id="still-loading" class="message" role="status" hidden>
+        <span>Loading takes longer than usual.</span>
+        <button type="button" class="quiet accent" data-load-again>Try again</button>
+      </div>
+
+      <script>
+        // With a slow connection the rest takes many seconds, also of this page, and someone can choose photos meanwhile. This holds them
+        // until the scripts are there. It comes before the start page, so nothing that is in sight does nothing.
+        (function () {
+          if (!document.getElementById("too-old").hidden) return;
+          var body = document.body;
+          var say = function (text) {
+            document.getElementById("status").textContent = text;
+            var line = document.getElementById("before-start"); // Not there yet for a drop at the first moment.
+            if (line) line.textContent = text;
+          };
+          // A phone doesn't know what kind of file a collage is, so it would offer none. And for photos alone it has a better way to pick them.
+          if (matchMedia("(pointer: coarse)").matches) document.getElementById("choose-collage-file").accept = "";
+          else document.getElementById("choose-photos").accept += ",.quilto";
+          document.addEventListener("click", function (event) {
+            var button = event.target.closest("[data-choose]");
+            if (button) document.getElementById("choose-" + button.getAttribute("data-choose")).click();
+            if (event.target.closest("[data-load-again]")) location.reload();
+          });
+          var until = new AbortController();
+          var early = (window.earlyFiles = { given: [], stop: function () { until.abort(); } });
+          var listen = function (type, answer) {
+            addEventListener(type, answer, { signal: until.signal });
+          };
+          var hold = function (source, items) {
+            early.given.push({ source: source, items: items });
+            document.getElementById("choose-again").hidden = false;
+            if (document.getElementById("not-loaded").hidden) say("Quilto is still loading. It opens what you chose right after that.");
+          };
+          var withoutEntry = function (file) { return { entry: null, file: file }; };
+          listen("change", function (event) {
+            var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
+            if (!source || event.target.files.length === 0) return;
+            hold(source[1], Array.from(event.target.files, withoutEntry));
+            event.target.value = ""; // The next choice would replace it.
+          });
+          // Otherwise the browser would leave this page to show a dropped photo.
+          var acceptDrag = function (event) {
+            if (event.dataTransfer.types.indexOf("Files") < 0) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          };
+          // Both can only be read now.
+          listen("drop", function (event) {
+            var items = Array.from(event.dataTransfer.items).filter(function (item) { return item.kind === "file"; });
+            if (items.length === 0) return;
+            event.preventDefault();
+            // What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
+            hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
+          });
+          listen("paste", function (event) {
+            var files = event.clipboardData.files;
+            if (files.length === 0) return;
+            event.preventDefault();
+            hold(undefined, Array.from(files, withoutEntry));
+          });
+          listen("dragenter", acceptDrag);
+          listen("dragover", acceptDrag);
+          listen("keydown", function (event) {
+            if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            document.getElementById("choose-collage-file").click();
+          });
+          // A connection that stops isn't noticed otherwise.
+          var stillLoading = document.getElementById("still-loading");
+          var waiting = setTimeout(function () {
+            stillLoading.hidden = false;
+          }, 20000 - performance.now());
+          var stopWaiting = function () {
+            clearTimeout(waiting);
+            stillLoading.hidden = true;
+          };
+          until.signal.addEventListener("abort", stopWaiting);
+          // A module that doesn't arrive says so here, also one that the main one needs.
+          addEventListener("error", function (event) {
+            if (event.target.tagName !== "SCRIPT") return;
+            document.getElementById("not-loaded").hidden = false;
+            stopWaiting();
+          }, true);
+          try {
+            var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
+            var withPhotos = localStorage.getItem("last-collage-with-photos");
+            // As the scripts say it, only that those can take seconds to come. It shows half a second later, also while they start.
+            if (id && id === withPhotos) {
+              var opening = document.getElementById("opening");
+              opening.hidden = document.getElementById("is-still-kept").hidden = false;
+              setTimeout(function () {
+                if (opening.getClientRects().length > 0) document.getElementById("status").textContent = "Opening your collage…";
+              }, 500);
+              // Beside another tab, a new one starts without.
+              if (!sessionStorage.getItem("collage")) navigator.locks.query().then(function (locks) {
+                if (body.hasAttribute("data-opening") && locks.held.some(function (lock) { return lock.name.indexOf("quilto-collage-") === 0; })) opening.hidden = true;
+              });
+            }
+            if (id && withPhotos) return; // Another one is noted when this one is open in a second tab, so it can still be coming.
+          } catch (error) {} // Turned off, so there is no collage to come back either.
+          body.setAttribute("data-first-visit", "");
+        })();
+      </script>
+
+      <section id="empty">
+        <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div>
+          <h1>Make a collage from your photos</h1>
+          <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
+          <p id="before-start"></p>
+        </div>
+        <div class="choices">
+          <button type="button" class="primary" data-choose="photos">Choose photos</button>
+          <button type="button" data-choose="folder">Choose a folder</button>
+          <button type="button" id="open-collage-file" data-choose="collage-file">Open a collage file</button>
+        </div>
+        <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
+          <h2 id="kept-collages-title">Your collages</h2>
+          <p id="kept-collages-hint" class="note" hidden>Your earlier collages stay here, on this device. “New” always leads back to this list.</p>
+          <ul></ul>
+        </section>
+        <p class="small-copies" data-small-copies tabindex="-1" hidden><span></span> <button type="button" class="quiet accent">Remove the thumbnails</button></p>
+      </section>
+
+      <ui-progress id="import-progress" class="message" aria-label="Adding photos" value="0" max="1" hidden>
+        <div class="row"><span><span id="import-label">Adding photos.</span> <span class="hint">You can keep editing while they load.</span></span><span id="import-count"></span></div>
+        <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
+      </ui-progress>
+
+      <div id="skipped" class="message" hidden>
+        <span id="skipped-summary"></span>
+        <details id="skipped-list" class="names">
+          <summary>Show names</summary>
+          <div></div>
+        </details>
+        <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="new-version" class="message" hidden>
+        <span>There is a new version of Quilto. Load the page again, or some things won’t work.</span>
+        <button type="button" id="load-again" class="quiet accent">Load again</button>
+        <button type="button" id="dismiss-new-version" class="quiet">Dismiss</button>
+      </div>
+
+      <div id="added-twice" class="message" hidden>
+        <span id="added-twice-text"></span>
+        <details id="added-twice-names" class="names">
+          <summary>Show names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="take-out" class="quiet accent"></button>
+        <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
+      </div>
+
+      <p id="folder-note" hidden>Reading the folder…</p>
+      <p id="mosaic-note" hidden>Making the photomosaic…</p>
+      <div id="mosaic-failed" hidden>
+        <span>The photomosaic couldn’t be made.</span>
+        <button type="button" class="quiet accent">Try again</button>
+      </div>
+
+      <div id="removed" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-removal" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="own-look-message" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-look" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="kept-note" class="message" hidden>
+        <span id="kept-note-text"></span>
+        <details id="kept-note-names" class="names">
+          <summary>Show names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="open-last" class="quiet accent" hidden>Open it</button>
+        <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="without-room" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="everybody-note" class="message" hidden>
+        <span id="everybody-note-text"></span>
+        <button type="button" id="look-at-cut" class="quiet"></button>
+        <button type="button" id="show-everybody" class="quiet accent">Show everybody</button>
+        <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
+      </div>
+
+      <div id="covering-note" class="message" hidden>
+        <span id="covering-note-text"></span>
+        <button type="button" id="move-covering" class="quiet accent"></button>
+        <button type="button" id="dismiss-covering-note" class="quiet">Dismiss</button>
+      </div>
+
+      <div id="photo-round" class="message" role="group" hidden>
+        <button type="button" id="next-in-round" class="quiet"></button>
+        <button type="button" id="solve-round" class="quiet" hidden></button>
+        <button type="button" id="dismiss-round" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="saving" class="message" hidden>
+        <ui-progress aria-label="Saving your collage" value="0" max="1">
+          <div class="row"><span><span id="saving-text">Saving your collage.</span> <span id="saving-hint" class="hint">You can keep editing.</span></span><span id="saving-percent"></span></div>
+          <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
+        </ui-progress>
+        <button type="button" id="shorter-video" class="quiet accent" hidden>5 seconds instead</button>
+        <button type="button" id="cancel-saving" class="quiet accent">Cancel</button>
+      </div>
+
+      <div id="saving-result" class="message" hidden>
+        <span id="saving-result-text"></span>
+        <details id="unreadable-names" class="names">
+          <summary>Show file names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="save-instead" class="quiet accent" hidden>Save</button>
+        <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
+        <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more"><span id="remade-kind">the picture</span> </span>again</button>
+        <button type="button" id="copy-reason" class="quiet accent" hidden>Copy details</button>
+        <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="photo-toolbar" class="message" role="toolbar" aria-label="Selected photo" hidden>
+        <button type="button" id="back-to-all-photos" class="quiet" aria-label="Back to all photos" title="Back to all photos" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+        </button>
+        <button type="button" class="quiet" data-photo="swap" aria-pressed="false">Swap</button>
+        <button type="button" class="quiet" data-photo="enlarge" aria-label="Make large" hidden><span class="more">Make </span><span>large</span></button>
+        <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
+        <button type="button" class="quiet" data-photo="crop">Crop</button>
+        <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
+        <button type="button" class="quiet" data-photo="caption">Caption</button>
+        <button type="button" class="quiet" data-photo="colors">Colors</button>
+        <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
+        <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
+        <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
+        <button type="button" class="quiet" data-photo="remove" aria-label="Remove">
+          <span>Remove</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10M8.5 9v4.5M11.5 9v4.5" /></svg>
+        </button>
+        <button type="button" class="quiet accent" data-photo="done">Done</button>
+      </div>
+
+      <div id="text-toolbar" class="message" role="toolbar" aria-label="Selected text" hidden>
+        <button type="button" class="quiet" data-text="edit">Edit text</button>
+        <button type="button" class="quiet" data-text="remove">Remove</button>
+        <button type="button" class="quiet accent" data-text="done">Done</button>
+      </div>
+
+      <div id="crop-toolbar" class="message" role="toolbar" aria-label="Crop photo" hidden>
+        <ui-slider min="0" max="100" default-value="0">
+          <span aria-hidden="true">Zoom</span>
+          <ui-slider-control>
+            <ui-slider-track>
+              <ui-slider-indicator></ui-slider-indicator>
+              <ui-slider-thumb aria-label="Photo zoom"></ui-slider-thumb>
+            </ui-slider-track>
+          </ui-slider-control>
+        </ui-slider>
+        <button type="button" id="reset-crop" class="quiet">Reset</button>
+        <button type="button" id="crop-done" class="quiet accent">Done</button>
+      </div>
+
+      <div id="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="show-all-photos" class="quiet" aria-label="All photos" title="All photos">
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+          <span>All photos</span>
+        </button>
+        <button type="button" class="quiet" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <span id="zoom-level"></span>
+        <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" class="quiet" data-zoom="fit">Fit</button>
+      </div>
+    </main>
+
+    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order." hidden>
+      <ol></ol>
+      <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
+      <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
+    </nav>
+
+    <div id="pages-note" hidden>
+      <span id="pages-note-text"><span></span><span> on one page</span>.</span>
+      <button type="button" id="spread-many" class="quiet accent"></button>
+      <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
+    </div>
+
+    <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
+      <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
+      <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
+      <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
+      <ui-segmented-control-item value="text">Text</ui-segmented-control-item>
+      <ui-segmented-control-item value="stickers">Stickers</ui-segmented-control-item>
+    </ui-segmented-control>
+
+    <ui-segmented-control id="filter-parts" class="tabs" aria-label="Kind of change" default-value="filters">
+      <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
+      <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
+      <ui-segmented-control-item value="frames">Photo frames</ui-segmented-control-item>
+      <ui-segmented-control-item value="adjust">Fine-tune</ui-segmented-control-item>
+    </ui-segmented-control>
+
+    <section id="presets" aria-labelledby="presets-title">
+      <div id="preset-controls">
+        <h2 id="presets-title">Presets</h2>
+        <span id="preset-name"></span>
+        <button type="button" id="keep" aria-expanded="false" aria-controls="keep-choices"><span>Keep</span><svg aria-hidden="true" viewBox="0 0 12 8"><path d="m1.5 1.5 4.5 4.5 4.5-4.5" /></svg></button>
+        <div id="keep-choices">
+          <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
+          <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
+        </div>
+        <button type="button" id="shuffle">Shuffle</button>
+        <ui-segmented-control id="preset-groups" aria-label="Kind of presets" default-value="All"></ui-segmented-control>
+        <select id="preset-group" aria-label="Kind of presets"></select>
+      </div>
+      <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <button type="button" id="edit-look" hidden>Edit</button>
+      <form id="own-look-form" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <div>
+          <input id="own-look-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="Name of your look" />
+          <button type="submit"></button>
+          <button type="button" id="cancel-look" aria-label="Cancel"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+        </div>
+        <p id="own-look-note"></p>
+        <div id="own-look-actions"><button type="button" id="share-look">Share</button><button type="button" id="delete-look">Delete</button></div>
+      </form>
+      <button type="button" id="offered-title" hidden><span>Add title: </span><b></b></button>
+      <div id="own-letters" hidden><button type="button" id="change-letters"><span></span><b></b></button></div>
+    </section>
+
+    <aside aria-label="Settings">
+      <details name="settings" id="layout-section" open>
+        <summary><span>Layout</span><span class="summary"><span id="layout-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="layout" class="tiles" aria-label="Layout" default-value="justified">
+            <ui-segmented-control-item value="grid"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="127" height="93" rx="15" />
+              <rect x="157" y="0" width="127" height="93" rx="15" />
+              <rect x="313" y="0" width="127" height="93" rx="15" />
+              <rect x="0" y="123" width="127" height="93" rx="15" />
+              <rect x="157" y="123" width="127" height="93" rx="15" />
+              <rect x="313" y="123" width="127" height="93" rx="15" />
+              <rect x="0" y="247" width="127" height="93" rx="15" />
+              <rect x="157" y="247" width="127" height="93" rx="15" />
+              <rect x="313" y="247" width="127" height="93" rx="15" />
+            </svg>Grid</ui-segmented-control-item>
+            <ui-segmented-control-item value="justified"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="173" height="74" rx="15" />
+              <rect x="203" y="0" width="92" height="74" rx="15" />
+              <rect x="325" y="0" width="115" height="74" rx="15" />
+              <rect x="0" y="104" width="86" height="79" rx="15" />
+              <rect x="116" y="104" width="172" height="79" rx="15" />
+              <rect x="317" y="104" width="123" height="79" rx="15" />
+              <rect x="0" y="214" width="156" height="126" rx="15" />
+              <rect x="186" y="214" width="254" height="126" rx="15" />
+            </svg>Rows</ui-segmented-control-item>
+            <ui-segmented-control-item value="masonry"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="127" height="65" rx="15" />
+              <rect x="157" y="0" width="127" height="172" rx="15" />
+              <rect x="313" y="0" width="127" height="94" rx="15" />
+              <rect x="0" y="95" width="127" height="140" rx="15" />
+              <rect x="313" y="124" width="127" height="67" rx="15" />
+              <rect x="157" y="202" width="127" height="138" rx="15" />
+              <rect x="313" y="222" width="127" height="118" rx="15" />
+              <rect x="0" y="265" width="127" height="75" rx="15" />
+            </svg>Columns</ui-segmented-control-item>
+            <ui-segmented-control-item value="mosaic"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="168" height="129" rx="15" />
+              <rect x="0" y="159" width="168" height="79" rx="15" />
+              <rect x="0" y="268" width="168" height="72" rx="15" />
+              <rect x="198" y="0" width="242" height="71" rx="15" />
+              <rect x="198" y="101" width="93" height="109" rx="15" />
+              <rect x="321" y="101" width="119" height="109" rx="15" />
+              <rect x="198" y="239" width="122" height="101" rx="15" />
+              <rect x="350" y="239" width="90" height="101" rx="15" />
+            </svg>Patchwork</ui-segmented-control-item>
+            <ui-segmented-control-item value="feature"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="284" height="217" rx="15" />
+              <rect x="314" y="0" width="126" height="93" rx="15" />
+              <rect x="314" y="123" width="126" height="94" rx="15" />
+              <rect x="0" y="247" width="127" height="93" rx="15" />
+              <rect x="157" y="247" width="127" height="93" rx="15" />
+              <rect x="314" y="247" width="126" height="93" rx="15" />
+            </svg>Large photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="scatter"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="20" y="20" width="170" height="190" rx="15" transform="rotate(-5 105 115)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
+              <rect x="225" y="8" width="190" height="120" rx="15" transform="rotate(4 320 68)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
+              <rect x="45" y="190" width="170" height="135" rx="15" transform="rotate(5 130 257.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
+              <rect x="205" y="105" width="215" height="215" rx="15" transform="rotate(-4 312.5 212.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
+            </svg>Scatter</ui-segmented-control-item>
+            <ui-segmented-control-item value="photomosaic"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="0" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="58" width="48" height="50" rx="7" /><rect x="168" y="58" width="48" height="50" rx="7" /><rect x="224" y="58" width="48" height="50" rx="7" /><rect x="280" y="58" width="48" height="50" rx="7" /><rect x="336" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="58" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="116" width="48" height="50" rx="7" /><rect x="168" y="116" width="48" height="50" rx="7" /><rect x="224" y="116" width="48" height="50" rx="7" /><rect x="280" y="116" width="48" height="50" rx="7" /><rect x="336" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="116" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="174" width="48" height="50" rx="7" /><rect x="168" y="174" width="48" height="50" rx="7" /><rect x="224" y="174" width="48" height="50" rx="7" /><rect x="280" y="174" width="48" height="50" rx="7" /><rect x="336" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="174" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="232" width="48" height="50" rx="7" /><rect x="168" y="232" width="48" height="50" rx="7" /><rect x="224" y="232" width="48" height="50" rx="7" /><rect x="280" y="232" width="48" height="50" rx="7" /><rect x="336" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="232" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="290" width="48" height="50" rx="7" opacity="0.4" />
+            </svg><canvas id="photomosaic-preview" aria-hidden="true" hidden></canvas>Photomosaic</ui-segmented-control-item>
+            <ui-segmented-control-item value="honeycomb"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <path d="M158 0l54 31v62l-54 31l-54 -31v-62zM282 0l54 31v62l-54 31l-54 -31v-62zM96 108l54 31v62l-54 31l-54 -31v-62zM220 108l54 31v62l-54 31l-54 -31v-62zM344 108l54 31v62l-54 31l-54 -31v-62zM158 215l54 31v62l-54 31l-54 -31v-62zM282 215l54 31v62l-54 31l-54 -31v-62z" />
+            </svg>Honeycomb</ui-segmented-control-item>
+            <ui-segmented-control-item value="circles"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <circle cx="155" cy="58" r="57" />
+              <circle cx="285" cy="58" r="57" />
+              <circle cx="90" cy="170" r="57" />
+              <circle cx="220" cy="170" r="57" />
+              <circle cx="350" cy="170" r="57" />
+              <circle cx="155" cy="282" r="57" />
+              <circle cx="285" cy="282" r="57" />
+            </svg>Circles</ui-segmented-control-item>
+            <ui-segmented-control-item value="shape"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <clipPath id="heart-of-photos"><path d="M220 330C170 278 50 215 50 105C50 48 92 8 142 8C178 8 206 28 220 60C234 28 262 8 298 8C348 8 390 48 390 105C390 215 270 278 220 330z" /></clipPath>
+              <path clip-path="url(#heart-of-photos)" d="M40 0H150V84H40zM162 0H275V84H162zM287 0H400V84H287zM40 96H118V180H40zM130 96H242V180H130zM254 96H400V180H254zM60 192H190V276H60zM202 192H380V276H202zM130 288H310V340H130z" />
+            </svg>Shape</ui-segmented-control-item>
+            <ui-segmented-control-item value="freeform"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="20" y="40" width="200" height="150" rx="15" transform="rotate(-8 120 115)" />
+              <rect x="235" y="10" width="180" height="130" rx="15" transform="rotate(6 325 75)" />
+              <rect x="60" y="205" width="130" height="120" rx="15" transform="rotate(5 125 265)" />
+              <rect x="215" y="165" width="200" height="150" rx="15" transform="rotate(-4 315 240)" />
+            </svg>Freeform</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="photomosaic" hidden>
+            <h2 id="formed-photo-label">Which photo do the others form?</h2>
+            <div id="formed-photos" class="swatches" role="radiogroup" aria-labelledby="formed-photo-label"></div>
+            <p id="cut-by-shape" hidden><span id="cut-off"></span> <button type="button" class="quiet accent" aria-describedby="cut-off">Turn the collage</button></p>
+            <p id="more-to-form" hidden>To use another photo, pick it in the collage or in All photos. It then comes first here.</p>
+            <ui-slider id="likeness" min="0" max="100" default-value="25">
+              <div class="row"><span>Strength of the picture</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Strength of the picture"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p>More brings the photos’ colors closer to the picture. Less leaves them as they are.</p>
+            <p id="photomosaic-note" hidden></p>
+          </div>
+          <div id="shape" hidden>
+            <ui-segmented-control id="shape-form" class="tabs" aria-label="What the photos form" default-value="heart">
+              <ui-segmented-control-item value="heart">Heart</ui-segmented-control-item>
+              <ui-segmented-control-item value="star">Star</ui-segmented-control-item>
+              <ui-segmented-control-item value="circle">Circle</ui-segmented-control-item>
+              <ui-segmented-control-item value="arrow">Arrow</ui-segmented-control-item>
+              <ui-segmented-control-item value="letters">Number or letters</ui-segmented-control-item>
+            </ui-segmented-control>
+            <div id="shape-writing" hidden>
+              <label for="shape-words">Your number or letters</label>
+              <div id="shape-typing">
+                <input type="text" id="shape-words" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="shape-note">
+                <button type="button" id="add-heart" aria-label="Add a heart">♥</button>
+              </div>
+              <p id="shape-note" role="status" hidden></p>
+            </div>
+            <label id="by-date-row" hidden><ui-checkbox id="by-date"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>By date</label>
+            <p id="no-dates" hidden>These photos don’t say when they were taken, so they keep their order.</p>
+            <p id="shape-few" hidden></p>
+            <p id="shape-offer" hidden>Much of this size stays empty. <button type="button" class="quiet accent">Use a square</button></p>
+          </div>
+          <div id="large-photo" hidden>
+            <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
+              <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
+              <ui-segmented-control-item value="center">In the middle</ui-segmented-control-item>
+              <ui-segmented-control-item value="spread">Spread</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="stays-in-corner" hidden>These photos fit better around the corner, so that is where the large part stays.</p>
+            <p id="spreads-several" hidden>One large photo alone is in the middle. Two or more are spread over the collage.</p>
+            <ui-slider id="large-size" min="-100" max="100" default-value="0">
+              <div class="row"><span>Size of the large photos</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the large photos"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
+          </div>
+          <ui-slider id="count" min="0" max="2" default-value="0">
+            <div class="row"><span id="count-label">Rows</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Rows"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <div id="freeform-settings" hidden>
+            <div id="freeform-hints">
+              <p></p>
+              <p id="key-hint">Arrow keys move it. Shift and arrow keys resize it. Enter picks the next one.</p>
+            </div>
+            <div id="tile-shape" hidden>
+              <div class="typed-slider">
+                <div class="row">
+                  <span>Photo width</span>
+                  <ui-number-input min="1" max="120" step="0.1" small-step="0.1">
+                    <ui-number-input-control><input aria-label="Photo width in percent" enterkeyhint="done" /></ui-number-input-control>
+                  </ui-number-input>
+                  <button type="button" class="unit quiet" hidden></button>
+                </div>
+                <ui-slider id="tile-width" min="1" max="120" data-max="120" step="0.1" default-value="1">
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Photo width"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+              </div>
+              <button type="button" id="keep-shape" class="quiet" aria-pressed="true">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8" rx="2" /><path class="closed" d="M7 9V6.5a3 3 0 0 1 6 0V9" /><path class="open" d="M7 9V5.5a3 3 0 0 1 5.8-1" /></svg>
+                Keep shape
+              </button>
+              <div class="typed-slider">
+                <div class="row">
+                  <span>Photo height</span>
+                  <ui-number-input min="1" max="120" step="0.1" small-step="0.1">
+                    <ui-number-input-control><input aria-label="Photo height in percent" enterkeyhint="done" /></ui-number-input-control>
+                  </ui-number-input>
+                  <button type="button" class="unit quiet" hidden></button>
+                </div>
+                <ui-slider id="tile-height" min="1" max="120" data-max="120" step="0.1" default-value="1">
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Photo height"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+              </div>
+              <div class="typed-slider">
+                <div class="row">
+                  <span>Angle</span>
+                  <ui-number-input step="0.1" small-step="0.1">
+                    <ui-number-input-control><input aria-label="Angle in degrees" enterkeyhint="done" /></ui-number-input-control>
+                  </ui-number-input>
+                </div>
+                <ui-slider id="tile-angle" min="-180" max="180" data-max="180" step="0.1" default-value="0">
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Angle"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+              </div>
+            </div>
+            <label>
+              <ui-checkbox checked><ui-checkbox-indicator aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></ui-checkbox-indicator></ui-checkbox>
+              Snap to edges and other photos
+            </label>
+            <button type="button" id="start-again"></button>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="size-section">
+        <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="size" aria-label="Size" default-value="Photo 3:2">
+            <div class="tiles" role="group" aria-labelledby="sizes-to-share">
+              <span id="sizes-to-share">To share</span>
+              <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i><span>Square</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i><span>Post 4:5</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Story 9:16"><i style="width: 22.5px; height: 40px"></i><span>Story 9:16</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Wide 16:9"><i style="width: 40px; height: 22.5px"></i><span>Wide 16:9</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Photo 3:2"><i style="width: 40px; height: 26.7px"></i><span>Photo 3:2</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Banner 2:1"><i style="width: 40px; height: 20px"></i><span>Banner 2:1</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" role="group" aria-labelledby="sizes-to-print">
+              <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="10 × 15 cm"><i style="width: 26.7px; height: 40px"></i><span>10 × 15 cm</span><small>4 ×&nbsp;6&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="13 × 18 cm"><i style="width: 28.9px; height: 40px"></i><span>13 × 18 cm</span><small>5 ×&nbsp;7&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="A5 portrait"><i style="width: 28.2px; height: 40px"></i><span>A5</span><small>14.8 ×&nbsp;21&nbsp;cm&#10;5.8 ×&nbsp;8.3&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="50 × 70 cm"><i style="width: 28.6px; height: 40px"></i><span>50 × 70 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="60 × 80 cm"><i style="width: 30px; height: 40px"></i><span>60 × 80 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="70 × 100 cm"><i style="width: 28px; height: 40px"></i><span>70 × 100 cm</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
+          </ui-segmented-control>
+          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
+            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
+            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="size-sides" data-only-turn>
+            <span aria-hidden="true">Width</span>
+            <span aria-hidden="true">Height</span>
+            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="next" /></ui-number-input-control></ui-number-input>
+            <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <button type="button" id="turn-size">Turn upright</button>
+          </div>
+          <p id="size-hint" role="status"></p>
+          <div id="pages" role="group" aria-labelledby="pages-title">
+            <h2 id="pages-title">Pages</h2>
+            <ui-slider id="page-count" min="2" max="10" default-value="2">
+              <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Number of pages"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p id="page-plan" aria-live="polite"></p>
+            <div class="page-buttons">
+              <button type="button" id="spread-photos"></button>
+              <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
+              <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="adjust-section">
+        <summary><span>Adjust</span><span class="summary"><span id="adjust-summary"></span></span></summary>
+        <div class="controls">
+          <div class="adjusted" id="margin-row">
+            <button type="button" class="back">Padding</button>
+            <ui-slider id="margin" min="0" max="140" default-value="56">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Padding"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="140"><ui-number-input-control><input aria-label="Padding as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <div class="adjusted" id="gap-row">
+            <button type="button" class="back">Gap</button>
+            <ui-slider id="gap" min="0" max="50" default-value="14">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Gap"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="50"><ui-number-input-control><input aria-label="Gap as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <div class="adjusted" id="frame-width-row">
+            <button type="button" class="back">Border</button>
+            <ui-slider id="frame-width" min="0" max="40" step="0.5" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Border"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <button type="button" id="show-frame-color" aria-expanded="false" aria-controls="frame-color" hidden><i></i></button>
+            <ui-number-input min="0" max="40"><ui-number-input-control><input aria-label="Border as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <ui-color-picker id="frame-color" aria-label="Border color" default-value="#ffffff" hidden>
+            <ui-color-picker-swatches aria-label="Border colors">
+              <ui-color-picker-swatch-item id="frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+            </ui-color-picker-swatches>
+            <details>
+              <summary>Your own color</summary>
+              <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+              <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+              <ui-color-picker-input><input aria-label="Border color code" spellcheck="false" /></ui-color-picker-input>
+            </details>
+          </ui-color-picker>
+          <button type="button" id="magnet-mixed" class="quiet" hidden>Magnets in several colors</button>
+          <div class="adjusted" id="corners-row">
+            <button type="button" class="back">Corners</button>
+            <ui-slider id="corners" min="0" max="80" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Corners"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="80"><ui-number-input-control><input aria-label="Corners as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <p id="no-corners" hidden></p>
+          <div class="adjusted" id="shadow-row">
+            <button type="button" class="back">Shadow</button>
+            <ui-slider id="shadow" min="0" max="100" default-value="0">
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-number-input min="0" max="100"><ui-number-input-control><input aria-label="Shadow as a number" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+          </div>
+          <p id="shadow-note" hidden></p>
+          <button type="button" class="quiet accent" id="reset-adjust" hidden>Reset</button>
+          </div>
+        </details>
+
+      <details name="settings" id="collage-frame-section">
+        <summary><span>Collage frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
+        <div class="controls">
+          <p id="collage-frame-missing" class="note" hidden>Some frames can’t be shown now. They come once there is a connection.</p>
+          <ui-segmented-control id="collage-frame-kind" aria-label="Frame around the collage" default-value="none"></ui-segmented-control>
+          <div id="collage-frame-controls" hidden>
+            <div id="collage-frame-words-part" hidden></div>
+            <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark frame" default-value="light" hidden>
+              <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
+              <ui-segmented-control-item value="dark">Dark</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-slider id="collage-frame-width" min="0" max="100" default-value="0">
+              <div class="row"><span>Width</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Width of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-color-picker id="collage-frame-color" aria-label="Color of the frame around the collage" default-value="#ffffff">
+              <ui-color-picker-swatches aria-label="Colors of the frame around the collage">
+                <ui-color-picker-swatch-item id="collage-frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="collage-frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+              </ui-color-picker-swatches>
+              <details>
+                <summary>Your own color</summary>
+                <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                <ui-color-picker-input><input aria-label="Color code of the frame around the collage" spellcheck="false" /></ui-color-picker-input>
+              </details>
+            </ui-color-picker>
+            <ui-slider id="collage-frame-corners" min="0" max="100" default-value="0">
+              <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Rounded corners of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="collage-frame-shadow" min="0" max="100" default-value="0">
+              <div class="row"><span>Shadow</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Shadow of the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="collage-frame-space" min="0" max="100" default-value="0">
+              <div class="row"><span>Space outside</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Space outside the frame"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
+          <button type="button" class="quiet other-frames" id="to-photo-frames">Around each photo: <span>Filters, </span><b>Photo frames</b></button>
+        </div>
+      </details>
+
+      <details name="settings" id="light-section">
+        <summary><span>Light and shadow</span><span class="summary"><span id="light-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="light-kind" class="tiles" aria-label="Shadow over the collage" default-value="none"></ui-segmented-control>
+          <p id="light-problem" role="status" hidden>This shadow couldn’t be loaded. Check your connection and choose it again.</p>
+          <div id="light-controls" hidden>
+            <ui-slider id="light-strength" min="0" max="100" default-value="0">
+              <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Strength of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-softness" min="0" max="100" default-value="0">
+              <div class="row"><span>Softness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Softness of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-size" min="0" max="100" default-value="0">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <div class="row" id="light-from-row"><span id="light-from-name">From</span>
+            <ui-segmented-control id="light-from" class="tabs" aria-labelledby="light-from-name" default-value="top-right">
+              <ui-segmented-control-item value="top-left" aria-label="Top left" title="Top left">↖</ui-segmented-control-item>
+              <ui-segmented-control-item value="top-right" aria-label="Top right" title="Top right">↗</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-left" aria-label="Bottom left" title="Bottom left">↙</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-right" aria-label="Bottom right" title="Bottom right">↘</ui-segmented-control-item>
+            </ui-segmented-control></div>
+            <ui-slider id="light-turn" min="0" max="100" default-value="0">
+              <div class="row"><span>Turn</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Turn the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <button type="button" class="quiet accent" id="light-reset" hidden>Reset</button>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings">
+        <summary><span>Background</span><span class="summary"><span id="background-summary"></span><canvas id="background-swatch" width="40" height="40"></canvas></span></summary>
+        <div class="controls">
+          <div class="swatch-group">
+            <h2>Suggested</h2>
+            <div id="suggested-backgrounds" class="swatches" role="radiogroup" aria-label="Suggested backgrounds"></div>
+          </div>
+          <ui-segmented-control id="background-tab" class="tabs" aria-label="Kind of background" default-value="color">
+            <ui-segmented-control-item value="color">Color</ui-segmented-control-item>
+            <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
+            <ui-segmented-control-item value="glow">Glow</ui-segmented-control-item>
+            <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
+            <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
+            <ui-segmented-control-item value="none">None</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="background-choices" role="radiogroup" aria-label="Backgrounds"></div>
+          <div id="background-image" hidden>
+            <button type="button" id="choose-background">Choose an image</button>
+            <input type="file" id="background-file" accept="image/*" hidden />
+          </div>
+          <p id="background-problem" role="alert" hidden></p>
+          <ui-segmented-control id="background-fit" class="tabs" aria-label="How the image fits" default-value="cover">
+            <ui-segmented-control-item value="cover">Fill</ui-segmented-control-item>
+            <ui-segmented-control-item value="contain">Whole image</ui-segmented-control-item>
+            <ui-segmented-control-item value="tile">Repeat</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="pattern-part" class="tabs" aria-label="Which color to change" default-value="shapeColor">
+            <ui-segmented-control-item value="shapeColor">Pattern color</ui-segmented-control-item>
+            <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="glow-part" class="tabs" aria-label="Which color to change" default-value="first">
+            <ui-segmented-control-item value="first">First color</ui-segmented-control-item>
+            <ui-segmented-control-item value="second">Second color</ui-segmented-control-item>
+            <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-color-picker id="background-color" aria-label="Background color" default-value="#ffffff">
+            <ui-color-picker-swatches aria-label="Colors">
+              <ui-color-picker-swatch-item id="color-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-sand" value="#d9c6a8" aria-label="Sand" title="Sand"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-brick" value="#b9472f" aria-label="Brick" title="Brick"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-moss" value="#5b7f6b" aria-label="Moss" title="Moss"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-sky" value="#a9cfe6" aria-label="Sky" title="Sky"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-plum" value="#3a2340" aria-label="Plum" title="Plum"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-grey" value="#8d8b88" aria-label="Grey" title="Grey"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+              <ui-color-picker-swatch-item id="color-black" value="#000000" aria-label="Black" title="Black"></ui-color-picker-swatch-item>
+            </ui-color-picker-swatches>
+            <details>
+              <summary>Your own color</summary>
+              <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+              <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+              <ui-color-picker-input><input aria-label="Color code" spellcheck="false" /></ui-color-picker-input>
+            </details>
+          </ui-color-picker>
+          <p id="background-note"></p>
+          <details id="pattern-on-top" class="adjust">
+            <summary>Pattern on top<span></span></summary>
+            <div>
+              <div id="patterns-on-top" class="swatches" role="radiogroup" aria-label="Pattern on top"></div>
+              <p id="pattern-on-top-problem" role="alert" hidden>These patterns couldn’t be loaded. Check the connection and choose one again.</p>
+              <div id="pattern-on-top-controls" hidden>
+                <ui-segmented-control id="pattern-on-top-color-from" class="tabs" aria-label="Pattern color" default-value="auto">
+                  <ui-segmented-control-item value="auto">Auto color</ui-segmented-control-item>
+                  <ui-segmented-control-item value="own">Own color</ui-segmented-control-item>
+                </ui-segmented-control>
+                <ui-segmented-control id="pattern-on-top-color-part" class="tabs" aria-label="Which color to change" default-value="0" hidden>
+                  <ui-segmented-control-item value="0">First</ui-segmented-control-item>
+                  <ui-segmented-control-item value="1">Second</ui-segmented-control-item>
+                  <ui-segmented-control-item value="2">Third</ui-segmented-control-item>
+                </ui-segmented-control>
+                <ui-color-picker id="pattern-on-top-color" aria-label="Pattern color" default-value="#ffffff" hidden>
+                  <ui-color-picker-swatches aria-label="Pattern colors">
+                    <ui-color-picker-swatch-item id="on-top-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-gold" value="#ffcf33" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-orange" value="#ff7a3c" aria-label="Orange" title="Orange"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-pink" value="#ff3d8b" aria-label="Pink" title="Pink"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-green" value="#2f9e6e" aria-label="Green" title="Green"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-turquoise" value="#28e0d0" aria-label="Turquoise" title="Turquoise"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-blue" value="#2a6fdb" aria-label="Blue" title="Blue"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-purple" value="#7a5fd6" aria-label="Purple" title="Purple"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-grey" value="#8d8b88" aria-label="Grey" title="Grey"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+                  </ui-color-picker-swatches>
+                  <details>
+                    <summary>Your own color</summary>
+                    <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                    <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                    <ui-color-picker-input><input aria-label="Pattern color code" spellcheck="false" /></ui-color-picker-input>
+                  </details>
+                </ui-color-picker>
+                <ui-slider id="pattern-on-top-strength" min="0" max="100" default-value="100">
+                  <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Strength"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+                <ui-slider id="pattern-on-top-size" min="40" max="300" default-value="100">
+                  <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+                <ui-slider id="pattern-on-top-angle" min="0" max="360" default-value="0">
+                  <div class="row"><span>Turn</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Turn"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+              </div>
+            </div>
+          </details>
+          <details id="background-adjustments" class="adjust">
+            <summary>Fine-tune<span></span></summary>
+            <div>
+              <ui-slider id="background-angle" min="0" max="360" default-value="0">
+                <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Angle"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-spread" min="20" max="200" default-value="100">
+                <div class="row"><span>Spread</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Spread"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-spacing" min="10" max="200" default-value="40">
+                <div class="row"><span>Spacing</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Spacing"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
+                <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-blur" min="0" max="100" default-value="35">
+                <div class="row"><span>Blur</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Blur"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-grain" min="0" max="100" default-value="0">
+                <div class="row"><span>Film grain</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Film grain"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details name="settings" id="photo-style-section">
+        <summary><span>Photo frames</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
+        <div class="controls">
+          <p id="no-shadows-or-frames" hidden>Frames would hide the picture that these photos form, so they are left out here.</p>
+          <div class="style-group">
+            <ui-segmented-control id="frame" class="tiles styles" aria-label="Photo frame" default-value="none">
+              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+              <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
+              <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
+              <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
+              <ui-segmented-control-item value="double"><i></i>Double</ui-segmented-control-item>
+              <ui-segmented-control-item value="framed"><i></i>Framed</ui-segmented-control-item>
+              <ui-segmented-control-item value="film"><i></i>Film</ui-segmented-control-item>
+              <ui-segmented-control-item value="stamp"><i></i>Stamp</ui-segmented-control-item>
+              <ui-segmented-control-item value="tape"><i></i>Tape</ui-segmented-control-item>
+              <ui-segmented-control-item value="magnet"><i></i>Magnet</ui-segmented-control-item>
+              <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="frame-note" hidden></p>
+            <button type="button" class="quiet other-frames" id="to-collage-frame">Around the whole collage: <span>Settings, </span><b>Collage frame</b></button>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="photo-colors-section" data-part="filters">
+        <summary><span>Filters and effects</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
+            <ui-segmented-control-item value="all">All photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="one">This photo</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="own-colors-note" hidden></p>
+          <ui-segmented-control id="filter-groups" class="tabs" aria-label="Kind of filter" default-value="natural">
+            <ui-segmented-control-item value="natural">Natural</ui-segmented-control-item>
+            <ui-segmented-control-item value="warm">Warm</ui-segmented-control-item>
+            <ui-segmented-control-item value="cool">Cool</ui-segmented-control-item>
+            <ui-segmented-control-item value="film">Film</ui-segmented-control-item>
+            <ui-segmented-control-item value="bold">Bold</ui-segmented-control-item>
+            <ui-segmented-control-item value="black and white">Black and white</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="photo-looks" class="tiles" aria-label="Filters" default-value="original"></ui-segmented-control>
+          <ui-slider id="filter-strength" min="0" max="100" default-value="100" hidden>
+            <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Strength"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <label id="match-switch"><ui-checkbox id="match-on"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Match photos</label>
+          <ui-slider id="match-photos" min="0" max="100" default-value="0" hidden>
+            <div class="row"><span>Match strength</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Match strength"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="match-note" hidden>Brings light and colors of all photos closer together.</p>
+          <button type="button" id="match-to" hidden></button>
+          <h2 id="photo-effects-label">Effects</h2>
+          <ui-segmented-control id="photo-effects" class="tiles" aria-labelledby="photo-effects-label" default-value="none"></ui-segmented-control>
+          <ui-slider id="effect-strength" min="0" max="100" default-value="70" hidden>
+            <div class="row"><span>Effect strength</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Effect strength"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <div id="effect-colors" class="swatch-group" hidden>
+            <h2 id="effect-colors-label">Color</h2>
+            <div class="swatches" role="radiogroup" aria-labelledby="effect-colors-label"></div>
+          </div>
+          <button type="button" id="see-original">Hold to see the original</button>
+          <button type="button" id="same-colors" hidden>Same as the collage</button>
+          <details id="photo-adjustments" class="adjust">
+            <summary>Fine-tune<span></span></summary>
+            <div>
+              <ui-slider id="brightness" min="-100" max="100" default-value="0">
+                <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Brightness"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="contrast" min="-100" max="100" default-value="0">
+                <div class="row"><span>Contrast</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Contrast"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="highlights" min="-100" max="100" default-value="0">
+                <div class="row"><span>Highlights</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Highlights"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="shadows" min="-100" max="100" default-value="0">
+                <div class="row"><span>Shadows</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Shadows"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="saturation" min="-100" max="100" default-value="0">
+                <div class="row"><span>Saturation</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Saturation"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="warmth" min="-100" max="100" default-value="0">
+                <div class="row"><span>Warmth</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Warmth"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="tint" min="-100" max="100" default-value="0">
+                <div class="row"><span>Tint</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Tint"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <p id="no-warmth" hidden>Black and white photos have no warmth or tint to change.</p>
+              <ui-slider id="fade" min="0" max="100" default-value="0">
+                <div class="row"><span>Fade</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="vignette" min="0" max="100" default-value="0">
+                <div class="row"><span>Vignette</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Vignette"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="photo-grain" min="0" max="100" default-value="0">
+                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details name="settings" id="text-section">
+        <summary><span>Text</span><span class="summary"><span id="text-summary" dir="auto"></span></span></summary>
+        <div class="controls">
+          <p id="caption-hint" class="note">Pick a photo to give it a caption.</p>
+          <div id="caption-part" hidden>
+            <label for="caption-words">Caption of this photo</label>
+            <div id="caption-typing">
+              <canvas id="caption-photo" aria-hidden="true"></canvas>
+              <input type="text" id="caption-words" dir="auto" autocomplete="off" enterkeyhint="next" placeholder="One line" aria-describedby="caption-hidden">
+              <button type="button" id="next-caption">Next photo</button>
+            </div>
+            <ui-segmented-control id="caption-side" class="tabs" aria-label="Place of the caption" default-value="auto">
+              <ui-segmented-control-item value="auto">Away from faces</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
+              <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="caption-hidden" class="note" hidden></p>
+            <button type="button" id="captions-under" class="quiet" hidden>Put captions under the photos</button>
+          </div>
+          <details id="caption-look" hidden>
+            <summary>Font, size and place of all captions</summary>
+            <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
+              <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
+              <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-segmented-control id="caption-size" class="tabs" aria-label="Size of all captions" default-value="medium">
+              <ui-segmented-control-item value="small">Small</ui-segmented-control-item>
+              <ui-segmented-control-item value="medium">Medium</ui-segmented-control-item>
+              <ui-segmented-control-item value="large">Large</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="caption-size-note" class="note" role="status" hidden>These photos have no room for larger letters.</p>
+            <p id="caption-sample" dir="auto" aria-hidden="true"></p>
+            <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>
+          </details>
+          <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
+          <div id="text-controls" hidden>
+            <div id="text-typing">
+              <textarea id="text-words" dir="auto" rows="2" maxlength="500" placeholder="Type your text" aria-label="Words" enterkeyhint="enter"></textarea>
+              <button type="button" id="stop-typing" class="primary">Done</button>
+            </div>
+            <ui-segmented-control id="text-looks" class="tiles" aria-label="Text look"></ui-segmented-control>
+            <p id="font-missing" class="note" role="status" hidden></p>
+            <ui-segmented-control id="title-place" class="tabs" aria-label="Place" default-value="photos">
+              <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
+              <ui-segmented-control-item value="photos">On the photos</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-segmented-control id="text-font" class="tiles" aria-label="Font" default-value="montserrat"></ui-segmented-control>
+            <ui-slider id="text-size" min="2" max="30" step="0.5" default-value="9">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Text size"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p id="small-text-note" class="note" hidden>Drawn very small, because there is little room beside the photos. Use fewer lines or put it on the photos.</p>
+            <div class="swatch-group">
+              <h2>Behind the text</h2>
+              <ui-segmented-control id="text-backing" class="tabs" aria-label="Behind the text" default-value="box">
+                <ui-segmented-control-item value="box">Box</ui-segmented-control-item>
+                <ui-segmented-control-item value="shadow">Shadow</ui-segmented-control-item>
+                <ui-segmented-control-item value="outline">Outline</ui-segmented-control-item>
+                <ui-segmented-control-item value="none">Nothing</ui-segmented-control-item>
+              </ui-segmented-control>
+            </div>
+            <div class="swatch-group">
+              <h2>Color</h2>
+              <ui-segmented-control id="text-color-part" class="tabs" aria-label="Which color to change" default-value="letters">
+                <ui-segmented-control-item value="letters">Letters</ui-segmented-control-item>
+                <ui-segmented-control-item value="behind">Behind them</ui-segmented-control-item>
+              </ui-segmented-control>
+              <div id="text-colors" class="swatches" role="radiogroup" aria-label="Text colors">
+                <label title="Your own color"><input type="color" id="text-own-color" aria-label="Your own color" /><i></i></label>
+              </div>
+            </div>
+            <ui-segmented-control id="text-align" class="tabs" aria-label="Lines" default-value="center">
+              <ui-segmented-control-item value="left">Left</ui-segmented-control-item>
+              <ui-segmented-control-item value="center">Centered</ui-segmented-control-item>
+              <ui-segmented-control-item value="right">Right</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-slider id="text-angle" min="-180" max="180" default-value="0">
+              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Text angle"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <div class="row" id="text-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
+          </div>
+          <button type="button" id="add-title">Add title</button>
+          <button type="button" id="add-text">Add text</button>
+        </div>
+      </details>
+      <details name="settings" id="sticker-section">
+        <summary><span>Stickers</span><span class="summary"><span id="sticker-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="sticker-group" class="tabs" aria-label="Kind of stickers"></ui-segmented-control>
+          <p id="stickers-full" class="note" hidden>There is no room for more: 100 stickers are on this collage.</p>
+          <p id="stickers-missing" class="note" hidden>Some stickers can’t be shown now. They come once there is a connection.</p>
+          <div id="sticker-drawings" role="group" aria-label="Stickers to add"></div>
+          <div id="sticker-controls" role="group" aria-label="Selected sticker" hidden>
+            <div id="sticker-writing" hidden>
+              <label for="sticker-words">Words on it</label>
+              <div id="sticker-typing">
+                <input type="text" id="sticker-words" dir="auto" autocomplete="off" enterkeyhint="done" placeholder="Your words">
+                <button type="button" id="stop-writing" class="primary">Done</button>
+              </div>
+              <ui-segmented-control id="sticker-font" class="tiles" aria-label="Font of the words" hidden></ui-segmented-control>
+            </div>
+            <div class="swatch-group">
+              <h2>Color</h2>
+              <div id="sticker-colors" class="swatches" role="radiogroup" aria-label="Sticker colors">
+                <label title="Your own color"><input type="color" aria-label="Your own color" /><i></i></label>
+              </div>
+            </div>
+            <div class="row">
+              <label><ui-checkbox id="sticker-edge"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>White edge</label>
+              <button type="button" id="mirror-sticker" aria-pressed="false">Mirror</button>
+            </div>
+            <div class="row" id="sticker-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
+            <p id="sticker-under-text" class="note" hidden>Texts are always in front of stickers.</p>
+            <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker size"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="sticker-angle" min="-180" max="180" default-value="0">
+              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker angle"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
+          <div id="sticker-list" hidden>
+            <h2>On the collage</h2>
+            <div role="group" aria-label="Stickers on the collage"></div>
+          </div>
+        </div>
+      </details>
+      <p id="keeping-where"></p>
+      <p class="small-copies" data-small-copies tabindex="-1" hidden><span></span> <button type="button" class="quiet accent">Remove the thumbnails</button></p>
+      <p id="credits">Faces are found on this device only. <a href="./licenses/yunet.txt" target="_blank" rel="noopener">License of the face finder</a></p>
+    </aside>
+
+    <div id="drop-hint" aria-hidden="true"><span class="add">Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span><span class="collage">Drop to open this collage</span><span class="unknown">Drop to add photos or to open a collage<span>. A photo replaces the one you drop it on</span></span></div>
+  </body>
+</html>
