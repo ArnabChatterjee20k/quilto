@@ -8,7 +8,7 @@ const face = { x: 0.4, y: 0.4, width: 0.2, height: 0.2 } as FaceBox;
 
 let asked: string[];
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); // The clock is real, for the test of the speed.
   asked = [];
   vi.stubGlobal("Worker", class {
     onmessage?: (event: { data: unknown }) => void;
