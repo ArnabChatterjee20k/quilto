@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
 import type { CanvasSize } from "@quilto/engine";
-import { canvasOf, canvasSizes, inOwnNumbers, sheetOf, turnedName, turnedSize } from "./collage-choices.ts";
+import { canvasOf, canvasSizes, inOwnNumbers, otherMeasures, sheetOf, turnedName, turnedSize } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, unitsFor, withSide } from "./own-size.ts";
@@ -242,6 +242,8 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
         const name = item.value === other ? size as string : String(item.value);
         showShape(item.querySelector("i")!, canvasSizes[name]!);
         item.querySelector("span")!.textContent = name.replace(/^(A\d) .*/, "$1");
+        const measures = item.querySelector("small");
+        if (measures) measures.textContent = otherMeasures[name] ?? "";
       }
     },
   };

@@ -2643,6 +2643,12 @@ ui-checkbox svg {
   min-width: 60px;
 }
 
+#size small {
+  margin-top: -4px;
+  color: var(--quiet);
+  font-size: 0.75rem;
+}
+
 #size-hint {
   margin: 0;
   scroll-margin-bottom: 16px;

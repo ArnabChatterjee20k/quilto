@@ -72,6 +72,27 @@ test("a usual poster is one press away, and stays picked when it is turned", asy
   await expect(tile("A3")).toBeChecked();
 });
 
+test("photo prints and cards come first among the prints, with their size in both units, and are found again", async ({ page }) => {
+  const summary = page.locator("#size-summary");
+  const prints = page.getByRole("group", { name: "To print" }).getByRole("radio");
+  await expect(prints).toHaveText(["10 × 15 cm4 × 6 in", "13 × 18 cm5 × 7 in", "A514.8 × 21 cm, 5.8 × 8.3 in", "A4", "A3", "30 × 40 cm", "50 × 70 cm", "60 × 80 cm", "70 × 100 cm"]);
+  const names = await prints.evaluateAll((tiles) => tiles.map((tile) => tile.scrollWidth <= tile.clientWidth));
+  expect(names).toEqual(names.map(() => true));
+  await prints.nth(0).click();
+  await expect(summary).toHaveText("10 × 15 cm");
+  await expectShape(page, 1181 / 1772);
+  await page.getByRole("button", { name: "Turn" }).click();
+  await expect(summary).toHaveText("15 × 10 cm");
+  await expectShape(page, 1772 / 1181);
+  await expect(prints.nth(0)).toBeChecked();
+  await expect(prints.nth(0)).toHaveText("15 × 10 cm6 × 4 in");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(summary).toHaveText("15 × 10 cm");
+  await showSizes(page);
+  await expect(prints.nth(0)).toBeChecked();
+});
+
 test("both numbers count together, so the collage never becomes a strip in between", async ({ page }) => {
   await chooseOwn(page);
   await page.getByRole("radio", { name: "Centimeters" }).click();

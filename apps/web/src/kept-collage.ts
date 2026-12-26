@@ -2,7 +2,7 @@ import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder,
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, sizeForOlder, sizeFromKept, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
@@ -56,10 +56,12 @@ const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
  * The choices as they are written down. An example is kept as if it were written by the person, with a mark, because a Quilto that doesn't
- * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them.
+ * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them, and sizes are in numbers.
  */
 export function writtenDown(choices: CollageChoices): CollageChoices {
-  const known = withFontsForOlder(choices);
+  const withFonts = withFontsForOlder(choices);
+  const size = sizeForOlder(withFonts?.size);
+  const known = size === withFonts?.size ? withFonts : { ...withFonts, size };
   const layout = known?.layout;
   if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
   const { example, ...shape } = layout;
@@ -202,7 +204,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   keepsLayoutForFreeform: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
-    if (typeof value !== "string") return ownSize(value);
+    if (typeof value !== "string") return sizeFromKept(ownSize(value));
     if (!Object.hasOwn(canvasSizes, value)) throw new Unreadable();
     return value;
   },

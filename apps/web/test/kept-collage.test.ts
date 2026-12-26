@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout } from "@quilto/engine";
 import type { Background, ChosenPattern, CollageSticker, CollageText, Layout } from "@quilto/engine";
-import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
+import { canvasSizes, cornersChoice, drawnLayout, mostSpacing, sheetOf, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { ownCanvas } from "../src/own-size.ts";
+import type { OwnSize } from "../src/own-size.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { startingFrame } from "../src/collage-frame.ts";
@@ -109,6 +111,17 @@ describe("readCollage", () => {
         expect(isRepaired).toBe(true);
       }
     }
+  });
+
+  it("writes the sizes of prints and cards in numbers, which an older version reads too, and finds their names again", () => {
+    const names = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
+    for (const size of names) {
+      const written = writtenDown({ ...choices, size });
+      expect(written.size).toEqual({ ...sheetOf(size), unit: "cm" });
+      expect(ownCanvas(written.size as OwnSize)).toEqual(canvasSizes[size]);
+      expect(read({ ...stored, choices: written })).toMatchObject({ choices: { size }, isRepaired: false });
+    }
+    for (const size of ["A4 print", "Square", { width: 10, height: 16, unit: "cm" }] as const) expect(writtenDown({ ...choices, size }).size).toBe(size);
   });
 
   it("loses only the crop that is broken", () => {
