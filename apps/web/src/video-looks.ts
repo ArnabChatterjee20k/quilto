@@ -1,4 +1,6 @@
 import type { CanvasSize, Placements, Point } from "@quilto/engine";
+import { isOfLeaves } from "./light-and-shadow.ts";
+import type { ShadeKind, Swayed } from "./light-and-shadow.ts";
 import type { PictureSize } from "./picture.ts";
 import type { Area } from "./text-place.ts";
 
@@ -32,6 +34,10 @@ const SMALLEST = 0.02;
 const MOST_ZOOM = 2.4;
 const LEAST_ZOOM = 1.3;
 const FOCUS_SHARE = 0.8;
+/** How long the wind takes to come and to rest again, and one sway of the leaves. */
+const WIND_COMES_SECONDS = 0.9;
+const WIND_RESTS_SECONDS = 1.4;
+const SWAY_SECONDS = 3.2;
 
 /** What H.264 at level 4 allows, which every phone can show: 1080 x 1920 at 30 pictures per second. */
 const MOST_ACROSS = 1080;
@@ -50,6 +56,8 @@ export interface VideoStill {
   sizes?: Float32Array;
   /** From 0 to 1. */
   textOpacity: number;
+  /** Where light and shadow have moved to. Then the photos and texts are as in the finished collage. */
+  light?: Swayed;
   /** How much of the finished collage lies above all that, from 0 to 1. */
   whole: number;
 }
@@ -61,6 +69,8 @@ export interface MovingCollage {
   readonly seconds: number;
   /** What matters most, such as a face, in canvas pixels. */
   readonly focus: Area;
+  /** Light and shadow over it. */
+  readonly light?: ShadeKind;
   /** Texts, stickers or captions, which come last. */
   readonly hasTexts: boolean;
 }
@@ -121,14 +131,39 @@ const videoLooks = {
       return still;
     };
   },
+  /** Only light and shadow move, from where they are and back. */
+  light: (collage) => {
+    const { still } = start(collage);
+    const lasts = collage.seconds - STILL_SECONDS;
+    const move = isOfLeaves(collage.light!) ? inTheWind : (second: number) => wandered(second / lasts);
+    return (second) => {
+      still.light = second > 0 && second < lasts ? move(second, lasts) : undefined;
+      return still;
+    };
+  },
 } satisfies Record<string, Look>;
+
+/** One slow sway, with a quicker and smaller one in it. */
+function inTheWind(second: number, lasts: number): Swayed {
+  const wind = smooth(second / WIND_COMES_SECONDS) * smooth((lasts - second) / WIND_RESTS_SECONDS);
+  const wave = (seconds: number, at = 0) => wind * Math.sin((2 * Math.PI * second) / seconds + at);
+  return { x: 0.016 * wave(SWAY_SECONDS, 0.7), y: 0.01 * wave(SWAY_SECONDS * 0.7), turn: 4.6 * wave(SWAY_SECONDS) + 0.8 * wave(SWAY_SECONDS * 0.43, 1) };
+}
+
+/** As when the sun moves on, and back. `part` goes from 0 to 1. */
+function wandered(part: number): Swayed {
+  const away = Math.sin(Math.PI * part) ** 2;
+  return { x: -0.1 * away, y: 0.035 * away, turn: 0 };
+}
 
 export type VideoLook = keyof typeof videoLooks;
 
 /** What a video shows at each second. It gives the same object each time. */
 export function movement(look: VideoLook, collage: MovingCollage): (second: number) => VideoStill {
-  const goesClose = look === "slow-zoom";
-  const begins = WHOLE_SECONDS + (goesClose ? GO_CLOSE_SECONDS : CHANGE_SECONDS);
+  if (look === "light" && !collage.light) look = "fly-in"; // It was taken away since.
+  const goesClose = look === "slow-zoom", isLight = look === "light";
+  // Light begins where it is, so nothing has to fade.
+  const begins = WHOLE_SECONDS + (goesClose ? GO_CLOSE_SECONDS : isLight ? 0 : CHANGE_SECONDS);
   const at = videoLooks[look]({ ...collage, seconds: collage.seconds - begins });
   return (second) => {
     const still = at(Math.max(0, second - begins));
@@ -139,7 +174,7 @@ export function movement(look: VideoLook, collage: MovingCollage): (second: numb
       still.whole = second <= WHOLE_SECONDS ? 1 : 0;
       return still;
     }
-    still.whole = 1 - smooth((second - WHOLE_SECONDS) / CHANGE_SECONDS);
+    still.whole = isLight ? Number(second <= WHOLE_SECONDS) : 1 - smooth((second - WHOLE_SECONDS) / CHANGE_SECONDS);
     return still;
   };
 }
