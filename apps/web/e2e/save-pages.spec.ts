@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { beforeWorker } from "./before-worker.ts";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { pagesOf, spread, start } from "./spread-pages.ts";
 
@@ -97,7 +98,7 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
   await expect(result(page)).toHaveText("Your 3 pictures are now in Downloads, in one ZIP file");
   expect(zip.name).toBe("SUMMER, 600 x 750 px.zip");
   const files = filesIn(zip.bytes);
-  expect([...files.keys()]).toEqual([1, 2, 3].map((number) => `SUMMER ${number}, 600 x 750 px.png`));
+  expect([...files.keys()]).toEqual(["1 SUMMER, 600 x 750 px.png", expect.stringMatching(/^2 Quilto 600 x 750 px [\d-]+\.png$/), expect.stringMatching(/^3 Quilto 600 x 750 px [\d-]+\.png$/)]);
   for (const [i, [name, bytes]] of [...files].entries()) {
     await pagesOf(page).nth(i).click();
     await exportButton(page).click();
@@ -138,7 +139,7 @@ test("on a phone all pages are shared together, in their order", async ({ browse
   await page.addInitScript(() => {
     delete window.showDirectoryPicker;
     navigator.canShare = () => true;
-    navigator.share = async ({ files = [] } = {}) => void (document.title = files.map(({ name, size }) => `${name.replace(/^.* /, "")} ${size > 1000}`).join(", "));
+    navigator.share = async ({ files = [] } = {}) => void (document.title = files.map(({ name, size }) => `${name.replace(/ .*\./, ".")} ${size > 1000}`).join(", "));
   });
   await start(page, [2, 3, 2], { width: 390, height: 780 });
   await spread(page, 3);
@@ -188,7 +189,7 @@ test("in a browser that can write into a folder, the pictures go there and repla
   const names = await page.evaluate(async () => {
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("Trip") as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> };
     const names: string[] = [];
-    for await (const file of folder.values()) if ((await file.getFile()).size > 1000) names.push(file.name.replace(/^.* \d{4}-\d\d-\d\d /, ""));
+    for await (const file of folder.values()) if ((await file.getFile()).size > 1000) names.push(file.name.replace(/ .*\d{4}-\d\d-\d\d/, ""));
     return names.sort();
   });
   expect(names).toEqual(["1 (2).png", "1.png", "2 (2).png", "2.png"]);
@@ -208,7 +209,7 @@ test("a page that fails is named, and the others are saved", async ({ page }) =>
   await exportButton(page).click();
   const zip = await saved(page);
   await expect(result(page)).toHaveText("Your 2 pictures are now in Downloads, in one ZIP file. Page 2 is missing. The file day-1-0.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.");
-  expect([...filesIn(zip.bytes).keys()].map((name) => name.replace(/^.* /, ""))).toEqual(["1.png", "3.png"]);
+  expect([...filesIn(zip.bytes).keys()].map((name) => name.replace(/ .*\./, "."))).toEqual(["1.png", "3.png"]);
 });
 
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {
@@ -230,4 +231,159 @@ test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   }), { timeout: 90_000 }).toEqual([]); // A finished one stays for a minute, as after every save.
   expect(downloads).toBe(0);
   await expect(exportButton(page)).toBeEnabled();
+});
+
+/** Counts the workers that draw a picture. */
+const countDrawn = (page: Page) => page.addInitScript(() => {
+  const { Worker } = window;
+  let drawn = 0;
+  window.Worker = class extends Worker {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      if (options?.name === "picture-worker") document.documentElement.dataset.drawn = `${++drawn}`;
+    }
+  };
+});
+const drawnCount = (page: Page) => page.evaluate(() => Number(document.documentElement.dataset.drawn ?? 0));
+
+/** The second picture can't be written into it while `data-folder` is "fails" or "is slow". */
+const pickTrip = (page: Page) => page.addInitScript(() => {
+  window.showDirectoryPicker = async () => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("Trip", { create: true });
+    const getFileHandle = folder.getFileHandle.bind(folder);
+    folder.getFileHandle = async (name, options) => {
+      const handle = await getFileHandle(name, options);
+      const how = document.documentElement.dataset.folder;
+      if (!options?.create || !name.startsWith("2") || !how) return handle;
+      handle.createWritable = async () => {
+        if (how === "fails") throw new DOMException("Not any more", "NotAllowedError");
+        return new WritableStream({ write: () => new Promise((resolve) => setTimeout(resolve, 3000)) }) as FileSystemWritableFileStream;
+      };
+      return handle;
+    };
+    return folder;
+  };
+});
+
+test("a folder that fails in the middle has the first pictures, and nothing is drawn again for another one", async ({ page }) => {
+  test.slow();
+  await countDrawn(page);
+  await pickTrip(page);
+  await start(page, [2, 2, 2]);
+  await chooseSmallSize(page);
+  await spread(page, 3);
+  await page.evaluate(() => (document.documentElement.dataset.folder = "fails"));
+  const save = async () => {
+    await exportButton(page).click();
+    await page.locator("#save-picture").click();
+  };
+  await save();
+  await expect(result(page)).toHaveText("Your picture is now in Trip. Pages 2 and 3 are missing. Files can’t be saved in that folder. Export again and pick another one.", { timeout: 60_000 });
+  expect(await drawnCount(page)).toBe(3);
+
+  // Another page is open now, but they are the same pictures.
+  await pagesOf(page).nth(2).click();
+  await page.evaluate(() => (document.documentElement.dataset.folder = "is slow"));
+  await save();
+  await expect(page.locator("#saving-percent")).not.toHaveText("0%"); // What is being written then can still get there.
+  await page.locator("#cancel-saving").click();
+  await expect(result(page)).toHaveText(/^Export canceled\. (1 of 3 pictures is|2 of 3 pictures are) in Trip already\.$/);
+  await page.evaluate(() => delete document.documentElement.dataset.folder);
+  await save();
+  await expect(result(page)).toHaveText("Your 3 pictures are now in Trip");
+  expect(await drawnCount(page)).toBe(3);
+});
+
+test("each page that fails has its own reason, and all files are listed", async ({ page }) => {
+  test.slow();
+  await start(page, [2, 2, 2, 2]);
+  await chooseSmallSize(page);
+  await spread(page, 4);
+  await beforeWorker(page, "picture-worker", `addEventListener("message", (event) => {
+    const name = event.data.picture?.photos[0].file.name ?? "day-0";
+    if (name.startsWith("day-0")) return;
+    event.stopImmediatePropagation();
+    postMessage({ problem: name.startsWith("day-3") ? { kind: "no font" } : { kind: "unreadable photos", names: [name] } });
+  });`);
+  await exportButton(page).click();
+  await saved(page);
+  await expect(result(page)).toHaveText("Your picture is now in Downloads. Pages 2 and 3 are missing. The files of 2 photos can’t be read now. They may have been moved, deleted or changed. Put them back or remove the photos, then export again. Page 4 is missing. The font of a text couldn’t be loaded. Check your connection, then export again.");
+  await page.locator("#unreadable-names summary").click();
+  await expect(page.locator("#unreadable-names li")).toHaveText([/^day-1-\d\.jpg$/, /^day-2-\d\.jpg$/]);
+});
+
+for (const kind of ["ZIP", "PDF"]) test(`a saved ${kind} doesn’t need the private files of its pages any more`, async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (file) => {
+      if (/zip|pdf/.test((file as Blob).type)) Object.assign(window, { savedFile: file });
+      return create(file);
+    };
+  });
+  await start(page, [2, 2]);
+  await chooseSmallSize(page);
+  await spread(page, 2);
+  await exportButton(page).click();
+  if (kind === "PDF") await page.locator("#export-format").getByRole("radio", { name: "PDF" }).click();
+  const { bytes } = await saved(page);
+  const size = await page.evaluate(async () => {
+    const { savedFile } = window as unknown as { readonly savedFile: File };
+    const root = await navigator.storage.getDirectory() as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> };
+    for await (const entry of root.values()) if (entry instanceof FileSystemFileHandle && entry.name.startsWith("picture") && (await entry.getFile()).size !== savedFile.size) await root.removeEntry(entry.name);
+    return (await savedFile.arrayBuffer()).byteLength;
+  });
+  expect(size).toBe(bytes.length);
+});
+
+test("after sharing failed, saving them instead shows how far it is and can be canceled", async ({ page }) => {
+  test.slow();
+  await pickTrip(page);
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = () => Promise.reject(new DOMException("Too large", "NotAllowedError"));
+  });
+  await start(page, [2, 2]);
+  await chooseSmallSize(page);
+  await spread(page, 2);
+  await page.evaluate(() => (document.documentElement.dataset.folder = "is slow"));
+  await exportButton(page).click();
+  await page.locator("#share-picture").click();
+  await expect(result(page)).toHaveText("Your 2 pictures are ready to share", { timeout: 60_000 });
+  await page.locator("#share-saved").click();
+  await expect(result(page)).toContainText("Sharing didn’t work.");
+  await page.locator("#save-instead").click();
+  await expect(page.locator("#saving-text")).toHaveText("Saving your collage.");
+  await expect(page.locator("#saving-percent")).not.toHaveText("0%"); // What is being written then can still get there.
+  await expect(page.locator("#cancel-saving")).toBeFocused();
+  await page.locator("#cancel-saving").click();
+  await expect(result(page)).toHaveText(/^Export canceled\. (1 of 2 pictures is|2 of 2 pictures are) in Trip already\.$/);
+  await expect(exportButton(page)).toBeEnabled();
+});
+
+test("faces that are found on another page after a save count in the next one", async ({ page }) => {
+  test.slow();
+  await countDrawn(page);
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.goto("/");
+  const drawn = await generatePhotos(page, [0, 1].map((day) => ({ name: `${day}.jpg`, width: 600, height: 400, color: "#7fa8c9", ...(day === 1 && { face: [0.5, 0.6, 0.3] as const }) })));
+  await page.setInputFiles("#choose-photos", drawn.map((photo, day) => taken(photo, `2026:07:1${day} 10:00:00`)));
+  await expect(exportButton(page)).toBeEnabled();
+  await chooseSmallSize(page);
+  await spread(page, 2);
+  const save = async () => {
+    await exportButton(page).click();
+    await saved(page);
+    await expect(result(page)).toContainText("Your 2 pictures are now in Downloads");
+    await page.locator("#dismiss-saving-result").click();
+  };
+  await save();
+  await save();
+  expect(await drawnCount(page)).toBe(2); // They are the same.
+  bringFaceFinder();
+  await expect(async () => {
+    await page.waitForTimeout(1000);
+    await save();
+    expect(await drawnCount(page)).toBe(4);
+  }).toPass({ timeout: 90_000 });
 });
