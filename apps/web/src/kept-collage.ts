@@ -71,9 +71,11 @@ export const NEAT_LETTERS_FORMAT = 27;
 export const MORE_LIGHT_FORMAT = 29;
 /** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
 export const IN_ROWS_FORMAT = 30;
-export const NEWEST_FORMAT = IN_ROWS_FORMAT;
-/** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25, 28];
+/** Has a shape whose rows of photos were found for another space than the one it has now. Older versions would move its photos. */
+export const KEPT_ROWS_FORMAT = 34;
+export const NEWEST_FORMAT = KEPT_ROWS_FORMAT;
+/** Lower ones for things that this version doesn't know: surfaces, sharing, and more. */
+const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 31, 32, 33];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -103,8 +105,9 @@ const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as Col
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
-  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   const layouts = [layout, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some.map((page: Partial<Page> | null) => page?.layout) : []))];
+  if (layouts.some((one) => one?.kind === "shape" && one.rowsFor)) return KEPT_ROWS_FORMAT;
+  if (lightAndShadow && (isLaterShade(lightAndShadow.kind) || lightAndShadow.brightness !== undefined || lightAndShadow.lightColor || lightAndShadow.shadowColor)) return MORE_LIGHT_FORMAT;
   if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
   if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
@@ -666,8 +669,19 @@ function fit(value: unknown): { readonly fit?: Fit } {
   }
 }
 
+/** Without them the photos of a shape are in rows that suit its space. */
+function rowsOf(value: unknown): Pick<ShapeLayout, "rowsFor"> {
+  try {
+    const { x, y, width, height } = fieldsOf(value) ?? {};
+    const [place, length] = [(from: unknown) => number(from, 0, LARGEST_NUMBER), (from: unknown) => number(from, 1, LARGEST_NUMBER)];
+    return { rowsFor: { x: place(x), y: place(y), width: length(width), height: length(height) } };
+  } catch {
+    return {};
+  }
+}
+
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, isNeat, fit: made, drawn } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, isNeat, rowsFor, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
@@ -693,7 +707,7 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...wordsFrom(words, drawn), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...rowsOf(rowsFor), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind, ...fitting };

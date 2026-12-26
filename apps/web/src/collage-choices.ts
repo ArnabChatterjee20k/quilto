@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
+import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -703,10 +703,23 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
-  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
-  const { order, ...unordered } = shape;
-  if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
-  return yield* withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
+  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return withRowsKept(after, before);
+  const { order, rowsFor: _, ...unordered } = shape, shaped = isSameShape && order ? { ...unordered, order } : unordered;
+  if (isByDate(after)) return { ...after, layout: { ...shaped, byDate: "due" } };
+  return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
+}
+
+/** A slider that changes the space for a shape leaves the photos in their rows: those that suit the new space best can differ, and many photos would change places. */
+function withRowsKept(after: CollageChoices, before: CollageChoices): CollageChoices {
+  const shape = shapeIn(after), count = after.photoIds.length;
+  if (!shape || !shapeIn(before)) return after;
+  const [now, former] = [after, before].map((choices) => areaForPhotos(collageFrom(choices, count)));
+  if (isSame(now, former)) return after;
+  const { rowsFor, ...rest } = shape;
+  const partsIn = ({ texts, collageFrame }: CollageChoices) => [texts.map(({ titleAt }) => titleAt).filter(Boolean), collageFrame?.kind];
+  const rows = isSame(partsIn(after), partsIn(before)) ? rowsFor ?? former : undefined; // With a title or a frame more, they are found anew.
+  if (isSame(rows, rowsFor) && !isSame(rows, now)) return after;
+  return { ...after, layout: rows && !isSame(rows, now) ? { ...rest, rowsFor: rows } : rest };
 }
 
 /**

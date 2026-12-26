@@ -81,7 +81,7 @@ function withoutPersonalParts(from: CollageChoices["layout"]): CollageChoices["l
     return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
   }
   if (layout.kind !== "shape") return layout;
-  const { words: __, drawn: ___, order: ____, ...rest } = layout;
+  const { words: __, drawn: ___, order: ____, rowsFor: _____, ...rest } = layout;
   return rest;
 }
 

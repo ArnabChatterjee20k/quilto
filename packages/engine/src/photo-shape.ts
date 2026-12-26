@@ -1,5 +1,4 @@
 import type { Collage, Photo } from "./collage.ts";
-import { isSame } from "./edit-history.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 import { figuresIn, isInFigures, lettersOf, outsideFigures, pointsUp } from "./shape-outline.ts";
@@ -103,7 +102,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
-  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap, form.isTall, form.isNeat]);
+  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap, form.isTall, form.isNeat, form.rowsFor]);
   const map = form.drawn && mapOf(form.drawn);
   const known = remembered.find((one) => one.key === key && one.map === map);
   if (known) {
@@ -129,43 +128,39 @@ interface Cut {
 }
 
 /** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Only for many photos, which take long: the previews have few, and would push the others out. */
-const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly count: number; readonly form: ReturnType<typeof formOnly>; readonly area: Area; readonly cut: Cut }[] = [];
+const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly cut: Cut }[] = [];
 /** They are larger than the places. */
 const MOST_CUTS = 2;
 
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
-  const isNeat = isNeatForm(form);
-  const key = JSON.stringify([count, usual, formOnly(form), area.x, area.y, area.width, area.height]);
+  const isNeat = form.form === "letters" && form.isNeat === true;
+  const cut = yield* cutOnce(count, usual, form, form.rowsFor ?? area, isNeat);
+  if (!form.rowsFor) return inArrowOrder(yield* placesIn(cut, gap, isNeat), form, area);
+  const figures = figuresIn(form, area, true);
+  if (figures.length !== cut.figures.length || !figures.every(({ box }, i) => isNearlyAsWide(box, cut.figures[i]!.raster.figure.box))) return yield* findPlaces(count, usual, { ...form, rowsFor: undefined }, area, gap);
+  const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
+  return inArrowOrder(yield* placesIn({ figures: stretched, widest: widestGapIn(form, area) ?? cut.widest }, gap, isNeat), form, area);
+}
+
+/** In a figure that is stretched by more than this to one side, photos would look too long for its rows. */
+const MOST_STRETCHED = 1.5;
+const isNearlyAsWide = (one: Area, other: Area) => Math.abs(Math.log((one.width / one.height) * (other.height / other.width))) <= Math.log(MOST_STRETCHED);
+
+function* cutOnce(count: number, usual: number, form: ShapeForm, area: Area, isNeat: boolean): Generator<undefined, Cut> {
+  const key = JSON.stringify([count, usual, form.form, form.form === "letters" && lettersOf(form), form.isTall ?? false, isNeat, area.x, area.y, area.width, area.height]);
   const map = form.drawn && mapOf(form.drawn);
   const known = cuts.find((one) => one.key === key && one.map === map);
   if (known) cuts.unshift(...cuts.splice(cuts.indexOf(known), 1));
   let cut = known?.cut;
   if (!cut) {
     cut = yield* cutFor(count, usual, form, area, isNeat);
-    if (count > MANY) cuts.unshift({ key, map, count, form: formOnly(form), area: { ...area }, cut });
+    if (count > MANY) cuts.unshift({ key, map, cut });
     cuts.length = Math.min(cuts.length, MOST_CUTS);
   }
-  return inArrowOrder(yield* placesIn(cut, gap, isNeat), form, area);
+  return cut;
 }
 
-/**
- * The same form as in the change before, now in this area: only stretched, without a search. So it can follow a slider, and the exact places come after that.
- * Undefined when there is no such form, or when the exact ones are known.
- */
-export function roughShapePlaces(photos: readonly Photo[], collage: Collage): readonly ShapePlace[] | undefined {
-  if (collage.layout.kind !== "shape" || photos.length <= MANY) return undefined;
-  const { layout: form, gap } = collage, area = areaForPhotos(collage), map = form.drawn && mapOf(form.drawn);
-  const former = cuts[0];
-  if (!former || former.map !== map || former.count !== photos.length || !isSame(former.form, formOnly(form)) || isSame(former.area, area)) return undefined;
-  const figures = figuresIn(form, area, true), { cut } = former;
-  if (figures.length !== cut.figures.length) return undefined;
-  const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
-  return inArrowOrder(inOneGo(placesIn({ ...cut, figures: stretched }, gap, isNeatForm(form))), form, area);
-}
-
-const formOnly = (form: ShapeForm) => [form.form, form.form === "letters" && lettersOf(form), form.isTall ?? false, form.isNeat ?? false];
-const isNeatForm = (form: ShapeForm) => form.form === "letters" && form.isNeat === true;
 
 function inArrowOrder(places: ShapePlace[], form: ShapeForm, area: Area): ShapePlace[] {
   if (form.form !== "arrow") return places;

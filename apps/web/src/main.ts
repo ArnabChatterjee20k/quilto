@@ -409,13 +409,10 @@ const keepNow = () => {
 };
 addEventListener("visibilitychange", keepNow, { capture: true });
 addEventListener("pagehide", keepNow, { capture: true });
-/** A slider has moved the photos of a shape without a search. */
-let isLaidRoughly = false;
 /** Whether the photos are still being laid in a shape. Until then, what was drawn before stays on screen as it was. */
 function isShapeDue(): boolean {
   const { choices } = editing;
   if (shapeLaying.isUnderway) return true;
-  if (isLaidRoughly && !isDragging()) layoutChanged = true;
   // A slider would go on before anything of it could be seen.
   if (!layoutChanged || !shapeIn(choices) || isDragging() || layoutPlaces.prepare(photosNow(), shownChoices())) return false;
   requestFrame();
@@ -471,7 +468,7 @@ function placeWell(): void {
 let isKeptLater = false;
 function noteChange(isLast = false): void {
   // It is kept with the places of its photos. In a shape those can need a moment.
-  isKeptLater = !isLast && (shapeLaying.isUnderway || isLaidRoughly || (layoutChanged && shapeIn(editing.choices) !== undefined && !layoutPlaces.prepare(photosNow(), shownChoices())));
+  isKeptLater = !isLast && (shapeLaying.isUnderway || (layoutChanged && shapeIn(editing.choices) !== undefined && !layoutPlaces.prepare(photosNow(), shownChoices())));
   if (isKeptLater) return;
   const { gesture, undoSteps, redoSteps } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
@@ -489,7 +486,7 @@ function showChange(before: CollageChoices): void {
     showScreen();
     const mosaic = photomosaicIn(choices);
     if (mosaic && !isMosaicDue && !layoutChanged) showMosaicPreview(mosaic);
-    if (isLaidRoughly || replacements.size > 0 || captionsShown?.staysInPlace) requestFrame(); // These can have waited for the end of a drag.
+    if (replacements.size > 0 || captionsShown?.staysInPlace) requestFrame(); // These can have waited for the end of a drag.
     return;
   }
   hideRemoved();
@@ -898,7 +895,7 @@ const exporting = createExporting({
     if (library.isImporting || library.hasArrivals || editing.choices.photoIds.length === 0) return undefined;
     if (textPicking.waitingTitle) textPicking.pick(undefined); // Its strip would be empty in the picture.
     makeRoomForTitle();
-    if (layoutChanged || isLaidRoughly) placeAll();
+    if (layoutChanged) placeAll();
     if (isMosaicDue) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
@@ -2464,11 +2461,9 @@ function placeAll(): void {
   }
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
   const collage = collageFrom(shownChoices(), photos.length);
-  const roughly = isDragging() && !arrangement ? layoutPlaces.placeRoughly(photos, shownChoices()) : undefined;
-  isLaidRoughly = roughly !== undefined;
   // An arrangement can have started from another layout than the one that is chosen now.
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const { photoIds: ids, placements, angles, tints } = arrangement ? placeTiles(arrangement, collage.canvas) : roughly ?? layoutPlaces.place(photos, shownChoices());
+  const { photoIds: ids, placements, angles, tints } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, shownChoices());
   const { kind } = collage.layout;
   const rowsOrColumns = stripsIn(collage.layout, placements) ?? differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
