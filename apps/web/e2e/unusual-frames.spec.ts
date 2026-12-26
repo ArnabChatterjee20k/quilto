@@ -96,7 +96,8 @@ test("a save right after a reload has the frame, even while its drawings are on 
 test("a mark over the photos goes away once a face is found there", async ({ page }) => {
   test.slow();
   const bringFaceFinder = await holdFaceFinder(page);
-  await start(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 900, height: 1200, face: [0.17, 0.16, 0.14] }]);
+  await start(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 1200, height: 800, face: [0.12, 0.22, 0.11] }]);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic", exact: true }).click(); // Up to the edge.
   await openSection(page);
   await kind(page, "Viewfinder").click();
   await expect.poll(() => marksOf(page)).toEqual([true, true, true, true]);

@@ -630,7 +630,7 @@ const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
   checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
     const written = Object.fromEntries(((collageFrameKinds[kind] as FrameKind).words ?? []).map(({ id, example }) => [id, example]));
-    await Promise.all([loadFrame({ ...startingFrame(kind, white) }), loadTextFonts(frameAsText(drawnFrame(startingFrame(kind, white), written, white)))]);
+    await Promise.all([loadFrame(startingFrame(kind, white)), loadTextFonts(frameAsText(drawnFrame(startingFrame(kind, white), written, white)))]);
     const shadow = { strength: 0.6, softness: 30, distance: 12 };
     for (const [background, scale, rows, changes, isFreeform] of [
       [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],

@@ -73,6 +73,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   }
   expect((await save(page, "Save as a file…")).length).toBeGreaterThan(5000);
   await page.locator("#panel-choice [value=settings]").tap();
+  await page.locator("aside > details > summary", { hasText: "Layout" }).tap();
   await page.locator('#layout [value="photomosaic"]').tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(page.locator("#mosaic-failed")).toBeHidden();
