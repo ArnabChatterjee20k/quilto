@@ -3430,7 +3430,10 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
   await importFinished(page, "4 photos");
   await previewsDrawn(page);
   await preset(page, "Gallery").focus();
-  for (let i = 0; i < presetsInOrder.findIndex(({ id }) => id === "sunshine"); i++) await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < presetsInOrder.findIndex(({ id }) => id === "sunshine"); i++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toBeInViewport({ ratio: 1 });
+  }
   await expect(preset(page, "Sunshine")).toBeFocused();
   await expect(preset(page, "Sunshine")).toBeChecked();
   await expect(preset(page, "Sunshine")).toBeInViewport({ ratio: 1 });
