@@ -40,6 +40,8 @@ On a phone you can put it on the home screen, and then it opens like an app. In 
 
 The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer one.
 
+Export can also make a short video of your collage. That needs a browser that can make H.264 videos: newer versions of Chrome, Edge and Safari can on most devices. Where yours can’t, the choice isn’t there.
+
 ## Where your photos stay
 
 The browser keeps your collages, so they are there again next time: the photos, small copies of them, your settings, and where in each photo the faces are, so nobody's head is cut off. That is a box around each face and nothing else, not who it is. All of it stays on your device, and in the browser it is deleted along with the photo. In the apps, thumbnails of your photos stay after you delete a collage, along with where the faces in them are, at most 100 MB, so that the same photos open faster. “Remove the thumbnails” on the start page or at the end of the settings deletes them.
