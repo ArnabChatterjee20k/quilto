@@ -139,7 +139,7 @@ function inStrip(photos: CaptionsOfPhotos, index: number, words: string, { heigh
   const height = linesHeight(lines, size, captionFont);
   const [right, below] = turned(0, tile.height / 2 - strip + height / 2, tile.angle);
   const { frame } = visiblePhotoStyle(photoStyle);
-  const color = frame ? frameMaterial(frame).color : stripColor(background);
+  const color = frame ? frameMaterial(frame, stripColor(background)).color : stripColor(background);
   const ink = clearestOn({ kind: "solid", color, grain: 0 }) === WHITE_LETTERS ? WHITE : INK;
   return { x: tile.x + right, y: tile.y + below, width: Math.min(tile.width, widthOf(lines, size)), height, size, isOnPaper: true, angle: tile.angle, lines, ink, index, movedTo: undefined };
 }

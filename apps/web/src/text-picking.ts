@@ -5,6 +5,7 @@ import { writeOnButton } from "./button-words.ts";
 import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
+import { hasLaterStickers, loadStickers } from "./later-stickers.ts";
 import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
@@ -646,6 +647,7 @@ export function createTextPicking(
     const texts = [...textsOf(editing.choices), ...wordsOnStickers(stickers)];
     const writable = withoutWordsYet();
     fontsFor = [textsOf(editing.choices), stickers, draft, writable];
+    void loadStickers(stickers).catch(() => undefined);
     const all = [...texts, ...(draft ? [seen(draft)] : []), ...(writable ? [wordsPlaceholder] : [])];
     if (all.length === 0) return;
     void loadTextFonts(all, retries).catch(() => undefined);
@@ -681,7 +683,7 @@ export function createTextPicking(
     const writable = withoutWordsYet();
     if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
     const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
-    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
+    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount(), hasLaterStickers()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
     if (drawing.width !== width) drawing.width = width;

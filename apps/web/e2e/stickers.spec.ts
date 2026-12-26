@@ -393,6 +393,45 @@ test("the saved picture has the sticker in the same place", async ({ page }) => 
   expect(found.right).toBeLessThan((frame.x + frame.width / 2 - collage.x) / collage.width);
 });
 
+test("the later drawings are read once they are needed, stay in the saved picture, and come back after a reload", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => request.url().includes("later-stickers") && asked.push(request.url()));
+  await page.locator("#sticker-section > summary").click();
+  await expect(page.locator("#sticker-drawings button")).not.toHaveCount(0);
+  await page.locator("#sticker-group").getByText("Holidays").click();
+  const candle = page.getByRole("button", { name: "Add candle", exact: true });
+  await expect(candle.locator("path")).not.toHaveCount(0);
+  await candle.click();
+  await expect.poll(() => count(page, RED)).toBeGreaterThan(200);
+  const before = asked.length;
+  expect(await savePicture(page)).not.toBe("");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await page.reload();
+  await expect.poll(() => count(page, RED), { timeout: 20_000 }).toBeGreaterThan(200);
+  expect(asked.length).toBeGreaterThan(before);
+});
+
+test("while the later drawings can't be read, a line says so, no picture is saved without them, and they come with the connection", async ({ page }) => {
+  await page.context().route(/later-stickers/, (route) => route.abort());
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-group").getByText("Everyday").click();
+  await expect(page.locator("#stickers-missing")).toBeVisible();
+  const smile = page.getByRole("button", { name: "Add smile", exact: true });
+  await smile.click();
+  await page.getByRole("button", { name: "Export" }).click();
+  let isSaved = false;
+  page.on("download", () => (isSaved = true));
+  await page.getByRole("button", { name: "Save image" }).click();
+  await expect(page.locator("#saving-result")).toContainText("A sticker couldn’t be loaded. Check your connection, then export again.", { timeout: 20_000 });
+  expect(isSaved).toBe(false);
+  await page.context().unroute(/later-stickers/);
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(smile.locator("path")).not.toHaveCount(0);
+  await expect(page.locator("#stickers-missing")).toBeHidden();
+  await expect.poll(() => count(page, [246, 176, 50])).toBeGreaterThan(200);
+});
+
 test("a sticker covers a caption under its photo or stands beside it, and both come back and are saved", async ({ page }) => {
   await captionUnderPhoto(page);
   await expect.poll(async () => (await captionInk(page))?.height).toBeGreaterThan(3);
@@ -536,6 +575,8 @@ test.describe("on a phone", () => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     const tops = await page.locator("#sticker-group ui-segmented-control-item").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
     expect(new Set(tops).size).toBe(1);
+    await page.locator("#sticker-group").getByText("Words").click();
+    await expect(page.locator("#sticker-group ui-segmented-control-item").last()).toBeInViewport({ ratio: 1 });
     expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
   });
 });

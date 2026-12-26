@@ -91,6 +91,18 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await expectSavedAsShown(page, 0.002);
 });
 
+test("each new frame is in the saved picture as on the screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  for (const name of ["Double", "Framed", "Film", "Stamp", "Tape", "Torn"]) await test.step(name, async () => {
+    await page.locator("#frame").getByRole("radio", { name, exact: true }).click({ timeout: 20_000 });
+    await expect(page.locator("#photo-style-summary")).toContainText(new RegExp(name, "i"));
+    await expectSavedAsShown(page, 0.01);
+  });
+});
+
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
   test.setTimeout(90_000); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));

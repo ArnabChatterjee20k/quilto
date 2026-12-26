@@ -1,11 +1,11 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, photoArea, photoInTile, photoShadow, speckSize, stackLevels, stripUnder,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { premultiplied, startProgram, type WarmUp } from "./program.ts";
-import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
+import { FRAME_SHAPES, fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
@@ -222,6 +222,7 @@ export function createRenderer(
   let pictureRequestCount = 0;
   let outline: Outline = "rectangle";
   let cornerRadius = 0;
+  let tileCornerRadius = 0;
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
@@ -581,10 +582,15 @@ export function createRenderer(
       if (tintBuffer) tinting.set(tints?.subarray(photo * FLOATS_PER_TINT, (photo + 1) * FLOATS_PER_TINT) ?? NO_TINT, i * FLOATS_PER_TINT);
       if (adjustmentBuffer && adjustments) adjusting.set(adjustments.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
       if (!stylingBuffer) return;
+      if (part === "shadow") {
+        const { x, y, width: paperWidth, height: paperHeight, cutInto } = paperArea(width, height, frame, outline);
+        const { deviation, distance } = photoShadow(width, height, shadow!);
+        stylings.set([x, y, paperWidth, paperHeight, deviation, distance, cutInto], i * FLOATS_PER_STYLING);
+        return;
+      }
       const area = part === "whole"
         ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline, stripUnder(collage!, photo));
-      const { deviation, distance } = part === "shadow" ? photoShadow(width, height, shadow!) : { deviation: -1, distance: 0 };
-      stylings.set([area.x, area.y, area.width, area.height, deviation, distance, area.cornerRadius], i * FLOATS_PER_STYLING);
+      stylings.set([area.x, area.y, area.width, area.height, -1, 0, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
     upload(placementBuffer, tiles);
     upload(cropBuffer, crops);
@@ -661,6 +667,7 @@ export function createRenderer(
         gl!.useProgram(program);
         gl!.uniform1i(uniforms.showsOutside, 1);
         gl!.uniform1i(uniforms.hasFrame, 0);
+        gl!.uniform1i(uniforms.frameShape, 0);
         gl!.uniform4f(uniforms.tileInWhole, ...tileInWhole(scale));
         // All of the photo is a rectangle, whatever its tile is.
         gl!.uniform1f(uniforms.hexagonReach, 0);
@@ -670,8 +677,9 @@ export function createRenderer(
         gl!.uniform1i(uniforms.showsOutside, 0);
         gl!.uniform4f(uniforms.tileInWhole, 0, 0, 0, 0);
         gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
-        gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
+        gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
         gl!.uniform1i(uniforms.hasFrame, photoStyle.frame ? 1 : 0);
+        gl!.uniform1i(uniforms.frameShape, frameShape());
         gl!.enable(gl!.SCISSOR_TEST);
         keepToCanvas();
         drawInstances(used, tileInstanceCount + 1, instanceCount - tileInstanceCount - 1);
@@ -792,7 +800,7 @@ export function createRenderer(
     gl!.uniform2f(uniforms.elementPx, (apart ?? element).width, (apart ?? element).height);
     gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
     gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
-    gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
+    gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
     // Two antialiased edges that touch would let the background through as a thin line.
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
@@ -807,14 +815,23 @@ export function createRenderer(
       // Further out it changes a color by less than half a step.
       gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
       gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
+      gl!.uniform1i(uniforms.frameShape, frameShape());
       gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
       if (frame) {
-        const { color, isPaper } = frameMaterial(frame);
+        const { color, isPaper, secondColor } = frameMaterial(frame, collage!.captionStrips?.color);
+        gl!.uniform4fv(uniforms.secondColor, premultiplied(secondColor));
         gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
         gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
       }
     }
     return used;
+  }
+
+  /** Around circles and hexagons, film has no holes and nothing is taped. */
+  function frameShape(): number {
+    const kind = photoStyle.frame?.kind;
+    if (kind === undefined || !(kind in FRAME_SHAPES) || (outline !== "rectangle" && (kind === "film" || kind === "tape"))) return 0;
+    return FRAME_SHAPES[kind === "film" && collage!.captionStrips ? "filmWithCaption" : kind as keyof typeof FRAME_SHAPES];
   }
 
   /** Slanted edges are always smoothed, so without a gap each reaches over the next. */
@@ -838,6 +855,7 @@ export function createRenderer(
     background = asBackground(nextCollage.background);
     outline = outlineOf(nextCollage);
     cornerRadius = cornerRadiusOf(nextCollage);
+    tileCornerRadius = tileCornerRadiusOf(nextCollage);
     photoIds = nextPhotoIds;
     placements = nextPlacements;
     angles = nextAngles;
@@ -876,12 +894,12 @@ export function createRenderer(
 
   const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-    const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
+    const before = { collage, background, outline, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
     const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
-    ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
+    ({ collage, background, outline, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
     return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
@@ -1284,6 +1302,8 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),
     frameColor: gl.getUniformLocation(program, "frameColor"),
+    frameShape: gl.getUniformLocation(program, "frameShape"),
+    secondColor: gl.getUniformLocation(program, "secondColor"),
     isPaper: gl.getUniformLocation(program, "isPaper"),
     leavesOutPhotos: gl.getUniformLocation(program, "leavesOutPhotos"),
     grainLevels: gl.getUniformLocation(program, "grainLevels"),
