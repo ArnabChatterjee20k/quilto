@@ -714,8 +714,6 @@ test.describe("on a phone", () => {
     const beside = { x: small.x + 20, y: small.y + 9 };
     await swipe(page, small, beside); // All of a small one is for the finger.
     expect((await ring(page)).x).toBeCloseTo(carried(small, beside).x, 0);
-    await swipe(page, small, { x: small.x + 20, y: small.y + 9 }); // All of a small one is for the finger.
-    expect((await ring(page)).x).toBeCloseTo(small.x + 20, 0);
     await focusSize(page);
     while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
     const heart = await ring(page);
@@ -735,7 +733,6 @@ test.describe("on a phone", () => {
     expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
     await letGo(page);
     await page.touchscreen.tap(moved.x, moved.y + 20); // A tap in its empty middle, too.
-    await page.touchscreen.tap(now.x, now.y + 10); // A tap in its empty middle, too.
     await expect(page.locator("#photo-toolbar")).toBeVisible();
     await expect(page.locator("#text-toolbar")).toBeHidden();
     await page.locator("#photo-toolbar [data-photo=done]").tap();
