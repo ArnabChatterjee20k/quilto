@@ -2626,6 +2626,25 @@ ui-checkbox svg {
   gap: 6px;
 }
 
+#collage-frame-words-part .month {
+  display: grid;
+  grid-template-columns: 1fr 88px;
+  gap: 8px;
+}
+
+#collage-frame-month {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 34px 0 12px;
+  border: 1px solid #59595c;
+  border-radius: 10px;
+  appearance: none;
+  background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23c9c7c3' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 #collage-frame-kind {
   display: grid;
   gap: 18px;

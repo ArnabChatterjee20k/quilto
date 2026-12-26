@@ -11,6 +11,7 @@ import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import type { FrameWords } from "./frame-kinds.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
@@ -48,6 +49,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field of these words on the frame around the collage. */
+  typeOnFrame(id: FrameWords["id"]): void;
 }
 
 /** What the layout made of the choices. */
@@ -174,6 +177,7 @@ export function createSettings(
   addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    typeOnFrame: collageFramePanel.startTyping,
     changesInDrags,
     joinDrags,
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {

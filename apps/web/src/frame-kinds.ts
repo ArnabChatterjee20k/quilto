@@ -3,7 +3,7 @@ import type { CanvasSize, Color, TextFont } from "@quilto/engine";
 /** One line of the person's own words on a frame. */
 export interface FrameWords {
   /** Frames that have the same one share its words, so another frame of the kind keeps them. */
-  readonly id: "title" | "address" | "second" | "third";
+  readonly id: "title" | "address" | "second" | "third" | "month";
   readonly label: string;
   /** Shown in the empty field. It is never on the frame. */
   readonly example: string;
@@ -75,13 +75,13 @@ export const collageFrameKinds = {
     words: [line("title", "Song", "Summer 2026", "montserrat"), line("second", "Artist", "The four of us", "montserrat")],
     sides: (width, canvas) => ({ side: width * 0.45, above: width * 0.45, below: width * (isWide(canvas) ? 2.1 : 3.5) }),
   },
-  video: {
-    name: "Video player", group: "screens", width: 54, corners: 22, shadow: 0.6, space: 45, leastWidth: 36, color: color(21, 22, 26), isLater: true, printed: ["montserrat"],
-    words: [line("title", "Title", "Our week by the sea", "montserrat")], sides: (width) => ({ side: 3, above: width, below: width * 1.75 }),
-  },
   viewfinder: {
     name: "Viewfinder", group: "screens", width: 52, corners: 18, shadow: 0.5, space: 40, leastWidth: 34, color: color(17, 18, 20), isLater: true, printed: ["montserrat"],
     words: [line("title", "Words below", "Day 3", "montserrat")], sides: (width) => ({ side: width * 0.3, above: width, below: width }),
+  },
+  video: {
+    name: "Video player", group: "screens", width: 54, corners: 22, shadow: 0.6, space: 45, leastWidth: 36, color: color(21, 22, 26), isLater: true, printed: ["montserrat"],
+    words: [line("title", "Title", "Our week by the sea", "montserrat")], sides: (width) => ({ side: 3, above: width, below: width * 1.75 }),
   },
   post: {
     name: "Post", group: "screens", width: 62, corners: 26, shadow: 0.5, space: 45, leastWidth: 36, color: { light: color(255, 255, 255), dark: color(24, 25, 29) }, isLater: true,
@@ -90,7 +90,7 @@ export const collageFrameKinds = {
   },
   code: {
     name: "Code editor", group: "screens", width: 46, corners: 20, shadow: 0.6, space: 45, leastWidth: 32, color: { light: color(246, 247, 250), dark: color(31, 34, 46) }, isLater: true, printed: ["courier-prime"],
-    words: [line("title", "Words on the tab", "summer.js", "courier-prime")], sides: (width) => ({ side: width * 1.5, above: width * 1.45, below: width * 0.95 }),
+    words: [line("title", "Words on the tab", "summer.js", "courier-prime")], sides: (width) => ({ side: width * 1.5, above: width * 1.45, below: width * 0.6 }),
   },
   game: {
     name: "Old game", group: "screens", width: 66, corners: 0, shadow: 0.4, space: 45, leastWidth: 40, color: color(44, 33, 88), isLater: true, printed: ["courier-prime"],
@@ -99,12 +99,12 @@ export const collageFrameKinds = {
   magazine: {
     name: "Magazine cover", group: "paper", width: 72, corners: 2, shadow: 0.6, space: 45, leastWidth: 46, color: color(250, 247, 241), isLater: true,
     words: [line("title", "Name of the magazine", "Summer", "fraunces"), line("second", "First line", "Seven days in Lisbon", "oswald"), line("third", "Second line", "With all photos of the trip", "montserrat")],
-    sides: (width, canvas) => ({ side: width * 0.36, above: width * (isWide(canvas) ? 1.7 : 2.2), below: width * 1.35 }),
+    sides: (width, canvas) => ({ side: width * 0.36, above: width * (isWide(canvas) ? 1.95 : 2.5), below: width * 1.45 }),
   },
   newspaper: {
     name: "Newspaper", group: "paper", width: 68, corners: 0, shadow: 0.45, space: 45, leastWidth: 46, color: color(240, 236, 226), isLater: true,
     words: [line("title", "Name of the newspaper", "The Family Post", "fraunces"), line("second", "Date", "12 July 2026", "cormorant-garamond"), line("third", "Headline", "Everybody was there", "fraunces")],
-    sides: (width, canvas) => ({ side: width * 0.42, above: width * (isWide(canvas) ? 1.75 : 2.05), below: width * (isWide(canvas) ? 1.4 : 2.3) }),
+    sides: (width, canvas) => ({ side: width * 0.42, above: width * (isWide(canvas) ? 1.95 : 2.05), below: width * (isWide(canvas) ? 1.4 : 2.3) }),
   },
   ticket: {
     name: "Ticket", group: "paper", width: 78, corners: 20, shadow: 0.5, space: 45, leastWidth: 50, color: color(247, 215, 140), isLater: true,
@@ -113,7 +113,7 @@ export const collageFrameKinds = {
   },
   calendar: {
     name: "Calendar page", group: "paper", width: 66, corners: 8, shadow: 0.5, space: 50, leastWidth: 48, color: color(253, 252, 249), isLater: true, printed: ["montserrat", "fraunces"],
-    words: [line("title", "Words beside the month", "In Lisbon", "caveat")],
+    words: [line("month", "Month", "2026-07", "fraunces"), line("title", "Words beside the month", "In Lisbon", "caveat")],
     sides: (width, canvas) => ({ side: width * 0.38, above: width * 0.95, below: width * (isWide(canvas) ? 2.2 : 3.6) }),
   },
   stamp: {
@@ -131,18 +131,14 @@ export const collageFrameKinds = {
     words: [line("title", "Words on the page", "What a day", "caveat"), line("second", "Second line", "with everybody by the sea", "caveat")],
     sides: (width) => ({ side: width * 0.42, above: width * 1.1, below: width * 2.1 }),
   },
-  slide: {
-    name: "Slide", group: "things", width: 68, corners: 22, shadow: 0.55, space: 45, leastWidth: 50, color: color(243, 239, 229), isLater: true, printed: ["montserrat"],
-    words: [line("title", "Words above", "Lisbon 1978", "caveat")],
-    sides: (width) => ({ side: width, above: width * 1.35, below: width * 1.2 }),
-  },
   cassette: {
     name: "Cassette", group: "things", width: 58, corners: 30, shadow: 0.6, space: 45, leastWidth: 48, color: color(52, 55, 64), isLater: true, printed: ["oswald"],
     words: [line("title", "Words on the label", "Songs for the road", "caveat")],
     sides: (width) => ({ side: width * 0.62, above: width * 1.35, below: width * 2.6 }),
   },
-  window: {
-    name: "Window", group: "things", width: 50, corners: 2, shadow: 0.55, space: 60, leastWidth: 24, color: color(247, 246, 242), isLater: true,
-    sides: (width) => ({ side: width, above: width, below: width * 1.8 }),
+  slide: {
+    name: "Slide", group: "things", width: 68, corners: 22, shadow: 0.55, space: 45, leastWidth: 50, color: color(243, 239, 229), isLater: true, printed: ["montserrat"],
+    words: [line("title", "Words above", "Lisbon 1978", "caveat")],
+    sides: (width) => ({ side: width, above: width * 1.35, below: width * 1.2 }),
   },
 } as const satisfies Record<string, FrameKind>;

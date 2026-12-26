@@ -168,7 +168,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   collageFrame: (value) => (value === null ? null : collageFrame(value)),
   frameWords: (value, noteRepair) => {
-    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) ? [[id, usableCaption(words)]] : []));
+    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) && (id !== "month" || isMonth(words)) ? [[id, usableCaption(words)]] : []));
     if (usable.length < Object.keys(value as object).length) noteRepair();
     return Object.fromEntries(usable);
   },
@@ -301,6 +301,8 @@ function caption(value: unknown): PhotoCaption {
   if (usable === "") throw new Unreadable();
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
+
+const isMonth = (words: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(words);
 
 /** Another version can have other fonts and places. */
 const frameWordIds: ReadonlySet<string> = new Set(Object.values<FrameKind>(collageFrameKinds).flatMap(({ words = [] }) => words.map(({ id }) => id)));

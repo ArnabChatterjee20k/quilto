@@ -1,32 +1,30 @@
-import { addRound, cssColor, inset, isDark, mixed } from "./collage-frame.ts";
+import { addRound, cssColor, inset, isDark, mixed, monthOf } from "./collage-frame.ts";
+import { colorOf, contrast } from "./background-choices.ts";
 import type { Context, FrameDrawing, FramePlace, Rectangle } from "./collage-frame.ts";
 import type { Color } from "@quilto/engine";
 
 /** Of the frames whose kind says `isLater`, by their names there. The page reads this file only when one of them is needed, and the worker that saves has it. */
 export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
   music: {
-    draw({ context, frame, inside, outside, unit, fillRing, edge, write, print }) {
+    draw({ context, frame, inside, outside, unit, fillRing, edge, write }) {
       fillRing();
       edge(unit, faint(frame.color));
       const { ink, soft, line } = inksOn(frame.color);
       const { x: left, width } = inside, top = bottomOf(inside), height = bottomOf(outside) - top, right = left + width;
       const isRow = height < outside.width * 0.18;
-      const size = height * (isRow ? 0.2 : 0.125);
-      const wordsRoom = isRow ? width * 0.3 : width - size * 2.4;
-      const [first, second] = isRow ? [0.42, 0.68] : [0.21, 0.37];
+      const size = height * (isRow ? 0.29 : 0.17);
+      const wordsRoom = isRow ? width * 0.34 : width - size * 2;
+      const [first, second] = isRow ? [0.38, 0.7] : [0.19, 0.38];
       write("title", { x: left, y: top + height * first, size, leastSize: size * 0.8, room: wordsRoom, color: ink });
-      write("second", { x: left, y: top + height * second, size: size * 0.78, room: wordsRoom, color: soft });
+      write("second", { x: left, y: top + height * second, size: size * 0.8, room: wordsRoom, color: soft });
       if (!isRow) {
         context.fillStyle = "#ec4a62";
-        shape(context, () => addHeart(context, right - size * 0.7, top + height * 0.27, size * 1.25));
+        shape(context, () => addHeart(context, right - size * 0.5, top + height * 0.27, size));
       }
       // The song so far.
-      const from = isRow ? left + width * 0.68 : left, at = top + height * (isRow ? 0.5 : 0.53);
+      const from = isRow ? left + width * 0.68 : left, at = top + height * 0.54;
       progress(context, from, right, at, Math.max(4 * unit, height * 0.018), 0.38, line, ink, ink);
-      const small = size * 0.62;
-      print("1:26", "montserrat", { x: from, y: at + small * 1.5, size: small, room: width, color: soft });
-      print("3:45", "montserrat", { x: right, y: at + small * 1.5, size: small, room: width, color: soft, align: "right" });
-      const middle = left + width * (isRow ? 0.49 : 0.5), y = top + height * (isRow ? 0.54 : 0.81);
+      const middle = left + width * (isRow ? 0.49 : 0.5), y = top + height * (isRow ? 0.54 : 0.79);
       const button = height * (isRow ? 0.25 : 0.135), step = isRow ? button * 2.1 : Math.min(button * 2.7, width * 0.2);
       context.fillStyle = ink;
       dot(context, middle, y, button);
@@ -56,10 +54,11 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       fillRing();
       edge(unit, faint(frame.color));
       const { ink, soft, line } = inksOn(frame.color);
+      const red = clearOn(frame.color, "#f04b3e", "#8f1d14");
       const above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
       const left = outside.x + above * 0.5, right = outside.x + outside.width - above * 0.5;
-      write("title", { x: left, y: outside.y + above * 0.52, size: above * 0.42, room: right - left, color: ink });
-      progress(context, left, right, top + below * 0.24, Math.max(5 * unit, below * 0.055), 0.42, line, "#f04b3e", "#f04b3e");
+      write("title", { x: left, y: outside.y + above * 0.5, size: above * 0.6, room: right - left, color: ink });
+      progress(context, left, right, top + below * 0.24, Math.max(5 * unit, below * 0.055), 0.42, line, red, red);
       const y = top + below * 0.66, size = below * 0.17, speaker = left + size * 7, full = right - size;
       context.fillStyle = ink;
       triangle(context, left + size, y, size * 1.15, 1);
@@ -78,15 +77,16 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
           context.lineTo(cornerX, cornerY + wayY * size * 0.55);
         }
       });
-      print("1:32 / 3:40", "montserrat", { x: speaker + size * 2.3, y, size: size * 1.35, room: outside.width, color: soft });
+      print("1:32 / 3:40", "montserrat", { x: speaker + size * 2.3, y, size: size * 1.75, room: outside.width, color: soft });
     },
   },
   viewfinder: {
+    marks: ({ inside }, unit) => cornersOf(inset(inside, 26 * unit)).map(([x, y, wayX, wayY]) => ({ x: x - (wayX < 0 ? 62 * unit : 0), y: y - (wayY < 0 ? 62 * unit : 0), width: 62 * unit, height: 62 * unit })),
     draw({ context, frame, inside, outside, unit, fillRing, write, print }) {
       fillRing();
       const { ink, soft } = inksOn(frame.color);
       const above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
-      const left = inside.x + above * 0.2, right = inside.x + inside.width - above * 0.2, y = outside.y + above * 0.52, size = above * 0.42;
+      const left = inside.x + above * 0.2, right = inside.x + inside.width - above * 0.2, y = outside.y + above * 0.52, size = above * 0.58;
       context.fillStyle = "#ff3b30";
       dot(context, left + size * 0.4, y, size * 0.36);
       print("REC", "montserrat", { x: left + size * 1.15, y, size, room: above * 4, color: ink });
@@ -96,12 +96,10 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       context.fillStyle = ink;
       context.fillRect(battery.x + battery.width + size * 0.08, y - size * 0.18, size * 0.13, size * 0.36);
       for (const i of [0, 1, 2]) context.fillRect(battery.x + size * (0.2 + i * 0.52), y - size * 0.24, size * 0.4, size * 0.48);
-      const low = top + below * 0.48;
-      write("title", { x: left, y: low, size, room: (right - left) * 0.4, color: ink });
-      print("1/250   F2.8   ISO 200", "montserrat", { x: right, y: low, size: size * 0.9, room: (right - left) * 0.58, color: soft, align: "right" });
-      // Only at the corners of the photos.
+      write("title", { x: left, y: top + below * 0.48, size, room: right - left, color: ink });
       const marks = () => {
-        for (const [x, y, wayX, wayY] of cornersOf(inset(inside, 26 * unit))) {
+        for (const [i, [x, y, wayX, wayY]] of cornersOf(inset(inside, 26 * unit)).entries()) {
+          if (frame.hiddenMarks?.includes(i)) continue;
           context.moveTo(x + wayX * 62 * unit, y);
           context.lineTo(x, y);
           context.lineTo(x, y + wayY * 62 * unit);
@@ -122,17 +120,17 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       const back = context.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
       back.addColorStop(0, "#ffb36b");
       back.addColorStop(1, "#e2587e");
-      context.save();
-      shape(context, () => context.arc(x, y, radius, 0, Math.PI * 2), () => context.clip());
       context.fillStyle = back;
-      context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      dot(context, x, y, radius);
       context.fillStyle = "rgb(255 255 255 / 0.92)";
       dot(context, x, y - radius * 0.2, radius * 0.36);
-      dot(context, x, y + radius * 0.88, radius * 0.62);
-      context.restore();
+      shape(context, () => { // Where two circles overlap. A clip would not be smooth in a file.
+        context.arc(x, y, radius, Math.PI / 2 - 0.66, Math.PI / 2 + 0.66);
+        context.arc(x, y + radius * 0.88, radius * 0.62, -Math.PI / 2 - 1.425, -Math.PI / 2 + 1.425);
+      });
       const words = x + radius + pad * 0.75, room = end - pad * 3 - words;
-      write("title", { x: words, y: frame.words.second ? y - above * 0.13 : y, size: above * 0.25, room, color: ink });
-      write("second", { x: words, y: frame.words.title ? y + above * 0.16 : y, size: above * 0.19, room, color: soft });
+      write("title", { x: words, y: frame.words.second ? y - above * 0.17 : y, size: above * 0.35, room, color: ink });
+      write("second", { x: words, y: frame.words.title ? y + above * 0.2 : y, size: above * 0.28, room, color: soft });
       context.fillStyle = ink;
       for (const i of [-1, 0, 1]) dot(context, end - pad * 1.5 + i * above * 0.1, y, above * 0.028);
       const size = above * 0.31, half = size * 0.48, row = top + Math.min(below * 0.5, above * 0.43);
@@ -145,8 +143,8 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
         context.arc(at(1), row, half * 0.97, 0.97, 0.35 + Math.PI * 2);
         context.closePath();
       });
-      if (below > above) write("third", { x: outside.x + pad, y: row + (bottomOf(outside) - row) * 0.52, size: above * 0.24, room: outside.width - pad * 2, color: ink });
-      else write("third", { x: at(2), y: row, size: above * 0.24, room: outside.width - pad * 2 - size * 5, color: ink });
+      if (below > above) write("third", { x: outside.x + pad, y: row + (bottomOf(outside) - row) * 0.52, size: above * 0.34, room: outside.width - pad * 2, color: ink });
+      else write("third", { x: at(2), y: row, size: above * 0.34, room: outside.width - pad * 2 - size * 3.4, color: ink });
     },
   },
   code: {
@@ -159,21 +157,21 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       context.fillStyle = cssColor(mixed(frame.color, 0, isDark(frame.color) ? 0.32 : 0.1));
       context.fillRect(outside.x, outside.y, outside.width, above);
       context.fillStyle = accent;
-      context.fillRect(outside.x, top + below * 0.12, outside.width, below);
+      context.fillRect(outside.x, top + below * 0.12, outside.width, below); // The clip ends it.
       context.restore();
-      const tab = { x: outside.x + side, y: outside.y + above * 0.2, width: Math.min(inside.width * 0.55, above * 5.4), height: above * 0.8 };
+      const tab = { x: outside.x + side, y: outside.y + above * 0.2, width: Math.min(inside.width * 0.7, above * 6.6), height: above * 0.8 };
       context.fillStyle = cssColor(frame.color);
       shape(context, () => addRound(context, tab, [above * 0.12, 0]));
-      const y = tab.y + tab.height * 0.52, size = above * 0.33;
+      const y = tab.y + tab.height * 0.52, size = above * 0.46;
       context.fillStyle = yellow;
       dot(context, tab.x + size * 0.95, y, size * 0.26);
-      write("title", { x: tab.x + size * 1.65, y, size, room: tab.width - size * 3.4, color: ink });
+      write("title", { x: tab.x + size * 1.65, y, size, room: tab.width - size * 3.2, color: ink });
       strokes(context, soft, size * 0.1, () => cross(context, tab.x + tab.width - size * 0.9, y, size * 0.2));
       context.fillStyle = soft;
-      for (const i of [0, 1]) shape(context, () => addRound(context, { x: tab.x + tab.width + size * (1 + i * 4.2), y: y - size * 0.16, width: size * 3, height: size * 0.32 }, size));
+      shape(context, () => addRound(context, { x: tab.x + tab.width + size, y: y - size * 0.12, width: size * 2.4, height: size * 0.24 }, size));
       // The numbers of the lines on one side, and the whole file, very small, on the other.
-      const step = side * 0.62, count = Math.floor(inside.height / step), start = inside.y + (inside.height - (count - 1) * step) / 2;
-      for (let i = 0; i < count; i++) print(`${i + 1}`, "courier-prime", { x: inside.x - side * 0.24, y: start + i * step, size: side * 0.33, room: side, align: "right", color: i === 2 ? ink : soft });
+      const step = side * 0.72, count = Math.floor(inside.height / step), start = inside.y + (inside.height - (count - 1) * step) / 2;
+      for (let i = 0; i < count; i++) print(`${i + 1}`, "courier-prime", { x: inside.x - side * 0.24, y: start + i * step, size: side * 0.4, room: side, align: "right", color: i === 2 ? ink : soft });
       const random = numbers(5), x = inside.x + inside.width + side * 0.2, end = x + side * 0.6, small = side * 0.125;
       let deep = 0;
       for (let at = inside.y + small; at < top - small; at += small) {
@@ -187,14 +185,12 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
           from += long + small * 0.4;
         }
       }
-      const low = top + below * 0.57, tiny = below * 0.36, begin = outside.x + side * 0.4;
-      strokes(context, "#ffffff", tiny * 0.14, () => {
+      const low = top + below * 0.56, half = below * 0.24, begin = outside.x + side * 0.45;
+      strokes(context, "#ffffff", half * 0.3, () => {
         context.moveTo(begin, low);
-        context.lineTo(begin + tiny * 0.3, low + tiny * 0.3);
-        context.lineTo(begin + tiny * 0.9, low - tiny * 0.35);
+        context.lineTo(begin + half * 0.7, low + half * 0.7);
+        context.lineTo(begin + half * 2.1, low - half * 0.8);
       });
-      print("No problems", "courier-prime", { x: begin + tiny * 1.4, y: low, size: tiny, room: outside.width / 2, color: "#ffffff" });
-      print("Line 3", "courier-prime", { x: outside.x + outside.width - side * 0.4, y: low, size: tiny, room: outside.width / 3, color: "#ffffff", align: "right" });
       edge(unit, faint(frame.color));
     },
   },
@@ -224,20 +220,20 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
         context.fillRect(end - heart * (26 - i * 9 - column), y + (line - 3.5) * heart, heart * 1.03, heart * 1.03);
       }));
       const score = end - heart * 29;
-      print("012600", "courier-prime", { x: score, y, size, room: inside.width * 0.4, align: "right", color: "#ffd84a" });
-      write("title", { x: inside.x + pixel * 1.5, y, size, leastSize: size * 0.7, room: score - size * 4.6 - inside.x - pixel * 1.5, color: isDark(frame.color) ? "#ffffff" : "#1c1533" });
+      print("012600", "courier-prime", { x: score, y, size, room: inside.width * 0.4, align: "right", color: clearOn(frame.color, "#ffd84a") });
+      write("title", { x: inside.x + pixel * 1.5, y, size, leastSize: size * 0.7, room: score - size * 4.6 - inside.x - pixel * 1.5, color: inksOn(frame.color).ink });
     },
   },
   magazine: {
     draw({ context, frame, inside, outside, fillRing, write }) {
       fillRing();
       const { ink, soft } = inksOn(frame.color), above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
-      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.52, size: above * 0.82, leastSize: above * 0.36, room: inside.width, align: "center", color: isDark(frame.color) ? "#ffd166" : "#c8351f" });
+      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.5, size: above * 0.92, leastSize: above * 0.36, room: inside.width, align: "center", color: clearOn(frame.color, "#c8351f", "#ffd166") });
       const code = { x: inside.x + inside.width - below * 1.2, y: top + below * 0.2, width: below * 1.2, height: below * 0.6 };
       bars(context, code, true, "#1b1b1f");
       const room = code.x - inside.x - below * 0.3, isAlone = !frame.words.second || !frame.words.third;
-      write("second", { x: inside.x, y: top + below * (isAlone ? 0.5 : 0.36), size: below * 0.29, leastSize: below * 0.2, room, color: ink });
-      write("third", { x: inside.x, y: top + below * (isAlone ? 0.5 : 0.7), size: below * 0.2, leastSize: below * 0.16, room, color: soft });
+      write("second", { x: inside.x, y: top + below * (isAlone ? 0.5 : 0.33), size: below * 0.38, leastSize: below * 0.3, room, color: ink });
+      write("third", { x: inside.x, y: top + below * (isAlone ? 0.5 : 0.72), size: below * 0.27, leastSize: below * 0.24, room, color: soft });
     },
   },
   newspaper: {
@@ -245,15 +241,15 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       fillRing();
       const { ink, soft } = inksOn(frame.color), above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
       const { x: left, width } = inside, middle = left + width / 2, { third } = frame.words;
-      write("title", { x: middle, y: outside.y + above * 0.36, size: above * 0.46, leastSize: above * 0.24, room: width, align: "center", color: ink });
+      write("title", { x: middle, y: outside.y + above * 0.33, size: above * 0.45, leastSize: above * 0.24, room: width, align: "center", color: ink });
       context.fillStyle = ink;
-      for (const [part, thick] of [[0.67, 1.6], [0.89, 1.6], [0.915, 3.4]] as const) context.fillRect(left, outside.y + above * part, width, thick * unit);
-      write("second", { x: middle, y: outside.y + above * 0.775, size: above * 0.145, room: width * 0.6, align: "center", color: ink });
-      const isTall = below > above, headline = third && isTall ? below * 0.22 : 0;
-      if (isTall) write("third", { x: left, y: top + below * 0.2, size: below * 0.19, leastSize: below * 0.13, room: width, color: ink });
-      else write("third", { x: left, y: top + below * 0.5, size: below * 0.26, room: width * 0.37, mostLines: 2, color: ink });
+      for (const [part, thick] of [[0.62, 1.6], [0.9, 1.6], [0.925, 3.4]] as const) context.fillRect(left, outside.y + above * part, width, thick * unit);
+      write("second", { x: middle, y: outside.y + above * 0.76, size: above * 0.21, room: width * 0.8, align: "center", color: ink });
+      const isTall = below > above, headline = third && isTall ? below * 0.26 : 0;
+      if (isTall) write("third", { x: left, y: top + below * 0.22, size: below * 0.25, leastSize: below * 0.19, room: width, color: ink });
+      else write("third", { x: left, y: top + below * 0.5, size: below * 0.36, leastSize: below * 0.32, room: width * 0.42, mostLines: 2, color: ink });
       // What nobody reads.
-      const from = !isTall && third ? left + width * 0.42 : left, columns = from > left ? 2 : 3, gap = 24 * unit;
+      const from = !isTall && third ? left + width * 0.48 : left, columns = from > left ? 2 : 3, gap = 24 * unit;
       const wide = (left + width - from - gap * (columns - 1)) / columns, start = top + below * 0.16 + headline, high = below * 0.68 - headline;
       const rows = Math.max(3, Math.round(high / (15 * unit))), random = numbers(3);
       context.fillStyle = soft;
@@ -275,51 +271,56 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
         context.lineTo(outside.x + outside.width - notch * 1.5, tear);
       }, "butt");
       context.setLineDash([]);
-      const start = tear + stub * 0.17, height = stub * 0.64, code = { x: inside.x + inside.width - height * 1.7, y: start, width: height * 1.7, height };
+      const start = tear + stub * 0.15, height = stub * 0.7, code = { x: inside.x + inside.width - height * 1.7, y: start, width: height * 1.7, height };
       bars(context, code, false, ink);
       const room = code.x - inside.x - height * 0.4, isAlone = !frame.words.second || !frame.words.title;
-      write("title", { x: inside.x, y: start + height * (isAlone ? 0.5 : 0.3), size: height * 0.56, leastSize: height * 0.34, room, color: ink });
-      write("second", { x: inside.x, y: start + height * (isAlone ? 0.5 : 0.84), size: height * 0.29, room, color: soft });
+      write("title", { x: inside.x, y: start + height * (isAlone ? 0.5 : 0.27), size: height * 0.54, leastSize: height * 0.4, room, color: ink });
+      write("second", { x: inside.x, y: start + height * (isAlone ? 0.5 : 0.81), size: height * 0.38, leastSize: height * 0.33, room, color: soft });
     },
   },
   calendar: {
     draw({ context, frame, inside, outside, unit, fillRing, edge, write, print }) {
       fillRing();
       edge(unit, faint(frame.color));
-      const { ink, soft } = inksOn(frame.color), red = isDark(frame.color) ? "#ff8a78" : "#cf3b2b";
+      const { ink } = inksOn(frame.color), red = clearOn(frame.color, "#cf3b2b", "#ff8a78");
       const above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top, { x: left, width } = inside;
       wire(context, outside, 62 * unit, above * 0.42, above * 0.12, above * 0.32);
-      const isRow = below < above * 3, head = top + below * (isRow ? 0.21 : 0.13), size = below * (isRow ? 0.2 : 0.12);
-      print("July 2026", "fraunces", { x: left, y: head, size, room: width * 0.55, color: red });
-      write("title", { x: left + width, y: head, size: size * 0.95, room: width * 0.44, align: "right", color: ink });
-      const first = 2, days = 31; // It begins on a Wednesday, and weeks on Monday.
-      const columns = isRow ? 16 : 7, rows = isRow ? 2 : 6, start = top + below * (isRow ? 0.36 : 0.22);
-      const cell = { width: width / columns, height: (below * (isRow ? 0.54 : 0.73)) / rows }, small = Math.min(cell.height * 0.52, cell.width * 0.5);
-      const put = (words: string, place: number, color: string) => print(words, "montserrat", { x: left + ((place % columns) + 0.5) * cell.width, y: start + (Math.floor(place / columns) + 0.5) * cell.height, size: small, room: cell.width, align: "center", color });
-      if (!isRow) [..."MTWTFSS"].forEach((letter, i) => put(letter, i, soft));
-      for (let day = 1; day <= days; day++) put(`${day}`, day - 1 + (isRow ? 0 : 7 + first), (day + first) % 7 === 0 ? red : ink);
+      const isRow = below < above * 3, head = top + below * (isRow ? 0.21 : 0.13), size = below * (isRow ? 0.25 : 0.155), { name, first, days } = monthOf(frame.words);
+      print(name, "fraunces", { x: left, y: head, size, room: width * 0.55, color: red }, "month");
+      write("title", { x: left + width, y: head, size: size * 0.95, room: width * 0.42, align: "right", color: ink });
+      // Weeks begin on Monday. There is no room for the names of the days.
+      const before = isRow ? 0 : first, columns = isRow ? 16 : 7, rows = Math.ceil((before + days) / columns), start = top + below * (isRow ? 0.36 : 0.24);
+      const cell = { width: width / columns, height: (below * (isRow ? 0.56 : 0.72)) / rows }, small = Math.min(cell.height * 0.72, cell.width * 0.5);
+      for (let day = 1; day <= days; day++) {
+        const place = before + day - 1;
+        print(`${day}`, "montserrat", { x: left + ((place % columns) + 0.5) * cell.width, y: start + (Math.floor(place / columns) + 0.5) * cell.height, size: small, room: cell.width, align: "center", color: (day + first) % 7 === 0 ? red : ink });
+      }
     },
   },
   stamp: {
     outline: addPerforated,
+    marks(place, unit) {
+      const { x, y, radius } = postmarkOf(place, unit);
+      return [{ x: x - radius, y, width: radius * 2, height: radius }];
+    },
     draw({ context, frame, inside, outside, unit, fillRing, lineAround, write }) {
       fillRing();
       const { ink, soft } = inksOn(frame.color), top = bottomOf(inside), below = bottomOf(outside) - top, side = inside.x - outside.x, right = inside.x + inside.width;
       lineAround(2 * unit, soft);
       const y = top + (below - side * 0.3) * 0.5;
-      write("title", { x: inside.x, y, size: below * 0.34, leastSize: below * 0.22, room: inside.width * 0.68, color: ink });
-      write("second", { x: right, y, size: below * 0.5, leastSize: below * 0.3, room: inside.width * 0.28, align: "right", color: isDark(frame.color) ? "#ffd166" : "#b5342a" });
-      // The postmark comes in over the corner, so it leaves the photos nearly free.
-      const x = right + 4 * unit, middle = inside.y - 4 * unit, radius = 88 * unit;
+      write("title", { x: inside.x, y, size: below * 0.42, leastSize: below * 0.3, room: inside.width * 0.68, color: ink });
+      write("second", { x: right, y, size: below * 0.5, leastSize: below * 0.3, room: inside.width * 0.28, align: "right", color: clearOn(frame.color, "#b5342a", "#ffd166") });
+      if (frame.hiddenMarks) return;
+      const { x, y: middle, radius } = postmarkOf({ inside, outside }, unit);
       context.save();
       shape(context, () => addPerforated(context, { outside }, unit), () => context.clip());
-      strokes(context, "rgb(24 26 40 / 0.6)", 4 * unit, () => {
+      strokes(context, isDark(frame.color) ? "rgb(255 255 255 / 0.6)" : "rgb(24 26 40 / 0.6)", 4 * unit, () => {
         for (const part of [1, 0.7]) {
           context.moveTo(x + radius * part, middle);
           context.arc(x, middle, radius * part, 0, Math.PI * 2);
         }
         for (const i of [-1, 0, 1]) {
-          const at = middle + i * radius * 0.28, start = x - radius * 1.06, step = radius * 0.3;
+          const at = middle + (i * 0.26 + 0.12) * radius, start = x - radius * 1.06, step = radius * 0.3;
           context.moveTo(start, at);
           for (let wave = 0; wave < 5; wave++) context.quadraticCurveTo(start - (wave + 0.5) * step, at + (wave % 2 ? 1 : -1) * radius * 0.16, start - (wave + 1) * step, at);
         }
@@ -349,7 +350,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
         shape(context, () => addStar(context, firstStar + i * star * 2.15, y, star));
       }
       write("title", { x: head.x + size * 0.6, y, size, leastSize: size * 0.7, room: firstStar - star * 2 - head.x - size * 0.6, color: ink });
-      write("second", { x: foot.x + size * 0.6, y: foot.y + foot.height / 2, size: foot.height * 0.36, leastSize: foot.height * 0.28, room: foot.width - size * 1.2, mostLines: 2, color: ink });
+      write("second", { x: foot.x + size * 0.6, y: foot.y + foot.height / 2, size: foot.height * 0.52, leastSize: foot.height * 0.4, room: foot.width - size * 1.2, mostLines: 2, color: ink });
     },
   },
   notebook: {
@@ -370,7 +371,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
     draw({ context, frame, inside, outside, outsideRadius, unit, fillRing, edge, lineAround, write, print }) {
       fillRing();
       edge(unit, faint(frame.color));
-      const { ink, soft } = inksOn(frame.color), above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
+      const { ink } = inksOn(frame.color), above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
       // The fibres of the cardboard.
       const random = numbers(9);
       context.save();
@@ -388,12 +389,11 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       context.restore();
       lineAround(15 * unit, "rgb(60 45 20 / 0.12)");
       lineAround(5 * unit, "#17171a");
-      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.45, size: above * 0.5, leastSize: above * 0.34, room: inside.width, align: "center", color: isDark(frame.color) ? "#ffffff" : "#2b3a78" });
-      const y = top + below * 0.58, size = below * 0.2, right = inside.x + inside.width;
-      print("24 x 36 mm", "montserrat", { x: inside.x, y, size, room: inside.width / 2, color: soft });
-      print("12", "montserrat", { x: right - size * 1.4, y, size: size * 1.2, room: inside.width / 2, align: "right", color: ink });
+      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.45, size: above * 0.5, leastSize: above * 0.34, room: inside.width, align: "center", color: clearOn(frame.color, "#2b3a78") });
+      const y = top + below * 0.58, size = below * 0.32, right = inside.x + inside.width;
+      print("12", "montserrat", { x: right - size * 1.1, y, size, room: inside.width / 2, align: "right", color: ink });
       context.fillStyle = "#d8452e";
-      triangle(context, right - size * 0.5, y, size * 0.55, 1);
+      triangle(context, right - size * 0.4, y, size * 0.36, 1);
     },
   },
   cassette: {
@@ -427,7 +427,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       context.fillStyle = black;
       shape(context, () => addRound(context, view, view.height / 2));
       context.save();
-      shape(context, () => addRound(context, { x: reels[0] + radius * 1.4, y: middle - radius * 0.75, width: reels[1] - reels[0] - radius * 2.8, height: radius * 1.5 }, 4 * unit), () => context.clip());
+      shape(context, () => addRound(context, { x: reels[0] + radius * 1.4, y: middle - radius * 0.75, width: reels[1] - reels[0] - radius * 2.8, height: radius * 1.5 }, 0), () => context.clip());
       context.fillStyle = "#6a7080";
       context.fillRect(view.x, view.y, width, view.height);
       context.fillStyle = "#4a2d22";
@@ -455,35 +455,16 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       for (const part of [-0.72, -0.36, 0.36, 0.72]) dot(context, x + half * part, (low + base) / 2, below * 0.04);
     },
   },
-  window: {
-    draw({ context, frame, inside, outside, unit, fillRing, edge, lineAround }) {
-      const side = inside.x - outside.x, top = bottomOf(inside), below = bottomOf(outside) - top;
-      const shade = (opacity: number) => `rgb(30 25 20 / ${opacity})`;
-      fillRing();
-      edge(1.5 * unit, shade(0.18));
-      // The part that opens.
-      strokes(context, shade(isDark(frame.color) ? 0.5 : 0.2), 2 * unit, () => context.rect(outside.x + side * 0.42, outside.y + side * 0.42, outside.width - side * 0.84, inside.height + side * 1.16), "butt");
-      lineAround(3 * unit, shade(0.3));
-      const bar = side * 0.24, x = inside.x + (inside.width - bar) / 2, y = inside.y + inside.height * 0.32;
-      for (const [style, off] of [[shade(0.28), bar * 0.45], [cssColor(frame.color), 0]] as const) {
-        context.fillStyle = style;
-        context.fillRect(x + off, inside.y, bar, inside.height);
-        context.fillRect(inside.x, y + off, inside.width, bar);
-      }
-      const sill = { x: outside.x - side * 0.4, y: bottomOf(outside) - below * 0.42, width: outside.width + side * 0.8, height: below * 0.42 };
-      for (const [style, from, height] of [[shade(0.22), -0.17, 0.17], [cssColor(mixed(frame.color, 1, 0.3)), 0, 1], [shade(0.18), 0.7, 0.3]] as const) {
-        context.fillStyle = style;
-        context.fillRect(sill.x, sill.y + sill.height * from, sill.width, sill.height * height);
-      }
-    },
-  },
 };
 
 const bottomOf = ({ y, height }: Rectangle) => y + height;
 const faint = (color: Color) => (isDark(color) ? "rgb(255 255 255 / 0.16)" : "rgb(0 0 0 / 0.12)");
 const inksOn = (color: Color) => (isDark(color)
   ? { ink: "#f3f3f5", soft: "rgb(255 255 255 / 0.66)", line: "rgb(255 255 255 / 0.24)" }
-  : { ink: "#26262b", soft: "rgb(30 30 40 / 0.68)", line: "rgb(30 30 40 / 0.18)" });
+  : { ink: "#26262b", soft: "rgb(30 30 40 / 0.76)", line: "rgb(30 30 40 / 0.18)" });
+
+/** The first of these colors that can be read on the paper, and otherwise the one of its other words. */
+const clearOn = (paper: Color, ...colors: readonly string[]) => colors.find((color) => contrast(colorOf(color), paper) >= 3) ?? inksOn(paper).ink;
 
 /** The same ones every time, between 0 and 1. */
 function numbers(seed: number): () => number {
@@ -611,6 +592,9 @@ function addTicket(context: Context, { inside, outside, outsideRadius }: FramePl
   context.arcTo(x, y, x + width, y, outsideRadius);
   context.closePath();
 }
+
+/** It lies on the edge of the paper, and only its lower part is over the photos. */
+const postmarkOf = ({ inside, outside }: Pick<FramePlace, "inside" | "outside">, unit: number) => ({ x: inside.x + inside.width - 26 * unit, y: outside.y + (inside.y - outside.y) * 0.3, radius: 74 * unit });
 
 /** Half round holes all around, as many as fit, with a whole tooth at each corner. */
 function addPerforated(context: Context, { outside: { x, y, width, height } }: Pick<FramePlace, "outside">, unit: number): void {

@@ -80,6 +80,8 @@ export interface ShownCollage {
   readonly takenAreas: Omit<TakenAreas, "texts">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
+  /** For the words on the collage's frame that are here: opens their field. */
+  typingOnFrame(at: Point): (() => void) | undefined;
 }
 
 type Thing = CollageText | CollageSticker;
@@ -158,6 +160,8 @@ export function createTextPicking(
   let wasTyping = false;
   /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
   let typesOnClick = false;
+  /** The same for the words on the frame. */
+  let typeOnFrame: (() => void) | undefined;
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly unknown[] = [];
   let askingAgain: ReturnType<typeof setTimeout> | undefined;
@@ -626,11 +630,14 @@ export function createTextPicking(
   canvas.addEventListener("pointerdown", () => {
     wasTyping = ["text-words", "sticker-words"].includes(document.activeElement?.id ?? "");
     typesOnClick = false;
+    typeOnFrame = undefined;
   }, { capture: true });
   canvas.addEventListener("click", () => {
     if (typesOnClick && pickedText()) startTyping(false);
     else if (typesOnClick && hasRoom(pickedSticker())) startWriting();
+    else typeOnFrame?.();
     typesOnClick = false;
+    typeOnFrame = undefined;
   });
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons !== 0 || photos.needsPress) return;
@@ -639,7 +646,7 @@ export function createTextPicking(
     const handle = handleOfPicked(at, HANDLE_REACH);
     if (handle) canvas.style.cursor = cursorFor(handle, boxOf(picked()!).angle);
     else if (idAt(at)) canvas.style.cursor = "move";
-    else if (photos.pickedId === undefined) canvas.style.cursor = "";
+    else if (photos.pickedId === undefined) canvas.style.cursor = shown.typingOnFrame(at) ? "text" : "";
   });
   toolbar.addEventListener("click", (event) => {
     if (!letGoIfGone()) return;
@@ -795,7 +802,10 @@ export function createTextPicking(
       else {
         const endsTyping = wasTyping && pickedId !== undefined;
         pick(undefined);
-        if (!endsTyping) photos.press(at);
+        if (endsTyping) return;
+        typeOnFrame = photos.needsPress ? undefined : shown.typingOnFrame(at);
+        if (typeOnFrame) photos.unpick();
+        else photos.press(at);
       }
     },
     pickUp(at, source) {
