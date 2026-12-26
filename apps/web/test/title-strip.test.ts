@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { collagePresets, textLimits } from "@quilto/engine";
-import type { CanvasSize, CollageText } from "@quilto/engine";
-import { INK, solid, WHITE } from "../src/background-choices.ts";
+import { isSame, textLimits } from "@quilto/engine";
+import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
+import { INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
 import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
@@ -87,14 +87,33 @@ it("counts as new when a text becomes the title, until it is a text again", () =
   expect(withoutStrip(title)).not.toHaveProperty("clearOfApps");
 });
 
-it("is white on dark green with snow, but keeps the color that it had when it is older", () => {
-  const { background } = collagePresets.find(({ id }) => id === "holidays")!;
-  if (typeof background === "string" || background.kind !== "pattern") throw new Error("Holidays has no snow any more");
-  const colorOn = (text: CollageText, size = background.size) => coloredTitle({ ...text, followsBackground: true }, { ...background, size }).color;
-  expect(colorOn(older)).toEqual(INK);
-  expect(colorOn({ ...title, pastSmallDots: true })).toEqual(WHITE);
-  expect(colorOn({ ...title, pastSmallDots: true }, 0.9)).toEqual(INK); // Large dots are behind most letters.
-  expect(withoutStrip({ ...title, pastSmallDots: true })).not.toHaveProperty("pastSmallDots");
+/** What a title looks like on a background, by its name or as it is. */
+function lookOn(on: string | Background, text: CollageText): string {
+  const background = typeof on === "string" ? patternChoices.find(({ name }) => name === on)!.background : on;
+  const { color, backing } = coloredTitle(text, background);
+  return `${isSame(color, WHITE) ? "white" : isSame(color, INK) ? "ink" : "other"}, ${backing.kind}`;
+}
+
+it("is white with a shadow on dark patterns and those with large dots, and ink with nothing behind it on light ones", () => {
+  const fresh: CollageText = { ...title, followsBackground: "with a shadow" };
+  for (const name of ["Party dots", "Snow", "Midnight dots", "Red hearts", "Night stars", "Gold confetti", "Airmail", "Wood", "Harlequin", "Blue linen"]) expect(lookOn(name, fresh), name).toBe("white, shadow");
+  for (const name of ["Natural linen", "Little hearts", "Confetti", "Gingham", "Blue gingham", "Picnic", "Cloud dots", "Ruled paper", "Kraft paper", "Berry dots"]) expect(lookOn(name, fresh), name).toBe("ink, none");
+  expect(lookOn(solid("#ffffff"), fresh)).toBe("ink, none");
+  expect(lookOn(solid("#202020"), fresh)).toBe("white, shadow");
+});
+
+it("doesn't look at small dark shapes on a light pattern, but at large ones", () => {
+  const dots = patternChoices.find(({ name }) => name === "Oat dots")!.background as PatternBackground;
+  const fresh: CollageText = { ...title, followsBackground: "with a shadow" };
+  expect(lookOn({ ...dots, shapeColor: INK, size: 0.2 }, fresh)).toBe("ink, none");
+  expect(lookOn({ ...dots, shapeColor: INK, size: 0.8 }, fresh)).toBe("white, shadow");
+});
+
+it("keeps the look that it had when it is older or in colors of the person's own", () => {
+  expect(lookOn("Snow", { ...older, followsBackground: true })).toBe("ink, none");
+  expect(lookOn("Party dots", { ...older, followsBackground: true })).toBe("ink, none");
+  expect(lookOn("Snow", { ...title, color: [0.5, 0, 0, 1] })).toBe("other, none");
+  expect(withoutStrip({ ...title, followsBackground: "with a shadow" })).not.toHaveProperty("followsBackground");
 });
 
 it("keeps the room that a kept title had, in whatever font it is drawn now", () => {

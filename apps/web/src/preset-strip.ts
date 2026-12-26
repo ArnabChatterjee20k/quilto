@@ -21,7 +21,7 @@ import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { createTitleOffer } from "./title-offer.ts";
-import type { OfferedTitle } from "./title-offer.ts";
+import type { TitleCommands } from "./title-offer.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -77,7 +77,7 @@ export function createPresetStrip(
   mosaicsMade: () => number, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
-  addTitle: (title: OfferedTitle) => void,
+  titles: TitleCommands,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -138,7 +138,7 @@ export function createPresetStrip(
     return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
   }
 
-  const titleOffer = createTitleOffer(library, addTitle, () => bringIntoSight(strip.value));
+  const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
   let shown = editing.choices;

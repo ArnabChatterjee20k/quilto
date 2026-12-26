@@ -47,10 +47,8 @@ export interface CollageText {
   readonly backing: TextBacking;
   /** It is in the strip at this edge, which no photo is under, below the ones there that come before it in the list. Its place follows from the strip. */
   readonly titleAt?: TitleRoom["side"];
-  /** Its color is chosen to be readable on the background, until the person chooses one. */
-  readonly followsBackground?: true;
-  /** Small dots don't count for that color, such as snow on dark green. Titles from before this was possible keep the color they had. */
-  readonly pastSmallDots?: true;
+  /** Its color is chosen to be readable on the background, until the person chooses one. So is what is behind it "with a shadow". Titles from before that was possible have true, and keep their look. */
+  readonly followsBackground?: true | "with a shadow";
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
@@ -122,10 +120,10 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, pastSmallDots, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, clearOfApps, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
-    ...(pastSmallDots && !("pastSmallDots" in changes) && { pastSmallDots }), ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
+    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   return isSame(text, changed) ? texts : texts.with(index, changed);
