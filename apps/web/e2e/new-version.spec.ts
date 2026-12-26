@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
+
+test.afterEach(dropLateAnswers);
 
 async function addPhotos(page: Page): Promise<void> {
   await page.goto("/");

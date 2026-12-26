@@ -13,6 +13,7 @@ import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
@@ -53,6 +54,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);

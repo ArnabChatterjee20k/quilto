@@ -8,6 +8,7 @@ import { gradientChoices, patternChoices, suggestedChoices } from "../src/backgr
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 /** Canvas points in the margin, where only the background shows, as parts of its width and height. */
@@ -21,6 +22,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
