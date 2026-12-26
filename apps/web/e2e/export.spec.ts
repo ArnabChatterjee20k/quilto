@@ -892,6 +892,7 @@ test("the message that a picture was saved goes away by itself, but not from und
 
   const { x, y } = (await page.locator("#stage").boundingBox())!;
   await page.mouse.move(x + 20, y + 20);
+  await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
   await expect(message).toBeHidden({ timeout: 3000 });
   await page.waitForTimeout(200);
@@ -1055,6 +1056,7 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeVisible();
   await page.locator("#undo").click();
   await expect(message).toBeHidden();
+  pageErrors = pageErrors.filter(({ message }) => message !== "no worker"); // WebKit tells errors of workers too.
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
@@ -1281,7 +1283,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
-      setTimeout(() => { throw new Error("crash"); }, 20);
+      queueMicrotask(() => { throw new Error("crash"); });
       return open.call(this);
     };
   }`);
@@ -1295,6 +1297,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   const details = await page.evaluate(() => navigator.clipboard.readText());
   expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 /** A device that has no memory for a canvas with more pixels than this. */
@@ -1425,6 +1428,8 @@ test("several exports keep no worker, and their files go after a minute", async 
 });
 
 test("without a way to share files, nothing offers it", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: undefined })); // On a Mac, WebKit has one.
+  await page.reload();
   await choose(page, await generatePhotos(page, photos));
   await exportPicture(page, "PNG", "Quick share");
   await expect(page.locator("#saving-result")).toBeVisible();
@@ -2083,7 +2088,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  expect(share).toBeLessThan(edges);
+  const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
+  expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {

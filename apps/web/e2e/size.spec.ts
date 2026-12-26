@@ -144,7 +144,8 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   await expect(summary).toHaveText("Photo 3:2");
 });
 
-test("after several Ctrl+Z and Escape, both fields still say the size of the collage", async ({ page, context }) => {
+test("after several Ctrl+Z and Escape, both fields still say the size of the collage", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Only there can a test be allowed to use the clipboard.");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const width = page.getByRole("textbox", { name: "Width", exact: true });
   await page.getByRole("radio", { name: "A4", exact: true }).click();
@@ -175,7 +176,8 @@ test("after several Ctrl+Z and Escape, both fields still say the size of the col
   await expectSides(page, "60", "40");
 });
 
-test("two cells from a table fill both sides, and never become one number", async ({ page, context }) => {
+test("two cells from a table fill both sides, and never become one number", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Only there can a test be allowed to use the clipboard.");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const summary = page.locator("#size-summary");
   const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];

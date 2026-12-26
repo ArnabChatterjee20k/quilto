@@ -1,4 +1,5 @@
 import { captionLimits, usableCaption } from "@quilto/engine";
+import { writeOnButton } from "./button-words.ts";
 import { withCaption, withCaptionSide } from "./collage-choices.ts";
 import type { CaptionPhoto } from "./caption-photo.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -109,7 +110,7 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     const caption = captionOf(pickedId);
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== caption : field.value !== caption) field.value = caption;
-    nextButton.textContent = nextId() === undefined ? "Done" : "Next photo";
+    writeOnButton(nextButton, nextId() === undefined ? "Done" : "Next photo");
     side.hidden = caption === "" || isMosaic || photos.isUnder(pickedId);
     side.value = editing.choices.captions[pickedId]?.side ?? "auto";
   }
