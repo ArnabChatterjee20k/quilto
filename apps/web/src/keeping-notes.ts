@@ -1,6 +1,7 @@
 import type { CollageKeeping, OpenedWithPictures, StorageNews } from "./collage-keeping.ts";
 import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
+import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -99,7 +100,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }
 
   function showShort(text: string, isProblem = false): void {
-    element("keeping").textContent = text;
+    setText(element("keeping"), text);
     element("keeping").toggleAttribute("data-problem", isProblem);
   }
 
@@ -153,7 +154,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private or incognito window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
+      setText(where, [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${window.saveFile ? "" : " A private or incognito window forgets it when you close it."}${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`);
       showShort(text || small ? "Not all kept" : inFile === "earlier" ? "Kept on this device, not in your file" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort(state.waiting ? "Not kept yet" : "Not kept", true);
       if (text === problem) return;

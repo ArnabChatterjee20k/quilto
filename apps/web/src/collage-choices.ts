@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -27,7 +27,13 @@ export interface CaptionLook {
   readonly place?: "photo" | "under";
   /** Until the person chooses, it is that of the title. */
   readonly font?: TextFont;
+  /** Missing in a collage from before there was this choice, as long as nobody has changed something about the captions or the preset. Until then they stay as small as they were. */
+  readonly size?: CaptionSize;
 }
+
+/** None is too small to read, however small its photo is, unless there are very many. */
+export const captionSizes = ["small", "medium", "large"] as const;
+export type CaptionSize = (typeof captionSizes)[number];
 
 export interface PhotoMatching {
   /** From 0 to 100. */
@@ -44,6 +50,8 @@ export interface CollageChoices {
   readonly lockedPhotoIds: readonly string[];
   /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
   readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /** Photos show some room below faces. Not in collages from before there was this, so that none of their photos moves. */
+  readonly hasRoomBelowFaces: boolean;
   /**
    * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
@@ -175,10 +183,10 @@ export function canvasOf(size: ChosenSize): CanvasSize {
 }
 
 /** What a frame around the collage leaves of the canvas. The layout, the texts and the stickers know only this. */
-export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame">): CanvasSize {
+export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame" | "frameWords">): CanvasSize {
   const canvas = canvasOf(choices.size);
   if (!choices.collageFrame) return canvas;
-  const { width, height } = placeOf(choices.collageFrame, canvas).inside;
+  const { width, height } = placeOf({ ...choices.collageFrame, words: choices.frameWords }, canvas).inside;
   return { width, height };
 }
 
@@ -206,6 +214,7 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   crops: {},
+  hasRoomBelowFaces: true,
   placesTaken: {},
   replacedShapes: {},
   largePhotoIds: [],
@@ -230,7 +239,7 @@ export const startingChoices: CollageChoices = {
   ownAdjustments: {},
   matching: { strength: 0, photoId: null },
   captions: {},
-  captionLook: {},
+  captionLook: { size: "medium" },
   background: solid("#ffffff"),
   patternOnTop: null,
   texts: [],
@@ -242,8 +251,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-/** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say, or which photos are wide in a grid. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...layout, wide: undefined } : layout?.kind === "circles" || layout?.kind === "honeycomb" ? layout.kind : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -324,24 +333,32 @@ export function gapFor(choices: CollageChoices, photoCount: number): number {
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
 }
 
-/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. */
-export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
+/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. The layout works as in new collages when it `isAnew`. */
+export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[], isAnew = photoIds.length !== choices.photoIds.length): CollageChoices {
   const [spaces, corners] = [choices.spacesFrom, choices.cornersFrom].map((id) => {
     const arrangement = arrangementOf(id);
     return arrangement && spacesOf(arrangement, photoIds.length);
   });
   return {
-    ...choices, photoIds, layout: withOrderFor(choices.layout, choices.photoIds, photoIds),
+    ...choices, photoIds, layout: withOrderFor(isAnew ? layoutAnew(choices) : choices.layout, choices.photoIds, photoIds),
     ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
     ...(corners ? { corners: corners.corners } : {}),
   };
 }
 
-/** The shape with the photos that are left in the same order, and new ones behind them. */
+/** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
+export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
+  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : !isFreeform && layout.kind === "shape" && layout.form === "heart" ? { ...layout, isTall: true } : layout);
+
+/** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {
-  if (layout.kind !== "shape" || !layout.order) return layout;
+  const listed = layout.kind === "shape" ? layout.order : layout.kind === "grid" ? layout.wide : undefined;
+  if (!listed) return layout;
   const indexes = new Map(after.map((id, i) => [id, i]));
-  return { ...layout, order: layout.order.flatMap((photo) => indexes.get(before[photo] ?? "") ?? []) };
+  const now = listed.flatMap((photo) => indexes.get(before[photo] ?? "") ?? []);
+  if (layout.kind === "shape") return { ...layout, order: now };
+  const { wide: _, ...grid } = layout as GridLayout;
+  return now.length > 0 ? { ...grid, wide: now } : grid;
 }
 
 /** What "auto" was before looks had spaces for many photos. */
@@ -423,7 +440,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const titles = titlesIn(choices);
   return {
     canvas,
-    ...(choices.collageFrame && { within: placeWithin(choices.collageFrame, canvasOf(choices.size)) }),
+    ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
@@ -445,8 +462,11 @@ function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths
   };
 }
 
-/** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */
-export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>): CollageChoices {
+/**
+ * The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
+ * asked for that, so the layout goes on working as it did, also one from an earlier version.
+ */
+export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>, why: "removed" | "lost" = "removed"): CollageChoices {
   const { photoIds } = choices;
   const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
   const locked = new Set(lockedPhotoIds);
@@ -463,8 +483,9 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
   const large = largeInFront(photoIds, choices.largePhotoIds);
   const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
+  const withSpaces = withSpacesFor(choices, withFirst(left, largePhotoIds), why === "removed" && left.length < photoIds.length);
   return {
-    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), layout: withoutFit(choices.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpaces, layout: withoutFit(withSpaces.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
@@ -523,6 +544,15 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** Whether captions go under photos that have the shape for it. */
 export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */
+export function withReadableCaptions(choices: CollageChoices, before: CollageChoices): CollageChoices {
+  const { captions, captionLook, presetId } = choices;
+  if (captionLook?.size || Object.keys(captions).length === 0) return choices;
+  // A photo that was replaced or removed changes no words.
+  const isChanged = before.photoIds.some((id) => captions[id] !== before.captions[id] && choices.photoIds.includes(id));
+  return isChanged || captionLook !== before.captionLook || (presetId !== null && presetId !== before.presetId) ? { ...choices, captionLook: { ...captionLook, size: "medium" } } : choices;
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */

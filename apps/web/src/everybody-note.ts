@@ -16,6 +16,8 @@ export interface CutPhotos {
   find(): readonly string[];
   /** Another object after each change of the collage. */
   readonly choices: { readonly photoIds: readonly string[] };
+  /** Whether the photos are where they were with these choices, so what was found then still holds. */
+  arePlacedAsWith(choices: object): boolean;
   /** What can be undone, oldest first. */
   readonly steps: readonly { readonly label: string }[];
   /** While the person moves something, or photos are on their way. */
@@ -24,7 +26,7 @@ export interface CutPhotos {
   readonly isWaiting: boolean;
   /** Swaps photos as one step called `SHOW_EVERYBODY`, if that helps. */
   showEverybody(): void;
-  /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the choices stay the same. */
+  /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the photos stay where they are. */
   betterLayout(): Promise<BetterLayout | undefined>;
   isLocked(photoId: string): boolean;
   /** Leads through them. */
@@ -94,7 +96,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   let knownIds: ReadonlySet<string> = new Set();
   /** What was left after swapping, and the choices then. */
   let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined; readonly isLooking: boolean } | undefined;
-  const isAsGoodAsItGets = () => tried?.choices === photos.choices && photoIds.every((id) => tried!.leftIds.has(id));
+  const isAsGoodAsItGets = () => tried !== undefined && photos.arePlacedAsWith(tried.choices) && photoIds.every((id) => tried!.leftIds.has(id));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   /** From the undo steps, so undoing a swap brings the answer from before it back. */
@@ -163,7 +165,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     dismissedIds = new Set();
     if (looking.isLooking) void photos.betterLayout().then((layout) => {
       if (tried !== looking) return;
-      if (photos.choices !== choices) {
+      if (!photos.arePlacedAsWith(choices)) {
         // Undo can bring these choices back, and nobody has looked to the end for them.
         tried = undefined;
         return lookLater(); // Not now: it would be about the photos from before the change.

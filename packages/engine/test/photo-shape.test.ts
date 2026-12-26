@@ -7,7 +7,9 @@ import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/
 import type { ShapeForm } from "../src/shape-outline.ts";
 
 const letters = (words: string): ShapeForm => ({ form: "letters", words });
-const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
+const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8"), letters("JOSÉ"), letters("ÇĂŮ"), letters("ŴÏ")];
+/** Western, Central and Northern European ones. */
+const ACCENTED = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŸŒĀĂĄĆČĎĐĒĖĘĚĞĢĪĮİĶĹĻĽŁŃŅŇŊŌŐŔŘŚŞŠȘŢȚŤŦŪŮŰŲŴŶŹŻŽĦĠ";
 const areas = [{ x: 30, y: 30, width: 840, height: 540 }, { x: 0, y: 40, width: 720, height: 720 }, { x: 20, y: 10, width: 500, height: 940 }];
 const nameOf = (form: ShapeForm) => (form.form === "letters" ? form.words : form.form);
 const photos = (count: number, hasPeople = (_: number) => false): Photo[] => Array.from({ length: count }, (_, i) => ({
@@ -107,17 +109,69 @@ it("puts photos with people where nothing is cut, as long as there is such a pla
   expect(placesForPeople(everybody, placesInShape(everybody, forms[0]!, areas[0]!, 4))).toEqual(everybody.map((_, i) => i));
 });
 
-it("takes letters, digits, & and hearts, and nothing else", () => {
-  for (const [written, drawn] of [["É Ü", "EU"], ["a♥m", "A♥M"], ["a❤️m", "A♥M"], ["straße", "STRA"], ["12345", "1234"], ["😀日本", ""], ["", ""]] as const)
+it("takes letters with their marks, digits, & and hearts, and nothing else", () => {
+  for (const [written, drawn] of [["é Ü", "ÉÜ"], ["e\u0301", "É"], [ACCENTED.slice(0, 4).toLowerCase(), ACCENTED.slice(0, 4)], ["ắ", "A"], ["Ẃ", "Ẃ"], ["STRAẞE", "STRA"], ["x\u0301\u0302\u0301y", "XY"], ["ǅ", ""], ["a♥m", "A♥M"], ["a❤️m", "A♥M"], ["straße", "STRA"], ["12345", "1234"], ["😀日本", ""], ["", ""]] as const)
     expect(lettersIn(written), written).toBe(drawn);
+  for (const letter of ACCENTED) expect(lettersIn(letter.toLowerCase()), letter).toBe(letter);
   for (const none of ["", "日本", "?"]) expect(figuresIn(letters(none), areas[0]!), none).toEqual(figuresIn(letters("50"), areas[0]!));
   for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥") expect(placesInShape(photos(24), letters(letter), areas[0]!, 4), letter).toHaveLength(24);
 });
 
+it("makes all letters of a word equally high, whichever has a mark", () => {
+  const area = areas[0]!;
+  /** From where to where a column of the letter that is all stroke goes. */
+  const ends = (words: string, at: number) => {
+    const { box, ...figure } = figuresIn(letters(words), area)[at]!;
+    const inside = Array.from({ length: area.y + area.height }, (_, y) => y).filter((y) => outsideFigures([{ box, ...figure }], box.x + 6, y) < 0);
+    return [inside[0]!, inside.at(-1)!];
+  };
+  for (const words of ["HĤH", "HÉH", "HŅH", "HÅH", "HĘH"]) {
+    const [first, ...others] = [...words].map((_, at) => ends(words, at)).filter((_, at) => "HÉ".includes(words[at]!));
+    for (const other of others) for (const end of [0, 1]) expect(Math.abs(other[end]! - first![end]!), words).toBeLessThanOrEqual(1);
+  }
+});
+
+it("fills every letter as soon as there is a photo for each, and no photo is only in a mark while there are few", () => {
+  for (const words of ["É", "JÖRG", "JOSÉ", "ÄÖÜ", "ŽIŽI", "ĞÇİŞ", "ÇIØI", "ÍÍÍÍ", "ŅŠŽ", "ŐŰŐŰ"]) for (const area of areas) {
+    const figures = figuresIn(letters(words), area);
+    for (let count = words.length; count < words.length * 5 + 3; count++) {
+      const places = placesInShape(photos(count), letters(words), area, 0);
+      const label = `${words} with ${count} in ${area.width}`;
+      expect(places, label).toHaveLength(count);
+      let [all, empty] = [0, 0];
+      for (let y = area.y; y < area.y + area.height; y += 5) for (let x = area.x; x < area.x + area.width; x += 5) {
+        if (outsideFigures(figures, x, y) > -2) continue;
+        all++;
+        if (!places.some((place) => x >= place.x - 2 && x <= place.x + place.width + 2 && y >= place.y - 2 && y <= place.y + place.height + 2)) empty++;
+      }
+      expect(empty / all, label).toBeLessThan(0.02);
+      if (count >= words.length * 5) continue;
+      for (const { box, seam } of figures) if (seam !== undefined) {
+        const isAbove = seam < box.y + box.height / 2;
+        expect(places.filter(({ x, y, width, height }) => x >= box.x - 1 && x + width <= box.x + box.width + 1 && (isAbove ? y + height < seam + box.height * 0.05 : y > seam - box.height * 0.05)), label).toEqual([]);
+      }
+    }
+  }
+});
+
+it("lets no photo reach from a letter into its mark once there are enough for both", () => {
+  for (const words of ["É", "JOSÉ", "ÄÖÜ", "ŅŠŽ", "Ï"]) for (const count of [6, 20, 30, 130, 1000]) for (const area of areas) {
+    if (count < words.length * 5) continue;
+    const figures = figuresIn(letters(words), area), places = placesInShape(photos(count), letters(words), area, 0);
+    for (const { box, seam } of figures) {
+      if (seam === undefined) continue;
+      const crossing = places.filter(({ x, y, width, height }) => x >= box.x - 1 && x + width <= box.x + box.width + 1 && y < seam - box.height * 0.02 && y + height > seam + box.height * 0.02);
+      expect(crossing, `${words}, ${count}`).toEqual([]);
+    }
+    expect(figures.some(({ seam }) => seam !== undefined)).toBe(true);
+  }
+});
+
 it("measures no hidden end of a piece as an outline, so that no frame runs through a photo", () => {
-  for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥") for (const [width, height] of [[180, 180], [90, 180], [600, 180]] as const) {
+  for (const letter of `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥${ACCENTED}`) for (const [width, height] of [[180, 180], [90, 180], [600, 180]] as const) {
+    if (width === 90 && "ÅŮ".includes(letter)) continue; // The ring is hardly wider than two frames there.
     const figures = figuresIn(letters(letter), { x: 0, y: 0, width, height });
-    const frame = figures[0]!.box.height * 0.04;
+    const frame = (figures[0]!.box.height / (letter.normalize("NFD").length > 1 ? 1.32 : 1)) * 0.04; // Without the mark.
     // What is left inside the frame of a letter is one piece. A line across a stroke would cut it.
     const left = new Set<number>();
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (outsideFigures(figures, x + 0.5, y + 0.5) < -frame) left.add(y * width + x);
@@ -129,14 +183,16 @@ it("measures no hidden end of a piece as an outline, so that no frame runs throu
         const at = next.pop()!;
         for (const beside of [at - 1, at + 1, at - width, at + width]) if (left.delete(beside)) next.push(beside);
       }
-      sizes.push(size);
+      if (size > 2) sizes.push(size);
     }
-    expect(sizes, `${letter} in ${width}`).toHaveLength(1);
+    const [, mark] = letter.normalize("NFD");
+    const isJoined = !mark || "ÅÇŞŢ".includes(letter) || mark === "\u0328"; // Ą and the like.
+    expect(sizes, `${letter} in ${width}`).toHaveLength(isJoined ? 1 : "ÄËÏÖÜŸŐŰ".includes(letter) ? 3 : 2); // The letter and its mark. The ring on Ů only meets the ends of its strokes.
   }
 });
 
 it("draws no part of a letter where there are no photos", () => {
-  for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥") for (const area of [...areas, { x: 0, y: 0, width: 250, height: 600 }]) {
+  for (const letter of `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥${ACCENTED}`) for (const area of [...areas, { x: 0, y: 0, width: 250, height: 600 }]) {
     const [figures, places] = [figuresIn(letters(letter), area), placesInShape(photos(130), letters(letter), area, 0)];
     let [all, empty] = [0, 0];
     for (let y = area.y; y < area.y + area.height; y += 3) for (let x = area.x; x < area.x + area.width; x += 3) {
@@ -205,7 +261,7 @@ it("gives the same again, and nothing without photos or room", () => {
 
 it("measures how far a point is from the outline, so that edges can be smoothed and frames follow them", () => {
   const plain = { x: 0, y: 0, width: 200, height: 200 };
-  for (const form of [...forms, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"].map((form) => (typeof form === "string" ? letters(form) : form))) {
+  for (const form of [...forms, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥", ...ACCENTED].map((form) => (typeof form === "string" ? letters(form) : form))) {
     const figures = figuresIn(form, plain);
     for (const { parts } of figures) expect(parts.length, nameOf(form)).toBeLessThanOrEqual(MOST_FIGURE_PARTS);
     let inside = 0;
@@ -257,7 +313,7 @@ it("does with one photo and up what it can", () => {
 
 it("has no thin line of photo across an opening, and no crack in a stroke", () => {
   const found: string[] = [];
-  for (const letter of ["heart", "star", "circle", "arrow", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
+  for (const letter of ["heart", "star", "circle", "arrow", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥", ...ACCENTED]) {
     // Not whole numbers, so that edges lie anywhere between the pixels.
     const canvas = { width: 301, height: 407 };
     const layout: ShapeLayout = letter === "heart" || letter === "star" || letter === "circle" || letter === "arrow" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
@@ -286,4 +342,16 @@ it("the same places are found once for photos in any order, and anew when anythi
   for (const other of others) expect(placesInShape(...other)).not.toEqual(placesInShape(all, form, area, 4));
   for (const example of ["A", "25"]) expect(placesInShape(all, { form: "letters", example }, area, 4)).not.toEqual(placesInShape(all, { form: "letters" }, area, 4));
   expect(placesInShape(all, form, area, 4)).toEqual(places);
+});
+
+it("makes a heart taller where the space is tall, only if it may", () => {
+  const [tall, wide] = [{ x: 0, y: 0, width: 900, height: 1800 }, { x: 0, y: 0, width: 1800, height: 900 }];
+  const heightIn = (form: ShapeForm) => figuresIn(form, tall)[0]!.box.height;
+  expect(heightIn({ form: "heart" })).toBeCloseTo(900 / 1.08);
+  expect(heightIn({ form: "heart", isTall: true })).toBeCloseTo(900 / 0.8);
+  expect(figuresIn({ form: "heart", isTall: true }, wide)).toEqual(figuresIn({ form: "heart" }, wide));
+  const figures = figuresIn({ form: "heart", isTall: true }, tall), { box } = figures[0]!;
+  const outsideNearTip = (x: number) => outsideFigures(figures, x, box.y + box.height - 20);
+  expect(outsideNearTip(450)).toBeLessThan(0);
+  for (const x of [330, 570]) expect(outsideNearTip(x)).toBeGreaterThan(0);
 });

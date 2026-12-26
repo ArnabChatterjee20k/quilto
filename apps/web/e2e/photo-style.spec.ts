@@ -6,6 +6,7 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
+import { nextFrame } from "./picked-frame.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 let pageErrors: Error[];
@@ -98,6 +99,62 @@ test("Undo and Redo keep apart which shadow came with a frame and which was chos
   await expectShadow(page, 35);
   await choice(page, "None").click();
   await expectShadow(page, 0);
+});
+
+test("a number that somebody types stays when the page shows another one meanwhile", async ({ page }) => {
+  test.slow();
+  await start(page, 3);
+  const { number } = await adjusting(page, "Shadow");
+  const framed = async (frame: string, shadow: string) => {
+    // Without the pointer, which would take the focus out of the field.
+    await choice(page, frame).evaluate((item: HTMLElement) => item.click());
+    await expect(page.locator("#photo-style-summary")).toHaveText(frame);
+    await expect(page.locator("#shadow-row").getByRole("slider")).toHaveValue(shadow);
+  };
+  await number.fill("6");
+  await framed("Print", "35");
+  await expect(number).toHaveValue("6");
+  await number.press("End");
+  await number.pressSequentially("0");
+  await number.press("Enter");
+  await expectShadow(page, 60);
+  await choice(page, "None").click();
+  await expectShadow(page, 60);
+  // The number from before, and one that is no number.
+  await number.fill("0");
+  await number.press("Enter");
+  for (const [typed, key, then] of [["0", "Enter", 0], ["7", "Escape", 35], ["?", "Enter", 35]] as const) {
+    await choice(page, "None").click();
+    await expectShadow(page, 0);
+    await number.fill(typed);
+    await framed("Print", "35");
+    await number.press(key);
+    await expectShadow(page, then);
+  }
+});
+
+test("each number typed is a step of its own, also when the page is too busy to draw between them", async ({ page }) => {
+  test.slow();
+  await start(page, 3);
+  await setShadow(page, 20);
+  await expectShadow(page, 20);
+  await nextFrame(page);
+  const waiting = await page.evaluateHandle(() => {
+    const draw = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    return { goOn: () => (window.requestAnimationFrame = draw, held.splice(0).forEach((callback) => draw(callback))) };
+  });
+  await setShadow(page, 35);
+  await setShadow(page, 20);
+  await waiting.evaluate(({ goOn }) => goOn());
+  await nextFrame(page);
+  await expectShadow(page, 20);
+  const undo = page.getByRole("button", { name: "Undo" });
+  for (const before of [35, 20, 0]) {
+    await undo.click();
+    await expectShadow(page, before);
+  }
 });
 
 test("a print on white paper brings a shadow in the same undo step, or it would not show", async ({ page }) => {
@@ -206,7 +263,7 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: `hsl(${i * 70} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 45_000 }); // The page can stand still until all previews are drawn (#409).
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
 }
 

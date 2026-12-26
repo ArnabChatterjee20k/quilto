@@ -6,6 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { setText } from "./set-text.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { isTyping } from "./text-panel.ts";
 
@@ -26,7 +27,7 @@ export interface ShapePanel {
 }
 
 /** The controls can't tell, see `noteShape`. */
-let last: ShapeLayout = { kind: "shape", form: "heart" };
+let last: ShapeLayout = { kind: "shape", form: "heart", isTall: true };
 let lastWords: string | undefined;
 
 /** Call it with every change. */
@@ -38,7 +39,7 @@ export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
 }
 
 /** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => last;
+export const shapeToStart = (): ShapeLayout => (last.form === "heart" ? { ...last, isTall: true } : last);
 
 /** Letters that come with a preset say what the person wrote before, if anything. */
 export function withOwnLetters(choices: CollageChoices): CollageChoices {
@@ -76,7 +77,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, words: chosen === "letters" ? lastWords : undefined });
+    change("Shape", { form: chosen, isTall: chosen === "heart" ? true : undefined, words: chosen === "letters" ? lastWords : undefined });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));
@@ -85,10 +86,10 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   function write(written: string): void {
     const words = lettersIn(written);
     const characters = [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")];
-    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")));
+    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")) && lettersIn(character) !== character.toUpperCase());
     let said = leftOut;
-    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`;
-    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: no accents yet.`;
+    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters (A to Z, É, Ü …), digits, & and ♥ can be drawn.`;
+    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: it can’t have this accent yet.`;
     if (words !== (shapeIn(editing.choices)?.words ?? "")) {
       const { gesture } = editing.history;
       const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
@@ -178,8 +179,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
       noDates.hidden = !isByDate(choices) || photoCount < 2 || !arrowDates.hasNone(choices);
       const words = shape.words ?? "";
       const [says, written] = changeButton.children as unknown as [HTMLElement, HTMLElement];
-      says.textContent = words ? "Change " : "Your number or letters";
-      written.textContent = words;
+      setText(says, words ? "Change " : "Your number or letters");
+      setText(written, words);
       written.hidden = words === "";
       field.placeholder = exampleOf(shape);
       writing.hidden = shape.form !== "letters";
