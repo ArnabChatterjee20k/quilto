@@ -15,7 +15,7 @@ const names = Object.keys(textLooks) as TextLookName[];
 export interface TextLookRow {
   /** `background` is what is behind the text, or undefined when that can be a photo. */
   show(text: CollageText, background: Background | undefined): void;
-  /** While its section is closed, nothing is drawn. This also asks again for fonts that failed. */
+  /** Its section was opened: nothing is drawn or loaded before. This also asks again for fonts that failed. */
   open(): void;
 }
 
@@ -32,6 +32,7 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
   row.append(...tiles.map(({ item }) => item));
   row.addEventListener("valuechange", ({ detail }) => onChoose(detail.value as TextLookName));
   let drawnFor = "";
+  let wasOpened = false;
   let marked: string | undefined;
 
   function load(words: string, retries: boolean): void {
@@ -59,7 +60,7 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
     show(text, background) {
       const current = lookNameOf(text);
       if (row.value !== (current ?? null)) row.value = current ?? null;
-      if (!isOpen()) return;
+      if (!wasOpened || !isOpen()) return;
       if (current !== marked) {
         marked = current;
         if (current) scrollInRow(row, tiles.find(({ name }) => name === current)!.item);
@@ -72,6 +73,7 @@ export function createTextLookRow(row: HTMLElementTagNameMap["ui-segmented-contr
       draw(text, words, background);
     },
     open() {
+      wasOpened = true;
       if (drawnFor) load(JSON.parse(drawnFor)[0] as string, true);
       drawnFor = "";
     },

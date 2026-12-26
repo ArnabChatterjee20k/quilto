@@ -57,7 +57,7 @@ test("on the large dots of Birthday, the title is white with a shadow", async ({
   await preset(page, "Birthday").click();
   await offer(page).click();
   await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
-  await expect(page.locator("#text-section").getByRole("radio", { name: "Shadow" })).toBeChecked();
+  await expect(page.locator("#text-backing").getByRole("radio", { name: "Shadow" })).toBeChecked();
   await page.keyboard.press("Control+z");
   await expect(texts(page)).toContainText("None");
 });

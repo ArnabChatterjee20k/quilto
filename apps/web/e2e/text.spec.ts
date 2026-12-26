@@ -453,17 +453,17 @@ for (const [what, comeBack] of [
   ["another text is added", (page: Page) => addText(page, "")],
 ] as const)
   for (const [which, failsAfterwards] of [["that failed", false], ["that is still failing", true]] as const) test(`a font ${which} is asked for once more when ${what}`, async ({ page }) => {
-    let asked = 0;
+    let [asked, isBack] = [0, false];
     let fail = () => {};
     await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
       if (isForSaving(route)) return route.continue();
-      if (++asked > 1) return route.continue();
+      asked++;
+      if (isBack) return route.continue();
       if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
       return route.abort();
     });
     await addText(page, "ЛЕТО");
     await page.getByRole("radio", { name: "Pacifico" }).click();
-    await expect.poll(() => asked).toBe(1);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
     if (what === "another text is added") {
       await page.locator("#collage").focus();
@@ -471,10 +471,13 @@ for (const [what, comeBack] of [
     }
     const status = () => page.evaluate(() => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && /U\+0?400/i.test(unicodeRange))?.status);
     await expect.poll(status).toBe(failsAfterwards ? "loading" : "error");
+    const askedBefore = asked; // The looks need the file, too, and choosing the font asks again.
+    expect(askedBefore).toBeGreaterThan(0);
+    isBack = true;
     await comeBack(page);
     fail();
     await expect.poll(status).toBe("loaded");
-    expect(asked).toBe(2);
+    expect(asked).toBe(askedBefore + 1);
   });
 
 for (const missing of ["cyrillic", "latin"])
@@ -604,7 +607,7 @@ test("fonts, sizes, colors and what is behind a text are one step each, and typi
   await addText(page, "Hello");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
-  await page.getByRole("radio", { name: "Outline" }).click();
+  await page.getByRole("radio", { name: "Outline", exact: true }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Behind the text");
   // White letters would have a white outline, so that gets dark.
   await page.getByRole("radio", { name: "White", exact: true }).click();
