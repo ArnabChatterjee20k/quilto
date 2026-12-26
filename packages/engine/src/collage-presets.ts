@@ -72,11 +72,6 @@ export const presetPatterns = {
   midnight: pattern("dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
 };
 
-/** The red lamp of a darkroom, from above. */
-const safelight: Background = {
-  kind: "radial-gradient", x: 0.5, y: 0.1, radius: 1, stops: [{ position: 0, color: colorFromHex("#a3201a") }, { position: 1, color: colorFromHex("#240405") }], grain: 0.3,
-};
-
 /** The top of a table. Quieter than the patterns, so it also goes with gaps and turned photos. */
 export const planks = pattern("lines", 95, 0.03, 90, "#5b3d29", "#8d6547", 0.45);
 
@@ -121,7 +116,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("backdrop", "Backdrop", "Colorful", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("darkroom", "Darkroom", "Dark", columns, 22, 62, 0, safelight, ["Dark"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.6, 30, 8) }),
+  preset("darkroom", "Darkroom", "Dark", columns, 22, 62, 0, builtIn("ember", 0.3), ["Dark"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.6, 30, 8) }),
   preset("picnic", "Picnic", "Colorful", mosaic(2), 3, 84, 0, presetPatterns.picnic, ["Pattern"]),
   preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 3, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
