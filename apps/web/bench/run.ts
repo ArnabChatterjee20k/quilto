@@ -109,7 +109,7 @@ try {
   await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
   await page.getByRole("radio", { name: "Grid", exact: true }).click();
   layoutChanges.push(["Grid with Graffiti on top", [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]]);
-  const layoutProcessorMs = processorMsOfChanges(await stopTracing());
+  const layoutProcessorMs = processorMsBetween(await stopTracing(), "key-pressed", "change-drawn");
   const longLayoutChanges: number[] = []; // Their processor time.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
   const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
@@ -120,6 +120,14 @@ try {
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
   const numberWithPeopleMs = summary(timeNumber("2026", PHOTO_COUNT));
+  const withGraffiti = { panning: await framesWhile(page, "panning"), zooming: await framesWhile(page, "zooming"), swapping: await dragPhoto(page) };
+  // Everything from here on is without a pattern and with the last layout from above, as before there were patterns, so that all runs can be compared.
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#patterns-on-top label", { hasText: "None" }).click();
+  await page.locator("aside > details > summary", { hasText: "Layout" }).first().click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.waitForTimeout(500);
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
@@ -166,6 +174,7 @@ try {
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
+    withGraffitiOnTop: { framesPerSecond: { panning: withGraffiti.panning.perSecond, zooming: withGraffiti.zooming.perSecond }, swappingMs: withGraffiti.swapping },
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
     zoomingWithLocksMs: zoomingWithLocks,
     zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
@@ -341,10 +350,10 @@ async function stopTracing(): Promise<readonly TraceEvent[]> {
   return (JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] }).traceEvents;
 }
 
-/** The processor time between each key and the end of the frame that shows what it changed. */
-function processorMsOfChanges(events: readonly TraceEvent[]): number[] {
-  const marks = events.filter(({ name }) => name === "key-pressed" || name === "change-drawn").sort((a, b) => a.ts - b.ts);
-  return marks.flatMap((mark, i) => (mark.name === "change-drawn" && marks[i - 1]?.name === "key-pressed" ? [(startOf(mark).tts - startOf(marks[i - 1]!).tts) / 1000] : []));
+/** The processor time between each two marks that follow each other. For a change that is from its key to the end of the frame that shows it. */
+function processorMsBetween(events: readonly TraceEvent[], from: string, to: string): number[] {
+  const marks = events.filter(({ name }) => name === from || name === to).sort((a, b) => a.ts - b.ts);
+  return marks.flatMap((mark, i) => (mark.name === to && marks[i - 1]?.name === from ? [(startOf(mark).tts - startOf(marks[i - 1]!).tts) / 1000] : []));
 }
 
 /** Times are in microseconds. `tts` and `tdur` are `ts` and `dur` in processor time. */
@@ -511,6 +520,7 @@ async function dragPhoto(page: Page) {
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
+  await browser.startTracing(page, { categories: ["blink.user_timing"] });
   const steps = await page.evaluate(async ({ middle, count }) => {
     const canvas = document.querySelector("#collage")!;
     const nextFrame = () => new Promise(window.requestUnrecordedFrame);
@@ -519,6 +529,7 @@ async function dragPhoto(page: Page) {
     for (let i = 0; i < count; i++) {
       window.drawnFrames = [];
       const turn = (i / count) * 2 * Math.PI;
+      performance.mark("step-started");
       const started = performance.now();
       canvas.dispatchEvent(new PointerEvent("pointermove", {
         pointerId: 1, pointerType: "mouse", buttons: 1, clientX: middle.x + 150 * Math.sin(turn), clientY: middle.y + 150 * (1 - Math.cos(turn)), bubbles: true,
@@ -526,14 +537,16 @@ async function dragPhoto(page: Page) {
       const handled = performance.now() - started;
       await nextFrame();
       await nextFrame();
+      performance.mark("step-ended");
       steps.push(handled + window.drawnFrames.reduce((sum, frame) => sum + frame.ended - frame.started, 0));
     }
     return steps;
   }, { middle, count: MOVING_FRAMES });
+  const processorMs = processorMsBetween(await stopTracing(), "step-started", "step-ended");
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await page.keyboard.press("Escape");
-  return summary(steps);
+  return { ...summary(steps), processorMsOfLongest: round(processorMs[steps.indexOf(Math.max(...steps))]!) };
 }
 
 /** From the last zoom step until every photo on screen has all the pixels it can get. */
