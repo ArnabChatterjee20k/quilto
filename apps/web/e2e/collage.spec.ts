@@ -2199,6 +2199,8 @@ test("three groups of presets or more are in sight in a window of any width, als
   for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "Gallery", "Calm"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
     await page.setViewportSize(size);
     await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+    // The groups move with the next picture of the page, not at once.
+    await expect.poll(() => groups.evaluate((line) => line.previousElementSibling!.id === "shuffle")).toBe(order[1] === "Calm");
     await page.locator("#shuffle").focus();
     const seen: string[] = [];
     for (let i = 0; i < 3; i++) {
