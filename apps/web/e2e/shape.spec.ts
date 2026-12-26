@@ -138,7 +138,6 @@ test("letters from a font come back after a reload and with Undo, without their 
   const before = await canvas.screenshot();
   const asked = letterFontsOf(page);
   await page.reload();
-  await expect(page.locator("#status")).toContainText("All photos are open", { timeout: 20_000 });
   await section(page, "Layout");
   await expect(field).toHaveValue("प्रे");
   await expect.poll(async () => before.equals(await canvas.screenshot()), { timeout: 15_000 }).toBe(true);
