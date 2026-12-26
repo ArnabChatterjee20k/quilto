@@ -839,11 +839,13 @@ button.kept-collage:hover {
 
 #stage {
   position: relative;
+  isolation: isolate; /* The shadow only darkens what is in here. */
   container-type: size;
   overflow: clip;
 }
 
 #collage {
+  position: relative; /* Over the checkerboard. */
   display: block;
   width: var(--drawn-width, 100%);
   height: var(--drawn-height, 100%);
@@ -1246,6 +1248,15 @@ button.kept-collage:hover {
   display: none;
 }
 
+/* Like the one on the canvas, but under it. */
+#checkerboard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: repeating-conic-gradient(#e0e0e0 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  pointer-events: none;
+}
+
 /* Only on screen, and only when the background is nearly as dark as the page. */
 #collage-edge {
   position: absolute;
@@ -1426,9 +1437,11 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#collage-frame,
 #captions,
 #upper-captions,
 #texts,
+#light-and-shadow,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -2375,6 +2388,15 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+#by-date-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+
 /* One line, and still as high as a finger needs. */
 #shape-offer:not([hidden]),
 #cut-by-shape:not([hidden]) {
@@ -2561,7 +2583,7 @@ ui-checkbox svg {
   gap: 14px;
 }
 
-#size .tiles > span {
+:is(#size, #collage-frame-kind) .tiles > span {
   grid-column: 1 / -1;
   color: var(--quiet);
 }
@@ -2713,6 +2735,83 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+#light-and-shadow {
+  mix-blend-mode: hard-light;
+}
+
+#light-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#light-controls[hidden] {
+  display: none;
+}
+
+#light-kind canvas {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#light-kind ui-segmented-control-item {
+  justify-content: flex-start;
+  padding: 4px 4px 8px;
+}
+
+#light-from-row {
+  align-items: center;
+}
+
+#light-reset {
+  justify-self: end;
+}
+
+#collage-frame[data-faded] {
+  opacity: 0.35;
+}
+
+#collage-frame-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#collage-frame-controls[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part {
+  display: grid;
+  gap: 14px;
+}
+
+#collage-frame-words-part[hidden] {
+  display: none;
+}
+
+#collage-frame-words-part > div {
+  display: grid;
+  gap: 6px;
+}
+
+#collage-frame-kind {
+  display: grid;
+  gap: 18px;
+}
+
+#collage-frame-kind canvas {
+  width: 66px;
+  height: 50px;
+  border-radius: 6px;
+  background: #cfcac1;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#collage-frame-kind ui-segmented-control-item {
+  justify-content: flex-start;
 }
 
 /* What is around the picture of each frame. */
@@ -3321,6 +3420,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#collage-frame-words-part input,
 #shape-words,
 #sticker-words {
   flex: 1;
