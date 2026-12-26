@@ -739,10 +739,13 @@ const styles: Record<string, PhotoStyle> = {
 /** With a vignette and grain. */
 const film = photoFilters.find(({ id }) => id === "matinee")!.adjustments;
 const ownAdjustments: readonly (PhotoAdjustments | undefined)[] = [undefined, { ...noAdjustments, saturation: -100 }, undefined, { ...noAdjustments, warmth: -80, brightness: 30 }, noAdjustments];
-/** How far each saved pixel is outside the colors that the preview has in and around it. */
+/**
+ * How far each saved pixel is outside the colors that the preview has in and around it. Without the first and the last row: the edge that a pixel
+ * there belongs to can be right outside the picture, and Safari smooths the edges of turned photos one pixel further in.
+ */
 function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, tolerance: number): { count: number; most: number; at: number } {
   const result = { count: 0, most: 0, at: -1 };
-  for (let i = 0; i < saved.length; i += 4) {
+  for (let i = width * 4; i < saved.length - width * 4; i += 4) {
     let off = 0;
     for (let channel = i; channel < i + 4; channel++) {
       let least = 255, largest = 0;
