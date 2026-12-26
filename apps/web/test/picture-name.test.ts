@@ -2,7 +2,7 @@ import type { CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
 import { canvasOf, textsForName } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
-import { pictureName, videoName } from "../src/picture-name.ts";
+import { pictureName, textsForAll, videoName } from "../src/picture-name.ts";
 import { pictureScales } from "../src/picture.ts";
 
 const day = new Date(2026, 0, 5, 23, 59);
@@ -81,4 +81,10 @@ test("a page has its number in front, so that folders show the pages in their or
   expect(named(2, 12, "Summer")).toBe("02 Summer, story");
   expect(videoName([{ words: "Summer", size: 0.1 } as CollageText], day, { number: 2, count: 12 })).toBe("02 Summer");
   expect(named(2, 3)).toMatch(/^2 Quilto story \d{4}-\d\d-\d\d$/);
+});
+
+test("all pages together are named after the first title, however large the later ones are", () => {
+  const page = (...words: string[]) => words.map((words, i) => ({ id: `${i}`, words, size: words.length / 100, y: 0 }) as CollageText);
+  expect(pictureName("Story 9:16", "full-quality", 1, textsForAll([page(), page("?"), page("Day 1"), page("A much longer day")]), day)).toBe("Day 1, story");
+  expect(textsForAll([page(), page("?")])).toEqual([]);
 });
