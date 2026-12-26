@@ -1,9 +1,11 @@
+import { isSame } from "@quilto/engine";
 import type { Background, CollageText, Point } from "@quilto/engine";
-import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import type { Picture } from "./picture.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
+import { clearLook } from "./title-strip.ts";
 
 /** Points across and down a frame that are looked at. */
 const [ACROSS, DOWN] = [15, 3];
@@ -52,19 +54,23 @@ const knownColors = (background: Background) => (["photo", "image", "transparent
 
 /**
  * What a new text looks like where it lands: on photos as readable as a first text, and with nothing behind it beside them. Its color is that of the
- * last text, unless nobody could read that. A look stays that look. `last` is as it is drawn.
+ * last text, unless nobody could read that. Beside the photos, one that no person chose follows the background from then on. A look stays that look, and
+ * does so by itself. `last` is as it is drawn.
  */
-export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> {
+export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> & { readonly followsBackground: true | undefined; readonly withShadow: true | undefined } {
   const { color, backing } = last;
   const behind = knownColors(background);
+  const asItIs = { followsBackground: undefined, withShadow: undefined };
   const look = lookNameOf(last);
   if (look) {
     const { color, backing } = lookOn(look, isBesidePhotos && behind.length > 0 ? background : undefined);
-    return { color, backing };
+    return { color, backing, ...asItIs };
   }
-  if (isBesidePhotos && behind.length > 0)
-    return { color: behind.every((one) => contrast(color, one) >= READABLE_CONTRAST) ? color : clearestOn(background), backing: { kind: "none" } };
-  return { color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
+  if (isBesidePhotos && behind.length > 0) {
+    const isChosen = !isSame(color, WHITE) && !isSame(color, INK) && behind.every((one) => contrast(color, one) >= READABLE_CONTRAST);
+    return isChosen ? { color, backing: { kind: "none" }, ...asItIs } : { ...clearLook(background), followsBackground: true, withShadow: true };
+  }
+  return { ...asItIs, color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
 }
 
 /** The corners that an outline cuts off count as the photo's. */

@@ -61,6 +61,10 @@ export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">
   }));
 }
 
+/** Whether a file that one of these texts needs could not be read, and nothing asks for it now. */
+export const isFontMissing = (texts: readonly Pick<CollageText, "font" | "words">[]): boolean => texts.some(({ font, words }) => Object.entries(LETTERS).some(([letters, unicodeRange]) =>
+  faces.get(`${font} ${letters}`)?.status === "error" && Array.from(words).some((letter) => isInRange(letter, unicodeRange))));
+
 /** The files that these texts can be drawn with now, or without `texts` all that are here, for `readFontFiles`. */
 export function loadedFontFiles(texts?: readonly Pick<CollageText, "font">[]): readonly string[] {
   const fonts = texts && new Set<string>(texts.map(({ font }) => font));
@@ -126,7 +130,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
 /** Whether any of these texts has a letter that is drawn from the file. */
 type HasLettersIn = (texts: readonly Pick<CollageText, "font" | "words">[]) => boolean;
 let onFontFile = (_hasLettersIn: HasLettersIn) => {};
-/** `run` is called each time a file has arrived, also when others of its font are missing or still on their way. */
+/** `run` is called each time a file has arrived, also when others of its font are missing or still on their way, and when one has failed, which no text has letters in. */
 export function listenForFontFiles(run: (hasLettersIn: HasLettersIn) => void): void {
   onFontFile = run;
 }
@@ -160,7 +164,7 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
     const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange)));
-    void face.loaded.then(() => onFontFile(hasLettersIn), () => undefined);
+    void face.loaded.then(() => onFontFile(hasLettersIn), () => onFontFile(() => false));
     askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
   }

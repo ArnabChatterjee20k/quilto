@@ -218,7 +218,7 @@ export const heightOfStrip = (room: TitleRoom, side: TitleRoom["side"]): number 
 export const heightOf = ({ height, other }: TitleRoom): number => height + (other?.height ?? 0);
 
 /** White on what is dark enough for it, with a shadow that calms patterns and pictures. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
-function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
+export function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
   let isWhite = clearestOn(background) === WHITE;
   if (background.kind === "pattern") {
     const { color, shapeColor } = background;
