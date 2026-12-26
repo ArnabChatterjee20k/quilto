@@ -1178,6 +1178,10 @@ test("photos whose files are gone are saved from the kept copies, also when they
   try {
     const page = context ? await context.newPage() : given;
     await page.goto(baseURL!);
+    const begun = Date.now();
+    page.on("console", (message) => message.text().includes("TRIAL") && console.log(Date.now() - begun, message.text()));
+    page.on("pageerror", (error) => console.log("TRIAL page error", Date.now() - begun, error.message));
+    const look = setInterval(() => void page.evaluate(() => `${document.querySelector("#saving")!.textContent!.replace(/\s+/g, " ")} | ${document.querySelector("#saving-result-text")!.textContent}`).then((text) => console.log("TRIAL look", Date.now() - begun, text), () => clearInterval(look)), 3000);
     const letGo = await holdSaving(page);
     const paths = await addFromDisk(page, testInfo.outputPath());
     const started = page.waitForEvent("worker", (worker) => worker.url().startsWith("blob:"));
@@ -1185,6 +1189,7 @@ test("photos whose files are gone are saved from the kept copies, also when they
     await (await started).evaluate(() => 0);
     await page.waitForTimeout(500); // It has found by then that all can be read.
     for (const path of paths) await rm(path);
+    console.log("TRIAL files gone", Date.now() - begun);
     letGo();
     await expectPhotosIn(page, await saving);
 
@@ -1429,7 +1434,14 @@ test("a save that was cut off is told once at the next visit, and the next one t
   const letGo = await holdSaving(page);
   await startExport(page, "PNG", "Full quality");
   expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("saving-")).map(([, value]) => value))).toEqual(['{"kind":"picture","hasDied":true}']);
-  page.on("dialog", (dialog) => void dialog.accept());
+  page.on("dialog", (dialog) => { console.log("TRIAL dialog", dialog.type()); void dialog.accept(); });
+  await page.addInitScript(() => {
+    console.log("TRIAL init", JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith("saving-"))));
+    for (const name of ["setItem", "removeItem"] as const) { const old = Storage.prototype[name] as (...all: string[]) => void; Object.assign(Storage.prototype, { [name]: function (this: Storage, ...all: string[]) { if (all[0]!.startsWith("saving-")) console.log("TRIAL", name, ...all); return old.apply(this, all); } }); }
+    for (const kind of ["pagehide", "pageshow", "beforeunload", "freeze"]) addEventListener(kind, () => console.log("TRIAL", kind));
+    navigator.locks.query().then(({ held }) => console.log("TRIAL locks", JSON.stringify(held?.map(({ name, clientId }) => [name, clientId]))));
+  });
+  page.on("console", (message) => message.text().includes("TRIAL") && console.log(message.text()));
   await page.reload(); // The person did this, so it says nothing about memory.
   letGo();
   const message = page.locator("#saving-result-text");
@@ -2387,8 +2399,14 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
     await route.fulfill({ body: "" }).catch(() => {}); // The save can have been canceled.
   });
   await beforePictureWorker(page, `{
-    const go = fetch(self.origin + "/hold-this-save");
-    const create = createImageBitmap;
+    const begun = performance.now(); const say = (...what) => console.log("TRIAL", Math.round(performance.now() - begun), ...what);
+    say("worker begins");
+    addEventListener("message", ({ data }) => say("asked", Object.keys(data ?? {}).join()));
+    { const { postMessage } = globalThis; globalThis.postMessage = (what, ...rest) => { say("says", JSON.stringify(what)?.slice(0, 160)); postMessage(what, ...rest); }; }
+    const go = fetch(self.origin + "/hold-this-save"); go.then(() => say("let go"), (error) => say("hold failed", String(error)));
+    const makeBitmap = createImageBitmap; let made = 0;
+    const create = (...args) => { const n = ++made; say("decode", n, args[0].name, args[0].size, args[0].constructor.name); const all = makeBitmap(...args); all.then((b) => say("decoded", n, b.width), (error) => say("not decoded", n, String(error))); return all; };
+    { const { arrayBuffer } = Blob.prototype; let reads = 0; Blob.prototype.arrayBuffer = function () { const n = ++reads; say("read", n, this.name, this.size); const all = arrayBuffer.call(this); all.then(() => say("was read", n), (error) => say("not read", n, String(error))); return all; }; }
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
     ${fails === "unreadable" ? "File.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
   }`);
@@ -2436,3 +2454,22 @@ async function openSaved(page: Page, file: Buffer) {
     },
   };
 }
+
+for (const areKept of [true, false])
+  test(`TRYOUT a file whose photo was changed, ${areKept ? "with" : "without"} a kept copy`, async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    page.on("console", (message) => message.text().includes("TRIAL") && console.log(message.text()));
+    if (!areKept) await leaveNoRoomForOriginals(page);
+    const paths = await addFromDisk(page, testInfo.outputPath(), areKept);
+    const others = await generatePhotos(page, photos.map((photo) => ({ ...photo, color: "#ffffff", topColor: "#ffffff" })));
+    const before = await page.locator("#choose-photos").evaluate(() => 0);
+    for (const [i, { buffer }] of others.entries()) await writeFile(paths[i]!, buffer);
+    for (const again of [1, 2]) {
+      await startExport(page, "PNG", "Full quality");
+      const download = await page.waitForEvent("download", { timeout: 60_000 }).catch(() => undefined);
+      console.log("TRIAL result", areKept, again, before, await page.locator("#saving-result-text").textContent());
+      if (!download) continue;
+      const saved = await openSaved(page, await readFile(await download.path()));
+      console.log("TRIAL colors", areKept, JSON.stringify(await saved.colorsAt(cellsOf(collageFrom(startingChoices, photos.length)).map(([x, y, width, height]) => [x! + width! / 2, y! + height! * 0.75]))));
+    }
+  });
