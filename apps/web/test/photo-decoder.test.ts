@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.stubGlobal("removeEventListener", leavingPage.removeEventListener.bind(leavingPage));
   vi.stubGlobal("navigator", { hardwareConcurrency: 4 }); // Three workers.
 });
+afterEach(() => void vi.unstubAllGlobals());
 const names = () => decoding.map(({ name }) => name);
 
 test("sharper copies leave a worker free, and thumbnails go before them", () => {
@@ -59,11 +60,17 @@ test("sharper copies leave a worker free, and thumbnails go before them", () => 
   expect(names()).toEqual(["copy 3"].concat("copy 4"));
 });
 
-test("with little memory, two photos at most are decoded at once", () => {
+test("with little memory, two photos at most are decoded at once, and four where the browser reads them smaller", () => {
+  vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
   const decoder = createPhotoDecoder(undefined, undefined, true);
   decoder.makeSharperCopies([sharper("1", 1), sharper("2", 2)], () => {});
   decoder.makeThumbnails([..."abc"].map(thumbnail), () => {});
   expect(names()).toEqual(["copy 1", "a"]);
+
+  decoding = [];
+  vi.stubGlobal("ImageDecoder", class {});
+  createPhotoDecoder(undefined, undefined, true).makeThumbnails([..."abcde"].map(thumbnail), () => {});
+  expect(names()).toEqual([..."abcd"]);
 });
 
 test("a new list of copies replaces the waiting ones and doesn't start one twice", () => {

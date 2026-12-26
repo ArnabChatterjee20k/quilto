@@ -7,8 +7,9 @@ import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
-/** On a phone. Where the browser reads photos smaller, one takes about 3 MB, and the workers read only two in full at once. */
-const MOST_WITH_LITTLE_MEMORY = "ImageDecoder" in globalThis ? 4 : 2;
+const MOST_WITH_LITTLE_MEMORY = 2;
+/** With little memory too, where the browser can read photos smaller. Then one takes about 3 MB, and the workers read only two in full at once. */
+const MOST_READING_SMALLER = 4;
 
 export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
@@ -41,7 +42,8 @@ interface Waiting<Request> {
  * no larger than needed where the browser can.
  */
 export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>, isLean = false): PhotoDecoder {
-  const workerCount = Math.min(isLean ? MOST_WITH_LITTLE_MEMORY : MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
+  const most = !isLean ? MOST_WORKERS : "ImageDecoder" in globalThis ? MOST_READING_SMALLER : MOST_WITH_LITTLE_MEMORY;
+  const workerCount = Math.min(most, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
   const mostCopiesAtOnce = Math.max(1, workerCount - 1);
   let waitingThumbnails: Waiting<PhotoRequest>[] = [];
