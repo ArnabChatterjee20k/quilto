@@ -111,6 +111,8 @@ export interface ExportedCollage {
   showCutPhotos(): void;
   /** Picks the first photo that is too small for this choice, and leads to the others. */
   showSoftPhotos(choice: PictureScale): void;
+  /** Opens the sizes that are for printing. */
+  showPrintSizes(): void;
   /** Picks the text with this id. */
   pickText(id: string): void;
 }
@@ -306,6 +308,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const remakeButton = element<HTMLButtonElement>("remake-picture");
   const copyReasonButton = element<HTMLButtonElement>("copy-reason");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
+  const choosePaperButton = element<HTMLButtonElement>("choose-paper");
   const blurButton = element<HTMLButtonElement>("blur-background");
   let blurThatHides: number | undefined;
   const showTextButton = element<HTMLButtonElement>("show-text");
@@ -466,8 +469,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     blurThatHides = blurForSoftBackground(picture, factor, dpi);
     const hasSoftBackground = blurThatHides !== undefined;
     const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale) || (isToZoomIn ? zoomNote(zoom.pixelsAcross) : "");
     isPrintSoft = soft.length > 0 || hasSoftBackground;
+    element("print-note").textContent = isToZoomIn && !isPrintSoft ? zoomNote(zoom.pixelsAcross) : printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale);
+    choosePaperButton.hidden = sheetOf(collage.size) !== undefined || isForMessages();
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
     writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
@@ -525,6 +529,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     pick();
   };
   showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  choosePaperButton.addEventListener("click", () => goBackTo(() => collage.showPrintSizes()));
   blurButton.addEventListener("click", () => {
     collage.blurBackground(blurThatHides!);
     showPrintNote();

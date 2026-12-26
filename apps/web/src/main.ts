@@ -1031,6 +1031,14 @@ const exporting = createExporting({
     smallFor = choice;
     smallPhotos.start();
   },
+  showPrintSizes() {
+    showSizes();
+    const heading = element("sizes-to-print");
+    requestAnimationFrame(() => { // A section that opens is brought to its top first.
+      heading.scrollIntoView({ block: "start" });
+      (heading.nextElementSibling as HTMLElement).focus({ preventScroll: true });
+    });
+  },
   pickText(id) {
     picking.unpick();
     textPicking.pick(id);

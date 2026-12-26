@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #choose-paper, #blur-background, #jpeg-credit, #collage-file),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -557,6 +557,7 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
 }
 
 #show-soft-photo,
+#choose-paper,
 #blur-background,
 #show-cut-faces,
 #show-text {
@@ -3312,8 +3313,19 @@ ui-checkbox svg {
   display: none;
 }
 
+/* As wide as the tile beside it. */
+#size .tiles > #turn-size {
+  padding: 8px 4px;
+  font-size: min(0.8125rem, 16px);
+  white-space: normal;
+}
+
+#size-sides[data-only-turn]:not(:has(> #turn-size)) {
+  display: none;
+}
+
 /* Below the fields, so that large numbers fit in them. */
-#turn-size {
+#size-sides > #turn-size {
   grid-column: 1 / -1;
   justify-self: start;
 }

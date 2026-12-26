@@ -2448,6 +2448,31 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await expect(checked).toHaveText("For a larger print, 59.4 × 84 cm");
 });
 
+for (const width of [390, 1280]) {
+  test(`at ${width} px, Export names the largest paper that the picture is good for, and leads to the sizes for printing`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width, height: 844 });
+    await choose(page, await generatePhotos(page, photos.map((photo) => ({ ...photo, width: photo.width * 4, height: photo.height * 4 }))));
+    await page.locator("#export").click();
+    const [note, scales] = [page.locator("#print-note"), page.locator("#export-scale")];
+    await scales.getByRole("radio", { name: /^Large print/ }).click();
+    await expect(note).toHaveText("Good for prints up to A4.");
+    await scales.getByRole("radio", { name: /^Quick share/ }).click();
+    await expect(page.locator("#choose-paper")).toBeHidden();
+    await scales.getByRole("radio", { name: /^Full quality/ }).click();
+    await page.locator("#choose-paper").click();
+    await expect(page.locator("#export-dialog ui-dialog-content")).toBeHidden();
+    const print = page.getByRole("group", { name: "To print" }).getByRole("radio").first();
+    await expect(print).toBeInViewport({ ratio: 1 });
+    await expect(print).toBeFocused();
+    await print.click();
+    await expect(page.locator("#size-summary")).toHaveText("15 × 10 cm");
+    await page.locator("#export").click();
+    await expect(scales).toContainText("For printing, 15 × 10 cm");
+    await expect(page.locator("#choose-paper")).toBeHidden();
+  });
+}
+
 test("on a phone everything fits", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await choose(page, await generatePhotos(page, photos));
