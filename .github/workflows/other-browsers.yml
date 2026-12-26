@@ -3,7 +3,7 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/stickers-that-fit"]
+    branches: ["browsers/**"]
 permissions:
   contents: read
 concurrency:
