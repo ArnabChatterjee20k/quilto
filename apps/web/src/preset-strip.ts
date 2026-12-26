@@ -500,7 +500,7 @@ export function createPresetStrip(
   turnWheelSideways(groups);
 
   function show(choices: CollageChoices): void {
-    if (choices !== shown) hideNote();
+    if (choices !== shown && !isOnlyLaid(choices, shown)) hideNote();
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
     if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
@@ -760,6 +760,10 @@ export function createPresetStrip(
     },
   };
 }
+
+/** The photos have found their places in the shape that was chosen before, which is no change by the person. */
+const isOnlyLaid = (after: CollageChoices, before: CollageChoices) => after.layout.kind === "shape" && before.layout.kind === "shape" && isSame({ ...after.layout, order: undefined }, { ...before.layout, order: undefined })
+  && Object.keys(after).every((part) => part === "layout" || after[part as keyof CollageChoices] === before[part as keyof CollageChoices]);
 
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
