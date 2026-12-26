@@ -32,7 +32,7 @@ import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
@@ -331,6 +331,7 @@ addEventListener("online", () => {
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet, () => {
   sortingNote.ask();
+  allPhotos.noteCompared();
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
@@ -2216,10 +2217,12 @@ function takeBroughtBack(): void {
   }, 0);
 }
 
+let swappedByHand = { steps: editing.history.undoSteps, photoIds: new Set<string>() };
 /** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
 function isChosenPhoto(id: string): boolean {
-  const { lockedPhotoIds, largePhotoIds, crops, placesTaken } = editing.choices;
-  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in placesTaken || freeform.movedIds.has(id);
+  const { choices: { lockedPhotoIds, largePhotoIds, crops }, history } = editing;
+  if (swappedByHand.steps !== history.undoSteps) swappedByHand = { steps: history.undoSteps, photoIds: photosSwappedByHand(history) };
+  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || swappedByHand.photoIds.has(id) || freeform.movedIds.has(id);
 }
 
 /** The photos that are alike, blurry or very dark, as far as they are compared. */
