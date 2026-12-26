@@ -4,6 +4,7 @@ import type { FilterGroup, PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilt
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
@@ -194,7 +195,7 @@ export function createPhotoColorsPanel(
     const asked = (sharper = { id, copy: undefined as Thumbnail | undefined });
     reading = reading.then(async () => {
       if (sharper !== asked) return; // Another photo is picked by now.
-      const copy = await smallCopyOf(fileOf(id), TILE_COPY_SIZE);
+      const copy = await smallCopyOf(await readable(fileOf(id)), TILE_COPY_SIZE);
       if (sharper !== asked) return;
       asked.copy = copy;
       show();

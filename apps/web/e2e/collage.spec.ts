@@ -226,7 +226,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
     third,
   ]);
   await importFinished(page, "3 photos");
-  await expect(page.locator("#skipped-summary")).toHaveText("2 photos couldn’t be opened");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened, and 1 file isn’t a photo");
   await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
@@ -732,7 +732,7 @@ test.describe("on a phone", () => {
     await showSettings(page);
     await page.getByRole("radio", { name: "Freeform" }).click();
     await page.evaluate(() => {
-      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.`;
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.`;
       document.getElementById("saving-result")!.hidden = false;
     });
     await page.locator("#collage").focus();
@@ -754,7 +754,7 @@ test.describe("on a phone", () => {
     await page.keyboard.press("Enter");
     const { frame } = await startCropping(page);
     const show = (isShown: boolean) => page.evaluate(async (isShown) => {
-      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed.`;
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg can’t be read now. It may have been moved, deleted or changed.`;
       document.getElementById("saving-result")!.hidden = !isShown;
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
     }, isShown);
@@ -1328,10 +1328,46 @@ test("a folder says at once that it is being read, and later that it is empty or
     for (const place of [note, status]) await expect(place).toHaveText("Reading the folder…");
     await expect(note).toBeVisible();
     await page.evaluate((end) => dispatchEvent(new Event(end)), end);
-    if (end === "read") for (const place of [note, status]) await expect(place).toHaveText("There are no photos in the folder");
+    await expect(note).toBeHidden();
+    if (end === "read") for (const place of [page.locator("#skipped-summary"), status]) await expect(place).toHaveText("There are no photos in the folder");
   }
   await expect(note).toBeHidden();
   await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
+});
+
+test("other files in a folder are left out, and nowhere are they called photos", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    for (const name of ["a.txt", "b.md", "Thumbs.db", "clip.mov", "IMG_1.AAE"]) await writeFile(join(folder, name), "words");
+    const [summary, list] = [page.locator("#skipped-summary"), page.locator("#skipped-list")];
+    // The message can't be seen behind the dialog, so it is still there after it.
+    await choose(page, [photo!]);
+    await importFinished(page, "1 photo");
+    await page.locator("#export").click();
+    await page.locator("#choose-folder").setInputFiles(folder);
+    await expect(summary).toHaveText("There are no photos in the folder");
+    await expect(list).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(summary).toBeVisible();
+
+    await writeFile(join(folder, "photo.jpg"), photo!.buffer);
+    await page.locator("#choose-folder").setInputFiles(folder);
+    await importFinished(page, "2 photos");
+    await expect(page.locator("#skipped")).toBeHidden();
+
+    await writeFile(join(folder, "scan"), "no photo");
+    await page.locator("#choose-folder").setInputFiles(folder);
+    await expect(summary).toHaveText("1 photo couldn’t be opened: scan");
+
+    await page.locator("#choose-photos").setInputFiles([join(folder, "a.txt")]);
+    await expect(summary).toHaveText("1 file isn’t a photo: a.txt");
+    await page.locator("#choose-photos").setInputFiles(["a.txt", "b.md", "photo.jpg"].map((name) => join(folder, name)));
+    await expect(summary).toHaveText("2 files aren’t photos");
+    await expect(list.locator("li")).toHaveText(["a.txt", "b.md"]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
 });
 
 test("choosing a folder skips hidden files and folders, and reads the rest in name order", async ({ page }) => {
@@ -1424,7 +1460,8 @@ test("pasting adds photos", async ({ page }) => {
     context.fillRect(0, 0, 100, 100);
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([await canvas.convertToBlob()], "pasted.png", { type: "image/png" }));
-    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    // Firefox leaves the files out of one that a page makes.
+    document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", { bubbles: true, cancelable: true }), "clipboardData", { value: clipboardData }));
   });
   await importFinished(page, "1 photo");
   await expectPhotoColors(page, [colors[0]!]);
@@ -1718,8 +1755,8 @@ test("an import in which nothing opens leaves an open slider drag and later step
   await expect(undo).toHaveAttribute("title", "Undo: Add 4 photos");
 });
 
-// Videos are refused at once, and the other files wait for letFilesDecode().
-const broken = [["a.mp4", "video/mp4"], ["b.mp4", "video/mp4"], ["c.jpg", "image/jpeg"]].map(([name, mimeType]) => ({ name: name!, mimeType: mimeType!, buffer: Buffer.from("no") }));
+/** The first two are read at once, and the last waits for letFilesDecode(). */
+const broken = ["at once 1.jpg", "at once 2.jpg", "c.jpg"].map((name) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from("no") }));
 
 test("Undo and Redo during an import of only broken files still name them all, and leave no step", async ({ page }) => {
   await watchPictures(page);
@@ -1729,7 +1766,7 @@ test("Undo and Redo during an import of only broken files still name them all, a
   await page.locator("#redo").click();
   await expect(page.locator("#import-count")).toHaveText("2 of 3");
   await page.evaluate(() => window.letFilesDecode());
-  await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4", "c.jpg"]);
+  await expect(page.locator("#skipped li")).toHaveText(["at once 1.jpg", "at once 2.jpg", "c.jpg"]);
   for (const id of ["undo", "redo"]) await expect(page.locator(`#${id}`)).toBeDisabled();
 });
 
@@ -1739,10 +1776,10 @@ test("Undo and Redo during an import still name the files that failed before", a
   await expect(page.locator("#import-count")).toHaveText("2 of 3");
   await page.locator("#undo").click();
   await page.evaluate(() => window.letFilesDecode());
-  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(1);
+  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(3);
   await page.locator("#redo").click();
   await importFinished(page, "1 photo");
-  await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+  await expect(page.locator("#skipped li")).toHaveText(["at once 1.jpg", "at once 2.jpg"]);
   await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
   await expectPhotoColors(page, [colors[0]!]);
 });
@@ -6352,7 +6389,7 @@ function countInWorker(): void {
     const isFile = source instanceof File;
     if (isFile) {
       count("decoding", 1);
-      await mayDecode;
+      if (!source.name.startsWith("at once")) await mayDecode;
       if (source.name === "slow.jpg") await mayDecodeSlow;
       if (source.name === "slower.jpg") await mayDecodeSlower;
       if (source.name === "crash.jpg") {

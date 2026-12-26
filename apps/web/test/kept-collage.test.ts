@@ -145,7 +145,7 @@ describe("readCollage", () => {
       expect(formatFor(usable, true)).toBe(KEPT_AS_BYTES_FORMAT);
     }
     const warmer = { ...noAdjustments, warmth: 20 };
-    for (const changed of [withColors("honey"), { ...choices, adjustments: { ...warmer, strength: 50 } }, { ...choices, adjustments: { ...warmer, tint: 1 } }, { ...choices, ownAdjustments: { "photo-12": { ...noAdjustments, highlights: -9 } } }])
+    for (const changed of [withColors("crisp"), { ...choices, adjustments: { ...noAdjustments, shadowTint: 9, skinKept: 100 } }, { ...choices, adjustments: { ...warmer, strength: 50 } }, { ...choices, adjustments: { ...warmer, tint: 1 } }, { ...choices, ownAdjustments: { "photo-12": { ...noAdjustments, highlights: -9 } } }])
       for (const isWebKit of [false, true]) {
         const packed = packCollage({ ...stored, choices: changed }, isWebKit);
         expect(packed.format).toBe(NEW_COLORS_FORMAT);
@@ -155,6 +155,10 @@ describe("readCollage", () => {
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
     expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
+    expect(formatFor(withColors("honey"))).toBe(VIGNETTE_FORMAT); // An older one would leave its colors out on skin.
+    // Kept by an older one, which can still open it.
+    const { skinKept, ...olds } = withColors("honey").adjustments;
+    expect(formatFor({ ...choices, adjustments: olds as never })).toBe(NEW_COLORS_FORMAT);
   });
 
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
