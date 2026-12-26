@@ -24,6 +24,14 @@ it("every pattern has a name, starts strong enough to be seen, and stays within 
   }
 });
 
+it("the size goes by the width of the canvas, not by its height, so that a larger picture shows the same pattern", () => {
+  const spacingOn = (width: number, height: number, size = 1) => patternFrom({ ...startingPattern("hearts", null), size }, solid("#ffffff"), { width, height }).spacing;
+  expect(spacingOn(1000, 1500)).toBe(180);
+  expect(spacingOn(1000, 500)).toBe(180);
+  expect(spacingOn(2000, 1500)).toBe(360);
+  expect(spacingOn(1000, 1500, 2)).toBe(360);
+});
+
 it("another pattern keeps the person's colors, size and turn", () => {
   const before = { ...startingPattern("hearts", null), colors: ["#ff0000"], size: 2, angle: 40 };
   expect(startingPattern("graffiti", before)).toMatchObject({ pattern: "graffiti", colors: ["#ff0000", "#ff0000", "#ff0000"], size: 2, angle: 40 });

@@ -186,7 +186,8 @@ describe("readCollage", () => {
   });
 
   it("keeps a pattern on top, says so to an older Quilto, and reads older collages without one", () => {
-    expect(formatFor({ ...choices, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    // The number itself: others that came later count on it, and collages are kept with it.
+    expect(formatFor({ ...choices, patternOnTop })).toBe(11);
     for (const kept of [patternOnTop, { ...patternOnTop, pattern: "hearts", colors: "auto" } as const])
       expect(readCollage({ ...stored, format: PATTERN_ON_TOP_FORMAT as never, choices: { ...choices, patternOnTop: kept } }, pictures)).toMatchObject({ choices: { patternOnTop: kept } });
     const { patternOnTop: _none, ...older } = choices;
