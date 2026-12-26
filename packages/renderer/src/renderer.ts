@@ -27,7 +27,7 @@ export interface RendererStats {
   readonly drawCalls: number;
   readonly thumbnailCount: number;
   readonly sharperCopyCount: number;
-  /** Thumbnails, sharper copies and the background's picture. */
+  /** Thumbnails, sharper copies and the background's picture. Not the pixels kept of a finished background, which are as many as the element's. */
   readonly textureBytes: number;
   /** Main-thread time of the last draw, in ms. Not GPU time. */
   readonly drawMs: number;
@@ -1285,7 +1285,7 @@ export function createRenderer(
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + finishedBackground.bytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
+        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
           + (incoming ? incoming.width * incoming.height * 4 : 0),
         drawMs,
         gpuName,

@@ -1011,7 +1011,6 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     const finished = createFinishedBackground(other.gl, 60 * 60 - 1);
     for (let i = 0; i < 3; i++) finished.drawn("a", { x: 0, y: 0, width: 60, height: 60 });
     expectEqual(finished.show("a"), false, "shown");
-    expectEqual(finished.bytes, 0, "bytes");
   },
 
   async "no background shows beside a photo at the canvas edge"() {

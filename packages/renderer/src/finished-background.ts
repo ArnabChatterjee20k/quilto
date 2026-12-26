@@ -55,10 +55,6 @@ export function createFinishedBackground(gl: WebGL2RenderingContext, mostPixels 
   }
 
   return {
-    get bytes() {
-      return store ? store.width * store.height * 4 : 0;
-    },
-
     /** Shows it on the element. False when it has to be drawn, because the key, which says all it depends on, is another one. */
     show(key: string): boolean {
       if (kept?.key !== key) return false;
