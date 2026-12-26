@@ -217,9 +217,16 @@ export function listenForFrames(run: () => void): void {
   onLoaded = run;
 }
 
+const readLaterDrawings = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings;
+
 /** Reads the drawing of this frame, if it isn't there. Until then nothing of it is drawn. It fails when the file can't be read, and the next call asks again. */
-export async function loadFrame(frame: CollageFrame | undefined, load = async (): Promise<Drawings> => (await import("./later-frame-drawings.ts")).laterFrameDrawings): Promise<void> {
-  if (!frame || !kindOf(frame).isLater || laterDrawings) return;
+export async function loadFrame(frame: CollageFrame | undefined, load = readLaterDrawings): Promise<void> {
+  if (frame && kindOf(frame).isLater) await loadLaterFrames(load);
+}
+
+/** All of them are in one file. */
+export async function loadLaterFrames(load = readLaterDrawings): Promise<void> {
+  if (laterDrawings) return;
   await (loading ??= load().then((drawings) => {
     laterDrawings = drawings;
     onLoaded();

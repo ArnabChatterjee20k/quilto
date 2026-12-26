@@ -6,7 +6,7 @@ import type { Background } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { frameIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { drawCollageFrame, drawnFrame, frameLimits, monthNames, kindOf, loadFrame, placeOf, startingFrame } from "./collage-frame.ts";
+import { drawCollageFrame, drawnFrame, frameLimits, monthNames, kindOf, loadLaterFrames, placeOf, startingFrame } from "./collage-frame.ts";
 import type { CollageFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
@@ -163,20 +163,27 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   none.append(nonePicture, "None");
   kinds.querySelector(".tiles > span")!.after(none);
 
+  const areMissing = element("missing");
   /** The first time that somebody looks. */
   let arePreviewsDrawn = false;
   function drawPreviews(): void {
     if (arePreviewsDrawn) return;
     arePreviewsDrawn = true;
     drawPreview(nonePicture, undefined);
-    for (const { kind, picture } of previews) {
-      const frame = startingFrame(kind, PAPER);
-      drawPreview(picture, frame);
-      if (kindOf(frame).isLater) void loadFrame(frame).then(() => drawPreview(picture, frame), () => (arePreviewsDrawn = false));
-    }
+    const draw = (isLater: boolean) => {
+      for (const { kind, picture } of previews) if ((kindOf({ kind }).isLater ?? false) === isLater) drawPreview(picture, startingFrame(kind, PAPER));
+    };
+    draw(false);
+    loadLaterFrames().then(() => {
+      areMissing.hidden = true;
+      draw(true);
+    }, () => {
+      areMissing.hidden = arePreviewsDrawn = false;
+    });
   }
   const section = element<HTMLDetailsElement>("section");
   section.addEventListener("toggle", () => section.open && drawPreviews());
+  addEventListener("online", () => section.open && drawPreviews());
 
   return {
     show(choices) {

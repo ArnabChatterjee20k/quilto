@@ -5,7 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker", "later-stickers"];
+const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker", "later-stickers", "later-frame-drawings"];
 const missing = "Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.";
 const result = (page: Page) => page.locator("#saving-result-text");
 
@@ -28,7 +28,7 @@ async function save(page: Page, button: string): Promise<Buffer> {
   return readFile(await download.path());
 }
 
-const SMILE = [246, 176, 50];
+const SMILE = [246, 176, 50], TICKET = [247, 215, 140];
 
 const countOf = (page: Page, picture: Buffer, color: readonly number[]) => page.evaluate(async ([picture, color]) => {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
@@ -61,10 +61,14 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator("#panel-choice [value=stickers]").tap();
   await page.locator("#sticker-group").getByText("Everyday").tap(); // Its drawings have a file of their own.
   await page.getByRole("button", { name: "Add smile", exact: true }).tap();
+  await page.locator("#panel-choice [value=settings]").tap();
+  await page.locator("#collage-frame-section > summary").tap();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "Ticket", exact: true }).tap(); // So does its drawing.
   for (let i = 0; i < 2; i++) { // Each picture has a worker of its own.
     const picture = await save(page, "Save image");
     await writeFile(test.info().outputPath(`${i}.png`), picture);
     expect(await countOf(page, picture, SMILE), "pixels of the smile").toBeGreaterThan(1000);
+    expect(await countOf(page, picture, TICKET), "pixels of the frame").toBeGreaterThan(20_000);
     await expect(result(page)).toHaveText("Your picture is now in Downloads");
   }
   expect((await save(page, "Save as a file…")).length).toBeGreaterThan(5000);
@@ -72,7 +76,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator('#layout [value="photomosaic"]').tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(page.locator("#mosaic-failed")).toBeHidden();
-  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker|later-stickers/.test(address))).toEqual([]);
+  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker|later-(stickers|frame)/.test(address))).toEqual([]);
 });
 
 test("a part that is missing is said as that, for pictures, files and the photomosaic, and it works with the connection back", async ({ page, context }) => {

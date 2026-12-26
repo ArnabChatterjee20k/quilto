@@ -83,7 +83,7 @@ import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
-import { frameAsText, frameInWords, listenForFrames, withoutMarksOn } from "./collage-frame.ts";
+import { frameAsText, frameInWords, kindOf, listenForFrames, withoutMarksOn } from "./collage-frame.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
 import { stripsInDrag } from "./caption-strips.ts";
@@ -596,7 +596,8 @@ listenForFontFiles((hasLettersIn) => {
 });
 
 listenForFrames(() => {
-  exporting.noteChange();
+  const { collageFrame } = editing.choices;
+  if (collageFrame && kindOf(collageFrame).isLater) exporting.noteChange();
   requestFrame();
 });
 

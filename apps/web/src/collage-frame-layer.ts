@@ -30,7 +30,10 @@ export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => {
   function loadFont(retries = false): void {
     void loadTextFonts(frameAsText(shown), retries).catch(() => undefined);
   }
-  addEventListener("online", () => loadFont(true));
+  addEventListener("online", () => {
+    loadFont(true);
+    void loadFrame(shown).catch(() => undefined);
+  });
 
   return {
     show(frame, collage, view) {

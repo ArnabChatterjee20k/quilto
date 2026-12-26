@@ -1,0 +1,198 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { holdFaceFinder } from "./face-finder.ts";
+import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoSpec } from "./generated-photos.ts";
+import { edge } from "./picked-frame.ts";
+
+const DRAWINGS = /later-frame-drawings/;
+const fields: Readonly<Record<string, readonly string[]>> = {
+  "Music player": ["Song", "Artist"], "Viewfinder": ["Words below"], "Video player": ["Title"], "Post": ["Name", "Below the name", "Below the photos"], "Code editor": ["Words on the tab"], "Old game": ["Player"],
+  "Magazine cover": ["Name of the magazine", "First line", "Second line"], "Newspaper": ["Name of the newspaper", "Date", "Headline"], "Ticket": ["Event", "Row and seat"], "Calendar page": ["Words beside the month"],
+  "Postage stamp": ["Place", "Value"], "Trading card": ["Name", "What is special"], "Spiral notebook": ["Words on the page", "Second line"], "Cassette": ["Words on the label"], "Slide": ["Words above"],
+};
+
+let pageErrors: Error[];
+test.beforeEach(({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+test("each unusual frame shows, has a field for each of its lines, and is kept with its words", async ({ page }) => {
+  test.slow();
+  await start(page);
+  await openSection(page);
+  const pictures = new Set<string>();
+  for (const [name, labels] of Object.entries(fields)) {
+    await kind(page, name).click();
+    for (const label of labels) await page.locator("#collage-frame-words-part").getByLabel(label, { exact: true }).fill(`${label}!`);
+    await expect(page.locator("#collage")).toHaveAccessibleName(new RegExp(`On its frame: .*${labels.at(-1)}!`));
+    await expect.poll(() => inkOf(page), name).toBeGreaterThan(1000);
+    pictures.add(await page.locator("#collage-frame").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()));
+  }
+  expect(pictures.size).toBe(Object.keys(fields).length);
+  await kept(page);
+  await page.reload();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Slide", { timeout: 20_000 });
+  await openSection(page);
+  await expect(page.getByLabel("Words above", { exact: true })).toHaveValue("Words above!");
+});
+
+test("a calendar page begins with this month, and another can be chosen and undone", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2028-02-10T12:00:00"));
+  await start(page);
+  await openSection(page);
+  await kind(page, "Calendar page").click();
+  const month = page.getByRole("combobox", { name: "Month" }), year = page.getByRole("textbox", { name: "Year" }), collage = page.locator("#collage");
+  await expect(collage).toHaveAccessibleName(/February 2028/);
+  await month.selectOption("December");
+  await expect(collage).toHaveAccessibleName(/December 2028/);
+  await year.fill("2031");
+  await page.keyboard.press("Enter");
+  await expect(collage).toHaveAccessibleName(/December 2031/);
+  await year.fill("20");
+  await page.keyboard.press("Enter");
+  await expect(year).toHaveValue("2031");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.click();
+  await expect(year).toHaveValue("2028");
+  await undo.click();
+  await expect(month).toHaveValue("02");
+  await undo.click(); // The frame and its month are one step.
+  await expect(page.locator("#collage-frame-summary")).toHaveText("None");
+});
+
+test("without the drawings it says so, saves the rest, and they come with the connection", async ({ page, context }) => {
+  test.slow();
+  await context.route(DRAWINGS, (route) => route.abort());
+  await start(page);
+  await openSection(page);
+  const missing = page.locator("#collage-frame-missing");
+  await expect(missing).toBeVisible();
+  await kind(page, "Ticket").click();
+  await context.unroute(DRAWINGS);
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(missing).toBeHidden();
+  await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
+});
+
+test("a save right after a reload has the frame, even while its drawings are on their way to the page", async ({ page, context }) => {
+  test.slow();
+  await page.addInitScript(() => delete window.showSaveFilePicker);
+  await start(page);
+  await openSection(page);
+  await kind(page, "Ticket").click();
+  await kept(page);
+  await context.route(DRAWINGS, () => undefined);
+  await page.reload();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Ticket", { timeout: 20_000 });
+  await page.locator("#export").click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  expect(await countNear(page, await readFile(await download.path()), [247, 215, 140])).toBeGreaterThan(20_000);
+});
+
+test("a mark over the photos goes away once a face is found there", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 900, height: 1200, face: [0.17, 0.16, 0.14] }]);
+  await openSection(page);
+  await kind(page, "Viewfinder").click();
+  await expect.poll(() => marksOf(page)).toEqual([true, true, true, true]);
+  bringFaceFinder();
+  await expect.poll(() => marksOf(page), { timeout: 30_000 }).toEqual([false, true, true, true]);
+});
+
+for (const isPhone of [false, true])
+  test.describe(isPhone ? "on a phone" : "with a mouse", () => {
+    if (isPhone) test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("the words on a frame open their field, and a button on it picks nothing", async ({ page }) => {
+      await start(page);
+      if (isPhone) await page.locator("#panel-choice [value=settings]").click();
+      await openSection(page);
+      await kind(page, "Music player").click();
+      const song = page.getByLabel("Song", { exact: true });
+      await song.fill("Our summer by the sea");
+      await page.keyboard.press("Enter");
+      if (isPhone) await page.locator("#panel-choice [value=presets]").click();
+      else await page.locator("#collage-frame-section > summary").click();
+      const at = await placeOfWords(page);
+      await (isPhone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+      await expect(song).toBeFocused();
+      await expect(page.locator("#photo-toolbar")).toBeHidden();
+      await page.keyboard.press("Enter");
+      const { x, y, width, height } = await edge(page);
+      const button = { x: x + width / 2, y: y + height * 0.93 };
+      await (isPhone ? page.touchscreen.tap(button.x, button.y) : page.mouse.click(button.x, button.y));
+      await expect(song).not.toBeFocused();
+      await expect(page.locator("#photo-toolbar")).toBeHidden();
+    });
+  });
+
+async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+}
+
+const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
+const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
+
+async function kept(page: Page): Promise<void> {
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+/** How many pixels of the frame are drawn. */
+const inkOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas: HTMLCanvasElement) => {
+  if (canvas.hidden || canvas.width === 0) return 0;
+  const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+  let count = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) count++;
+  return count;
+});
+
+/** Whether something is drawn over each quarter of the photos: above left, above right, below left and below right. */
+const marksOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas: HTMLCanvasElement) => {
+  const { width, height } = canvas;
+  if (canvas.hidden || width === 0) return [];
+  const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+  const isDrawn = (x: number, y: number) => data[(y * width + x) * 4 + 3]! > 0;
+  const middle = { x: width >> 1, y: height >> 1 };
+  let [left, right, top, bottom] = [middle.x, middle.x, middle.y, middle.y];
+  while (left > 0 && !isDrawn(left - 1, middle.y)) left--;
+  while (right < width && !isDrawn(right, middle.y)) right++;
+  while (top > 0 && !isDrawn(middle.x, top - 1)) top--;
+  while (bottom < height && !isDrawn(middle.x, bottom)) bottom++;
+  // The round corners of the frame reach a little over the photos.
+  const corner = Math.round((right - left) * 0.03);
+  return [[left, top], [middle.x, top], [left, middle.y], [middle.x, middle.y]].map(([fromX, fromY]) => {
+    for (let y = Math.max(fromY!, top + corner); y < Math.min(fromY! + (bottom - top) / 2, bottom - corner); y++)
+      for (let x = Math.max(fromX!, left + corner); x < Math.min(fromX! + (right - left) / 2, right - corner); x++) if (isDrawn(x, y)) return true;
+    return false;
+  });
+});
+
+/** Where the pointer says that words can be typed. */
+async function placeOfWords(page: Page): Promise<{ x: number; y: number }> {
+  const { x, y, width, height } = await edge(page);
+  for (let down = 0.98; down > 0; down -= 0.01) for (const across of [0.2, 0.35, 0.5]) {
+    const at = { x: x + width * across, y: y + height * down };
+    await page.mouse.move(at.x, at.y);
+    if (await page.locator("#collage").evaluate((canvas) => getComputedStyle(canvas).cursor) === "text") return at;
+  }
+  throw new Error("There are no words on the frame");
+}
+
+const countNear = (page: Page, picture: Buffer, color: readonly number[]) => page.evaluate(async ([picture, color]) => {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) if (color.every((channel, c) => Math.abs(data[i + c]! - channel) < 4)) count++;
+  return count;
+}, [picture.toString("base64"), color] as const);
