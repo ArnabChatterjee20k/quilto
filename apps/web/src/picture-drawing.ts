@@ -5,7 +5,7 @@ import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts"
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { canHaveShape } from "./photo-shape.ts";
-import { UnreadablePhotos } from "./picture-problem.ts";
+import { UndecodedPhoto, UnreadablePhotos } from "./picture-problem.ts";
 import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { cutToShape } from "./shape-cutting.ts";
@@ -424,18 +424,24 @@ export function whenSilent(tell: (file: File) => void): void {
   onSilent = tell;
 }
 
-/** From the kept file when the chosen one went away or fell silent since the picture was begun. After a few silent ones, the kept file comes first. */
+/** From the kept file when the chosen one went away, fell silent or can't be decoded since the picture was begun. After a few silent ones, the kept file comes first. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
+  let undecoded: UndecodedPhoto | undefined;
   for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
     if (!file || silent.has(file)) continue;
     const decoding = decodeFile({ photo: { ...photo, file }, by });
-    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined);
+    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined).catch((error: unknown) => {
+      if (!(error instanceof UndecodedPhoto)) throw error;
+      undecoded ??= error;
+      return undefined;
+    });
     if (bitmap === "silent") {
       if (!silent.has(file)) onSilent(file);
       silent.add(file);
       void decoding.then((late) => late?.close(), () => {});
     } else if (bitmap) return bitmap;
   }
+  if (undecoded) throw undecoded;
   return undefined;
 }
 
@@ -448,9 +454,8 @@ async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | u
   try {
     bitmap = await createImageBitmap(file); // Upright: EXIF rotation is applied.
   } catch (error) {
-    // Browsers say the same when there is no memory for it.
     const isThere = await file.arrayBuffer().then((bytes) => canHaveShape(new DataView(bytes), photo), () => false);
-    if (isThere) throw new Error("A photo that can be read was not decoded", { cause: error });
+    if (isThere) throw new UndecodedPhoto(file.name, error);
     return undefined;
   }
   if (bitmap.width === width && bitmap.height === height) return bitmap;

@@ -68,7 +68,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
   const unknown = (reason: string): PictureProblem => ({
     kind: "unknown", hasStarted: progress !== undefined, reason: `${what}, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
   });
-  const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? unknown(problem.reason) : problem);
+  const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? { ...problem, ...unknown(problem.reason) } : problem);
   const stopWorker = () => {
     worker?.terminate();
     stopTiles();
