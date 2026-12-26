@@ -160,7 +160,9 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       problem = text;
       if (text) {
         isAboutOpening = false;
-        say(text);
+        // It is about photos that are gone by now, or that come with the next frame.
+        if (state.kind === "kept" && !hadPhotos) putAside = text;
+        else say(text);
       } else if (!isAboutOpening) note.hidden = true;
     },
     showOpened: (opened) => showOpened(opened, "Your collage couldn’t be opened."),

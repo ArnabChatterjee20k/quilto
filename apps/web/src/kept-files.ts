@@ -1,4 +1,4 @@
-import { formatFor, readPicture, withFontsForOlder } from "./kept-collage.ts";
+import { formatFor, readPicture, writtenDown } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 
 // Everything about a collage goes into the database as files. Values that are removed from a database can stay readable in
@@ -17,7 +17,7 @@ export interface PackedCollage {
 }
 
 export function packCollage({ format: _, changedAt, ...data }: KeptCollage, isWebKit: boolean): PackedCollage {
-  const text = JSON.stringify({ ...data, choices: withFontsForOlder(data.choices) });
+  const text = JSON.stringify({ ...data, choices: writtenDown(data.choices) });
   return { format: formatFor(data.choices, isWebKit), changedAt, data: (isWebKit ? new TextEncoder().encode(text) : new Blob([text])) as PackedCollage["data"] };
 }
 

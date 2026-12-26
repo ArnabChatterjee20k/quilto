@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
+import { adjusting } from "./adjusting.ts";
 import { generatePhotos } from "./generated-photos.ts";
-import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
@@ -868,14 +869,16 @@ test.describe("on a phone", () => {
     await page.keyboard.type("Mia");
     await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
     const start = await ring(page);
-    await swipe(page, start, { x: start.x, y: start.y - 60 });
-    expect((await ring(page)).y).toBeCloseTo(start.y - 60, 0);
+    const above = { x: start.x, y: start.y - 60 };
+    await swipe(page, start, above);
+    const middle = carried(start, above);
+    expect((await ring(page)).y).toBeCloseTo(middle.y, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
     await page.locator("[data-text=done]").tap();
-    const [collage, middle] = [await edge(page), { x: start.x, y: start.y - 60 }];
-    await swipe(page, middle, { x: middle.x + 40, y: middle.y });
+    const [collage, beside] = [await edge(page), { x: middle.x + 40, y: middle.y }];
+    await swipe(page, middle, beside);
     await expect(page.locator("#text-ring")).toBeVisible();
-    expect((await ring(page)).x).toBeCloseTo(middle.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(carried(middle, beside).x, 0);
     expect((await edge(page)).x).toBeCloseTo(collage.x, 0);
     await page.locator("#undo").tap();
     expect((await ring(page)).x).toBeCloseTo(middle.x, 0);
@@ -929,7 +932,7 @@ test.describe("on a phone", () => {
     }, from);
     await expect(page.locator("#text-ring")).toBeVisible();
     await page.locator("#collage").evaluate((element) => element.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
-    expect((await ring(page)).x).toBeCloseTo(from.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(carried(from, { x: from.x + 40, y: from.y }).x, 0);
     expect((await edge(page)).x).toBeCloseTo(collage.x, 0);
     await page.locator("#collage").evaluate((element, { x, y }) => {
       for (const type of ["pointerup", "lostpointercapture"]) element.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x + 40, clientY: y, pointerType: "touch", bubbles: true }));
@@ -1811,7 +1814,7 @@ test("the places that photos get when a title's font arrives after a change are 
   await page.keyboard.press("Home");
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   const letIn = await reload();
-  await page.locator("#margin").getByRole("slider").focus();
+  await (await adjusting(page, "Padding")).slider.focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(1200); // It is kept in the device's font first.
   const early = await photoFrame(page);
