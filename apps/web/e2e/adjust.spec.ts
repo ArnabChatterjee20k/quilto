@@ -278,6 +278,7 @@ test("Border gets thick with many photos and is kept, and at the number of a pre
   // The line and the field say the same, and going back to the preset's number is no change.
   await page.locator("#preset-strip").getByRole("radio", { name: "Love", exact: true }).click();
   const summary = page.locator("#adjust-summary"), reset = page.getByRole("button", { name: "Reset", exact: true });
+  await expect(summary).not.toContainText("Border 24 ·"); // The preset has come.
   const first = Number(await number.inputValue());
   await expect(summary).toContainText(`Border ${first} ·`);
   await expect(reset).toBeHidden();

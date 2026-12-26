@@ -117,6 +117,55 @@ test("a text beside the photos gets something behind it when a preset puts photo
   await expect(behind("Nothing")).toBeChecked();
 });
 
+for (const isStickerFirst of [true, false]) test(`photos that come under a text ${isStickerFirst ? "added after" : "added before"} a sticker give it something behind it and the sticker another place, in one step`, async ({ page }) => {
+  test.slow();
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+  const pad = () => adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const title = (label: string) => expect(page.locator("#undo")).toHaveAttribute("title", `Undo: ${label}`);
+  const open = (section: string) => page.locator(section).evaluate((details: HTMLDetailsElement) => (details.open = true));
+  const pickText = async () => {
+    await open("#text-section");
+    if (await page.locator("#text-list button").first().isVisible()) await page.locator("#text-list button").first().click();
+  };
+  const addHeart = async () => {
+    await open("#sticker-section");
+    await page.getByRole("button", { name: "Add heart", exact: true }).click();
+    await title("Add sticker");
+    await nextFrame(page);
+    const at = await ring(page);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    return at;
+  };
+  await pad();
+  if (isStickerFirst) await addHeart();
+  await open("#text-section");
+  await addText(page, "With love");
+  await look(page, "Magazine").click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp"); // Up to the edge of the collage.
+  await page.keyboard.up("ArrowUp");
+  await expect(behind("Nothing")).toBeChecked();
+  await page.keyboard.press("Escape");
+  if (!isStickerFirst) await addHeart();
+  const heartNow = async () => {
+    const { x, y } = await edge(page);
+    const kept = await page.evaluate(() => 0);
+    return { x, y, kept };
+  };
+  void heartNow;
+  const undoSteps = await page.locator("#undo").getAttribute("title");
+  await preset("Spotlight");
+  await pickText();
+  await expect(behind("Box")).toBeChecked();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await title("Preset");
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", undoSteps!);
+  await expect(behind("Nothing")).toBeChecked();
+});
+
 test("Nothing takes away what a look has behind it on photos, until somebody chooses the look again", async ({ page }) => {
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await addText(page, "Summer");

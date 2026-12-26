@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READA
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { lookNameOf, lookOn } from "./text-looks.ts";
+import { isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -218,7 +218,7 @@ export const heightOfStrip = (room: TitleRoom, side: TitleRoom["side"]): number 
 export const heightOf = ({ height, other }: TitleRoom): number => height + (other?.height ?? 0);
 
 /** White on what is dark enough for it, with a shadow that calms patterns and pictures. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
-function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
+export function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
   let isWhite = clearestOn(background) === WHITE;
   if (background.kind === "pattern") {
     const { color, shapeColor } = background;
@@ -232,17 +232,38 @@ const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK
 
 const colored = new WeakMap<CollageText, CollageText>();
 
-/** A text in a strip, looking readable on the background, unless the person chose its colors, or in its look as that is on the background. The same text while neither changes. */
-export function coloredTitle(title: CollageText, background: Background): CollageText {
-  const { followsBackground } = title;
-  const look = followsBackground ? undefined : lookNameOf(title);
-  if (!followsBackground && !look) return title;
-  const { color, backing } = look ? lookOn(look, background) : title.withShadow ? clearLook(background) : { color: clearestOn(background), backing: title.backing };
-  const last = colored.get(title);
+/**
+ * A text beside the photos, looking readable on the background, unless the person chose its colors, or in its look as that is on the background. The same text while neither changes.
+ * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
+ */
+export function coloredText(text: CollageText, background: Background): CollageText {
+  const look = text.followsBackground ? undefined : lookNameOf(text);
+  if (!text.followsBackground && !look) return text;
+  if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
+  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: clearestOn(background), backing: text.backing };
+  const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
-  const text = { ...title, color, backing };
-  colored.set(title, text);
-  return text;
+  const changed = { ...text, color, backing };
+  colored.set(text, changed);
+  return changed;
+}
+
+const following = new WeakMap<readonly CollageText[], readonly CollageText[]>();
+
+/** With another background than `before`, titles from an older Quilto follow it as well, unless the person chose their colors. */
+export function withTitlesFollowing<Choices extends { readonly texts: readonly CollageText[]; readonly background: Background }>(choices: Choices, before: Choices): Choices {
+  const { texts, background } = choices;
+  if (isSame(background, before.background) || !texts.some(hasOwnLook)) return choices;
+  if (!following.has(texts)) following.set(texts, texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)));
+  return { ...choices, texts: following.get(texts)! };
+}
+
+/** Whether it still looks as Quilto made it, but doesn't follow the background as titles do today. One in a look such as Magazine follows it in that look. */
+function hasOwnLook(title: CollageText): boolean {
+  const { titleAt, followsBackground, withShadow, color, backing } = title;
+  if (!titleAt || withShadow || followsBackground === false || (!followsBackground && lookNameOf(title))) return false;
+  const isOwnColor = followsBackground || isSame(color, WHITE) || isSame(color, INK);
+  return isOwnColor && (backing.kind === "none" || (isSame(color, WHITE) && isSame(backing, darkShadow)));
 }
 
 /** What changes when a text goes into a strip. On the background it needs no box, unless the person chose its colors. */
@@ -259,7 +280,7 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
 export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, followsBackground, ...placed }: CollageText): CollageText {
-  const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
+  const text = { ...placed, ...(followsBackground === false && { followsBackground }), size: Math.max(textLimits.minSize, placed.size) };
   const look = lookNameOf(text);
   if (look) return { ...text, ...lookOn(look, undefined) };
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
