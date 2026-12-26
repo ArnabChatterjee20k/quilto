@@ -229,7 +229,7 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 }
 
 /** Which photo is where in a shape is no part of the look, and neither is what its letters say, or which photos are wide in a grid. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...layout, wide: undefined } : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...layout, wide: undefined } : layout?.kind === "circles" || layout?.kind === "honeycomb" ? layout.kind : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -325,7 +325,7 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
 
 /** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
 export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
-  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : layout);
+  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : !isFreeform && layout.kind === "shape" && layout.form === "heart" ? { ...layout, isTall: true } : layout);
 
 /** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {

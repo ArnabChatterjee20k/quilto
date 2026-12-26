@@ -40,7 +40,7 @@ export const PATTERN_ON_TOP_FORMAT = 11;
 export const COLLAGE_FRAME_FORMAT = 13;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
 export const MORE_PRESETS_FORMAT = 14;
-/** Has circles or hexagons in rows with one middle, or a grid with wide places. Older versions would move its photos. */
+/** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
 export const CALM_ROWS_FORMAT = 26;
 export const NEWEST_FORMAT = CALM_ROWS_FORMAT;
 /** Lower ones for things that this version doesn't know, from soft shadows to the person's own presets. */
@@ -67,7 +67,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
-  if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide)) return CALM_ROWS_FORMAT;
+  if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
   if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
@@ -519,7 +519,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
@@ -544,7 +544,7 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind };

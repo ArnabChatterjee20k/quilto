@@ -26,7 +26,7 @@ export interface ShapePanel {
 }
 
 /** The controls can't tell, see `noteShape`. */
-let last: ShapeLayout = { kind: "shape", form: "heart" };
+let last: ShapeLayout = { kind: "shape", form: "heart", isTall: true };
 let lastWords: string | undefined;
 
 /** Call it with every change. */
@@ -38,7 +38,7 @@ export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
 }
 
 /** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => last;
+export const shapeToStart = (): ShapeLayout => (last.form === "heart" ? { ...last, isTall: true } : last);
 
 /** Letters that come with a preset say what the person wrote before, if anything. */
 export function withOwnLetters(choices: CollageChoices): CollageChoices {
@@ -76,7 +76,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, words: chosen === "letters" ? lastWords : undefined });
+    change("Shape", { form: chosen, isTall: chosen === "heart" ? true : undefined, words: chosen === "letters" ? lastWords : undefined });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));

@@ -156,6 +156,8 @@ export interface ShapeLayout {
   readonly order?: readonly number[];
   /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
   readonly byDate?: "due" | "done";
+  /** A heart becomes taller where the space is tall. Unset in collages from before it could. */
+  readonly isTall?: true;
 }
 
 export type Layout =

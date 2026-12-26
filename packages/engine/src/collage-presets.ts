@@ -133,7 +133,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("year-in-review", "Year in review", "Occasions", grid, 12, 60, 0, presetPatterns.midnight, ["Dark"], { frame: border(3, "#e8c878") }),
   preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
   preset("love", "Love", "Occasions", oneLarge("corner", 35), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
-  preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart" }, 8, 44, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
+  preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart", isTall: true }, 8, 36, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
   preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
   preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
   preset("neon-number", "Neon number", "Dark", letters("25"), 14, 40, 0, solid("#0b0614", 0.1), ["Dark"], { frame: { kind: "border", width: 2, edge: 12, color: colorFromHex("#ff4fd0") } }),
@@ -232,9 +232,13 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
+const MANY_FOR_TWO_DIGITS = 24;
+
 export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
-  const { id, layout, photoStyle, background, patternOnTop } = preset;
-  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
+  const { id, photoStyle, background, patternOnTop } = preset, count = photos.count ?? photos.ids.length;
+  // Two digits would cut few photos into thin pieces.
+  const layout = id === "big-number" && count > 0 && count < MANY_FOR_TWO_DIGITS ? { ...preset.layout, example: "5" } as Layout : preset.layout;
+  return { layout, ...spacesOf(preset, count), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 
 /** With up to this many photos, a preset has its own spaces. */
