@@ -509,7 +509,7 @@
       <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
       <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
       <ui-segmented-control-item value="frames">Photo frames</ui-segmented-control-item>
-      <ui-segmented-control-item value="adjust">Adjust</ui-segmented-control-item>
+      <ui-segmented-control-item value="adjust">Fine-tune</ui-segmented-control-item>
     </ui-segmented-control>
 
     <section id="presets" aria-labelledby="presets-title">
@@ -886,6 +886,7 @@
           <p id="collage-frame-missing" class="note" hidden>Some frames can’t be shown now. They come once there is a connection.</p>
           <ui-segmented-control id="collage-frame-kind" aria-label="Frame around the collage" default-value="none"></ui-segmented-control>
           <div id="collage-frame-controls" hidden>
+            <p id="collage-frame-words-hint" class="hint" hidden>The pale words are a suggestion and aren’t saved. Write your own here.</p>
             <div id="collage-frame-words-part" hidden></div>
             <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark frame" default-value="light" hidden>
               <ui-segmented-control-item value="light">Light</ui-segmented-control-item>
@@ -1056,8 +1057,75 @@
             </details>
           </ui-color-picker>
           <p id="background-note"></p>
+          <details id="pattern-on-top" class="adjust">
+            <summary>Pattern on top<span></span></summary>
+            <div>
+              <div id="patterns-on-top" class="swatches" role="radiogroup" aria-label="Pattern on top"></div>
+              <p id="pattern-on-top-problem" role="alert" hidden>These patterns couldn’t be loaded. Check the connection and choose one again.</p>
+              <div id="pattern-on-top-controls" hidden>
+                <ui-segmented-control id="pattern-on-top-color-from" class="tabs" aria-label="Pattern color" default-value="auto">
+                  <ui-segmented-control-item value="auto">Auto color</ui-segmented-control-item>
+                  <ui-segmented-control-item value="own">Own color</ui-segmented-control-item>
+                </ui-segmented-control>
+                <ui-segmented-control id="pattern-on-top-color-part" class="tabs" aria-label="Which color to change" default-value="0" hidden>
+                  <ui-segmented-control-item value="0">First</ui-segmented-control-item>
+                  <ui-segmented-control-item value="1">Second</ui-segmented-control-item>
+                  <ui-segmented-control-item value="2">Third</ui-segmented-control-item>
+                </ui-segmented-control>
+                <ui-color-picker id="pattern-on-top-color" aria-label="Pattern color" default-value="#ffffff" hidden>
+                  <ui-color-picker-swatches aria-label="Pattern colors">
+                    <ui-color-picker-swatch-item id="on-top-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-gold" value="#ffcf33" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-orange" value="#ff7a3c" aria-label="Orange" title="Orange"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-pink" value="#ff3d8b" aria-label="Pink" title="Pink"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-green" value="#2f9e6e" aria-label="Green" title="Green"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-turquoise" value="#28e0d0" aria-label="Turquoise" title="Turquoise"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-blue" value="#2a6fdb" aria-label="Blue" title="Blue"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-purple" value="#7a5fd6" aria-label="Purple" title="Purple"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-grey" value="#8d8b88" aria-label="Grey" title="Grey"></ui-color-picker-swatch-item>
+                    <ui-color-picker-swatch-item id="on-top-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+                  </ui-color-picker-swatches>
+                  <details>
+                    <summary>Your own color</summary>
+                    <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                    <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                    <ui-color-picker-input><input aria-label="Pattern color code" spellcheck="false" /></ui-color-picker-input>
+                  </details>
+                </ui-color-picker>
+                <ui-slider id="pattern-on-top-strength" min="0" max="100" default-value="100">
+                  <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Strength"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+                <ui-slider id="pattern-on-top-size" min="40" max="300" default-value="100">
+                  <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+                <ui-slider id="pattern-on-top-angle" min="0" max="360" default-value="0">
+                  <div class="row"><span>Turn</span><ui-slider-value></ui-slider-value></div>
+                  <ui-slider-control>
+                    <ui-slider-track>
+                      <ui-slider-indicator></ui-slider-indicator>
+                      <ui-slider-thumb aria-label="Turn"></ui-slider-thumb>
+                    </ui-slider-track>
+                  </ui-slider-control>
+                </ui-slider>
+              </div>
+            </div>
+          </details>
           <details id="background-adjustments" class="adjust">
-            <summary>Adjust<span></span></summary>
+            <summary>Fine-tune<span></span></summary>
             <div>
               <ui-slider id="background-angle" min="0" max="360" default-value="0">
                 <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
@@ -1181,7 +1249,7 @@
           <button type="button" id="see-original">Hold to see the original</button>
           <button type="button" id="same-colors" hidden>Same as the collage</button>
           <details id="photo-adjustments" class="adjust">
-            <summary>Adjust<span></span></summary>
+            <summary>Fine-tune<span></span></summary>
             <div>
               <ui-slider id="brightness" min="-100" max="100" default-value="0">
                 <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>

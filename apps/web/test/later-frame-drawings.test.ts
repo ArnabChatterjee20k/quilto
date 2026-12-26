@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@quilto/engine";
 import { colorOf, contrast, solid } from "../src/background-choices.ts";
-import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame } from "../src/collage-frame.ts";
+import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame, withSuggestions } from "../src/collage-frame.ts";
 import type { CollageFrame, Context, DrawnFrame, Rectangle } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
@@ -56,6 +56,23 @@ describe("the frames whose drawings come later", () => {
         expect(middle < inside.y || middle > inside.y + inside.height, what).toBe(true);
         expect(middle > outside.y && middle < outside.y + outside.height, what).toBe(true);
       }
+    }
+  });
+
+  it("show examples where they are nothing without words, until there are some", () => {
+    const needy = later.filter((kind) => (collageFrameKinds[kind] as FrameKind).needsWords);
+    expect(needy).toEqual(["magazine", "newspaper", "card", "notebook"]);
+    const textsOf = (frame: DrawnFrame) => {
+      const { context, words } = recording();
+      drawCollageFrame(context, frame, portrait, 1);
+      return words.map(({ text }) => text);
+    };
+    for (const kind of later) {
+      const examples = needy.includes(kind) ? (collageFrameKinds[kind] as FrameKind).words!.map(({ example }) => example) : [];
+      expect(textsOf(withSuggestions(frameWith(kind))).filter((text) => examples.includes(text)), kind).toEqual(examples);
+      expect(textsOf(frameWith(kind)).filter((text) => examples.includes(text)), kind).toEqual([]); // As it is saved.
+      const written = frameWith(kind, { title: "Ours" });
+      expect(withSuggestions(written)).toBe(written);
     }
   });
 

@@ -227,7 +227,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
     draw({ context, frame, inside, outside, fillRing, write }) {
       fillRing();
       const { ink, soft } = inksOn(frame.color), above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
-      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.5, size: above * 0.92, leastSize: above * 0.36, room: inside.width, align: "center", color: clearOn(frame.color, "#c8351f", "#ffd166") });
+      write("title", { x: outside.x + outside.width / 2, y: outside.y + above * 0.5, size: above * 0.92, leastSize: above * 0.27, mostLines: 2, room: inside.width, align: "center", color: clearOn(frame.color, "#c8351f", "#ffd166") });
       const code = { x: inside.x + inside.width - below * 1.2, y: top + below * 0.2, width: below * 1.2, height: below * 0.6 };
       bars(context, code, true, "#1b1b1f");
       const room = code.x - inside.x - below * 0.3, isAlone = !frame.words.second || !frame.words.third;
@@ -286,7 +286,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       wire(context, outside, 62 * unit, above * 0.42, above * 0.12, above * 0.32);
       const isRow = below < above * 3, head = top + below * (isRow ? 0.21 : 0.13), size = below * (isRow ? 0.25 : 0.155), { name, shortName, first, days } = monthOf(frame.words);
       print(name, "fraunces", { x: left, y: head, size, leastSize: size * 0.8, shorter: shortName, room: width * (frame.words.title ? 0.55 : 1), color: red }, "month");
-      write("title", { x: left + width, y: head, size: size * 0.95, room: width * 0.42, align: "right", color: ink });
+      write("title", { x: left + width, y: head, size: size * 0.95, leastSize: size * 0.55, mostLines: 2, room: width * 0.42, align: "right", color: ink });
       // Weeks begin on Monday. There is no room for the names of the days.
       const before = isRow ? 0 : first, columns = isRow ? 16 : 7, rows = Math.ceil((before + days) / columns), start = top + below * (isRow ? 0.36 : 0.24);
       const cell = { width: width / columns, height: (below * (isRow ? 0.56 : 0.72)) / rows }, small = Math.min(cell.height * 0.72, cell.width * 0.5);
@@ -308,7 +308,7 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       lineAround(2 * unit, soft);
       const y = top + (below - side * 0.3) * 0.5;
       write("title", { x: inside.x, y, size: below * 0.42, leastSize: below * 0.3, room: inside.width * 0.68, color: ink });
-      write("second", { x: right, y, size: below * 0.5, leastSize: below * 0.3, room: inside.width * 0.28, align: "right", color: clearOn(frame.color, "#b5342a", "#ffd166") });
+      write("second", { x: right, y, size: below * 0.5, leastSize: below * 0.2, room: inside.width * 0.28, align: "right", color: clearOn(frame.color, "#b5342a", "#ffd166") });
       if (frame.hiddenMarks) return;
       const { x, y: middle, radius } = postmarkOf({ inside, outside }, unit);
       context.save();

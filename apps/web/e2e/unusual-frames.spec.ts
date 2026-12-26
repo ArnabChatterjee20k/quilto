@@ -109,15 +109,67 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
   expect(await cornersWithMarks(page, await readFile(await download.path()))).toEqual([false, true, true, true]);
 });
 
+test("frames that are nothing without words show examples, and only what was written is saved", async ({ page }) => {
+  test.slow();
+  await noteDrawnWords(page);
+  await start(page);
+  await openSection(page);
+  const hint = page.locator("#collage-frame-words-hint");
+  for (const [name, example] of [["Magazine cover", "Our summer"], ["Newspaper", "The Family Post"], ["Trading card", "Our star"], ["Spiral notebook", "What a day"]] as const) {
+    await kind(page, name).click();
+    await expect.poll(() => drawnWords(page)).toContain(example);
+    await expect(hint).toBeVisible();
+  }
+  await expect(page.getByLabel("Words on the page")).toHaveValue("");
+  const inks = async () => {
+    await page.locator("#export").click();
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+    const count = await countNear(page, await readFile(await download.path()), [38, 36, 34], 30);
+    await page.keyboard.press("Escape");
+    return count;
+  };
+  const withoutWords = await inks();
+  await page.getByLabel("Words on the page").fill("What a day");
+  await expect(hint).toBeHidden();
+  await page.keyboard.press("Enter");
+  expect(await inks()).toBeGreaterThan(withoutWords + 1000);
+});
+
+test("such a frame starts with the title of the collage, and Undo takes both away", async ({ page }) => {
+  await start(page);
+  await page.locator("aside > details > summary", { hasText: "Text" }).click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Lisbon with everybody");
+  await page.keyboard.press("Escape");
+  await openSection(page);
+  await kind(page, "Newspaper").click();
+  await expect(page.getByLabel("Name of the newspaper")).toHaveValue("Lisbon with everybody");
+  await page.locator("#undo").click();
+  await expect(page.locator("#collage-frame-summary")).toHaveText("None");
+});
+
+test("a first name with a surname is whole in every size, on the magazine, beside the month and on the stamp", async ({ page }) => {
+  test.slow();
+  await noteDrawnWords(page);
+  await start(page);
+  await openSection(page);
+  for (const [name, field, words] of [["Magazine cover", "Name of the magazine", "Granny Margarete turns ninety"], ["Calendar page", "Words beside the month", "Granny Margarete"], ["Postage stamp", "Value", "1 000 000"]] as const) {
+    await kind(page, name).click();
+    await page.getByLabel(field, { exact: true }).fill(words);
+    await page.keyboard.press("Enter");
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    for (const size of ["Square", "Post 4:5", "Story 9:16", "Photo 3:2", "Banner 2:1"]) {
+      await page.evaluate(() => ((window as unknown as { drawnWords: string[] }).drawnWords.length = 0));
+      await page.locator("#size").getByRole("radio", { name: size }).click();
+      await expect.poll(async () => (await drawnWords(page)).slice(-40).join(" "), { message: `${name} ${size}` }).toContain(words);
+      expect((await drawnWords(page)).some((line) => line.endsWith("…") && words.startsWith(line.slice(0, 4))), `${name} ${size}`).toBe(false);
+    }
+    await openSection(page);
+  }
+});
+
 test("the calendar page has every month with its year in a story, also beside words", async ({ page }) => {
-  await page.addInitScript(() => {
-    const drawn = ((window as unknown as { drawnWords: string[] }).drawnWords = []) as string[];
-    const { fillText } = CanvasRenderingContext2D.prototype;
-    CanvasRenderingContext2D.prototype.fillText = function (...given) {
-      if (this.canvas instanceof HTMLCanvasElement && this.canvas.id === "collage-frame") drawn.push(given[0]);
-      return fillText.apply(this, given);
-    };
-  });
+  await noteDrawnWords(page);
   await start(page);
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
@@ -238,6 +290,17 @@ const marksOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas:
   });
 });
 
+/** Notes all words that the page draws on the frame. */
+const noteDrawnWords = (page: Page) => page.addInitScript(() => {
+  const drawn = ((window as unknown as { drawnWords: string[] }).drawnWords = []) as string[];
+  const { fillText } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.fillText = function (...given) {
+    if (this.canvas instanceof HTMLCanvasElement && this.canvas.id === "collage-frame") drawn.push(given[0]);
+    return fillText.apply(this, given);
+  };
+});
+const drawnWords = (page: Page) => page.evaluate(() => (window as unknown as { drawnWords: string[] }).drawnWords);
+
 /** Where the pointer says that words can be typed. */
 async function placeOfWords(page: Page): Promise<{ x: number; y: number }> {
   const { x, y, width, height } = await edge(page);
@@ -270,12 +333,12 @@ const cornersWithMarks = (page: Page, picture: Buffer) => page.evaluate(async (p
   });
 }, picture.toString("base64"));
 
-const countNear = (page: Page, picture: Buffer, color: readonly number[]) => page.evaluate(async ([picture, color]) => {
+const countNear = (page: Page, picture: Buffer, color: readonly number[], reach = 4) => page.evaluate(async ([picture, color, reach]) => {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
   const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
   context.drawImage(bitmap, 0, 0);
   const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
   let count = 0;
-  for (let i = 0; i < data.length; i += 4) if (color.every((channel, c) => Math.abs(data[i + c]! - channel) < 4)) count++;
+  for (let i = 0; i < data.length; i += 4) if (color.every((channel, c) => Math.abs(data[i + c]! - channel) < reach)) count++;
   return count;
-}, [picture.toString("base64"), color] as const);
+}, [picture.toString("base64"), color, reach] as const);

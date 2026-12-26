@@ -103,12 +103,12 @@ test("window bars have one switch for light and dark, and keep their words", asy
   await expect(page.locator("#collage-frame-tone").getByRole("radio", { name: "Light" })).toBeChecked();
   await kind(page, "Browser").click();
   await expect(page.locator("#collage-frame-tone").getByRole("radio", { name: "Dark" })).toBeChecked();
-  // The same words are written by hand on a print, so that font has to come then.
+  // The same words have other letters in an old game, so that font has to come then.
   const isLoaded = (name: string) => page.evaluate((name) => [...document.fonts].some(({ family, status }) => family.includes(name) && status === "loaded"), name);
-  expect(await isLoaded("caveat")).toBe(false);
-  await kind(page, "Print").click();
+  expect(await isLoaded("courier-prime")).toBe(false);
+  await kind(page, "Old game").click();
   await expect(page.locator("#collage-frame-title")).toHaveValue("Our summer");
-  await expect.poll(() => isLoaded("caveat")).toBe(true);
+  await expect.poll(() => isLoaded("courier-prime")).toBe(true);
 });
 
 test("thin lines are dark or light, whichever can be seen, until a color is chosen", async ({ page }) => {
