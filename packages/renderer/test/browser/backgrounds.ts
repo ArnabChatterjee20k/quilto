@@ -892,6 +892,24 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectNear(draw(1), 255, 1, "the red after a lost context");
   },
 
+  async "what is built ahead is never drawn on the element, which would be empty until the next frame"() {
+    givePatternDrawings(patternDrawings);
+    const { gl, renderer } = openStage(40, 40);
+    const draw = gl.drawArrays.bind(gl);
+    let count = 0, onElement = 0;
+    gl.drawArrays = (...rest) => {
+      count++;
+      if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) onElement++;
+      draw(...rest);
+    };
+    for (const pattern of topPatterns) await renderer.preparePattern({ pattern, strength: 1, spacing: 60, angle: 0, colors: [[1, 1, 1, 1]] });
+    if (count < topPatterns.length) throw new Error(`${count} drawings for ${topPatterns.length} patterns`);
+    await renderer.prepareBackgrounds();
+    await renderer.prepareGlow();
+    await renderer.prepareBlur();
+    expectEqual(onElement, 0, "drawings on the element");
+  },
+
   async "a finished background is drawn twice, then copied exactly while photos change"() {
     givePatternDrawings(patternDrawings);
     const stage = openStage(120, 90);

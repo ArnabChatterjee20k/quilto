@@ -3,11 +3,11 @@ import type { CanvasSize, Color } from "@quilto/engine";
 const firstNames = {
   palm: "Palm leaf", branch: "Branch", fern: "Fern", monstera: "Monstera", canopy: "Tree canopy", window: "Window", blinds: "Blinds", curtain: "Curtain", sill: "Plant on a sill",
 } as const;
-/** An older Quilto doesn't know these. Their drawings are in a file of their own. */
+/** An older Quilto doesn't know these. */
 const laterNames = {
   olive: "Olive branch", eucalyptus: "Eucalyptus", bamboo: "Bamboo", banana: "Banana leaf", wildflowers: "Wildflowers", cherry: "Cherry blossom",
   arch: "Arched window", porthole: "Round window", shutters: "Shutters", lace: "Lace curtain", leafyWindow: "Leaves at the window",
-  water: "Water", disco: "Disco ball", glass: "Through glass", prism: "Rainbow prism", fairy: "Fairy lights", spotlight: "Spotlight",
+  water: "Water", disco: "Disco ball", glass: "Through glass", prism: "Rainbow prism", fairy: "Fairy lights", spotlight: "Stage light",
   cat: "Cat at the window", birds: "Birds on a wire", fence: "Garden fence",
 } as const;
 export const shadeNames = { ...firstNames, ...laterNames } as const;
@@ -49,11 +49,11 @@ export interface LightAndShadow {
 export const lightLimits = { strength: { min: 5, max: 100 }, brightness: { min: 0, max: 100 }, softness: { min: 0, max: 100 }, size: { min: 50, max: 200 }, turn: { min: -45, max: 45 } } as const;
 /** Strength and added light at the start of those that light up a dim place: on something light, and on something dark, where light has to do the work. */
 const onLight: Readonly<Partial<Record<ShadeKind, readonly [strength: number, brightness?: number]>>> = {
-  porthole: [27], arch: [32], cat: [38], water: [26, 55], disco: [34, 60], glass: [24, 55], prism: [28, 55], fairy: [34, 75], spotlight: [30, 25],
+  porthole: [27], arch: [32], cat: [38], water: [26, 55], disco: [34, 60], glass: [24, 55], prism: [28, 55], fairy: [44, 90], spotlight: [30, 25],
 };
 const onDark: Readonly<Partial<Record<ShadeKind, readonly [strength: number, brightness: number]>>> = {
   window: [15, 55], blinds: [15, 55], curtain: [15, 60], sill: [17, 52], arch: [15, 58], porthole: [15, 58], shutters: [15, 58], lace: [15, 85], leafyWindow: [18, 52], cat: [22, 55],
-  fence: [40, 35], water: [13, 80], disco: [15, 85], glass: [13, 75], prism: [14, 70], fairy: [15, 100], spotlight: [16, 55],
+  fence: [40, 35], water: [13, 80], disco: [15, 85], glass: [13, 75], prism: [15, 88], fairy: [15, 100], spotlight: [16, 55],
 };
 export function startingLight(kind: ShadeKind, isDark = false): LightAndShadow {
   const [strength, brightness] = isDark ? onDark[kind] ?? [60, 26] : onLight[kind] ?? [35];
@@ -114,13 +114,17 @@ export const repeats = (kind: ShadeKind) => kind === "canopy" || kind === "water
 export type OnSheet = readonly [number, number, number, number, number, number];
 
 /** Leaves sway in the wind, where the light through a window only wanders. */
-export const isOfLeaves = (kind: ShadeKind) => hangsFromCorner.has(kind) || kind === "canopy";
+export const isOfLeaves = (kind: ShadeKind) => hangsFromCorner.has(kind) || kind === "canopy" || kind === "wildflowers";
 
 /** How far a shadow has swayed from where it is: in units and in clockwise degrees. */
 export interface Swayed {
   readonly x: number;
   readonly y: number;
   readonly turn: number;
+  /** Half of the light goes this way instead, so that the lines on water part and meet again. */
+  readonly parted?: { readonly x: number; readonly y: number };
+  /** How bright the light is meanwhile, as a part of its own. */
+  readonly glow?: number;
 }
 const UNMOVED: Swayed = { x: 0, y: 0, turn: 0 };
 
@@ -229,19 +233,24 @@ const STEPS = 4096;
  */
 export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: number, { light, mask, side, channels }: DrawnLight, moved = UNMOVED): void {
   const [a, b, c, d, e, f] = onSheet(light, picture, moved);
-  const colors = shadeColors(light);
+  const [partX, partY] = moved.parted ? [moved.parted.x / SHEET_UNITS, moved.parted.y / SHEET_UNITS] : [0, 0];
+  const colors = shadeColors(moved.glow === undefined ? light : { ...light, brightness: brightnessOf(light) * moved.glow });
   const [reds, greens, blues] = [0, 1, 2].map((channel) => Float32Array.from({ length: STEPS + 1 }, (_, i) => brightnessAt(colors, channel, i / STEPS))) as [Float32Array, Float32Array, Float32Array];
   const isRepeated = repeats(light.kind), { width, height } = picture;
+  const stepAt = (channel: number, x: number, y: number) => {
+    const covered = sampled(mask, side, channels, channel, x, y, isRepeated);
+    return Math.round(((moved.parted ? (covered + sampled(mask, side, channels, channel, x + partX, y + partY, isRepeated)) / 2 : covered) * STEPS) / 255);
+  };
   for (let i = 0, y = top; i < rgba.length; y++) {
     const down = (y + 0.5) / height;
     for (let x = 0; x < width; x++, i += 4) {
       if (rgba[i + 3] === 0) continue;
       const across = (x + 0.5) / width;
       const [atX, atY] = [a * across + c * down + e, b * across + d * down + f];
-      let step = Math.round((sampled(mask, side, channels, 0, atX, atY, isRepeated) * STEPS) / 255);
+      let step = stepAt(0, atX, atY);
       const noise = grain(x, y);
       for (let channel = 0; channel < 3; channel++) {
-        if (channel > 0 && channels > 1) step = Math.round((sampled(mask, side, channels, channel, atX, atY, isRepeated) * STEPS) / 255);
+        if (channel > 0 && channels > 1) step = stepAt(channel, atX, atY);
         const bright = (channel === 0 ? reds : channel === 1 ? greens : blues)[step]!, value = rgba[i + channel]!;
         rgba[i + channel] = Math.floor((bright <= 1 ? value * bright : 255 - (255 - value) * (2 - bright)) + noise);
       }

@@ -37,10 +37,19 @@ const PREVIEW_PART = 0.72;
 const PREVIEW_STRENGTH = 65;
 /** How bright a collage is in the middle, from 0 to 255, below which a shadow hardly shows on it. */
 const DARK = 72;
+const TILE_SIZES: Readonly<Partial<Record<ShadeKind, number>>> = { fairy: 170, disco: 150, water: 130, spotlight: 75, lace: 140, arch: 90, porthole: 100 };
 /** For what a time of day falls through, when there is nothing yet. */
 const FIRST_KIND: ShadeKind = "window";
 /** After the last change, so that a drag isn't held up. */
 const PREVIEWS_WAIT_MS = 700;
+
+/** Stronger than on the collage, and what is spread over it is larger. */
+function inTile(kind: ShadeKind, isDark: boolean): LightAndShadow {
+  const start = startingLight(kind, isDark), group = groupOf(kind);
+  if (group === "leaves" || start.kind === "birds" || start.kind === "fence") return isDark ? start : { ...start, strength: PREVIEW_STRENGTH };
+  const { brightness = 0 } = start;
+  return { ...start, softness: 15, size: TILE_SIZES[kind] ?? 100, strength: isDark ? 40 : PREVIEW_STRENGTH, ...((isDark || group === "light") && { brightness: Math.min(100, brightness + 35) }) };
+}
 
 /** Soft shadows over the whole collage, in the Light and shadow section. */
 export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, collage: CollageInLight): LightAndShadowPanel {
@@ -190,8 +199,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
       const { width, height } = image, whole = new OffscreenCanvas(width, height), context = whole.getContext("2d", { willReadFrequently: true })!;
       context.putImageData(image, 0, 0);
       if (kind !== "none" && sheet) {
-        const start = startingLight(kind, isDark);
-        shadeCanvas(context, drawnLight({ ...start, ...(!isDark && start.brightness === undefined && { strength: PREVIEW_STRENGTH }) }, sheet));
+        shadeCanvas(context, drawnLight(inTile(kind, isDark), sheet));
       }
       [picture.width, picture.height] = [PREVIEW.width * sharpness, PREVIEW.height * sharpness].map(Math.round) as [number, number];
       // Leaves hang from the corner, and flowers stand below.

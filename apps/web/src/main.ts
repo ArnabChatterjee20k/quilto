@@ -72,6 +72,7 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
 import { noteShape, withOwnLetters } from "./shape-panel.ts";
+import { isLookFile } from "./saved-looks.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -303,6 +304,7 @@ const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
   presetStrip.goOnSuggesting();
+  presetStrip.goOnDrawing();
   loadPartsSoon();
 });
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
@@ -364,7 +366,7 @@ const editing = createEditing(startingChoices, (before) => {
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
-  const written = withOwnLetters(after);
+  const written = withOwnLetters(fitting.fittedToTitles(after, before));
   const next = arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
@@ -983,6 +985,7 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
     });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
+  if (chosen.length === 1 && isLookFile(chosen[0]!)) return void presetStrip.openLook(chosen[0]!);
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const files = chosen.filter(mayBePhoto);
   // Folders are full of other files, and nobody meant those.
@@ -1021,7 +1024,7 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
-makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"));
+makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 element("to-collage-frame").addEventListener("click", () => showSection("settings", "collage-frame-section"));
@@ -1161,7 +1164,13 @@ window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
   return leave(then);
-}, goTo, announce);
+}, goTo, announce, async (file) => {
+  if (!isLookFile(file)) return false;
+  await comeBack;
+  if (editing.choices.photoIds.length > 0) return false; // Its own button is beside the presets.
+  await presetStrip.openLook(file);
+  return true;
+});
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1380,7 +1389,10 @@ function addPhotos(files: readonly File[]): void {
   photosAddedTwice.noteAdding(newIds);
   const isFirst = editing.choices.photoIds.length === 0;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
-  if (isFirst) notePlaced();
+  if (isFirst) {
+    presetStrip.useWaitingLook();
+    notePlaced();
+  }
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
@@ -1711,7 +1723,8 @@ function findEdge(): void {
 /** With the title that is about to be typed, so the photos don't move at its first letter. */
 function shownChoices(): CollageChoices {
   const { waitingTitle } = textPicking;
-  return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
+  const { choices } = editing;
+  return waitingTitle ? fitting.fittedToTitles({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
 }
 
 /** Its cells are too small for words. Until the first one is made, the layout from before is still drawn. */

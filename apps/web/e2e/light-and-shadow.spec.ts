@@ -6,6 +6,13 @@ import { edge } from "./picked-frame.ts";
 
 const shadows = ["Palm leaf", "Branch", "Fern", "Monstera", "Tree canopy", "Window", "Blinds", "Curtain", "Plant on a sill"];
 
+const more: Readonly<Record<string, readonly string[]>> = {
+  Leaves: ["Olive branch", "Eucalyptus", "Bamboo", "Banana leaf", "Wildflowers", "Cherry blossom"],
+  Windows: ["Arched window", "Round window", "Shutters", "Lace curtain", "Leaves at the window"],
+  Light: ["Water", "Disco ball", "Through glass", "Rainbow prism", "Fairy lights", "Stage light"],
+  Playful: ["Cat at the window", "Birds on a wire", "Garden fence"],
+};
+
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -34,6 +41,58 @@ test("every shadow lies on the collage, each as one step, with settings only whi
   await expect(strength(page)).toBeHidden();
   await expect(layer).toBeHidden();
   expect(await seen(page)).toEqual(plain);
+});
+
+for (const [group, names] of Object.entries(more)) test(`${group}: each new kind is seen on the screen, and in the saved picture as there`, async ({ page }) => {
+  test.setTimeout(180_000);
+  await start(page, 6);
+  await openSection(page);
+  const plain = await seen(page);
+  for (const name of names) {
+    await choose(page, name);
+    await expect(page.locator("#light-and-shadow")).toBeVisible();
+    await expect.poll(async () => Math.max(...(await seen(page)).map((value, i) => Math.abs(value - plain[i]!))), name).toBeGreaterThan(15);
+  }
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 40_000 });
+  const onScreen = await seen(page), { greens: saved } = await save(page, "PNG");
+  expect(onScreen.reduce((sum, value, i) => sum + Math.abs(value - saved[i]!), 0) / saved.length).toBeLessThan(3);
+});
+
+test("a time of day is one step, stays with another kind, and its colors come back in the next visit", async ({ page }) => {
+  await start(page, 6);
+  await openSection(page);
+  const golden = page.getByRole("button", { name: "Golden hour" }), noon = page.getByRole("button", { name: "Noon" });
+  await golden.click();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#light-group").getByRole("radio", { name: "Windows" })).toBeChecked();
+  await choose(page, "Water");
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await noon.click();
+  await expect(golden).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  const colors = page.getByRole("radiogroup", { name: "Light", exact: true });
+  await colors.getByRole("radio", { name: "Cool" }).check({ force: true });
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Color of the light");
+  await page.locator("#shadow-color").getByLabel("Your own color").fill("#aa2244");
+  await expect(page.locator("#shadow-color .own-color")).toHaveAttribute("data-chosen");
+  await kept(page);
+  await page.reload();
+  await expect(summary(page)).toHaveText("Water", { timeout: 20_000 });
+  await openSection(page);
+  await expect(colors.getByRole("radio", { name: "Cool" })).toBeChecked();
+  await expect(page.locator("#shadow-color").getByLabel("Your own color")).toHaveValue("#aa2244");
+});
+
+test("what stands can't be lit from below", async ({ page }) => {
+  await start(page, 4);
+  await openSection(page);
+  await choose(page, "Cat at the window");
+  const from = page.locator("#light-from");
+  await expect(from.getByRole("radio", { name: "Bottom left" })).toBeHidden();
+  await choose(page, "Water");
+  await expect(from.getByRole("radio", { name: "Bottom left" })).toBeVisible();
 });
 
 test("its settings are one step each, Reset brings back how it started, and it is there in the next visit", async ({ page }) => {
@@ -99,6 +158,41 @@ test("the saved picture has the same shadow as the screen, also over a frame", a
   expect(differences.filter((one) => one > 20).length).toBeLessThan(differences.length * 0.01);
 });
 
+test("while the view moves it has fewer pixels and looks the same, and it is sharp again at rest", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 6);
+  await openSection(page);
+  await choose(page, "Blinds");
+  await strength(page).press("End");
+  const layer = page.locator("#light-and-shadow");
+  await expect(layer).not.toHaveAttribute("data-coarse", { timeout: 40_000 });
+  const pixelsAcross = () => page.evaluate(() => ["#light-and-shadow", "#collage"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.width));
+  const move = () => page.locator("#collage").evaluate(async (canvas) => {
+    for (let i = 0; i < 8; i++) {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: i % 2 ? 3 : -4, deltaY: i % 2 ? 2 : -3, bubbles: true, cancelable: true }));
+      await new Promise(requestAnimationFrame);
+    }
+    await new Promise(requestAnimationFrame);
+  });
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    const atRest: TimerHandler[] = [];
+    window.setTimeout = ((act: TimerHandler, ms?: number, ...values: unknown[]) => (ms === 250 ? atRest.push(act) * 0 : setTimeout(act, ms, ...values))) as typeof window.setTimeout;
+    addEventListener("rest", () => (atRest.at(-1) as () => void)());
+  });
+  await move();
+  const [across, whole] = await pixelsAcross();
+  expect(across).toBe(Math.ceil(whole! / 2));
+  const moving = await seen(page);
+  await page.evaluate(() => dispatchEvent(new Event("rest")));
+  await expect(layer).not.toHaveAttribute("data-coarse");
+  expect(await pixelsAcross()).toEqual([whole, whole]);
+  const resting = await seen(page);
+  const differences = resting.map((value, i) => Math.abs(value - moving[i]!));
+  expect(Math.max(...resting) - Math.min(...resting)).toBeGreaterThan(100);
+  expect(differences.reduce((sum, one) => sum + one, 0) / differences.length).toBeLessThan(2);
+});
+
 test("on a clear background it lies only on the photos", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 6);
@@ -134,8 +228,15 @@ const openSection = (page: Page) => page.locator("#light-section > summary").cli
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
 async function choose(page: Page, name: string): Promise<void> {
+  await openGroupOf(page, name);
   await page.locator("#light-kind").getByRole("radio", { name, exact: true }).click();
   await expect(summary(page)).toHaveText(name, { timeout: 20_000 });
+}
+
+/** The four groups share one grid, of which only the open one shows. */
+async function openGroupOf(page: Page, name: string): Promise<void> {
+  const group = Object.entries(more).find(([, names]) => names.includes(name))?.[0] ?? (["Window", "Blinds", "Curtain", "Plant on a sill"].includes(name) ? "Windows" : name === "None" ? undefined : "Leaves");
+  if (group) await page.locator("#light-group").getByRole("radio", { name: group, exact: true }).click();
 }
 
 async function start(page: Page, count: number): Promise<void> {

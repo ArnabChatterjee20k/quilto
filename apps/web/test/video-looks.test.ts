@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { CHANGE_SECONDS, CLOSEST_AT, GO_CLOSE_SECONDS, movement, STILL_SECONDS, videoSize, WHOLE_SECONDS } from "../src/video-looks.ts";
-import { shadeNames } from "../src/light-and-shadow.ts";
+import { shadeGroups, shadeNames } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
 import type { VideoLook } from "../src/video-looks.ts";
 
@@ -128,24 +128,38 @@ describe("the look of light", () => {
 
   it.each(kinds.flatMap((light) => [5, 8, 12].map((seconds) => [light, seconds] as const)))("moves only %s, softly from its place and back, in %i seconds", (light, seconds) => {
     const at = movement("light", { ...collage, seconds, light });
+    const isFast = ["disco", "prism", "spotlight"].includes(light), isSmall = ["fairy", "birds", "water"].includes(light); // Hops and shimmers are small.
     let [before, furthest] = [{ x: 0, y: 0, turn: 0 }, 0];
     for (let i = 0; i <= seconds * 30; i++) {
       const second = i / 30, still = at(second), now = still.light ?? { x: 0, y: 0, turn: 0 };
       expect([still.placements, still.zoom, still.textOpacity, still.whole]).toEqual([collage.placements, 1, 1, second <= WHOLE_SECONDS ? 1 : 0]);
       if (second <= WHOLE_SECONDS || second >= seconds - STILL_SECONDS) expect(still.light).toBeUndefined();
       // Of a collage that is about one unit wide, in a thirtieth of a second.
-      expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(0.006);
+      expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(isFast ? 0.013 : 0.006);
       expect(Math.abs(now.turn - before.turn)).toBeLessThan(0.5);
       furthest = Math.max(furthest, Math.hypot(now.x, now.y) + (Math.abs(now.turn) * Math.PI) / 180);
       before = now;
     }
-    expect(furthest).toBeGreaterThan(0.05);
-    expect(furthest).toBeLessThan(0.15);
+    expect(furthest).toBeGreaterThan(isSmall ? 0.008 : 0.05);
+    expect(furthest).toBeLessThan(isFast ? 0.4 : 0.15);
   });
 
   it("turns leaves, and never the light through a window", () => {
     const turnsOf = (light: ShadeKind) => Math.abs(movement("light", { ...collage, seconds: 8, light })(3).light!.turn);
-    expect(kinds.filter((kind) => turnsOf(kind) > 0)).toEqual(["palm", "branch", "fern", "monstera", "canopy"]);
+    expect(kinds.filter((kind) => turnsOf(kind) > 0)).toEqual(kinds.filter((kind) => shadeGroups.leaves.kinds.some((leaf) => leaf === kind) || ["water", "disco", "glass", "prism", "fairy"].includes(kind)));
+  });
+
+  it("parts the lines on water, dims fairy lights and lets birds hop, each only there", () => {
+    const all = (light: ShadeKind) => Array.from({ length: 240 }, (_, i) => movement("light", { ...collage, seconds: 8, light })(i / 30).light).filter((light) => light !== undefined);
+    expect(kinds.filter((kind) => all(kind).some(({ parted }) => parted))).toEqual(["water"]);
+    expect(kinds.filter((kind) => all(kind).some(({ glow }) => glow !== undefined))).toEqual(["fairy"]);
+    for (const { glow } of all("fairy")) {
+      expect(glow).toBeGreaterThan(0.6);
+      expect(glow).toBeLessThanOrEqual(1);
+    }
+    const birds = all("birds"), sits = birds.filter(({ y }) => y === 0).length;
+    expect(sits).toBeGreaterThan(birds.length / 2);
+    expect(sits).toBeLessThan(birds.length);
   });
 
   it("is Fly in when the collage has no light any more", () => {

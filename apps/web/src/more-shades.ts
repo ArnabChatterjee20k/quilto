@@ -534,12 +534,12 @@ export const laterShades: Readonly<Record<LaterShadeKind, Shade>> = {
         if (which === color) fillRound(context, x, y + drop, size * big);
       }
     });
-    const lights = colors.map((_, i) => [bulbs(i, 0.0072), bulbs(i, 0.017)] as const);
+    const lights = colors.map((_, i) => [bulbs(i, 0.0082), bulbs(i, 0.018)] as const);
     return (softness) => {
       const lit = lamps(sheet, 0.28, lights.map(([bulb, disc], i) => {
         // The bulb itself, and its glow on what is behind.
         const [core, near, wide, far] = [sheet.blurred(bulb, 0.0022 * softness), sheet.blurred(disc, 0.0085), sheet.blurred(disc, 0.026), sheet.blurred(disc, 0.07)];
-        return [core.map((bright, k) => Math.min(1.3, bright * 1.1 + near[k]! * 0.62 + wide[k]! * 0.9 + far[k]! * 1.1)), colors[i]!] as const;
+        return [core.map((bright, k) => Math.min(1.35, bright * 1.3 + near[k]! * 0.75 + wide[k]! * 1.1 + far[k]! * 1.1)), colors[i]!] as const;
       }));
       const wire = lighter(sheet.blurred(wires, 0.0022 * softness), 0.4);
       return lit.map((cover) => together(cover, wire)) as unknown as Colors;

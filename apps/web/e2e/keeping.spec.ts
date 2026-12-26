@@ -2947,6 +2947,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
     await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
     const shadow = layout === "Columns" ? "Blinds" : "None";
+    if (shadow !== "None") await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
     await page.locator("#light-kind").getByRole("radio", { name: shadow, exact: true }).click();
     await expect(page.locator("#light-summary")).toHaveText(shadow, { timeout: 20_000 }); // It is drawn first.
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
@@ -3144,7 +3145,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
       });
     }, [picture.toString("base64"), [[0.5, 0.5], [0.08, 0.06]].map(([partX, partY]) => [(x + width * partX!) / 2400, (y + height * partY!) / 1600]), colors[1]!] as const);
   };
-  const preview = "#preset-strip ui-segmented-control-item:first-child canvas";
+  const preview = "#preset-strip ui-segmented-control-item:first-of-type canvas";
   expect(await seenIn(preview)).toEqual([true, false]);
   await kept(page);
   const before = await screenshotOf(page);
@@ -3289,9 +3290,15 @@ test("previews don't wait until all photos of a kept collage are open", async ({
   }`);
   await page.reload();
   await expectPhotos(page, 20);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  const empty = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).filter((canvas) => canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3] === 0).length);
-  expect(empty).toBe(0);
+  const strip = page.locator("#preset-strip");
+  for (const share of [0, 1]) { // Those out of sight come when they are scrolled to.
+    await strip.evaluate((strip, share) => (strip.scrollLeft = strip.scrollWidth * share), share);
+    await expect.poll(() => strip.evaluate((strip) => {
+      const { left, right } = strip.getBoundingClientRect();
+      const inSight = [...strip.querySelectorAll("canvas")].filter((canvas) => canvas.getBoundingClientRect().right > left && canvas.getBoundingClientRect().left < right);
+      return inSight.filter((canvas) => canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3] === 0).length;
+    }), { timeout: 20_000 }).toBe(0);
+  }
   await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
 });
 
