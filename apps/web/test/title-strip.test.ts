@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isSame, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
-import { INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
+import { colorOf, contrast, INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
@@ -152,6 +152,20 @@ describe("an older title, once there is another background", () => {
     }
   });
 
+  it("keeps a color that somebody chose, also when a look has it on another background", () => {
+    for (const look of Object.values(textLooks))
+      for (const ground of ["light", "dark", "photo"] as const)
+        for (const at of ["top", undefined] as const) {
+          const { titleAt: _, ...text } = { ...title, ...look.on(ground), followsBackground: false };
+          const chosen: CollageText = at ? { ...text, titleAt: at } : text;
+          for (const background of [solid("#ffffff"), solid("#101010")]) {
+            expect(coloredText(chosen, background), look.name).toBe(chosen);
+            expect({ ...chosen, ...asTitle(chosen, "top", background) }, look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+          }
+          expect(withoutStrip(chosen), look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+        }
+  });
+
   it("remembers on the photos as well that its color was chosen", () => {
     expect(withoutStrip({ ...title, followsBackground: false })).toHaveProperty("followsBackground", false);
   });
@@ -282,4 +296,45 @@ it("a change to colors, stickers or a title of the same height leaves the photos
     expect(arePlacedAlike(before, { ...before, ...same } as typeof before), JSON.stringify(same)).toBe(true);
   for (const other of [{ photoIds: ["b", "a"] }, { size: "Square" }, { gap: 40 }, { lockedPhotoIds: ["a"] }, { texts: [] }, { texts: [longer] }, { captions: { a: { words: "Mira" } } }])
     expect(arePlacedAlike(before, { ...before, ...other } as unknown as typeof before), JSON.stringify(other)).toBe(false);
+});
+
+describe("what somebody chose behind a text", () => {
+  it.each<CollageText["backing"]>([{ kind: "box", color: WHITE }, { kind: "box", color: INK }, { kind: "shadow", color: INK }, { kind: "outline", color: WHITE }, textLooks.magazine.on("photo").backing])("stays at each place, %j", (backing) => {
+    for (const color of [INK, WHITE]) for (const ground of [solid("#ffffff"), solid("#101418")]) for (const { font } of [title, textLooks.magazine.on("photo")]) {
+      let text: CollageText = { ...title, font, color, backing, followsBackground: false, hasUsualColor: true };
+      for (const side of ["bottom", undefined, "top"] as const) {
+        text = side ? { ...text, ...asTitle(text, side, ground) } : withoutStrip(text);
+        expect(coloredText(text, ground)).toMatchObject({ color, backing, followsBackground: false, hasUsualColor: true });
+      }
+    }
+  });
+
+  it("goes at the top and bottom when Quilto put it there for the photos", () => {
+    const text: CollageText = { ...title, color: WHITE, backing: { kind: "box", color: INK } };
+    expect(coloredText({ ...text, ...asTitle(text, "bottom", solid("#ffffff")) }, solid("#ffffff"))).toMatchObject({ color: INK, backing: { kind: "none" } });
+  });
+});
+
+describe("a text with nothing behind it by choice", () => {
+  const grounds = ["#ffffff", "#101418"];
+  for (const name of ["handwritten", "elegant", "magazine"] as const) {
+    const onPhotos: CollageText = { ...title, ...textLooks[name].on("photo") };
+    const { titleAt: _, clearOfApps: __, ...free } = onPhotos;
+    const bare: CollageText = { ...free, backing: { kind: "none" }, followsBackground: false, hasUsualColor: true };
+
+    it(`can be read at both edges in ${name}, and has nothing behind it there and back on the photos`, () => {
+      for (const side of ["top", "bottom"] as const) for (const hex of grounds) {
+        const ground = solid(hex);
+        const placed = coloredText({ ...bare, ...asTitle(bare, side, ground) }, ground);
+        expect(contrast(placed.color, colorOf(hex))).toBeGreaterThan(4.5);
+        expect(placed.backing).toEqual({ kind: "none" });
+        expect(withoutStrip(placed)).toMatchObject({ backing: { kind: "none" }, followsBackground: false, hasUsualColor: true });
+      }
+    });
+
+    it(`keeps a color that was tapped in ${name}`, () => {
+      const { hasUsualColor: _, ...tapped } = bare;
+      for (const ground of grounds.map(solid)) expect(coloredText({ ...tapped, ...asTitle(tapped, "top", ground) }, ground).color).toEqual(bare.color);
+    });
+  }
 });
