@@ -80,6 +80,7 @@ test("a part that is missing is said as that, for pictures, files and the photom
   await failure.getByRole("button", { name: "Try again" }).tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(failure).toBeHidden();
+  await page.locator('#layout [value="grid"]').tap(); // Saved sooner.
   await save(page, "Save image");
   await expect(result(page)).toHaveText("Your picture is now in Downloads");
 });
