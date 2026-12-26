@@ -21,6 +21,7 @@ let answer: (data: readonly ShapeResult[] | FacesOfPhoto) => void;
 beforeEach(() => {
   vi.useFakeTimers();
   answerOf = () => true;
+  isAnyUnanswered = false;
   unanswered = [];
   searched = [];
   msPerFile = now = 0;
@@ -49,7 +50,8 @@ afterEach(() => {
 /** The files answer at once, unless a test says something else. */
 let answerOf: FileChecks["check"];
 let onNews = () => {};
-vi.mock("../src/silent-files.ts", () => ({ createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }) }));
+let isAnyUnanswered = false;
+vi.mock("../src/silent-files.ts", () => ({ LONGEST_MS: 30_000, isAnyUnanswered: () => isAnyUnanswered, createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }) }));
 const tellNews = () => (onNews(), vi.advanceTimersByTime(1));
 
 function answerFirst(): void {
@@ -209,13 +211,15 @@ function withRenderer(room = Infinity, onAnswered = () => {}) {
     noSmallCopies: () => (hasSmallCopies = false),
     waitingForDecode: () => waiting.ids,
     /** All that wait now. */
-    decode(isReadable = true) {
-      const { ids, onDecoded } = waiting;
-      waiting = { ids: [], onDecoded };
+    decode(isReadable = true, ids: readonly string[] = waiting.ids) {
+      const { onDecoded } = waiting;
+      waiting = { ids: waiting.ids.filter((id) => !ids.includes(id)), onDecoded };
       const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
       for (const photoId of ids) onDecoded(isReadable ? { photoId, bitmap: bitmap(), width: 30, height: 20, sample } : { photoId, bitmap: null });
       return library.takeArrivals(false);
     },
+    /** One that a worker had before others were asked for. */
+    decodeUnderway: (photoId: string) => waiting.onDecoded({ photoId, bitmap: bitmap(), width: 30, height: 20, sample: undefined } as unknown as DecodedPhoto),
     answer(ids: readonly string[]) {
       for (const id of ids) library.takeThumbnail(id, bitmap());
       return library.takeArrivals(false);
@@ -261,6 +265,33 @@ test("silent files hold up nothing, and their photos come once they answer", () 
   answers.clear();
   tellNews(); // Nobody waits for the first one any more.
   expect(onGpu.size).toBe(4);
+});
+
+test("photos that answered, but can't be read before a silent one, are given up too, and come with the first that is read", () => {
+  const onAnswered = vi.fn(() => library.show(ids.slice(0, 3)));
+  const { library, decode, decodeUnderway } = withRenderer(100, onAnswered);
+  const ids: readonly string[] = library.add(files(4));
+  library.show(ids);
+  vi.advanceTimersByTime(29_000);
+  expect(decode(true, [ids[0]!])).toBeUndefined();
+  vi.advanceTimersByTime(29_000); // Counted from the last one that was read.
+  expect(library.silentIds).toEqual([]);
+  vi.advanceTimersByTime(60_000); // Nothing is silent, so they are only slow.
+  expect(library.silentIds).toEqual([]);
+  isAnyUnanswered = true;
+  vi.advanceTimersByTime(30_000);
+  expect(library.takeArrivals(false)).toMatchObject({ openedIds: [ids[0]], silentIds: ids.slice(1), unreadableIds: [] });
+  tellNews(); // Their files answered long ago, so that says nothing.
+  expect(library.silentIds).toEqual(ids.slice(1));
+
+  isAnyUnanswered = false;
+  library.keepOnly(new Set(ids.slice(0, 3)));
+  library.show(ids.slice(0, 3));
+  expect(onAnswered).not.toHaveBeenCalled();
+  decodeUnderway(ids[1]!);
+  expect(onAnswered).toHaveBeenCalledTimes(1);
+  expect(library.silentIds).toEqual([]);
+  expect(decode()).toMatchObject({ openedIds: [ids[1], ids[2]], silentIds: [] });
 });
 
 test.each(["answers", "is added again"])("a photo is not lost when its silent file %s before the next frame", (how) => {
