@@ -100,6 +100,49 @@ test("Undo and Redo keep apart which shadow came with a frame and which was chos
   await expectShadow(page, 0);
 });
 
+test("a number that somebody types stays when the page shows another one meanwhile, and two at once are two", async ({ page }) => {
+  await start(page, 3);
+  const { number } = await adjusting(page, "Shadow");
+  const framed = async (frame: string, shadow: string) => {
+    // Without the pointer, which would take the focus out of the field.
+    await choice(page, frame).evaluate((item: HTMLElement) => item.click());
+    await expect(page.locator("#photo-style-summary")).toHaveText(frame);
+    await expect(page.locator("#shadow-row").getByRole("slider")).toHaveAttribute("aria-valuenow", shadow);
+  };
+  await number.fill("6");
+  await framed("Print", "35");
+  await expect(number).toHaveValue("6");
+  await number.press("End");
+  await number.pressSequentially("0");
+  await number.press("Enter");
+  await expectShadow(page, 60);
+  await choice(page, "None").click();
+  await expectShadow(page, 60);
+  // The number from before, and one that is no number.
+  await number.fill("0");
+  await number.press("Enter");
+  for (const [typed, key, then] of [["0", "Enter", 0], ["7", "Escape", 35], ["?", "Enter", 35]] as const) {
+    await choice(page, "None").click();
+    await expectShadow(page, 0);
+    await number.fill(typed);
+    await framed("Print", "35");
+    await number.press(key);
+    await expectShadow(page, then);
+  }
+  // Both within one frame.
+  await number.evaluate((input: HTMLInputElement) => {
+    for (const text of ["80", "35"]) {
+      input.focus();
+      input.value = text;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    }
+  });
+  await expectShadow(page, 35);
+  await choice(page, "None").click();
+  await expectShadow(page, 35); // A chosen one, which stays.
+});
+
 test("a print on white paper brings a shadow in the same undo step, or it would not show", async ({ page }) => {
   await start(page, 3);
   await choice(page, "Print").click();

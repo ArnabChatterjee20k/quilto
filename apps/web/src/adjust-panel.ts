@@ -9,7 +9,7 @@ import type { Editing } from "./editing.ts";
 import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength, hasColor, widestUsefulFrame } from "./photo-style-choices.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
-import { createTypedNumber } from "./typed-number.ts";
+import { createTypedNumber, showNumberIn } from "./typed-number.ts";
 
 export interface AdjustPanel {
   /** Puts the spaces, the border, the corners and the shadow in the controls. Hexagons and circles, `shape`, have no corners. */
@@ -112,7 +112,10 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     createTypedNumber(field, { maximumFractionDigits: 1, useGrouping: false }, () => ({}), (value) => {
       const { step = 1, max = value } = control;
       const chosen = Math.max(0, Math.min(max, Math.round(value / step) * step));
-      if (chosen !== control.value) editing.change(name, changed(chosen));
+      if (chosen !== control.value) {
+        editing.change(name, changed(chosen));
+        control.value = chosen; // The next number can be typed before the next frame.
+      }
       field.value = chosen; // Between two steps, or more than there is room for.
     });
     button.addEventListener("click", () => !isUsual && editing.change(name, back()));
@@ -124,7 +127,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       show(value, max, usual, isUsualNow) {
         showWithin(control, value, max);
         if (field.max !== max) field.max = max;
-        if (field.value !== control.value) field.value = control.value as number;
+        showNumberIn(field, control.value as number);
         isUsual = isUsualNow;
         button.ariaDisabled = `${isUsual}`;
         button.title = isUsual ? "" : `Back to ${usual}`;
