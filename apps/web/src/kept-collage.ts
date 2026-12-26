@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -21,13 +21,16 @@ export const NEW_FRAMES_FORMAT = 5;
 export const NEW_STICKERS_FORMAT = 6;
 /** Has a pattern that older versions don't know. They would show and keep a white background instead. */
 export const NEW_PATTERNS_FORMAT = 7;
-export const NEWEST_FORMAT = NEW_PATTERNS_FORMAT;
+/** Has photos in a shape. Older versions would show and keep rows instead. */
+export const SHAPE_FORMAT = 8;
+export const NEWEST_FORMAT = SHAPE_FORMAT;
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+  if (layout?.kind === "shape") return SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
@@ -426,7 +429,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, order } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -446,6 +449,12 @@ function layout(value: unknown): Layout {
         })),
       };
     }
+    case "shape":
+      if ((form !== "heart" && form !== "star" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
+      return {
+        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }),
+        ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
+      };
     case "scatter": case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }

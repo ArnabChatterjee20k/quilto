@@ -13,7 +13,7 @@ import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface PhotoStylePanel {
   /** Puts the shadow and the frame in the controls. */
-  show(choices: CollageChoices, placements: Placements, shape?: "Circles" | "Hexagons"): void;
+  show(choices: CollageChoices, placements: Placements, shape?: "Circles" | "Hexagons", isCut?: boolean): void;
 }
 
 /** The shadow and the frame of all photos, in the Photo style section. */
@@ -58,18 +58,21 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
 
   return {
-    show({ photoStyle, background, size }, placements, shape) {
+    show({ photoStyle, background, size }, placements, shape, isCut = false) {
       const { frame: shown } = photoStyle;
       if (shown) earlier.set(shown.kind, shown);
       const [shadowChoice, frameChoice] = [shadowChoiceOf(photoStyle), shown?.kind ?? "none"];
       if (shadow.value !== shadowChoice) shadow.value = shadowChoice;
       if (frame.value !== frameChoice) frame.value = frameChoice;
-      note.hidden = shadowChoice === "none" || shown !== undefined || !hidesShadows(background);
+      shadow.hidden = isCut;
+      note.hidden = !isCut && (shadowChoice === "none" || shown !== undefined || !hidesShadows(background));
+      note.textContent = isCut ? "Photos that form a shape have no shadows, because its edge cuts them. The other layouts do." : "A shadow hardly shows on this dark background. A frame lifts the photos more.";
       const isLost = isLostOn(background, photoStyle);
-      const isPlain = shape !== undefined && (shown?.kind === "film" || shown?.kind === "tape");
+      const plain = shown && (shape !== undefined || isCut) ? leftOut[shown.kind as keyof typeof leftOut] : undefined;
+      const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape");
       lostNote.hidden = !isLost && !isPlain;
-      const help = [...(shown && "color" in shown && shown.kind !== "tape" ? ["another color"] : []), ...(hidesShadows(background) ? [] : ["a shadow"])].join(" or ");
-      lostNote.textContent = isPlain && !isLost ? `${shape} have this frame without ${shown!.kind === "film" ? "holes" : "tape"}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`
+      const help = [...(shown && "color" in shown && shown.kind !== "tape" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
+      lostNote.textContent = isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
         : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
       width.hidden = !shown;
       if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
@@ -78,5 +81,8 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
     },
   };
 }
+
+/** What a frame doesn't have around photos without four corners. */
+const leftOut = { film: "holes", tape: "tape", stamp: "teeth", torn: "a torn edge" };
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

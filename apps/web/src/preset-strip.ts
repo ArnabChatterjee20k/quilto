@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -13,6 +13,7 @@ import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { cutToShape } from "./shape-cutting.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
@@ -478,6 +479,8 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
   const scale = width / collage.canvas.width;
+  const figures = figuresOf(collage);
+  if (figures) cutToShape(front.getContext("2d", IN_MEMORY)!, 0, 0, { figures, scale, inset: 0 });
   const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];

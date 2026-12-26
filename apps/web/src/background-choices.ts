@@ -29,6 +29,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
     pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
     pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
+    pattern("Festive dots", "dots", 74, 0.17, 24, "#ffd166", "#24635f"),
     pattern("Little hearts", "hearts", 46, 0.42, 0, "#e58a97", "#fdeeee"),
     pattern("Red hearts", "hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"),
     pattern("Little stars", "stars", 48, 0.42, 0, "#e7b95a", "#fbf6ea"),

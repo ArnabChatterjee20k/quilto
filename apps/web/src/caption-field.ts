@@ -13,8 +13,9 @@ export interface CaptionedPhotos {
   readonly isTextPicked: boolean;
   /** In the order of the collage. */
   readonly ids: readonly string[];
-  /** No captions are shown in a photomosaic. */
+  /** No captions are shown in a photomosaic and in a shape. */
   readonly isMosaic: boolean;
+  readonly isInShape: boolean;
   /** Whether the photo's caption is on a strip under it. */
   isUnder(photoId: string): boolean;
   /** Whether the photo has a caption, but no place where all of it can be seen. */
@@ -101,9 +102,10 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     }
     part.hidden = pickedId === undefined;
     hint.hidden = pickedId !== undefined || photos.isTextPicked;
-    const { isMosaic } = photos;
-    hidden.hidden = pickedId === undefined || !(isMosaic || photos.isHidden(pickedId));
+    const { isMosaic, isInShape } = photos;
+    hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || photos.isHidden(pickedId));
     hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
+      : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
       : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;
@@ -111,7 +113,7 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== caption : field.value !== caption) field.value = caption;
     writeOnButton(nextButton, nextId() === undefined ? "Done" : "Next photo");
-    side.hidden = caption === "" || isMosaic || photos.isUnder(pickedId);
+    side.hidden = caption === "" || isMosaic || isInShape || photos.isUnder(pickedId);
     side.value = editing.choices.captions[pickedId]?.side ?? "auto";
   }
 
