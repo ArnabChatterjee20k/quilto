@@ -204,8 +204,7 @@ test("the calendar page has every month with its year in a story, also beside wo
     if (beside) await page.getByLabel("Words beside the month").fill("In Lisbon");
     for (const [number, name] of [["05", "May"], ["09", "September"], ["12", "December"]] as const) {
       await month.selectOption(number);
-      const wanted = new RegExp(`^(${name}|${name.slice(0, 3)}) \\d{4}$`);
-      await expect.poll(written).toMatch(beside ? wanted : new RegExp(`^${name} \\d{4}$`));
+      await expect.poll(written).toMatch(new RegExp(`^${name} \\d{4}$`));
     }
   }
 });
