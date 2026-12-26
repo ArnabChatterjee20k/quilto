@@ -203,7 +203,7 @@ test("nothing is ticked until faces are found, nor where the people are others",
   const bringFaceFinder = await holdFaceFinder(page);
   const size = { width: 1200, height: 800 }, two = [[0.2, 0.4, 0.05], [0.8, 0.4, 0.05]] as const;
   await add(page, await generatePhotos(page, [
-    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two })),
+    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two.map(([across, down, large]) => [across + x, down, large] as const) })),
     { ...size, name: "taller-0.jpg", color: "#2050d0", scene: { place: 5 }, faces: two }, { ...size, name: "taller-1.jpg", color: "#2050d0", scene: { place: 5 }, faces: [two[0], [0.8, 0.27, 0.05]] },
   ]));
   await page.locator("#show-all-photos").click();
@@ -211,7 +211,7 @@ test("nothing is ticked until faces are found, nor where the people are others",
   await expect(title(page)).toHaveText("Alike");
   await expect(page.locator("#ticked-photos")).toBeHidden();
   await page.keyboard.press("Home");
-  await expect(status(page)).toContainText("the best of 2 alike. Looking at faces, nothing is ticked yet");
+  await expect(status(page)).toContainText("the best of 2 alike. Still comparing, nothing is ticked yet");
 
   bringFaceFinder();
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo", LATER);
@@ -250,6 +250,37 @@ test("what somebody unticked stays so when the groups are opened again", async (
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
   await expect(status(page)).toContainText(/2 of 3 alike(?!.*ticked)/);
+  // Also when the other one is removed and comes back.
+  await page.locator("#remove-ticked").click();
+  await page.locator("#all-photos-done").click();
+  await page.locator("#undo").click();
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+});
+
+test("the photo that all others form isn't ticked", async ({ page }) => {
+  test.slow();
+  await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  const ticked = page.locator("#remove-ticked");
+  await expect(ticked).toHaveAccessibleName("Remove 2 photos");
+  await page.locator("#all-photos-done").click();
+  await page.locator("#layout").getByRole("radio", { name: "Photomosaic" }).click();
+  const pictures = page.locator("#photomosaic").locator("input[name=formed-photo]");
+  const seen: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await pictures.nth(i).click();
+    await page.locator("#show-all-photos").click();
+    await page.locator("#sort-out").click();
+    await expect(ticked).toBeVisible();
+    await page.keyboard.press("Home");
+    seen.push((await status(page).textContent())!);
+    await page.locator("#all-photos-done").click();
+  }
+  // Whichever of the three it is, that one is the best now. The fourth is in no group.
+  expect(new Set(seen).size, seen.join("; ")).toBeGreaterThan(1);
 });
 
 test("photos of other things bring no line", async ({ page }) => {

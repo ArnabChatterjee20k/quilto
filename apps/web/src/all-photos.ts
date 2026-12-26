@@ -86,7 +86,7 @@ const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
 /** Beside it. */
-const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "faces to come": "Looking at faces, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
+const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
@@ -138,8 +138,8 @@ export function createAllPhotos(
   /** Those of them that are listed. */
   let groups: readonly SortGroup[] | undefined;
   let bestIds: ReadonlySet<string> = new Set();
-  /** Of each group that was looked through, the suggestions that the person didn't want. */
-  const untickedIn = new Map<string, ReadonlySet<string>>();
+  /** The suggestions that the person didn't want, whichever photos are alike later. */
+  const unticked = new Set<string>();
   /** Where the list was before it showed only these. */
   let scrollOfAll = 0;
   /** The next time that photos are placed. */
@@ -291,8 +291,13 @@ export function createAllPhotos(
     ticked = new Set(here);
   }
 
-  const keyOf = ({ photoIds }: SortGroup) => [...photoIds].sort().join(" ");
-  const suggestedIn = (group: SortGroup) => (group.kind === "alike" && !group.doubt ? group.photoIds.slice(1).filter((id) => !listed.isChosen(id) && !untickedIn.get(keyOf(group))?.has(id)) : []);
+  const notTheBestIn = (group: SortGroup) => (group.kind === "alike" && !group.doubt ? group.photoIds.slice(1).filter((id) => !listed.isChosen(id)) : []);
+  const suggestedIn = (group: SortGroup) => notTheBestIn(group).filter((id) => !unticked.has(id));
+
+  function noteUnticked(): void {
+    for (const id of ticked) unticked.delete(id);
+    for (const id of (groups ?? []).flatMap(notTheBestIn)) if (!ticked.has(id)) unticked.add(id);
+  }
 
   /** Photos stay where they are. In a group where something is ticked already, the person has chosen. */
   function settleDoubts(): void {
@@ -332,10 +337,7 @@ export function createAllPhotos(
   /** The list is as it was before. What was ticked in the groups isn't any more. */
   function stopSorting(): void {
     if (!sorting) return;
-    for (const group of groups ?? []) {
-      const unwanted = [...suggestedIn(group).filter((id) => !ticked.has(id)), ...[...(untickedIn.get(keyOf(group)) ?? [])].filter((id) => !ticked.has(id))];
-      untickedIn.set(keyOf(group), new Set(unwanted));
-    }
+    noteUnticked();
     ({ ticked, tickedBefore, onlyIds, scrollTop: scrollTo } = sorting);
     sorting = groups = range = lastTicked = undefined;
     noteWhatIsThere();
@@ -416,6 +418,7 @@ export function createAllPhotos(
   }
 
   function remove(photoIds: readonly string[]): void {
+    if (sorting) noteUnticked(); // One that is left alone is in no group any more.
     if (ticked.size > 0) marked = undefined; // The next Delete reads a photo out first, not the one that was looked at before.
     for (const id of photoIds) if (ticked.delete(id)) tickedBefore.add(id);
     keptOnly = keptOnly.filter(({ isUndone }) => !isUndone); // They can't be redone any more.

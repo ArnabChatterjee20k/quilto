@@ -1,4 +1,6 @@
 import type { FaceBox } from "@quilto/engine";
+import { comparedPicture, isSamePicture } from "./same-picture.ts";
+import type { ComparedPicture } from "./same-picture.ts";
 import { peopleIn, showSamePeople } from "./same-people.ts";
 import type { PeopleInPhoto } from "./same-people.ts";
 
@@ -10,21 +12,29 @@ export interface PeopleComparison {
   isUnderway(photoIds: readonly string[]): boolean;
 }
 
+interface Seen {
+  readonly people: PeopleInPhoto;
+  readonly whole: ComparedPicture;
+}
+
 /** `pictureOf` gives a small picture of the whole photo. The faces of all photos that are asked for must be known. `onDone` runs once there is nothing more to compare. */
 export function createPeopleComparison(facesOf: (photoId: string) => readonly FaceBox[], pictureOf: (photoId: string) => Promise<Pick<ImageData, "data" | "width" | "height"> | undefined>, onDone: () => void): PeopleComparison {
   const answers = new Map<string, boolean>();
   const toCompare = new Map<string, readonly [one: string, other: string]>();
 
-  async function peopleOf(photoId: string): Promise<PeopleInPhoto> {
-    const faces = facesOf(photoId), picture = await pictureOf(photoId).catch(() => undefined);
-    return picture ? peopleIn(picture, faces) : { views: undefined, count: faces.length };
+  /** Undefined when it can't be seen now. */
+  async function seen(photoId: string): Promise<Seen | undefined> {
+    const picture = await pictureOf(photoId).catch(() => undefined);
+    return picture && { people: peopleIn(picture, facesOf(photoId)), whole: comparedPicture(picture) };
   }
 
   async function compareAll(): Promise<void> {
-    let last: { readonly photoId: string; readonly people: PeopleInPhoto } | undefined; // All of a group are compared with the best one.
+    let last: { readonly photoId: string; readonly seen: Seen | undefined } | undefined; // All of a group are compared with the best one.
     for (const [key, [one, other]] of toCompare) { // Also those that come while it goes on.
-      if (last?.photoId !== one) last = { photoId: one, people: await peopleOf(one) };
-      answers.set(key, showSamePeople(last.people, await peopleOf(other)));
+      if (last?.photoId !== one) last = { photoId: one, seen: await seen(one) };
+      const [first, second] = [last.seen, await seen(other)];
+      // Not every face is found, such as of somebody far away or from behind.
+      answers.set(key, first !== undefined && second !== undefined && showSamePeople(first.people, second.people) && isSamePicture(first.whole, second.whole, facesOf(one)));
       toCompare.delete(key);
     }
     onDone();
@@ -32,8 +42,8 @@ export function createPeopleComparison(facesOf: (photoId: string) => readonly Fa
 
   return {
     showSame(photoId, otherId) {
-      const counts = [facesOf(photoId).length, facesOf(otherId).length];
-      if (photoId === otherId || counts[0] !== counts[1] || counts[0] === 0) return counts[0] === counts[1];
+      if (photoId === otherId) return true;
+      if (facesOf(photoId).length !== facesOf(otherId).length) return false;
       const key = `${photoId} ${otherId}`, answer = answers.get(key);
       if (answer !== undefined) return answer;
       const isIdle = toCompare.size === 0;
