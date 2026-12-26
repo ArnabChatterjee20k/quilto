@@ -147,7 +147,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("taped-up", "Taped up", "Handmade", rows, 34, 60, 0, pattern("paper", 50, 0.7, 0, "#a37d54", "#cda97c"), ["Neutral", "Wood", "Soft"], { frame: { kind: "tape", width: 11, color: colorFromHex("#e8b84a") }, shadow: shadow(0.35, 14, 4) }),
   preset("matinee", "Matinee", "Colorful", mosaic(4), 14, 40, 0, solid("#d99a2b", 0.2), ["Warm", "Vivid"], { frame: { kind: "film", width: 17 } }),
   preset("postage", "Postage", "Handmade", columns, 22, 52, 0, pattern("linen", 18, 0.75, 0, "#46607f", "#8099b3"), ["Cool", "Neutral"], { frame: { kind: "stamp", width: 13 }, shadow: shadow(0.35, 12, 3) }),
-  preset("seaside", "Seaside", "Calm", { kind: "circles" }, 22, 40, 0, pattern("waves", 60, 0.42, 0, "#8fc3cf", "#e6f3f3"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
+  preset("seaside", "Seaside", "Calm", { kind: "circles" }, 22, 40, 0, pattern("waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
   preset("starry-night", "Starry night", "Dark", columns, 16, 56, 0, pattern("stars", 56, 0.34, 15, "#f3e2a4", "#22305a"), ["Dark"], { frame: { kind: "double", width: 8, color: colorFromHex("#f3e2a4") } }),
   preset("living-room", "Living room", "Calm", mosaic(8), 34, 78, 0, solid("#c9d3cc", 0.2), ["Neutral", "Soft"], { frame: { kind: "framed", width: 18, color: colorFromHex("#4a3426") }, shadow: shadow(0.4, 20, 7) }),
   preset("sunday-lunch", "Sunday lunch", "Colorful", grid, 24, 64, 0, pattern("gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"), ["Warm", "Neutral"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.35, 16, 5) }),
