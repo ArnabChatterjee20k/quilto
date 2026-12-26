@@ -43,6 +43,20 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
 });
 
+test("a correction is no step of its own, also while somebody types", () => {
+  const editing = startEditing();
+  editing.startDrag("Edit letters");
+  editing.change("Edit letters", { gap: 40 });
+  editing.correct((choices) => ({ ...choices, photoIds: ["b", "a"] }));
+  expect(editing.choices.photoIds).toEqual(["b", "a"]);
+  editing.endDrag();
+  expect(editing.history.undoSteps).toHaveLength(1);
+  editing.undo();
+  expect(editing.choices.photoIds).toEqual(["a", "b"]);
+  editing.redo();
+  expect(editing.choices.photoIds).toEqual(["b", "a"]);
+});
+
 test("typing in a caption and taking it back leaves no step", () => {
   const editing = createEditing({ ...startingChoices, photoIds: ["a"], captions: { a: { words: "Mia" } } }, () => {});
   editing.startDrag("Edit caption");
@@ -203,6 +217,16 @@ describe("forgetPhotos", () => {
     editing.change("Preset", { gap: 14, margin: 44, corners: 0, spacesFrom: "blush", cornersFrom: "blush" });
     editing.change("Rows", { layout: { kind: "justified", rows: 3 } });
     expect(editing.choices).toMatchObject({ spacesFrom: "blush", cornersFrom: "blush" });
+  });
+
+  test("remembers the look that the spaces and the style had last, after they were changed too", () => {
+    const editing = startEditing();
+    editing.change("Preset", { gap: 14, margin: 44, corners: 0, spacesFrom: "blush", cornersFrom: "blush" });
+    editing.change("Gap", { gap: 3 });
+    editing.change("Corners", { corners: 9 });
+    expect(editing.choices).toMatchObject({ spacesFrom: null, cornersFrom: null, usuals: { spaces: "blush", style: "blush" } });
+    for (let i = 0; i < 3; i++) editing.undo();
+    expect(editing.choices.usuals).toEqual(startingChoices.usuals);
   });
 
   test("leaves an open drag open, with or without a change so far", () => {

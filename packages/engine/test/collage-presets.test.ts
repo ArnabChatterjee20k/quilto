@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
-import { planks } from "../src/collage-presets.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
+import { comingYear, planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
 
@@ -13,6 +13,24 @@ describe("collagePresets", () => {
     expect(collagePresets.length).toBeGreaterThanOrEqual(12);
     for (const part of [(i: number) => collagePresets[i]!.id, (i: number) => collagePresets[i]!.name, (i: number) => JSON.stringify(lookOf(collagePresets[i]!, photos(24)))])
       expect(new Set(collagePresets.map((_, i) => part(i))).size).toBe(collagePresets.length);
+  });
+
+  it("are each shown once, and differ from the ones beside them in layout and background, also when only a group shows", () => {
+    expect(presetsInOrder.map((preset) => preset?.id).sort()).toEqual(collagePresets.map(({ id }) => id).sort());
+    expect(presetsInOrder[0]!.id).toBe("gallery"); // The look a collage starts with.
+    const alike: string[] = [];
+    for (const group of [undefined, ...presetGroups]) presetsInOrder.filter((preset) => !group || preset.group === group).reduce((before, preset) => {
+      if (before.layout.kind === preset.layout.kind) alike.push(`${before.name} and ${preset.name} have one layout`);
+      const [one, other] = [before.background, preset.background];
+      if (typeof one === "string" || typeof other === "string" ? one === other : JSON.stringify(one) === JSON.stringify(other)
+        || (one.kind === "solid" && other.kind === "solid" && one.color.every((channel, i) => Math.abs(channel - other.color[i]!) < 0.08))) alike.push(`${before.name} and ${preset.name} have one background`);
+      return preset;
+    });
+    expect(alike).toEqual([]);
+    // Most people see only these.
+    const first = presetsInOrder.slice(0, 12);
+    expect(new Set(first.map(({ layout }) => layout.kind)).size).toBeGreaterThanOrEqual(7);
+    for (const group of presetGroups) expect(first.some((preset) => preset.group === group), group).toBe(true);
   });
 
   it("start with the nineteen that were there first, and have at least four in each group", () => {
@@ -90,7 +108,7 @@ describe("collagePresets", () => {
   it("differ from each other in at least two things that show, next to the colors", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
     const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
@@ -98,7 +116,7 @@ describe("collagePresets", () => {
     }));
   });
 
-  it("differ in arrangement from the ones beside them also with four photos, and a large photo is clearly larger", () => {
+  it("have a large photo that is clearly larger also with four photos", () => {
     // The earlier ones stay as they are, because people know them.
     const newer = collagePresets.slice(collagePresets.findIndex(({ id }) => id === "birthday"));
     for (const [width, height] of [[3, 4], [4, 3]] as const) {
@@ -110,11 +128,6 @@ describe("collagePresets", () => {
         return { name: preset.name, layout, parts: areas.map((area) => area / areas.reduce((sum, each) => sum + each)) };
       });
       for (const { name, layout, parts } of arranged) if (layout.kind === "feature") expect(parts[0]! / Math.max(...parts.slice(1)), name).toBeGreaterThan(1.6);
-      arranged.slice(1).forEach(({ name, layout, parts }, i) => {
-        const before = arranged[i]!;
-        const differs = layout.kind !== before.layout.kind || parts.some((part, k) => Math.abs(part - before.parts[k]!) > 0.05);
-        expect(differs, `${before.name} and ${name}`).toBe(true);
-      });
     }
   });
 
@@ -395,4 +408,11 @@ describe("shuffledLook", () => {
       expect(background).not.toBe(planks);
     }
   });
+});
+
+it("gives New Year the year that people get ready for", () => {
+  expect(comingYear(new Date(2026, 11, 26))).toBe("2027");
+  expect(comingYear(new Date(2027, 0, 1))).toBe("2027");
+  expect(comingYear(new Date(2027, 5, 30))).toBe("2027");
+  expect(comingYear(new Date(2027, 6, 1))).toBe("2028");
 });

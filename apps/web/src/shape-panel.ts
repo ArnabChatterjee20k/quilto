@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { areaForPhotos, EXAMPLE_LETTERS, figuresOf, lettersIn, MOST_LETTERS } from "@quilto/engine";
+import { areaForPhotos, exampleOf, figuresOf, lettersIn, lettersOf, MOST_LETTERS } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
 import { canvasOf, collageFrom, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -15,9 +15,13 @@ const MUCH_EMPTY = 1 / 3;
 /** That much more of it must be filled then. */
 const CLEARLY_MORE = 0.15;
 
+const ALL_THAT_WORK = "Numbers, letters, & and ♥";
+
 /** What photos form together, in the Layout section. */
 export interface ShapePanel {
   show(choices: CollageChoices, photoCount: number): void;
+  /** Opens the field for a number or letters, while photos form some. */
+  write(): void;
 }
 
 /** The controls can't tell, see `noteShape`. */
@@ -57,9 +61,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   const field = element<HTMLInputElement>("shape-words");
   /** Beside the presets. While somebody writes there, the same field is in it. */
   const beside = element("own-letters"), changeButton = element<HTMLButtonElement>("change-letters");
-  field.placeholder = EXAMPLE_LETTERS;
-  /** Something was typed that has no drawing. */
-  let isLeftOut = false;
+  /** What to say about something typed that has no drawing, until the field is left. */
+  let leftOut = "";
 
   const change = (label: string, changed: Partial<ShapeLayout>) => {
     const shape = shapeIn(editing.choices);
@@ -75,19 +78,24 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
 
   function write(written: string): void {
     const words = lettersIn(written);
-    isLeftOut = lettersIn(written.replace(/\s/g, "")).length < [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")].length;
+    const characters = [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")];
+    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")));
+    let said = leftOut;
+    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`;
+    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: no accents yet.`;
     if (words !== (shapeIn(editing.choices)?.words ?? "")) {
       const { gesture } = editing.history;
       const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
       if (gesture?.label !== label) editing.startDrag(label);
       change(label, { words });
     }
+    leftOut = said; // The change showed other letters than those in the field, which ends the note.
     showWritten(words);
   }
   const showWritten = (words: string) => {
     if (field.value !== words) field.value = words;
-    note.textContent = isLeftOut ? `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`
-      : words === "" && !beside.contains(writing) ? `“${EXAMPLE_LETTERS}” is an example. Write your own number or letters.` : "";
+    note.textContent = leftOut || (beside.contains(writing) ? ALL_THAT_WORK : words === "" ? `“${field.placeholder}” is an example. ${ALL_THAT_WORK} all work.` : "");
+    note.toggleAttribute("data-left-out", leftOut !== "");
     note.hidden = note.textContent === "";
   };
   field.addEventListener("input", (event) => {
@@ -95,7 +103,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   });
   field.addEventListener("compositionend", () => write(field.value));
   field.addEventListener("blur", () => {
-    isLeftOut = false;
+    leftOut = "";
     if (editing.history.gesture && isTyping(editing.history.gesture.label)) editing.endDrag();
   });
   field.addEventListener("keydown", (event) => {
@@ -105,8 +113,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     field.blur();
     if (isBeside) changeButton.focus({ preventScroll: true });
   });
-  changeButton.addEventListener("click", () => {
-    if (!isInSight(field)) {
+  function openField(): void {
+    if (!beside.contains(writing) && !isInSight(field)) {
       ignoreSecondTap(); // It would fall on the heart, which comes to this place.
       beside.append(writing);
       changeButton.hidden = true;
@@ -114,7 +122,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     showWritten(shapeIn(editing.choices)?.words ?? "");
     field.focus({ preventScroll: true });
     field.select();
-  });
+  }
+  changeButton.addEventListener("click", openField);
   writing.addEventListener("focusout", ({ relatedTarget }) => {
     if (!writing.contains(relatedTarget as Node | null)) putBack();
   });
@@ -124,6 +133,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
   }
   function putBack(): void {
+    const inUse = document.activeElement;
+    if (beside.contains(writing) && writing.contains(inUse)) (inUse as HTMLElement).blur(); // Comes back here. Moved while in use, it would do so in the middle of the move.
     if (!beside.contains(writing)) return;
     changeButton.hidden = false;
     panel.insertBefore(writing, few);
@@ -145,6 +156,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   });
 
   return {
+    write: openField,
     show(choices, photoCount) {
       const shape = shapeIn(choices);
       panel.hidden = shape === undefined;
@@ -156,12 +168,16 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       if (!shape) return;
       if (form.value !== shape.form) form.value = shape.form;
       const words = shape.words ?? "";
-      changeButton.querySelector("b")!.textContent = words || EXAMPLE_LETTERS;
+      const [says, written] = changeButton.children as unknown as [HTMLElement, HTMLElement];
+      says.textContent = words ? "Change " : "Your number or letters";
+      written.textContent = words;
+      written.hidden = words === "";
+      field.placeholder = exampleOf(shape);
       writing.hidden = shape.form !== "letters";
-      if (words !== field.value) isLeftOut = false;
+      if (words !== field.value) leftOut = "";
       showWritten(words);
       heart.disabled = [...words].length >= MOST_LETTERS;
-      const figures = shape.form === "letters" ? [...(words || EXAMPLE_LETTERS)].length : 1;
+      const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;
       few.hidden = photoCount === 0 || photoCount >= figures * FEW_PHOTOS;
       if (!few.hidden) few.textContent = shape.form === "letters" ? `This is easier to read with more photos: about ${FEW_PHOTOS} for each character, so ${figures * FEW_PHOTOS} or more.` : `This is easier to recognize with ${FEW_PHOTOS} photos or more.`;
       const { width, height } = canvasOf(choices.size);

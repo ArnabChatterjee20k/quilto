@@ -64,7 +64,7 @@ export interface MeshBackground {
 }
 
 /** The first three were there from the start: an older Quilto knows no others. */
-export const patternShapes = ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham", "hearts", "stars", "scales", "confetti", "linen", "paper"] as const;
+export const patternShapes = ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham", "hearts", "stars", "scales", "confetti", "linen", "paper", "lights", "paws"] as const;
 export type PatternShape = (typeof patternShapes)[number];
 
 /**
@@ -87,6 +87,8 @@ export type PatternShape = (typeof patternShapes)[number];
  *     hearts, stars: a heart or star that is size wide. Every second row is moved by half a tile
  *     scales:  rims of circles with a diameter of 1, each row half a tile below the one before and in front of it
  *     confetti: a dot or strip in each tile, up to size long, at another place, angle and strength in each
+ *     lights:  soft round lights, up to size wide, at another place and strength in each tile
+ *     paws:    paw prints that are size wide, turned a little to one side and the other. Every second row is moved by half a tile
  *     linen, paper: uneven threads, or soft clouds with a grain, size strong
  *
  * shapeColor is drawn over color, with edges smoothed over one screen or export pixel. Where shapes

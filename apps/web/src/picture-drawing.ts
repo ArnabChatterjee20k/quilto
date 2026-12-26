@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, edgeAlongShape, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Figure, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -187,7 +187,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
     middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
     middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
-    if (cut) cut = { ...cut, inset: (width - area.width * scaleX) / 2 };
+    if (cut) cut = { ...cut, inset: edgeAlongShape(placements[index * 4 + 2]!, placements[index * 4 + 3]!, frame) * scaleX };
     [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
   }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.

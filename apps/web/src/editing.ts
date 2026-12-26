@@ -24,8 +24,12 @@ export interface Editing {
    * gets the choices of each step, also where no text changed.
    */
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
+  /** Corrects the choices of now, as if they had been so from the start. No step of its own. The same choices if there is nothing to correct. */
+  correct(corrected: (choices: CollageChoices) => CollageChoices): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
+  /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
+  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers">>): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -63,7 +67,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
-        moveTo(recordEdit(history, { ...next, arrangement, ...(isFromPreset ? {} : { presetId: null }) }, label));
+        moveTo(recordEdit(history, { ...next, arrangement, usuals: usualsOf(next), ...(isFromPreset ? {} : { presetId: null }) }, label));
       }
     },
     startDrag(label) {
@@ -98,13 +102,24 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       const { current, undoSteps, redoSteps, gesture } = history;
       moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
     },
+    correct(corrected) {
+      const current = corrected(history.current);
+      if (current !== history.current) moveTo({ ...history, current });
+    },
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
     },
+    finishStep: (changed) => moveTo({ ...history, current: { ...history.current, ...changed } }),
     forgetPhotos(photoIds) {
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },
   };
+}
+
+/** The same object until a look brings others. */
+function usualsOf({ usuals, spacesFrom, cornersFrom }: CollageChoices): CollageChoices["usuals"] {
+  const next = { spaces: spacesFrom ?? usuals.spaces, style: cornersFrom ?? usuals.style };
+  return isSame(next, usuals) ? usuals : next;
 }
 
 function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHistory<CollageChoices>, goneIds: ReadonlySet<string>): EditHistory<CollageChoices> {
@@ -186,7 +201,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId,
-    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
