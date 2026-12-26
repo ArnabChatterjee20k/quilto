@@ -34,6 +34,19 @@
         <ui-dialog-backdrop hidden></ui-dialog-backdrop>
         <ui-dialog-content initial-focus="content" hidden>
           <ui-dialog-title>Export your collage</ui-dialog-title>
+          <ui-segmented-control id="export-kind" class="tabs" aria-label="What to make" default-value="picture" hidden>
+            <ui-segmented-control-item value="picture">Picture</ui-segmented-control-item>
+            <ui-segmented-control-item value="video">Video</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="video-choices">
+            <p>Your photos fly in, one after the other, and end as the collage that you see.</p>
+            <ui-segmented-control id="video-length" aria-label="Length" default-value="8">
+              <ui-segmented-control-item value="5">5 seconds</ui-segmented-control-item>
+              <ui-segmented-control-item value="8">8 seconds</ui-segmented-control-item>
+              <ui-segmented-control-item value="12">12 seconds</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="video-note"></p>
+          </div>
           <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
             <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
             <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
@@ -422,9 +435,10 @@
 
       <div id="saving" class="message" hidden>
         <ui-progress aria-label="Saving your collage" value="0" max="1">
-          <div class="row"><span><span id="saving-text">Saving your collage.</span> <span class="hint">You can keep editing.</span></span><span id="saving-percent"></span></div>
+          <div class="row"><span><span id="saving-text">Saving your collage.</span> <span id="saving-hint" class="hint">You can keep editing.</span></span><span id="saving-percent"></span></div>
           <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
         </ui-progress>
+        <button type="button" id="shorter-video" class="quiet accent" hidden>5 seconds instead</button>
         <button type="button" id="cancel-saving" class="quiet accent">Cancel</button>
       </div>
 
@@ -436,7 +450,7 @@
         </details>
         <button type="button" id="save-instead" class="quiet accent" hidden>Save</button>
         <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
-        <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more">the picture </span>again</button>
+        <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more"><span id="remade-kind">the picture</span> </span>again</button>
         <button type="button" id="copy-reason" class="quiet accent" hidden>Copy details</button>
         <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
       </div>

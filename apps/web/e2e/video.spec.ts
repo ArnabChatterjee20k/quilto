@@ -1,0 +1,108 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+const COLORS = ["#c83232", "#32a046", "#3250c8", "#c8b432", "#8c32b4", "#32a0a0", "#e07830", "#606060"];
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, COLORS.map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  // Few pixels, so that software makes it soon.
+  await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Your own" }).click();
+  for (const [name, side] of [["Width", "2000"], ["Height", "500"]] as const) {
+    await page.getByRole("textbox", { name }).fill(side);
+    await page.keyboard.press("Enter");
+  }
+});
+
+const openVideo = async (page: Page) => {
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+};
+
+test("a video begins with some photos, ends as the saved picture, and nothing of it is loaded before", async ({ page }) => {
+  test.slow();
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+  await openVideo(page);
+  await expect(page.locator("#video-note")).toHaveText("1080 × 270 pixels, about 6 MB, without sound.");
+  await expect(page.locator("#export-scale")).toBeHidden();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  await expect(page.locator("#video-note")).toContainText("about 4 MB");
+  expect(asked.filter((url) => url.includes("video"))).toEqual([]);
+  const saving = page.waitForEvent("download", { timeout: 50_000 });
+  await page.getByRole("button", { name: "Save video" }).click();
+  await expect(page.locator("#saving")).toContainText("Making your video");
+  await expect(page.locator("#saving")).toContainText("Keep Quilto open.");
+  const video = await saving;
+  expect(video.suggestedFilename()).toMatch(/^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
+  await expect(page.locator("#saving-result")).toContainText("Your video is now in");
+
+  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
+  const seen = await page.evaluate(async ([still, moving]) => {
+    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
+    await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
+    const [width, height] = [video.videoWidth, video.videoHeight];
+    const pixels = (source: CanvasImageSource) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, width, height);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const finished = pixels(image);
+    /** The part of the pixels that differ clearly, and how much the others differ on average. */
+    const differenceAt = async (second: number) => {
+      await new Promise((resolve) => {
+        video.onseeked = resolve;
+        video.currentTime = second;
+      });
+      const now = pixels(video);
+      let [different, sum, same] = [0, 0, 0];
+      for (let i = 0; i < now.length; i += 4) {
+        const by = [0, 1, 2].map((channel) => Math.abs(now[i + channel]! - finished[i + channel]!));
+        if (Math.max(...by) > 24) different++;
+        else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
+      }
+      return { different: different / (width * height), others: sum / same };
+    };
+    return { width, height, seconds: video.duration, first: await differenceAt(0.01), middle: await differenceAt(2), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+  }, [still, moving] as [string, string]);
+  expect(seen).toMatchObject({ width: 1080, height: 270 });
+  expect(seen.seconds).toBeCloseTo(5, 1);
+  // Three of eight photos are there.
+  expect(seen.first.different).toBeGreaterThan(0.3);
+  expect(seen.first.different).toBeLessThan(0.9);
+  expect(seen.middle.different).toBeLessThan(seen.first.different);
+  for (const { different, others } of [seen.last, seen.end]) {
+    expect(different).toBeLessThan(0.02);
+    expect(others).toBeLessThan(3);
+  }
+});
+
+test("a video that is canceled leaves nothing, and the choice is there again", async ({ page }) => {
+  await openVideo(page);
+  await page.getByRole("button", { name: "Save video" }).click();
+  await expect(page.locator("#saving")).toContainText("Making your video");
+  await page.locator("#cancel-saving").click();
+  await expect(page.locator("#saving")).toBeHidden();
+  await expect(page.locator("#saving-result")).toBeHidden();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save video" })).toBeVisible();
+  await page.locator("#export-kind").getByRole("radio", { name: "Picture" }).click();
+  await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
+  await expect(page.locator("#export-scale")).toBeVisible();
+});
+
+test("where the browser can't make videos, there is no choice", async ({ page }) => {
+  await page.evaluate(() => (VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config })));
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
+  await expect(page.locator("#export-kind")).toBeHidden();
+});

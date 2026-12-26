@@ -424,7 +424,7 @@ export function whenSilent(tell: (file: File) => void): void {
 }
 
 /** From the kept file when the chosen one went away or fell silent since the picture was begun. After a few silent ones, the kept file comes first. */
-async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
+export async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
   for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
     if (!file || silent.has(file)) continue;
     const decoding = decodeFile({ photo: { ...photo, file }, by });

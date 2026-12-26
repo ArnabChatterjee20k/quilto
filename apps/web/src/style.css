@@ -336,6 +336,43 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
+ui-dialog-content[data-video] > :is(#export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content:not([data-video]) > #video-choices {
+  display: none;
+}
+
+#export-kind.tabs {
+  display: flex;
+}
+
+#export-kind.tabs ui-segmented-control-item {
+  flex: 1;
+  justify-content: center;
+  min-height: 44px;
+  border: 0;
+}
+
+#video-choices {
+  display: grid;
+  gap: 14px;
+}
+
+#video-choices p {
+  margin: 0;
+  color: #b9b7b3;
+  font-size: 0.875rem;
+}
+
+#video-length {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#video-length ui-segmented-control-item {
+  justify-content: center;
+  padding: 0 6px;
+  text-align: center;
+}
+
 #export-format {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1783,6 +1820,11 @@ ui-progress-indicator {
   display: grid;
   flex: 1;
   gap: 10px;
+}
+
+/* Two lines from the start: how long it takes comes later. */
+#saving[data-video] .row > :first-child {
+  height: 2lh;
 }
 
 #saving-result {
@@ -4267,6 +4309,26 @@ body[data-keyboard] {
 
   #saving ui-progress {
     gap: 5px;
+  }
+
+  /* A phone stops it when Quilto is closed, so here this has to be read. */
+  #saving[data-video] .hint {
+    display: inline;
+  }
+
+  #saving[data-video] {
+    padding-block: 8px;
+  }
+
+  #saving[data-video]:has(#shorter-video:not([hidden])) {
+    flex-wrap: wrap;
+    justify-content: end;
+    padding-bottom: 0;
+  }
+
+  #saving:has(#shorter-video:not([hidden])) ui-progress {
+    flex: 1 0 calc(100% - 12px);
+    margin-right: 12px;
   }
 
   #saving-result {
