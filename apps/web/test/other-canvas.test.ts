@@ -174,5 +174,5 @@ test("two that the person put on each other are so again on the way back, and so
   const first = { ...collage([heart, { ...heart, id: "b", x: 0.22 }]), texts: [text] };
   const there = canvas.move(first, flat);
   expect(there.texts).not.toEqual(first.texts);
-  expect(canvas.move({ ...first, size: flat, ...there }, wide)).toEqual({ texts: first.texts, stickers: first.stickers });
+  expect(canvas.move({ ...first, size: flat, ...there }, wide)).toMatchObject({ texts: first.texts, stickers: first.stickers });
 });

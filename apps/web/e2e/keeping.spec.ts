@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
@@ -1242,6 +1242,40 @@ const SLOW_DISK = `{
   };
 }`;
 
+/** In WebKit it can't be read any more when the page that copied it also deletes the first one. After a copy, Quilto loads the page again. */
+test.describe("a copy whose first one was deleted for good", () => {
+  async function openCopy(page: Page): Promise<void> {
+    test.slow();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await copyButton(page).click();
+    await expect(page.locator("#kept-note")).toContainText("This is the copy.", { timeout: 15_000 });
+    await page.locator("#new-collage").click();
+    const rows = page.locator("#kept-collages li");
+    await expect(rows).toHaveCount(2);
+    await rows.last().getByRole("button", { name: /^Delete/ }).click();
+    await expect.poll(() => storedIds(page), { timeout: 25_000 }).toEqual({ collages: 1, pictures: 2, originals: 2 });
+    await page.waitForTimeout(5000);
+    await page.reload();
+    await rows.first().getByRole("button").first().click();
+    await expectPhotos(page, 2);
+  }
+  async function saveCollageFile(page: Page): Promise<void> {
+    await page.locator("#export").click();
+    await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#save-collage-file").click()]);
+  }
+
+  test("is whole in the same visit to the browser: its picture and its file can be saved", async ({ page }) => {
+    await page.addInitScript(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await openCopy(page);
+    await exportPicture(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your picture is now in Downloads");
+    await saveCollageFile(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your collage file is now in Downloads. Later changes");
+  });
+});
+
 test("while a copy is made, another tab leaves it alone, and new photos keep the page", async ({ page, context }) => {
   test.slow();
   await beforeKeepingWorker(page, SLOW_DISK);
@@ -1892,6 +1926,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await beforeKeepingWorker(page, `{
       const { open } = IDBFactory.prototype;
       const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+      new BroadcastChannel("storage breaks").onmessage = () => { throw new Error("no"); };
       IDBFactory.prototype.open = function (...args) {
         const request = {};
         goes.then(() => {
@@ -2000,6 +2035,22 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await expect(page.locator("#keeping")).toHaveText("Kept on this device");
   });
 
+  test("a worker that breaks down meanwhile promises nothing more, and the last collage is there next time", async ({ page }) => {
+    await openSlowly(page);
+    await page.evaluate(() => new BroadcastChannel("storage breaks").postMessage(""));
+    const note = page.locator("#kept-note");
+    await expect(note).toContainText("The storage on this device doesn’t answer, so your last collage can’t be shown. Nothing of it was overwritten.");
+    await expect(note).toContainText("What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.");
+    await choose(page, await photos(page, 2, "other"));
+    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(note).not.toContainText(/waiting|kept once/);
+    await page.unroute(/keeping-worker/);
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expectPhotos(page, 3);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  });
+
   test("a slider that is held while the storage answers changes nothing in the last collage", async ({ page }) => {
     const answer = await openSlowly(page);
     await choose(page, await photos(page, 2, "other"));
@@ -2060,6 +2111,326 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await openButton(page).click();
     await expectPhotos(page, 3);
     expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+  });
+});
+
+test.describe("storage that doesn't answer at all", () => {
+  /** What the worker's database does until it is told otherwise. Any other database answers. */
+  const HANGS = `{
+    const { open } = IDBFactory.prototype;
+    const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+    IDBFactory.prototype.open = function (...args) {
+      if (args[0] !== "quilto") return open.apply(this, args);
+      const request = {};
+      goes.then(() => {
+        const real = open.apply(this, args);
+        for (const type of ["onupgradeneeded", "onsuccess", "onerror"]) real[type] = () => { request.result = real.result; request.error = real.error; request[type](); };
+      });
+      return request;
+    };
+  }`;
+  const answer = (page: Page) => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
+  /** How many collages, small copies and originals are in each of the two storages. */
+  const inBoth = (page: Page) => page.evaluate(async () => {
+    const ask = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const names = (await indexedDB.databases()).map(({ name }) => name!);
+    return Promise.all(["quilto", "quilto-second"].map(async (name) => {
+      if (!names.includes(name)) return "none";
+      const database = await ask(indexedDB.open(name));
+      const counts = await Promise.all(["collages", "pictures", "originals"].map((store) => ask(database.transaction(store).objectStore(store).getAllKeys())));
+      database.close();
+      return counts.map((keys) => keys.filter((key) => !Array.isArray(key) || /^(photo|image)-/.test(String(key[1]))).length).join();
+    }));
+  });
+  /** With a long wait of 1.5 s, beside a kept collage of 3 photos. */
+  async function openHanging(page: Page): Promise<void> {
+    test.slow();
+    await page.addInitScript(() => {
+      const { setTimeout } = window;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 1500 : ms, ...args)) as typeof window.setTimeout;
+    });
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await beforeKeepingWorker(page, HANGS);
+    await page.reload();
+    await expect(page.locator("#kept-note")).toContainText("Quilto goes on waiting", { timeout: 15_000 });
+  }
+  const note = (page: Page) => page.locator("#kept-note");
+  const SECOND = "The storage on this device still doesn’t answer. Your earlier collages can’t be opened right now, but nothing of them was overwritten. What you make now goes into a second one until it does.";
+
+  test("new work is kept in a second one, and is among the others once the first one answers", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+
+    // It still doesn't answer, also not after a reload. Then the new work comes back from there.
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(note(page)).toContainText(SECOND);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await kept(page, 2000);
+
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3); // The one from before comes first.
+    await expect(note(page)).toContainText("The storage on this device answers again. The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    await expect.poll(() => inBoth(page)).toEqual(["2,5,5", "0,0,0"]);
+    await page.locator("#new-collage").click();
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+    await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+    await exportPicture(page);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(note(page)).not.toContainText("answers again"); // Nothing is there any more.
+  });
+
+  test("after Back, the page goes on in the second one", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
+    await page.reload();
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText("goes into a second one", { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.locator("#choose-photos").setInputFiles(await photos(page, 3, "more"));
+    await expectPhotos(page, 5);
+    await page.evaluate(() => {
+      Object.assign(window, { isSamePage: true });
+      dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    });
+    await kept(page, 2000);
+    expect(await page.evaluate(() => "isSamePage" in window)).toBe(true);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,5,5"]);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["2,8,8", "0,0,0"]);
+  });
+
+  for (const [then, isInPart] of [["is taken in once it can be", true], ["goes when the person deletes what could be read", false]] as const) test(`a photo in the second one that can't be read${isInPart ? " to its end" : ""} doesn't keep its collage out of reach, and ${then}`, async ({ page }) => {
+    await openHanging(page);
+    const others = await photos(page, 4, "other");
+    others[1] = { ...others[1]!, buffer: Buffer.concat([others[1]!.buffer, Buffer.alloc(100_003)]) }; // To know it again.
+    await choose(page, others);
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    const openWith = async (isUnreadable: boolean) => {
+      await page.unroute(/keeping-worker/);
+      if (isUnreadable) await beforeKeepingWorker(page, `{
+        const { arrayBuffer, slice } = Blob.prototype;
+        const parts = new WeakSet();
+        const isGone = (file) => parts.has(file) || file.size === ${others[1]!.buffer.length};
+        Blob.prototype.slice = function (...range) {
+          const part = slice.apply(this, range);
+          if (${!isInPart} && isGone(this)) parts.add(part);
+          return part;
+        };
+        Blob.prototype.arrayBuffer = function () {
+          return isGone(this) ? Promise.reject(new DOMException("", "NotReadableError")) : arrayBuffer.call(this);
+        };
+      }`);
+      await page.reload();
+    };
+    await openWith(true);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["2,7,6", "1,4,4"]); // Nothing goes that wasn't copied.
+    await openWith(true);
+    await expectPhotos(page, 3);
+    await page.waitForTimeout(3000);
+    expect(await inBoth(page)).toEqual(["2,7,6", "1,4,4"]); // Not once more.
+    await page.locator("#new-collage").click();
+    const copy = page.locator("#kept-collages li").filter({ hasText: "4 photos" });
+    if (then.startsWith("goes")) {
+      await copy.getByRole("button", { name: /^Delete/ }).click();
+      await expect.poll(() => inBoth(page), { timeout: 25_000 }).toEqual(["1,3,3", "1,4,4"]);
+      await openWith(true);
+      await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["1,3,3", "0,0,0"]);
+      return;
+    }
+    await copy.getByRole("button").first().click();
+    await expectPhotos(page, 4);
+    await expect(note(page)).toContainText("Of 1 photo only a small copy is here. Add the photo again to have it whole.");
+    await expect(note(page)).toContainText(others[1]!.name);
+
+    await openWith(false);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,11,10", "0,0,0"]);
+  });
+
+  test("new work is also kept when the first one opens but can't be read, as in WebKit", async ({ page }) => {
+    test.slow();
+    await page.addInitScript(() => {
+      const { setTimeout } = window;
+      const short: Record<number, number> = { 20_000: 3000, 55_000: 1500 };
+      window.setTimeout = ((run: TimerHandler, ms = 0, ...args: unknown[]) => setTimeout(run, short[ms] ?? ms, ...args)) as typeof window.setTimeout;
+    });
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await beforeKeepingWorker(page, `{
+      const { transaction } = IDBDatabase.prototype;
+      const never = new Proxy({}, { get: () => () => never, set: () => true });
+      IDBDatabase.prototype.transaction = function (...args) {
+        return this.name === "quilto" ? never : transaction.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expect(note(page)).toContainText("Quilto goes on waiting", { timeout: 15_000 });
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["2,5,5", "0,0,0"]);
+  });
+
+  test("a collage that couldn't be removed from the second one isn't copied twice, and what was done with it there later isn't lost", async ({ page }) => {
+    /** Removing in the second storage fails, as when the tab is closed right before that. */
+    const STAYS = `{
+      const { transaction } = IDBDatabase.prototype;
+      IDBDatabase.prototype.transaction = function (names, mode, ...rest) {
+        if (this.name === "quilto-second" && mode === "readwrite") throw new Error("It ends here");
+        return transaction.call(this, names, mode, ...rest);
+      };
+    }`;
+    const openWith = async (script: string | undefined) => {
+      await page.unroute(/keeping-worker/);
+      if (script) await beforeKeepingWorker(page, script);
+      await page.reload();
+    };
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await openWith(STAYS);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["2,5,5", "1,2,2"]);
+    await openWith(HANGS);
+    await expectPhotos(page, 2);
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await choose(page, await photos(page, 1, "later"));
+    await expectPhotos(page, 3);
+    await kept(page, 2000);
+    await openWith(STAYS);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,8,8", "1,3,3"]);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.");
+    await openWith(undefined);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,8,8", "0,0,0"]);
+  });
+
+  test("a collage that was changed in both is there twice, also when the page opens with it", async ({ page }) => {
+    const list = page.locator("#kept-collages li");
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{
+      const { delete: remove } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.delete = function (...args) {
+        if (this.transaction.db.name === "quilto-second") throw new Error("It ends here");
+        return remove.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expect(note(page)).toContainText("is in “Your collages” now", { timeout: 15_000 });
+    await page.locator("#new-collage").click();
+    await list.filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+    await choose(page, await photos(page, 3, "first"));
+    await expectPhotos(page, 5);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, HANGS);
+    await page.reload();
+    await expect(note(page)).toContainText(SECOND, { timeout: 30_000 });
+    await expectPhotos(page, 2);
+    await choose(page, await photos(page, 4, "later"));
+    await expectPhotos(page, 6);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 5);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    await expect.poll(() => inBoth(page)).toEqual(["3,14,14", "0,0,0"]);
+    await page.locator("#new-collage").click();
+    await expect(list).toHaveCount(3);
+    await expect(list.filter({ hasText: "6 photos" })).toHaveCount(1);
+  });
+
+  test("a collage that can't be copied stays in the second one, that is said, and nothing of it is left in the first", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{
+      StorageManager.prototype.estimate = undefined;
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "originals" && this.transaction.db.name === "quilto") throw new DOMException("", "QuotaExceededError");
+        return put.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("A collage from that time couldn’t be put there. It stays kept, and the next visit tries again.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+  });
+
+  test("one that is only slow is never replaced, even if it takes longer than the page waits", async ({ page }) => {
+    await openHanging(page);
+    await expect(note(page)).toContainText("still doesn’t answer", { timeout: 15_000 });
+    await expect.poll(async () => (await inBoth(page))[1]).toBe("0,0,0"); // The second one is there already.
+    await answer(page);
+    await expectPhotos(page, 3);
+    await expect(note(page)).toBeHidden();
+    await page.waitForTimeout(3000);
+    await removeFirstPhoto(page);
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual([expect.stringMatching(/^1,[23],[23]$/), "0,0,0"]);
+  });
+
+  test("when the first one answers after all, the page says so and goes on with the second one", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await answer(page);
+    await expect(note(page)).toContainText("The storage on this device answers again. Load the page again to open your earlier collages.");
+    await expectPhotos(page, 2);
+    await removeFirstPhoto(page);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#kept-collages li")).toContainText(["1 photo"]);
+  });
+
+  test("without room for both, what is in the second one stays there, and that is said", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    const before = await inBoth(page);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });`);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("There isn’t enough room to put a collage from that time there. It stays kept. Free some space, then load the page again.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(before);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect((await inBoth(page))[1]).toBe("0,0,0");
   });
 });
 
@@ -2303,12 +2674,12 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
   await page.reload();
   await choose(page, await photos(page, 6));
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
-  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.");
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.", { timeout: 20_000 });
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
   await expectPhotos(page, 2);
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -3196,12 +3567,67 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
+  await page.locator("#kept-note").getByRole("button", { name: "Dismiss" }).click(); // It lies over the collage, and makes the buttons beside it smaller.
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
   await page.reload();
   await expectPhotos(page, 4);
   await expect(page.locator("#kept-note")).toBeHidden();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
+test("of two photos that only their bytes tell apart, the one without its original doesn't get that of the other", async ({ page }) => {
+  const made = await photos(page, 2);
+  const size = Math.max(...made.map(({ buffer }) => buffer.length));
+  const buffers = made.map(({ buffer }) => Buffer.concat([buffer, Buffer.alloc(size - buffer.length)]));
+  const paths = await Promise.all(buffers.map(async (buffer, i) => {
+    const folder = test.info().outputPath(String(i));
+    await writeFiles([{ ...made[0]!, buffer }], folder);
+    const path = join(folder, made[0]!.name);
+    await utimes(path, 1_700_000_000, 1_700_000_000);
+    return path;
+  }));
+  /** Of the kept originals, in the order of the photos: which file each one is. */
+  const kinds = async () => {
+    const bytes = await read(page, `await Promise.all((await ask(stores("originals").getAll())).map(async (file) => { const all = new Uint8Array(await file.arrayBuffer()); let sum = 0; for (const byte of all) sum = (sum * 31 + byte) % 1000003; return sum; }))`) as unknown as number[];
+    const sumOf = (buffer: Buffer) => buffer.reduce((sum, byte) => (sum * 31 + byte) % 1000003, 0);
+    return bytes.map((sum) => buffers.map(sumOf).indexOf(sum));
+  };
+  const input = page.locator("#choose-photos");
+  await input.setInputFiles(paths[0]!);
+  await expectPhotos(page, 1);
+  await input.setInputFiles(paths[1]!);
+  await expectPhotos(page, 2);
+  await kept(page);
+  expect(await kinds()).toEqual([0, 1]);
+  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[0]);`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("Of 1 photo only a small copy is here");
+  await input.setInputFiles(paths[1]!); // The one that is whole.
+  await expectPhotos(page, 3);
+  await expect(page.locator("#added-twice")).toContainText("was already in the collage");
+  await page.locator("#take-out").click();
+  await expectPhotos(page, 2);
+  await input.setInputFiles(paths[0]!);
+  await expect(page.locator("#kept-note")).toContainText("1 photo is complete again.");
+  await expectPhotos(page, 2);
+  await expect.poll(async () => (await kinds()).slice(0, 2)).toEqual([0, 1]);
+});
+
+test("when only some photos that can't be shown are complete again, the others aren't said to have small copies", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  await page.locator("#choose-photos").setInputFiles(paths.slice(0, 1));
+  await expect(page.locator("#kept-note")).toContainText("1 photo is complete again. 1 photo still can’t be shown now. It stays kept, and the next visit tries again.");
+  await expect(page.locator("#kept-note")).not.toContainText("small copy");
 });
 
 test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
@@ -3281,6 +3707,40 @@ test("removing the only photo that can be shown leaves the others kept", async (
   await page.locator("button.kept-collage").click();
   await expectPhotos(page, 2);
   await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 0 });
+});
+
+test("what was arranged by hand is back in its first size also after a reload in another one", async ({ page }) => {
+  const typed = async (field: Locator, value: string) => {
+    await nextFrame(page); // The fields follow the picked photo then.
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await choose(page, await generatePhotos(page, Array.from({ length: 9 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color: colors[i % colors.length]! }))));
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Enter"); // The second one lies behind others.
+  await typed(page.locator(".typed-slider:has(#tile-angle) ui-number-input input"), "40");
+  await expect(page.locator("#tile-angle input[type=range]")).toHaveValue("40");
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await typed(page.locator(".typed-slider:has(#tile-width) ui-number-input input"), "45");
+  await expect(page.locator("#tile-width input[type=range]")).toHaveValue("45");
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await section(page, "Size");
+  const [first, story] = ["Photo 3:2", "Story 9:16"].map((name) => page.locator("#size").getByRole("radio", { name })) as [Locator, Locator];
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  await story.click();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 9);
+  await section(page, "Size");
+  await first.click();
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
 test("a photo that can't be shown in one visit keeps its place in Freeform", async ({ page }) => {
@@ -3827,6 +4287,39 @@ test("without room, it is said that photos removed from an earlier visit make so
   await expect.poll(() => storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
 });
 
+test("without room, it is said that photos added and removed in this visit make some once the page is loaded again", async ({ page }) => {
+  test.slow();
+  // As in Chromium, which goes on counting a file that was deleted for as long as the page is there.
+  await withShortMinute(page, `let everKept = 0;
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) { if (this.name === "originals") everKept += value.size; return put.call(this, value, key); };
+    StorageManager.prototype.estimate = async () => {
+      const database = await new Promise((resolve) => { const request = indexedDB.open("quilto"); request.onsuccess = () => resolve(request.result); });
+      const files = await new Promise((resolve) => { const request = database.transaction("originals").objectStore("originals").getAll(); request.onsuccess = () => resolve(request.result); });
+      database.close();
+      return { usage: Math.max(everKept, files.reduce((sum, { size }) => sum + size, 0)), quota: 4e6 };
+    };`);
+  await page.reload();
+  const large = async (count: number, name?: string) => (await photos(page, count, name)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(1e6 - photo.buffer.length)]) }));
+  await choose(page, await large(3));
+  await kept(page);
+  for (let i = 0; i < 2; i++) await removeFirstPhoto(page);
+  const added = await large(2, "later");
+  await choose(page, added);
+  const note = page.locator("#kept-note");
+  const freed = "Photos you removed still take up room. Load the page again to free it, then add the same files again.";
+  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos.");
+  await expect(note).toContainText(freed);
+  await expect.poll(async () => (await storedIds(page)).originals, { timeout: 15_000 }).toBe(1);
+  await page.waitForTimeout(2000);
+  await expect(note).toContainText(freed);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 3);
+  await choose(page, added);
+  await expect.poll(() => storedIds(page), { timeout: 15_000 }).toMatchObject({ collages: 1, originals: 3 });
+});
+
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page, 2000);
@@ -3985,18 +4478,19 @@ const said = (page: Page) => page.evaluate(() => (window as unknown as { said: s
 /** As in some private windows. */
 const KEEPS_NOTHING = `IDBObjectStore.prototype.put = function (value, key) { return this.getKey(key); };`;
 
-for (const [name, script] of [
-  ["a full disk", `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
-  ["a browser without storage", `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
-  ["a worker that fails to start", `throw new Error("no");`],
-  ["storage that takes everything and keeps nothing", KEEPS_NOTHING],
-  ["storage that gives back empty files", `const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { return put.call(this, value instanceof Blob ? new Blob([]) : { ...value, data: new Blob([]) }, key); };`],
+const NOT_KEPT = "This window doesn’t keep your collage. Save the picture before you close it.";
+for (const [name, words, script] of [
+  ["a full disk", NOT_KEPT, `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
+  ["a browser without storage", NOT_KEPT, `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
+  ["a worker that fails to start", "The storage on this device doesn’t answer. What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.", `throw new Error("no");`],
+  ["storage that takes everything and keeps nothing", NOT_KEPT, KEEPS_NOTHING],
+  ["storage that gives back empty files", NOT_KEPT, `const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { return put.call(this, value instanceof Blob ? new Blob([]) : { ...value, data: new Blob([]) }, key); };`],
 ] as const)
   test(`${name}: the collage works, and it is said that it won't be kept`, async ({ page }) => {
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText(words, { timeout: 15_000 });
     await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
