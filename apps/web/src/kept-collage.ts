@@ -302,7 +302,6 @@ function caption(value: unknown): PhotoCaption {
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
-/** Another version can have other fonts and places. */
 const frameWordIds: ReadonlySet<string> = new Set(Object.values<FrameKind>(collageFrameKinds).flatMap(({ words = [] }) => words.map(({ id }) => id)));
 
 function collageFrame(value: unknown): CollageFrame {
@@ -317,6 +316,7 @@ function collageFrame(value: unknown): CollageFrame {
   };
 }
 
+/** Another version can have other fonts and places. */
 function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();

@@ -164,6 +164,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       if (picker.value.slice(0, 7).toLowerCase() !== hex) picker.value = hex;
       const { color, words, leastWidth = frameLimits.width.min } = kindOf(frame);
       if (sliders.width.min !== leastWidth) sliders.width.min = leastWidth;
+      sliders.corners.hidden = !!kindOf(frame).isSquare;
       tone.hidden = !(color && "light" in color);
       const shade = frame.isDark ? "dark" : "light";
       if (tone.value !== shade) tone.value = shade;

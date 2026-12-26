@@ -23,6 +23,8 @@ export interface FrameKind {
   /** One color, or a light and a dark one with a switch between them. Without any, it is dark or light, whichever is easier to see on the background. */
   readonly color?: Color | { readonly light: Color; readonly dark: Color };
   readonly words?: readonly FrameWords[];
+  /** It never has round corners, so there is no slider for them. */
+  readonly isSquare?: boolean;
   /** How far the collage is from the frame's outside, for a width. The canvas is there for one that has other proportions in some sizes. */
   sides(width: number, canvas: CanvasSize): { readonly side: number; readonly above: number; readonly below: number };
   /** Its drawing is in the file that comes only when somebody needs it. */
@@ -34,6 +36,8 @@ export const frameGroups = { simple: "Simple", windows: "Windows" } as const;
 
 const color = (red: number, green: number, blue: number): Color => [red / 255, green / 255, blue / 255, 1];
 const even = (width: number) => ({ side: width, above: width, below: width });
+/** Higher on a tall canvas: that is shown smaller on most screens, and its words have to be read there too. */
+const barOf = (width: number, { width: across, height: down }: CanvasSize) => width * Math.min(1.18, Math.max(1, (down / across) * 0.7));
 const title: FrameWords = { id: "title", label: "Words in the bar", example: "Summer 2026", font: "montserrat" };
 
 /** All frames that can be around the whole collage. */
@@ -48,20 +52,20 @@ export const collageFrameKinds = {
   double: { name: "Double line", group: "simple", width: 22, corners: 0, shadow: 0, space: 24, leastWidth: 6, sides: even },
   wood: { name: "Wood", group: "simple", width: 44, corners: 3, shadow: 0.5, space: 45, leastWidth: 10, color: color(150, 98, 58), sides: even },
   mac: {
-    name: "Mac window", group: "windows", width: 72, corners: 26, shadow: 0.6, space: 45, leastWidth: 30, color: { light: color(236, 236, 238), dark: color(50, 51, 55) }, words: [title],
-    sides: (width) => ({ side: 2.5, above: width, below: 2.5 }),
+    name: "Mac window", group: "windows", width: 96, corners: 30, shadow: 0.6, space: 45, leastWidth: 45, color: { light: color(236, 236, 238), dark: color(50, 51, 55) }, words: [title],
+    sides: (width, canvas) => ({ side: 2.5, above: barOf(width, canvas), below: 2.5 }),
   },
   windows: {
-    name: "Windows window", group: "windows", width: 68, corners: 12, shadow: 0.6, space: 45, leastWidth: 30, color: { light: color(243, 243, 245), dark: color(36, 37, 41) }, words: [title],
-    sides: (width) => ({ side: 2.5, above: width, below: 2.5 }),
+    name: "Windows window", group: "windows", width: 92, corners: 12, shadow: 0.6, space: 45, leastWidth: 45, color: { light: color(243, 243, 245), dark: color(36, 37, 41) }, words: [title],
+    sides: (width, canvas) => ({ side: 2.5, above: barOf(width, canvas), below: 2.5 }),
   },
   browser: {
-    name: "Browser", group: "windows", width: 60, corners: 22, shadow: 0.6, space: 45, leastWidth: 30, color: { light: color(222, 225, 230), dark: color(32, 33, 37) },
+    name: "Browser", group: "windows", width: 80, corners: 26, shadow: 0.6, space: 45, leastWidth: 45, color: { light: color(222, 225, 230), dark: color(32, 33, 37) },
     words: [{ ...title, label: "Words on the tab" }, { id: "address", label: "Words in the address field", example: "summer-in-lisbon", font: "montserrat" }],
-    sides: (width) => ({ side: 2.5, above: width * 2.1, below: 2.5 }),
+    sides: (width, canvas) => ({ side: 2.5, above: barOf(width, canvas) * 2.1, below: 2.5 }),
   },
   "old-computer": {
-    name: "Old computer", group: "windows", width: 62, corners: 0, shadow: 0.45, space: 45, leastWidth: 28, color: color(16, 42, 130), words: [title],
-    sides: (width) => ({ side: 13, above: width + 17, below: 13 }),
+    name: "Old computer", group: "windows", isSquare: true, width: 82, corners: 0, shadow: 0.45, space: 45, leastWidth: 45, color: color(16, 42, 130), words: [title],
+    sides: (width, canvas) => ({ side: 13, above: barOf(width, canvas) + 17, below: 13 }),
   },
 } as const satisfies Record<string, FrameKind>;

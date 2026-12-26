@@ -36,7 +36,7 @@ export interface DrawnFrame extends CollageFrame {
 }
 
 /** What the numbers can be. */
-export const frameLimits = { width: { min: 1, max: 100 }, corners: { min: 0, max: 200 }, space: { min: 0, max: 150 }, shadow: { min: 0, max: 1 } } as const;
+export const frameLimits = { width: { min: 1, max: 140 }, corners: { min: 0, max: 200 }, space: { min: 0, max: 150 }, shadow: { min: 0, max: 1 } } as const;
 
 export const kindOf = ({ kind }: Pick<CollageFrame, "kind">): FrameKind => collageFrameKinds[kind];
 
@@ -90,7 +90,7 @@ export function placeOf(frame: CollageFrame, canvas: CanvasSize, zoom = 1): Fram
   const scale = Math.min((shorter / 1000) * zoom, ((1 - LEAST_INSIDE) * shorter) / taken);
   const [around, side, above, below] = [space, sides.side, sides.above, sides.below].map((length) => (zoom === 1 ? Math.round(length * scale) : length * scale)) as [number, number, number, number];
   const outside = { x: around, y: around, width: canvas.width - around * 2, height: canvas.height - around * 2 };
-  const outsideRadius = Math.min(corners * scale, outside.width / 2, outside.height / 2);
+  const outsideRadius = kindOf(frame).isSquare ? 0 : Math.min(corners * scale, outside.width / 2, outside.height / 2);
   return {
     inside: { x: around + side, y: around + above, width: outside.width - side * 2, height: outside.height - above - below },
     insideRadius: [Math.max(0, outsideRadius - Math.max(side, above)), Math.max(0, outsideRadius - side)],
@@ -132,11 +132,80 @@ export function viewIn(collage: Collage, width: number, top = 0): View {
 }
 
 /** Inside of a frame, nothing of the collage is drawn over it. Without one, nothing changes. */
-export function clipToCollage(context: Context, { canvas, within }: Collage, { scale, offsetX, offsetY }: View): void {
-  if (!within) return;
+export function clipToCollage(context: Context, collage: Collage, view: View): void {
+  if (!collage.within) return;
   context.beginPath();
-  addRound(context, { x: offsetX, y: offsetY, width: canvas.width * scale, height: canvas.height * scale }, within.corners.map((radius) => radius * scale) as [number, number]);
+  addRound(context, insideIn(collage, view), collage.within.corners.map((radius) => radius * view.scale) as [number, number]);
   context.clip();
+}
+
+/** As `clipToCollage`, until the returned function is called. It also has smooth corners on a canvas without a page, where a clip has none. */
+export function openCollage(context: Context, collage: Collage, view: View): () => void {
+  if (!collage.within) return () => {};
+  const inside = insideIn(collage, view);
+  const finish = keepCorners(context, inside, collage.within.corners.map((radius) => radius * view.scale) as [number, number], "inside");
+  context.save();
+  context.beginPath();
+  context.rect(inside.x, inside.y, inside.width, inside.height);
+  context.clip();
+  return () => {
+    context.restore();
+    finish();
+  };
+}
+
+const insideIn = ({ canvas }: Collage, { scale, offsetX, offsetY }: View): Rectangle =>
+  onPixelsWithin({ x: offsetX, y: offsetY, width: canvas.width * scale, height: canvas.height * scale });
+
+/** The whole pixels that are all inside. The preview's photos end there too. */
+function onPixelsWithin({ x, y, width, height }: Rectangle): Rectangle {
+  const [left, top] = [Math.ceil(x - 0.01), Math.ceil(y - 0.01)];
+  return { x: left, y: top, width: Math.floor(x + width + 0.01) - left, height: Math.floor(y + height + 0.01) - top };
+}
+
+/**
+ * What is drawn until the returned function is called stays only on one side of the round corners, with smooth edges. Elsewhere in the four squares
+ * comes back what was there. The context can be moved and scaled, not turned.
+ */
+export function keepCorners(context: Context, shape: Rectangle, radius: number | Radii, side: "inside" | "outside"): () => void {
+  const { a: scale, e: startX, f: startY } = context.getTransform();
+  const { x, y, width, height } = { x: shape.x * scale + startX, y: shape.y * scale + startY, width: shape.width * scale, height: shape.height * scale };
+  const radii = (typeof radius === "number" ? [radius, radius] : radius).map((length) => Math.max(0, Math.min(length * scale, width / 2, height / 2))) as [number, number];
+  const corners = radii.flatMap((length, lower) => [0, 1].flatMap((right) => {
+    const side = Math.ceil(length) + 1;
+    const left = right ? Math.ceil(x + width) - side : Math.floor(x), top = lower ? Math.ceil(y + height) - side : Math.floor(y);
+    if (length <= 0 || top >= context.canvas.height || top + side <= 0 || left >= context.canvas.width || left + side <= 0) return [];
+    const before = new OffscreenCanvas(side, side).getContext("2d")!;
+    before.drawImage(context.canvas, -left, -top);
+    return [{ left, top, side, before }];
+  }));
+  return () => {
+    for (const { left, top, side: length, before } of corners) {
+      const addShape = (onto: Context, isKept: boolean) => {
+        onto.beginPath();
+        if (isKept !== (side === "inside")) onto.rect(left - 1, top - 1, length + 2, length + 2);
+        addRound(onto, { x, y, width, height }, radii);
+      };
+      before.globalCompositeOperation = "destination-out";
+      before.translate(-left, -top);
+      addShape(before, true);
+      before.fill("evenodd");
+      context.save();
+      context.resetTransform();
+      context.beginPath();
+      context.rect(left, top, length, length);
+      context.clip();
+      // Whatever was drawn last can have left a clear color.
+      context.fillStyle = "#000";
+      context.globalAlpha = 1;
+      context.globalCompositeOperation = "destination-out";
+      addShape(context, false);
+      context.fill("evenodd");
+      context.globalCompositeOperation = "lighter";
+      context.drawImage(before.canvas, left, top);
+      context.restore();
+    }
+  };
 }
 
 /** `drawCollageFrame` for a collage of which the view is known. */

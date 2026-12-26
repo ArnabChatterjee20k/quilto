@@ -1886,6 +1886,7 @@ function showPicked(): void {
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
     collageFrameLayer.show(frameIn(shownChoices()), collageNow(), view);
+    element("collage-frame").toggleAttribute("data-faded", cropping.photoId !== undefined); // The whole photo is behind it.
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
     textPanel.show();
