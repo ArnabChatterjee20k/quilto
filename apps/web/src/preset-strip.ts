@@ -65,7 +65,7 @@ export interface PresetStrip {
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
-/** So long after the row last moved, somebody may still be scrolling it. */
+/** So long after somebody last scrolled the row, they may still be at it. */
 const STILL_SCROLLING_MS = 400;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
 const JUST_CHOSEN_MS = 1000;
@@ -180,8 +180,11 @@ export function createPresetStrip(
   const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
   groups.addEventListener("scroll", noteMore, { passive: true });
   new ResizeObserver(noteMore).observe(groups);
-  let [hasNewWidths, scrolledAt] = [false, -Infinity];
-  strip.addEventListener("scroll", () => (scrolledAt = performance.now()), { passive: true });
+  let [hasNewWidths, scrolledAt, broughtTo] = [false, -Infinity, -1];
+  let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  strip.addEventListener("scroll", () => {
+    if (strip.scrollLeft !== broughtTo) scrolledAt = performance.now(); // Else it was `keepInSight`.
+  }, { passive: true });
   new ResizeObserver(keepInSight).observe(strip);
   /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
   function previewsInTurn(): typeof previews {
@@ -418,11 +421,18 @@ export function createPresetStrip(
     isMarkNew = true;
   }
 
-  /** The chosen one, once the others beside it are wider or narrower. On a phone, the row is hidden behind the sizes until then. */
+  /** The chosen one, once the others beside it are wider or narrower. On a phone, the row is hidden behind the sizes until then. It never moves under a finger, but once that is done. */
   function keepInSight(): void {
+    clearTimeout(stillTimer);
     if (!hasNewWidths || strip.clientWidth === 0) return;
+    const wait = scrolledAt + STILL_SCROLLING_MS - performance.now();
+    if (wait > 0) {
+      stillTimer = setTimeout(keepInSight, wait);
+      return;
+    }
     hasNewWidths = false;
     bringIntoSight(strip.value);
+    broughtTo = strip.scrollLeft;
   }
 
   /** All previews have the shape of the collage at once, and their pictures follow one by one. So the row never moves under somebody who is about to press one. */
@@ -432,7 +442,7 @@ export function createPresetStrip(
     const [before, ratio] = [strip.style.getPropertyValue("--preview-ratio"), `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`];
     if (ratio === before) return;
     strip.style.setProperty("--preview-ratio", ratio);
-    hasNewWidths = before !== "" && performance.now() - scrolledAt > STILL_SCROLLING_MS;
+    hasNewWidths = before !== "";
     keepInSight();
   }
 

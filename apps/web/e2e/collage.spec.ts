@@ -2499,8 +2499,21 @@ for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a 
       await showPanel("Presets");
       await expect(chosen, size).toBeInViewport({ ratio: 0.9 });
     }
-    // In sight already, so nothing moves.
+    // Also when the row was scrolled just before, as somebody's finger or many sizes one after the other do it.
     const strip = page.locator("#preset-strip");
+    for (const size of ["Banner 2:1", "Story 9:16"]) {
+      await showPanel("Settings");
+      await page.getByRole("radio", { name: size, exact: true }).evaluate((tile: HTMLElement) => {
+        const row = document.querySelector("#preset-strip")!;
+        row.dispatchEvent(new Event("scroll"));
+        row.scrollLeft += 30;
+        row.dispatchEvent(new Event("scroll"));
+        tile.click();
+      });
+      await showPanel("Presets");
+      await expect(chosen, size).toBeInViewport({ ratio: 0.9 });
+    }
+    // In sight already, so nothing moves.
     await preset(page, "Spotlight").click();
     await strip.evaluate((row) => (row.scrollLeft = 40));
     await showPanel("Settings");
