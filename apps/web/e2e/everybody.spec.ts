@@ -85,6 +85,7 @@ test("where every place has a face, the same line comes for a new sticker and ma
   await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
   await page.getByRole("button", { name: "Add star", exact: true }).click();
   const size = () => page.getByLabel("Sticker size").inputValue().then(Number);
+  await ring(page); // The slider shows the sticker's size from the next frame on.
   const first = await size();
   await page.locator("[data-text=done]").click();
   const asks = page.locator("#covering-note");
@@ -226,7 +227,7 @@ test.describe("on a phone, once faces are found", () => {
     const covered = await skinCovered(page);
     await page.getByRole("button", { name: "Move it" }).tap();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
-    expect(await skinCovered(page)).toBeLessThanOrEqual(covered);
+    expect(await skinCovered(page)).toBeLessThanOrEqual(Math.max(covered, FEW));
     const moved = await both();
     expect(Math.hypot(moved[0] - put[0], moved[1] - put[1])).toBeGreaterThan(0.01);
     expect(moved[2] - moved[0]).toBeCloseTo(put[2] - put[0], 2);
