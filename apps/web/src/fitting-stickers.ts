@@ -6,4 +6,5 @@ export const fittingStickers: Readonly<Record<string, (typeof stickerGroups)[num
   "gold-initials": "love", "new-year": "party",
   party: "party", "our-day": "love", "love-notes": "love",
   diwali: "party", "festival-of-colors": "party", "best-friends": "love", "my-pet": "seasons",
+  eid: "seasons", "lunar-new-year": "party", graduation: "everyday", anniversary: "love", team: "party",
 };

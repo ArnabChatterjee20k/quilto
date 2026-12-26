@@ -42,19 +42,26 @@ export const PATTERN_ON_TOP_FORMAT = 11;
 export const COLLAGE_FRAME_FORMAT = 13;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
 export const MORE_PRESETS_FORMAT = 14;
+/** Has a pattern or a frame that came with the presets from Eid to Linen: "lattice", "blossoms", "postmarks", "mirrors", or magnets. */
+export const MAGNET_FORMAT = 15;
+/** Brings photos closer together, which older versions would leave out without a word. */
+export const MATCHING_FORMAT = 17;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
 /** Has several pages. Older versions would show and keep only the open one, and delete the photos of the others. */
 export const PAGES_FORMAT = 18;
 /** Has a border that older versions would draw and keep thinner. */
 export const WIDE_BORDER_FORMAT = 22;
-export const NEWEST_FORMAT = WIDE_BORDER_FORMAT;
+/** Has a background that glows. Older versions would show and keep a white one instead. */
+export const GLOW_FORMAT = 24;
+export const NEWEST_FORMAT = GLOW_FORMAT;
 /** Lower ones for things that this version doesn't know: more presets, unusual frames, and more. */
-const OTHERS_FORMATS: readonly number[] = [15, 16, 17, 19, 20, 21];
+const OTHERS_FORMATS: readonly number[] = [16, 19, 20, 21, 23];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
-const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws"];
+const LATER_PATTERNS: readonly unknown[] = ["lights", "paws"];
+const LATEST_PATTERNS: readonly unknown[] = ["lattice", "blossoms", "postmarks", "mirrors"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
@@ -73,15 +80,18 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 const pageWrittenDown = (page: Page): Page => writtenDown(page as unknown as CollageChoices) as unknown as Page;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "pages">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, pages } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching" | "pages">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   if (pages) return PAGES_FORMAT; // Whatever is on them.
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
+  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
+  if (background?.kind === "glow") return GLOW_FORMAT;
   if (patternOnTop) return PATTERN_ON_TOP_FORMAT;
   if (photoStyle?.frame?.kind === "border" && photoStyle.frame.most !== undefined) return WIDE_BORDER_FORMAT;
   if (lightAndShadow) return LIGHT_AND_SHADOW_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
-  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
+  if ((background?.kind === "pattern" && LATER_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "arrow" ? ARROW_FORMAT : layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
@@ -194,6 +204,10 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
+  matching: (value) => {
+    const { strength, photoId: aim } = fieldsOf(value) ?? {};
+    return { strength: number(strength, 0, 100), photoId: aim === null ? null : photoId(aim) };
+  },
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
@@ -293,11 +307,12 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const brokenAt = lists.includes(undefined) ? lists.indexOf(undefined) : lists.length - 1;
   const names = listedNames(from!.photoNames, all.flatMap((page) => (Array.isArray(page?.photoIds) ? page.photoIds : [])));
 
+  const onAnyPage = new Set([...taken, ...left]);
   const opened = read.map((page, i) => {
     const photoIds = [...(lists[i] ?? []), ...(i === brokenAt ? left : [])];
     const isOpen = first + i === before.length;
     const own = isOpen ? page : { ...shared, ...page, usuals: { ...fieldsOf(rest.usuals), spaces: page?.usualSpaces } };
-    return readPage({ ...from, choices: { ...own, photoIds }, places: isOpen ? from!.places : page?.places, photoNames: photoIds.map((id) => names.get(id) ?? "") }, pictureIds) as Extract<ReadCollage, { kind: "collage" }>;
+    return readPage({ ...from, choices: { ...own, photoIds }, places: isOpen ? from!.places : page?.places, photoNames: photoIds.map((id) => names.get(id) ?? "") }, pictureIds, onAnyPage) as Extract<ReadCollage, { kind: "collage" }>;
   });
   const openAt = before.length - first;
   const isKept = (i: number) => i === openAt || read[i] !== undefined || opened[i]!.choices.photoIds.length > 0;
@@ -326,8 +341,8 @@ function listedNames(names: unknown, ids: readonly unknown[]): Map<string, strin
   return nameOf;
 }
 
-/** A collage with a single page, or one of its pages with what it shares. */
-function readPage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
+/** A collage with a single page, or one of its pages with what it shares. That can be about a photo `onAnyPage`. */
+function readPage(value: unknown, pictureIds: ReadonlySet<string>, onAnyPage?: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
   if (typeof format === "number" && isTooNew(format)) return { kind: "newer" };
@@ -367,6 +382,7 @@ function readPage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage 
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     ownAdjustments,
+    matching: choices.matching.photoId !== null && !(onAnyPage ?? inCollage).has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
     captions,
     captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
     placesTaken,

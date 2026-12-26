@@ -56,6 +56,15 @@ describe("a kept collage with several pages", () => {
     expect(placesOfPage(read(keptAs(three())).choices, 0)).toEqual(places);
   });
 
+  it("keeps the photo that all others come closer to, on whichever page it is, until it is removed", () => {
+    const matching = { strength: 60, photoId: "photo-5" };
+    const choices = { ...three(), matching };
+    expect(read(keptAs(choices)).choices.matching).toEqual(matching);
+    expect(withPhotoOnPage(choices, "photo-5", 0).matching).toEqual(matching);
+    expect(withoutPhotos(choices, new Set(["photo-5"])).matching).toEqual({ strength: 60, photoId: null });
+    expect(read(keptAs({ ...choices, matching: { strength: 60, photoId: "photo-9" } })).choices.matching.photoId).toBe(null);
+  });
+
   it("has the format it always had with a single page", () => {
     const single = { ...startingChoices, photoIds: idsOf(2) };
     expect(formatFor(single)).toBe(KEPT_FORMAT);

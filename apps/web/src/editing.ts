@@ -195,7 +195,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
+    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.lightAndShadow, second.lightAndShadow) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && isSame(first.matching, second.matching) && first.background === second.background && isSame(first.patternOnTop, second.patternOnTop)
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook) && isSamePages(first.pages, second.pages);
 }
 
@@ -261,8 +261,8 @@ export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): 
 
 /** The colors of photos don't change where they are either. */
 export function differsOnlyInAdjustments(one: CollageChoices, other: CollageChoices): boolean {
-  const { adjustments, ownAdjustments } = other;
-  return (one.adjustments !== adjustments || one.ownAdjustments !== ownAdjustments) && isSameChoices({ ...one, adjustments, ownAdjustments }, other);
+  const { adjustments, ownAdjustments, matching } = other;
+  return (one.adjustments !== adjustments || one.ownAdjustments !== ownAdjustments || one.matching !== matching) && isSameChoices({ ...one, adjustments, ownAdjustments, matching }, other);
 }
 
 /** Whether redo would do something now. Its steps wait while a drag has changed something. */
