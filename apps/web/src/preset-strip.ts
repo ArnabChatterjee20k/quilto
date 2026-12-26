@@ -194,9 +194,12 @@ export function createPresetStrip(
     const waits = ({ hasPicture, preset: { background } }: (typeof previews)[number]) => hasPicture && typeof background === "object" && "kind" in background && background.kind === "surface";
     return turns.sort((one, other) => one.turn - other.turn || Number(waits(one.preview)) - Number(waits(other.preview)));
   }
-  element("presets").addEventListener("scroll", () => {
+  const noteMoved = () => {
+    if (!isOutdated && [...upToDate.values()].includes("color")) isOutdated = true;
     if (isOutdated) requestFrame();
-  }, { capture: true, passive: true });
+  };
+  element("presets").addEventListener("scroll", noteMoved, { capture: true, passive: true });
+  new ResizeObserver(noteMoved).observe(strip);
 
   const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
@@ -211,8 +214,8 @@ export function createPresetStrip(
   let isOutdated = false;
   /** Whether that is so for one in sight or beside those. */
   let isNearOutdated = false;
-  /** Those found up to date since the last change, so that each of the others doesn't look at them again. */
-  const upToDate = new Set<(typeof previews)[number]>();
+  /** Those found up to date since the last change, so that each of the others doesn't look at them again. A surface out of sight has only its color. */
+  const upToDate = new Map<(typeof previews)[number], "whole" | "color">();
   let upToDateFor = "";
   /** Runs while changes follow each other. */
   let pause: number | undefined;
@@ -509,7 +512,8 @@ export function createPresetStrip(
     if (upToDateFor !== allNow) upToDate.clear();
     upToDateFor = allNow;
     for (const { preview, isNear } of previewsInTurn()) {
-      if (upToDate.has(preview)) continue;
+      const has = upToDate.get(preview);
+      if (has === "whole" || (has && !isNear)) continue;
       if (isNearOutdated !== isNear) {
         isNearOutdated = isNear;
         showBusy();
@@ -518,15 +522,17 @@ export function createPresetStrip(
       const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, chosenPart(lookOf(preview.preset, photosToSuit(sample))), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
-      const { background } = choices, hasColorOnly = !preview.hasPicture && background.kind === "surface";
-      const collage = drawnCollage(hasColorOnly ? { ...choices, background: { kind: "solid", color: background.color, grain: 0 } } : choices, sample.length, isArranged);
+      const { background } = choices, hasColorOnly = background.kind === "surface" && !(isNear && preview.hasPicture);
+      const inColor = hasColorOnly ? drawnCollage({ ...choices, background: { kind: "solid", color: background.color, grain: 0 } }, sample.length, isArranged) : undefined;
+      const finished = drawnCollage(choices, sample.length, isArranged), collage = inColor ?? finished;
       const texts = textsOf(choices);
       let stickers = stickersWith(preview.preset, (i) => `${i}`);
       void loadStickers(stickers).catch(() => {}); // They are asked for again with the next change.
       const frame = frameIn(choices), whole = wholeCanvas(collage);
-      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
-      if (preview.drawnFor === drawnFor) {
-        upToDate.add(preview);
+      const finishedFor = JSON.stringify([finished, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
+      const drawnFor = hasColorOnly ? `color ${finishedFor}` : finishedFor;
+      if (preview.drawnFor === drawnFor || preview.drawnFor === finishedFor) {
+        upToDate.set(preview, preview.drawnFor === finishedFor ? "whole" : "color");
         continue;
       }
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
