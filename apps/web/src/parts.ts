@@ -4,7 +4,11 @@ import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import shadeWorkerUrl from "./shade-worker.ts?worker&url";
 import surfaceWorkerUrl from "./surface-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
+import wordWorkerUrl from "./word-worker.ts?worker&url";
+import bengaliUrl from "./fonts/letters/bengali.woff2?url&no-inline";
+import devanagariUrl from "./fonts/letters/devanagari.woff2?url&no-inline";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
+import type { Script } from "@quilto/engine";
 import videoWorkerUrl from "./video-worker.ts?worker&url";
 import { loadLaterFrames } from "./collage-frame.ts";
 import { laterStickersUrl } from "./later-stickers.ts";
@@ -42,6 +46,10 @@ export const surfaceWorker = createPart(surfaceWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
+/** Only for letters that a font draws, so none of these is loaded ahead. */
+export const wordWorker = createPart(wordWorkerUrl, JAVASCRIPT);
+const letterFonts: Readonly<Record<Script, Part>> = { bengali: createPart(bengaliUrl, "font/woff2"), devanagari: createPart(devanagariUrl, "font/woff2") };
+export const letterFont = (script: Script): Part => letterFonts[script];
 /** Read when a pattern is shown or offered, and not ahead: most collages have none. */
 export const patternDrawings = createPart(patternDrawingsUrl, "application/json");
 const fonts = new Map<string, Part>();

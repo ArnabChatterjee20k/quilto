@@ -1,13 +1,13 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, magnetOf, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type CanvasSize, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View,
+  type Background, type CanvasSize, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoMatch, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View, type DistanceMap,
 } from "@quilto/engine";
 import { createFinishedBackground } from "./finished-background.ts";
 import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { EFFECT_KINDS, SOFT_COLUMNS } from "./photo-effects.ts";
-import { premultiplied, startProgram, type WarmUp } from "./program.ts";
+import { createTexture, premultiplied, startProgram, type WarmUp } from "./program.ts";
 import { FRAME_SHAPES, fragmentShader, SHAPE_PART, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
 import {
@@ -215,10 +215,11 @@ const FLOATS_PER_EFFECT = 4;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
+const SHAPE_UNIT = SHARPER_UNIT + 1;
 /** Pixels of a sharper copy uploaded in one go: 4 MB. */
 const LARGEST_PART = 2 ** 20;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
-const BACKGROUND_UNIT = SHARPER_UNIT + 1;
+const BACKGROUND_UNIT = SHAPE_UNIT + 1;
 const PATTERN_UNIT = BACKGROUND_UNIT + 5;
 /** In CSS pixels. */
 const CHECK_SIZE = 8;
@@ -254,6 +255,8 @@ export function createRenderer(
   let chunks: (Chunk | undefined)[] = [];
   /** No further chunk fits, so there is no need to try with every photo. */
   let isFull = false;
+  /** The outline of the word that photos form, when a font drew it. */
+  let shapeMap: { readonly map: DistanceMap; readonly texture: WebGLTexture } | undefined;
   const softCopies = new Map<string, PlacedSoftCopy>();
   let softSlots: SharedSlot[] = [];
 
@@ -985,12 +988,23 @@ export function createRenderer(
   function cutInto(uniforms: Resources["uniforms"]): void {
     gl!.uniform1i(uniforms.shapeFigureCount, figures?.length ?? 0);
     if (!figures) return;
+    const drawn = figures.find(({ map }) => map);
+    if (drawn) uploadShape(drawn.map!);
+    gl!.uniform4f(uniforms.shapeMapArea, drawn?.box.x ?? 0, drawn?.box.y ?? 0, drawn?.box.width ?? 0, drawn?.box.height ?? 0);
+    if (drawn) return;
     let first = 0;
     const ranges = figures.flatMap(({ box, parts }) => [box.x, box.x + box.width, first, (first += parts.length)]);
     const parts = figures.flatMap(({ parts }) => parts);
     gl!.uniform4fv(uniforms.shapeFigures, ranges);
     gl!.uniform4fv(uniforms.shapeParts, parts.flatMap(({ numbers }) => numbers));
     gl!.uniform1iv(uniforms.shapeKinds, parts.map(({ kind, isHole, beginsGroup }) => (kind === "quad" ? SHAPE_PART.quad : 0) | (isHole ? SHAPE_PART.hole : 0) | (beginsGroup ? SHAPE_PART.beginsGroup : 0)));
+  }
+
+  function uploadShape(map: DistanceMap): void {
+    if (shapeMap?.map === map) return;
+    if (shapeMap) gl!.deleteTexture(shapeMap.texture);
+    shapeMap = { map, texture: createTexture(gl!, SHAPE_UNIT, gl!.LINEAR) };
+    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.R16F, map.columns, map.lines, 0, gl!.RED, gl!.FLOAT, map.distances);
   }
 
   /** Around circles and hexagons, film has no holes and nothing is taped. Along the cut of a shape, a stamp and torn paper would have no edge of their own either. */
@@ -1111,6 +1125,7 @@ export function createRenderer(
     finishedBackground = createFinishedBackground(gl!);
     chunks = [];
     isFull = false;
+    shapeMap = undefined;
     thumbnails.clear();
     softCopies.clear();
     softSlots = [];
@@ -1330,6 +1345,7 @@ export function createRenderer(
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
+      if (shapeMap) gl.deleteTexture(shapeMap.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
       patternDrawing.dispose();
@@ -1509,6 +1525,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     shapeFigures: gl.getUniformLocation(program, "shapeFigures"),
     shapeParts: gl.getUniformLocation(program, "shapeParts"),
     shapeKinds: gl.getUniformLocation(program, "shapeKinds"),
+    shapeMapArea: gl.getUniformLocation(program, "shapeMapArea"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     isLying: gl.getUniformLocation(program, "isLying"),
@@ -1526,6 +1543,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
   gl.uniform1i(gl.getUniformLocation(program, "sharperCopies"), SHARPER_UNIT);
+  gl.uniform1i(gl.getUniformLocation(program, "shapeMap"), SHAPE_UNIT);
 
   const vertexArray = gl.createVertexArray();
   gl.bindVertexArray(vertexArray);

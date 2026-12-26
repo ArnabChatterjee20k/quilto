@@ -173,6 +173,8 @@ export interface ShapeLayout {
   readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
+  /** How `words` look, when a font has to draw some of them. Kept with them, so that photos are in the same places in every browser. */
+  readonly drawn?: WordDrawing;
   /** The preset's own example. Without one it is "50". */
   readonly example?: string;
   /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
@@ -181,6 +183,12 @@ export interface ShapeLayout {
   readonly byDate?: "due" | "done";
   /** A heart becomes taller where the space is tall. Unset in collages from before it could. */
   readonly isTall?: true;
+}
+
+/** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */
+export interface WordDrawing {
+  readonly columns: number;
+  readonly cells: string;
 }
 
 export type Layout =

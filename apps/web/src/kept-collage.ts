@@ -1,8 +1,8 @@
-import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
+import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, partsFromLook, roundestCorners, sizeForOlder, sizeFromKept, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { MOST_WIDE } from "./wide-places.ts";
 import { frameLimits } from "./collage-frame.ts";
@@ -56,6 +56,8 @@ export const UNUSUAL_FRAMES_FORMAT = 16;
 export const WIDE_BORDER_FORMAT = 22;
 /** Has letters with accents, or others beside A to Z. Older versions would leave the accents out, and photos would be elsewhere. */
 export const ACCENTS_FORMAT = 20;
+/** Has Hindi or Bengali letters. Older versions would show and keep an example instead. */
+export const SCRIPTS_FORMAT = 21;
 /** Has a background that glows. Older versions would show and keep a white one instead. */
 export const GLOW_FORMAT = 24;
 /** An effect has a chosen color. Older versions would show its own instead, and keep the collage without the chosen one. */
@@ -65,8 +67,8 @@ export const CALM_ROWS_FORMAT = 26;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
 export const LYING_PRINTS_FORMAT = 32;
 export const NEWEST_FORMAT = LYING_PRINTS_FORMAT;
-/** Lower ones for things that this version doesn't know: pages, more writing systems, and presets of their own. */
-const OTHERS_FORMATS: readonly number[] = [18, 21, 25, 27, 28, 29, 30, 31];
+/** Lower ones for things that this version doesn't know: pages and more. */
+const OTHERS_FORMATS: readonly number[] = [18, 25, 27, 28, 29, 30, 31];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -77,10 +79,12 @@ const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
  * The choices as they are written down. An example is kept as if it were written by the person, with a mark, because a Quilto that doesn't
- * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them.
+ * know examples would cut the photos by its own "50". Fonts it doesn't know have another one beside them, and sizes are in numbers.
  */
 export function writtenDown(choices: CollageChoices): CollageChoices {
-  const known = withFontsForOlder(choices);
+  const withFonts = withFontsForOlder(choices);
+  const size = sizeForOlder(withFonts?.size);
+  const known = size === withFonts?.size ? withFonts : { ...withFonts, size };
   const layout = known?.layout;
   if (layout?.kind !== "shape" || layout.example === undefined || layout.words !== undefined) return known;
   const { example, ...shape } = layout;
@@ -95,6 +99,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const known = parseStickers(stickers ?? []).stickers;
   if (known.some(({ drawing, fromPreset }) => fromPreset || stickerDrawings[drawing].group === "desk")) return LYING_PRINTS_FORMAT;
   if (background?.kind === "surface") return SURFACES_FORMAT;
+  if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
   if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ effectColors }) => effectColors)) return EFFECT_COLORS_FORMAT;
@@ -239,7 +244,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   keepsLayoutForFreeform: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
-    if (typeof value !== "string") return ownSize(value);
+    if (typeof value !== "string") return sizeFromKept(ownSize(value));
     if (!Object.hasOwn(canvasSizes, value)) throw new Unreadable();
     return value;
   },
@@ -286,9 +291,16 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
-    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+    return isSavedLookId(value) || collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+  },
+  fromLook: (value) => {
+    if (!Array.isArray(value)) throw new Unreadable();
+    return partsFromLook.filter((part) => value.includes(part));
   },
 };
+
+/** One that the person saved. It can be gone, or be on another device. */
+export const isSavedLookId = (id: unknown): id is string => typeof id === "string" && /^mine-[0-9a-z]{1,30}$/.test(id);
 
 /** Another version can have other looks. */
 function knownLook(value: unknown): string | null {
@@ -583,7 +595,7 @@ function fit(value: unknown): { readonly fit?: Fit } {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, prints, byDate, isCentered, wide, isTall, fit: made } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, prints, byDate, isCentered, wide, isTall, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
@@ -608,7 +620,7 @@ function layout(value: unknown): Layout {
     case "shape":
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
-        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
+        kind, form, ...wordsFrom(words, drawn), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
         ...(isTall === true && { isTall }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
@@ -616,6 +628,14 @@ function layout(value: unknown): Layout {
     case "honeycomb": case "circles": return { kind, ...(isCentered === true && { isCentered }) };
     default: throw new Unreadable();
   }
+}
+
+/** Without a drawing that can be used, what only a font can draw is left out. */
+function wordsFrom(words: unknown, drawn: unknown): Partial<Pick<ShapeLayout, "words" | "drawn">> {
+  if (typeof words !== "string") return {};
+  const drawing = needsDrawing(words) ? parseWordDrawing(drawn) : undefined;
+  if (drawing) return { words: charactersIn(words).join(""), drawn: drawing };
+  return lettersIn(words) ? { words: lettersIn(words) } : {};
 }
 
 function tilesFrom(value: unknown): Tile[] {

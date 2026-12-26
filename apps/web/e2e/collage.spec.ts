@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
-import type { Point } from "@quilto/engine";
+import { fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, presetsIn, presetsInOrder, shuffledLook, spacesOf } from "@quilto/engine";
+import type { Point, PresetGroup } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -2459,13 +2459,13 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
   await expect(shown).toHaveCount(presetsInOrder.length);
   await groups.getByRole("radio", { name: "Occasions" }).click();
-  const names = (group: string) => presetsInOrder.filter((preset) => preset.group === group).map(({ name }) => name);
+  const names = (group: PresetGroup) => presetsIn(group).map(({ name }) => name);
   await expect(shown).toHaveText(names("Occasions"));
   await expect(page.locator("#preset-name")).toHaveText("Gallery"); // Only the list is another.
   expect(await undoTitle(page)).not.toBe("Undo: Preset");
 
   await page.keyboard.press("Tab");
-  await expect(preset(page, "Our day")).toBeFocused(); // Though the chosen one isn't in this group.
+  await expect(preset(page, "Birthday")).toBeFocused(); // Though the chosen one isn't in this group.
   await page.keyboard.press("ArrowRight");
   await expect(preset(page, "Sweetheart")).toBeChecked();
   await page.keyboard.press("ArrowLeft");
@@ -2483,17 +2483,61 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#preset-name")).toHaveText("Year in review");
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // To All.
-  await expect(shown).toHaveCount(presetsInOrder.length);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
+  await expect(shown).toHaveText(presetsInOrder.map(({ name }) => name));
   await expect(preset(page, "Year in review")).toBeChecked();
 });
+
+for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const)
+  test(`the chosen preset stays in sight when another size makes the previews wider or narrower, on ${on}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+    await importFinished(page, "4 photos");
+    const showPanel = async (name: string) => {
+      const panel = page.locator("#panel-choice");
+      if (await panel.isVisible()) await panel.getByText(name, { exact: true }).click();
+    };
+    const chosen = preset(page, "Birthday");
+    await chosen.click();
+    for (const size of ["A3", "Banner 2:1", "Story 9:16"]) {
+      await showPanel("Settings");
+      const tile = page.getByRole("radio", { name: size, exact: true });
+      if (!(await tile.isVisible())) await page.locator("#size-section > summary").click();
+      await tile.click();
+      await showPanel("Presets");
+      await expect(chosen, size).toBeInViewport({ ratio: 0.9 });
+    }
+    // Also when the row was scrolled just before, as somebody's finger or many sizes one after the other do it.
+    const strip = page.locator("#preset-strip");
+    for (const size of ["Banner 2:1", "Story 9:16"]) {
+      await showPanel("Settings");
+      await page.getByRole("radio", { name: size, exact: true }).evaluate((tile: HTMLElement) => {
+        const row = document.querySelector("#preset-strip")!;
+        row.dispatchEvent(new Event("scroll"));
+        row.scrollLeft += 30;
+        row.dispatchEvent(new Event("scroll"));
+        tile.click();
+      });
+      await showPanel("Presets");
+      await expect(chosen, size).toBeInViewport({ ratio: 0.9 });
+    }
+    // In sight already, so nothing moves.
+    await preset(page, "Spotlight").click();
+    await strip.evaluate((row) => (row.scrollLeft = 40));
+    await showPanel("Settings");
+    await page.waitForTimeout(600); // It no longer counts as scrolling.
+    await page.getByRole("radio", { name: "A3", exact: true }).click();
+    await showPanel("Presets");
+    await expect(preset(page, "Spotlight")).toBeInViewport({ ratio: 0.9 });
+    expect(await strip.evaluate(({ scrollLeft }) => scrollLeft)).toBe(40);
+  });
 
 test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  const [first, last] = [presetsInOrder.find((preset) => preset.group === "Occasions")!, presetsInOrder.at(-1)!];
+  const [first, last] = [presetsIn("Occasions")[0]!, presetsInOrder.at(-1)!];
   for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
@@ -2508,7 +2552,7 @@ test("on a phone held sideways, presets are found by group without going past al
     expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
     expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(presetsInOrder.filter((preset) => preset.group === "Occasions").length);
-    await expect(preset(page, "Our day")).toBeInViewport({ ratio: 1 });
+    await expect(preset(page, first.name)).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
     await expect(shown).toHaveCount(presetsInOrder.length);
   }
