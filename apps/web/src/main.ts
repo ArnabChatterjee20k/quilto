@@ -38,7 +38,7 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
-import { readFromKept } from "./kept-originals.ts";
+import { noteContent, readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
@@ -172,6 +172,10 @@ let timesFacesCame = 0;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
+/** While the view is somewhere else so that what is typed is in sight. */
+let viewBeforeTyping: View | undefined;
+/** During the typing. Then it is where the person wants it. */
+let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
@@ -242,9 +246,12 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
+/** Others refuse to read a file that was changed after it was chosen. Firefox gives what is in it now, without a word. */
+const READS_CHANGED_FILES = navigator.userAgent.includes("Firefox/");
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
+  if (READS_CHANGED_FILES) noteContent(file);
   keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
   if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
@@ -287,7 +294,10 @@ const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQui
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
-}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => {
+  if (READS_CHANGED_FILES) noteContent(file);
+  keeping.addPicture(id, picture, file);
+});
 /**
  * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
  * the page is empty, or once nothing happens any more.
@@ -933,8 +943,10 @@ listenForPress((nowPressed) => {
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   alikePhotos.goOn();
   makeRoomForMessages();
+  if (viewBeforeTyping) requestFrame();
 });
 for (const message of [...savingMessages, ...otherMessages]) messageSizes.observe(message);
+for (const id of ["text-words", "sticker-words"]) for (const type of ["focus", "blur"]) element(id).addEventListener(type, requestFrame);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -1342,6 +1354,7 @@ function pan(dx: number, dy: number): void {
   if (canvas.hidden || allPhotos.isOpen || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
+  keepView();
   viewMoved = true;
   requestFrame();
 }
@@ -1350,12 +1363,14 @@ function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.c
   if (canvas.hidden || allPhotos.isOpen) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
+  keepView();
   viewMoved = true;
   requestFrame();
 }
 
 function fit(): void {
   viewIsFitted = true;
+  keepView();
   requestFrame();
 }
 
@@ -1410,6 +1425,41 @@ function comeCloser(photoId: string): void {
   const closer = zoomViewAt(view, middle, isSmall ? CROPPED_PART / part : 1, { min: view.scale, max: CLOSEST_SCALE });
   view = panView(closer, free.x + free.width / 2 - middle.x, free.y + free.height / 2 - middle.y);
   viewIsFitted = false;
+}
+
+/** Moves the view no more than needed for this box to be in the free part as a whole, and zooms out only when it is too large for that. */
+function withInSight(view: View, { x, y, width, height, angle }: ScreenBox, free: ReturnType<typeof freeArea>): View {
+  const middle = { x: x + width / 2, y: y + height / 2 }, turn = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [across, down] = [width * cos + height * sin, width * sin + height * cos];
+  const factor = Math.min(1, free.width / across, free.height / down);
+  const outside = (middle: number, size: number, from: number, area: number) => Math.max(0, from - (middle - size / 2)) + Math.min(0, from + area - (middle + size / 2));
+  return panView(
+    zoomViewAt(view, middle, factor, { min: 0, max: CLOSEST_SCALE }),
+    outside(middle.x, across * factor, free.x, free.width), outside(middle.y, down * factor, free.y, free.height),
+  );
+}
+
+const isWriting = () => document.activeElement === element("text-words") || document.activeElement === element("sticker-words");
+
+function keepView(): void {
+  viewBeforeTyping = undefined;
+  personMovedView = isWriting();
+}
+
+/** Moves the view as little as needed for the text that is being typed to be in sight, and back afterwards. */
+function followTyping(): void {
+  if (!isWriting()) {
+    personMovedView = false;
+    if (!viewBeforeTyping || (isPressed && !textPicking.isCarrying)) return; // Nothing may move under a finger.
+    if (!textPicking.isCarrying) view = viewBeforeTyping;
+    viewBeforeTyping = undefined;
+    return;
+  }
+  if (viewIsFitted || personMovedView || isPressed) return;
+  viewBeforeTyping ??= view;
+  const box = textPicking.boxIn(viewBeforeTyping);
+  if (box) view = withInSight(viewBeforeTyping, box, freeArea(roomForMessages()));
 }
 
 function goBack(): void {
@@ -1680,12 +1730,9 @@ function revealWhole(photoId: string): void {
     placeAll();
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
   }
-  const { x, y, width, height } = boxOf(photoId)!;
-  const free = freeArea(roomForMessages());
-  zoom(Math.min(1, free.width / width, free.height / height), { x, y });
-  const box = boxOf(photoId)!;
-  const outside = (start: number, size: number, from: number, area: number) => Math.max(0, from - start) + Math.min(0, from + area - start - size);
-  pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
+  view = withInSight(view, boxOf(photoId)!, freeArea(roomForMessages()));
+  viewMoved = true;
+  requestFrame();
 }
 
 /**
@@ -1788,6 +1835,7 @@ function drawCollageFrame(): void {
     drawAllPhotos(hasMoved);
     return;
   }
+  followTyping();
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);

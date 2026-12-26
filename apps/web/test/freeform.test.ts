@@ -422,7 +422,7 @@ describe("freeform", () => {
     first.editing.change("Layout", { layout: { kind: "scatter" }, size: { width: 3000, height: 2000, unit: "px" } });
     first.freeform.start();
     first.editing.change("Turn photo", { arrangement: first.freeform.reshaped("b", { angle: 40 }) });
-    first.editing.change("Resize photo", { arrangement: first.freeform.reshaped("f", { width: 0.45 }, true) });
+    first.editing.change("Resize photo", { arrangement: first.freeform.reshaped("f", { width: 0.9 }, true) });
     const handMade = first.editing.choices.arrangement!;
     first.resize(1080, 1920);
     const story = first.editing.choices.arrangement!;
