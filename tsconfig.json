@@ -7,5 +7,5 @@
     "verbatimModuleSyntax": true, "erasableSyntaxOnly": true, "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["packages/*/src", "packages/*/test", "packages/*/drawings", "apps/*/src", "apps/*/site", "apps/*/test", "apps/*/e2e", "apps/*/bench", "*.ts", "apps/*/*.ts"]
+  "include": ["packages/*/src", "packages/*/test", "packages/*/drawings", "apps/*/src", "apps/*/site", "apps/*/test", "apps/*/e2e", "apps/*/bench", "apps/*/trials", "*.ts", "apps/*/*.ts"]
 }
