@@ -51,11 +51,13 @@ export const LIGHT_AND_SHADOW_FORMAT = 12;
 export const UNUSUAL_FRAMES_FORMAT = 16;
 /** Has a border that older versions would draw and keep thinner. */
 export const WIDE_BORDER_FORMAT = 22;
+/** Has letters with accents, or others beside A to Z. Older versions would leave the accents out, and photos would be elsewhere. */
+export const ACCENTS_FORMAT = 20;
 /** Has a background that glows. Older versions would show and keep a white one instead. */
 export const GLOW_FORMAT = 24;
 export const NEWEST_FORMAT = GLOW_FORMAT;
-/** Lower ones for things that this version doesn't know: pages, accents, and more. */
-const OTHERS_FORMATS: readonly number[] = [18, 19, 20, 21, 23];
+/** Lower ones for things that this version doesn't know: pages, surfaces, and more. */
+const OTHERS_FORMATS: readonly number[] = [18, 19, 21, 23];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -79,6 +81,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (layout?.kind === "shape" && layout.form === "letters" && [layout.words, layout.example].some((words) => typeof words === "string" && /[^A-Z0-9&♥]/.test(lettersIn(words)))) return ACCENTS_FORMAT;
   if (collageFrame && (collageFrameKinds[collageFrame.kind] as FrameKind).isLater) return UNUSUAL_FRAMES_FORMAT;
   if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
