@@ -96,11 +96,11 @@ test("where every place has a face, the same line comes for a new sticker and ma
   await expect(undo(page)).toHaveAttribute("title", "Undo: Make sticker smaller");
   expect(await skinCovered(page)).toBeLessThan(covered / 2);
   await page.locator("#sticker-list button").first().click();
-  expect(await size()).toBeLessThan(first);
+  await expect.poll(size).toBeLessThan(first);
   await page.locator("[data-text=done]").click();
   await undo(page).click();
   await page.locator("#sticker-list button").first().click();
-  expect(await size()).toBe(first);
+  await expect.poll(size).toBe(first);
   await page.locator("[data-text=done]").click();
   for (let i = 0; i < 3; i++) await page.locator("#shuffle").click();
   await page.waitForTimeout(400);

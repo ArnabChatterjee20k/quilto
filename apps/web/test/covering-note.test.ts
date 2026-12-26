@@ -72,4 +72,7 @@ it("asks about the stickers that can move first, then offers to make the others 
   expect([note.isShown, state.smaller]).toEqual([false, ["cake", "bow"]]);
   note.ask();
   expect(note.isShown).toBe(false);
+  [state.covering, state.withoutPlace] = [["cake"], ["bow"]]; // Somebody put it on another face.
+  note.ask();
+  expect([note.isShown, button()]).toEqual([true, "Move it"]);
 });

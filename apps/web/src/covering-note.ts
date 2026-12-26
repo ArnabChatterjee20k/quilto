@@ -34,7 +34,8 @@ export function createCoveringNote(stickers: CoveringStickers, onShown: () => vo
   const note = element("covering-note");
   const text = element("covering-note-text");
   const moveButton = element("move-covering");
-  const answered = new Set<string>();
+  /** To "Make smaller" and to "Move it": somebody can put a sticker on a face that Quilto had found no place for. */
+  const [answeredSmaller, answeredMove] = [new Set<string>(), new Set<string>()];
   let shownIds: readonly string[] = [];
   let canMove = true;
   let shownFor: object | undefined;
@@ -57,14 +58,14 @@ export function createCoveringNote(stickers: CoveringStickers, onShown: () => vo
   }
 
   const answer = () => {
-    for (const id of shownIds) answered.add(id);
+    for (const id of shownIds) (canMove ? answeredMove : answeredSmaller).add(id);
   };
   /** First those that can have a better place. */
   const showNext = () => {
     const { put, withoutPlace } = stickers.find();
-    const [ids, others] = [put, withoutPlace].map((ids) => ids.filter((id) => !answered.has(id))) as [string[], string[]];
+    const ids = put.filter((id) => !answeredMove.has(id));
     canMove = ids.length > 0;
-    show(canMove ? ids : others);
+    show(canMove ? ids : withoutPlace.filter((id) => !answeredSmaller.has(id)));
   };
   moveButton.addEventListener("click", () => {
     answer();
