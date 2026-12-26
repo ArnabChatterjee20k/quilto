@@ -2,7 +2,7 @@ import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, lette
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -288,13 +288,14 @@ function caption(value: unknown): PhotoCaption {
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
-/** Another version can have other fonts and places. */
+/** Another version can have other fonts, places and sizes. */
 function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
   const font = textFonts.find((one) => one === fields.font);
-  return { ...(place && { place }), ...(font && { font }) };
+  const size = captionSizes.find((one) => one === fields.size) ?? (fields.size === undefined ? undefined : "medium");
+  return { ...(place && { place }), ...(font && { font }), ...(size && { size }) };
 }
 
 /** A broken one costs only itself. */

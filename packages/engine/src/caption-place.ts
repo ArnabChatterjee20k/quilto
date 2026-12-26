@@ -3,7 +3,7 @@ import type { CanvasSize, Outline } from "./collage.ts";
 import { photoArea } from "./photo-style.ts";
 import type { PhotoFrame } from "./photo-style.ts";
 
-/** Where the one line of a photo's caption goes, in canvas pixels before it is turned around its middle, by the angle of its tile. */
+/** Where the lines of a photo's caption go, in canvas pixels before it is turned around its middle, by the angle of its tile. */
 export interface CaptionPlace {
   /** The middle of its box. */
   readonly x: number;
@@ -50,28 +50,28 @@ export function captionPlace(
   return onPhoto(captioned, outline, 0);
 }
 
-/** All on the photo, in even steps from the lowest up to the one that is as far from the upper edge. `size` is the font size, unless the usual one will do. */
+/** All on the photo, in even steps from the lowest up to the one that is as far from the upper edge. `size` is the font size, unless the usual one will do, and `boxHeight` that of its box in font sizes, unless it has one line. */
 export function captionPlacesOnPhoto(
-  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number,
+  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number, boxHeight?: number,
 ): readonly CaptionPlace[] {
-  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size);
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size, boxHeight);
   if (!captioned) return [];
   const wayUp = wayUpOn(captioned, outline);
-  const count = Math.ceil(wayUp / (captioned.usualSize * BOX_HEIGHT * STEP));
+  const count = Math.ceil(wayUp / (captioned.usualSize * captioned.boxHeight * STEP));
   return Array.from({ length: count + 1 }, (_, i) => onPhoto(captioned, outline, (wayUp * i) / Math.max(1, count)));
 }
 
 /** One on the photo, `up` as a part of the way from the lowest to the highest of `captionPlacesOnPhoto`. */
 export function captionPlaceOnPhoto(
-  up: number, tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number,
+  up: number, tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number, boxHeight?: number,
 ): CaptionPlace | undefined {
-  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size);
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas, size, boxHeight);
   return captioned && onPhoto(captioned, outline, wayUpOn(captioned, outline) * up);
 }
 
 type CaptionedPhoto = NonNullable<ReturnType<typeof captionedPhoto>>;
 
-function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number) {
+function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize, size?: number, boxHeight = BOX_HEIGHT) {
   const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
   if (!(tileWidth > 0 && tileHeight > 0 && Number.isFinite(tileX + tileY + tileWidth + tileHeight))) return undefined;
   const area = photoArea(tileWidth, tileHeight, tileCornerRadius || 0, frame, outline);
@@ -82,15 +82,15 @@ function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius
   /** From the middle of the tile. */
   const placed = (x: number, y: number, width: number, size: number, isOnPaper: boolean): CaptionPlace => {
     const fromMiddle = turned(x, y, angle || 0);
-    return { x: tileX + tileWidth / 2 + fromMiddle.x, y: tileY + tileHeight / 2 + fromMiddle.y, width, height: size * BOX_HEIGHT, size, isOnPaper };
+    return { x: tileX + tileWidth / 2 + fromMiddle.x, y: tileY + tileHeight / 2 + fromMiddle.y, width, height: size * boxHeight, size, isOnPaper };
   };
-  return { tileWidth, tileHeight, area, usualSize, placed };
+  return { tileWidth, tileHeight, area, usualSize, boxHeight, placed };
 }
 
 /** `up` is how far above the lowest place. */
 function onPhoto(captioned: CaptionedPhoto, outline: Outline, up: number): CaptionPlace {
-  const { tileWidth, tileHeight, area, usualSize, placed } = captioned;
-  const height = usualSize * BOX_HEIGHT;
+  const { tileWidth, tileHeight, area, usualSize, boxHeight, placed } = captioned;
+  const height = usualSize * boxHeight;
   const lowerEdge = lowestEdge(captioned, outline) - up;
   // A shape is as wide above its middle as below.
   const width = Math.min(...[lowerEdge, height - lowerEdge].map((y) => widthAt(y, area.width, area.height, area.cornerRadius, outline))) - usualSize * SPACE * 2;
@@ -99,7 +99,7 @@ function onPhoto(captioned: CaptionedPhoto, outline: Outline, up: number): Capti
 
 /** From the lowest place to the highest. */
 function wayUpOn(captioned: CaptionedPhoto, outline: Outline): number {
-  return Math.max(0, 2 * lowestEdge(captioned, outline) - captioned.usualSize * BOX_HEIGHT);
+  return Math.max(0, 2 * lowestEdge(captioned, outline) - captioned.usualSize * captioned.boxHeight);
 }
 
 /** Where the box ends in the lowest place, from the middle of the photo. */

@@ -22,7 +22,13 @@ export interface CaptionLook {
   readonly place?: "photo" | "under";
   /** Until the person chooses, it is that of the title. */
   readonly font?: TextFont;
+  /** Missing in a collage from before there was this choice, as long as nobody has changed a caption or the preset: then they stay as small as they were. */
+  readonly size?: CaptionSize;
 }
+
+/** None is too small to read, however small its photo is, unless there are very many. */
+export const captionSizes = ["small", "medium", "large"] as const;
+export type CaptionSize = (typeof captionSizes)[number];
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -188,7 +194,7 @@ export const startingChoices: CollageChoices = {
   adjustments: noAdjustments,
   ownAdjustments: {},
   captions: {},
-  captionLook: {},
+  captionLook: { size: "medium" },
   background: solid("#ffffff"),
   texts: [],
   stickers: [],
@@ -468,6 +474,15 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** Whether captions go under photos that have the shape for it. */
 export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** Captions from before there was a choice of their size get one that can be read once the person changes one of them or takes a preset. */
+export function withReadableCaptions(choices: CollageChoices, before: CollageChoices): CollageChoices {
+  const { captions, captionLook, presetId } = choices;
+  if (captionLook?.size || Object.keys(captions).length === 0) return choices;
+  // A photo that was replaced or removed changes no words.
+  const isChanged = before.photoIds.some((id) => captions[id] !== before.captions[id] && choices.photoIds.includes(id));
+  return isChanged || (presetId !== null && presetId !== before.presetId) ? { ...choices, captionLook: { ...captionLook, size: "medium" } } : choices;
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */

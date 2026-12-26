@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos, withReadableCaptions } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 
@@ -53,13 +53,13 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
         // A length without the look it came with is the person's own.
-        const next = placed(withKeepLayout({
+        const next = placed(withReadableCaptions(withKeepLayout({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("corners" in changed ? { cornersFrom: null } : {}),
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
-        }, history.current), history.current);
+        }, history.current), history.current), history.current);
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;

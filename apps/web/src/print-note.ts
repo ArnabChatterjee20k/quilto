@@ -53,6 +53,12 @@ export function zoomNote(pixelsAcross: number): string {
 
 const MOST_QUOTED = 30;
 
+/** Says how many captions lose their last words, and how many nobody can read. */
+export function captionNote(cutCount: number, smallCount: number): string {
+  const about = (count: number, one: string, more: string) => (count === 0 ? [] : [count === 1 ? `1 caption ${one}.` : `${numbers.format(count)} captions ${more}.`]);
+  return [...about(cutCount, "doesn’t fit and ends in “…”", "don’t fit and end in “…”"), ...about(smallCount, "is too small to read", "are too small to read")].join(" ");
+}
+
 /** Says which texts reach over the collage's edge, and which have nearly the background's color. */
 export function textNote(cut: readonly string[], lost: readonly string[]): string {
   const about = (words: readonly string[], what: string) =>

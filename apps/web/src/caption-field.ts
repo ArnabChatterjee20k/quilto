@@ -1,6 +1,7 @@
 import { captionLimits, usableCaption } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { withCaption, withCaptionSide } from "./collage-choices.ts";
+import type { CaptionProblem } from "./caption-layer.ts";
 import type { CaptionPhoto } from "./caption-photo.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Editing } from "./editing.ts";
@@ -18,8 +19,7 @@ export interface CaptionedPhotos {
   readonly isInShape: boolean;
   /** Whether the photo's caption is on a strip under it. */
   isUnder(photoId: string): boolean;
-  /** Whether the photo has a caption, but no place where all of it can be seen. */
-  isHidden(photoId: string): boolean;
+  problemOf(photoId: string): CaptionProblem | undefined;
   pick(photoId: string): void;
 }
 
@@ -103,9 +103,12 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     part.hidden = pickedId === undefined;
     hint.hidden = pickedId !== undefined || photos.isTextPicked;
     const { isMosaic, isInShape } = photos;
-    hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || photos.isHidden(pickedId));
+    const problem = pickedId === undefined ? undefined : photos.problemOf(pickedId);
+    hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || problem);
     hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
       : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
+      : problem === "cut" ? `The last words don’t fit and are left out. Use fewer words${editing.choices.captionLook?.size === "small" ? "" : " or a smaller size"}.`
+      : problem === "small" ? "This caption is too small to read in the picture. A larger photo helps."
       : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;

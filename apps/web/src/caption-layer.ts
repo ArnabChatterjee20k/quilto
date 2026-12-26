@@ -1,6 +1,6 @@
 import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
-import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
+import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS, isTooSmall } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { areaOf } from "./text-place.ts";
@@ -29,6 +29,8 @@ export interface CaptionCanvases {
 /** While a slider is dragged, `staysInPlace` keeps them where they are on their photos. The photos must be the same as before then. */
 export type ShownCaptions = CaptionsOfPhotos & { readonly staysInPlace: boolean };
 
+export type CaptionProblem = "hidden" | "cut" | "small";
+
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
   /**
@@ -36,8 +38,8 @@ export interface CaptionLayer {
    * same object until something about it changes. Undefined when there are none, or while they would be in the way.
    */
   show(shown: ShownCaptions | undefined, view: View, dragged?: DraggedPhoto): void;
-  /** Whether the photo has a caption, but no place where all of it can be seen. */
-  isHidden(index: number): boolean;
+  /** What a photo's caption lacks: a place where all of it can be seen, room for its last words, or letters that can be read in the picture. */
+  problemOf(index: number): CaptionProblem | undefined;
   /** Where captions are now, in canvas pixels. */
   readonly areas: readonly Area[];
   /** The window has another size or pixel ratio. */
@@ -179,7 +181,11 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     get areas() {
       return shown ? placed.map(({ x, y, width, height, angle }) => areaOf(x, y, width, height, angle)) : [];
     },
-    isHidden: (index) => Boolean(shown?.captions[index]) && !placed.some((caption) => caption.index === index),
+    problemOf(index) {
+      if (!shown?.captions[index]) return undefined;
+      const caption = placed.find((one) => one.index === index);
+      return !caption ? "hidden" : isTooSmall(caption, shown.collage.canvas) ? "small" : caption.isCut ? "cut" : undefined;
+    },
     noteResized() {
       room = undefined;
     },

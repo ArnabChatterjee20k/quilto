@@ -1,3 +1,4 @@
+import type { CaptionSize } from "./collage-choices.ts";
 import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, Placements, TextFont } from "@quilto/engine";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
@@ -35,6 +36,7 @@ export interface Picture {
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
   readonly hasOneSize: boolean;
+  readonly captionSize?: CaptionSize | undefined;
   readonly captionSides: readonly (CaptionSide | undefined)[];
   readonly faces: readonly (readonly Area[] | undefined)[];
 }
