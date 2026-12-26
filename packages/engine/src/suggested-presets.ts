@@ -5,6 +5,7 @@ import type { CollagePreset } from "./collage-presets.ts";
 import { oklabFromSrgb } from "./oklab.ts";
 import type { Oklab } from "./oklab.ts";
 import type { PhotoColor } from "./photo-colors.ts";
+import { SUGGESTED_AT_ONCE } from "./suggested-at-once.ts";
 import { usualPageCount } from "./spread-over-pages.ts";
 
 /** What is known about one photo, in collage order. */
@@ -45,8 +46,6 @@ const notFirst = "best-friends";
 const DAY = 86_400_000;
 /** Marked below 4 of 5 when all were looked at with real photos for the third time (#1256). One that gets better leaves this list. */
 const notYetGood = new Set(["edge-to-edge", "picnic", "deckchair", "photo-booth", "checkerboard", "bright-star", "gold-initials", "new-year", "pastel-name"]);
-/** So many are shown first, and so many come in place of others. */
-export const SUGGESTED_AT_ONCE = 6;
 /** Better a reason twice than fewer to choose from. */
 const SAME_REASON = 0.7;
 

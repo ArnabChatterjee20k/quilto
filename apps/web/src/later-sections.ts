@@ -10,31 +10,56 @@ const NEXT_TRY_AFTER_MS = 5000;
 const importSections = createLaterCode(() => import("./sections.ts"));
 const waiting: ((sections: Sections) => void)[] = [];
 let loading: Promise<void> | undefined;
+let arrived: Sections | undefined;
 
-/** Asks until they are there. They come at once when they came before. */
+export const areSectionsHere = (): boolean => arrived !== undefined;
+/** For what only they call. */
+export const sections = (): Sections => arrived!;
+
+let onTrouble: (isMissing: boolean) => void = () => {};
+/** `run` is called with true each time that they couldn't be loaded, and with false once they are there after all. */
+export function listenForTrouble(run: typeof onTrouble): void {
+  onTrouble = run;
+}
+
+let tryNow = (): void => {};
+/** For after they couldn't be loaded. */
+export const trySectionsNow = (): void => tryNow();
+
+/** Asks until they are there. Later calls wait for the same. */
 export function loadSections(): Promise<void> {
   return loading ??= (async () => {
-    let sections: Sections | undefined;
-    while (!sections) sections = await importSections().catch(() => new Promise<undefined>((resolve) => {
-      const timer = setTimeout(goOn, NEXT_TRY_AFTER_MS);
-      function goOn(): void {
-        clearTimeout(timer);
-        removeEventListener("online", goOn);
-        resolve(undefined);
-      }
-      addEventListener("online", goOn);
-    }));
-    for (const make of waiting.splice(0)) make(sections);
+    while (!arrived) arrived = await importSections().catch(async () => {
+      onTrouble(true);
+      await untilNextTry();
+      return undefined;
+    });
+    for (const make of waiting.splice(0)) make(arrived);
     document.querySelector("aside")!.inert = false; // Until now, nobody would have answered a press.
+    onTrouble(false);
     tellOpened();
   })();
 }
 
+function untilNextTry(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(goOn, NEXT_TRY_AFTER_MS);
+    addEventListener("online", goOn);
+    tryNow = goOn;
+    function goOn(): void {
+      clearTimeout(timer);
+      removeEventListener("online", goOn);
+      tryNow = () => {};
+      resolve();
+    }
+  });
+}
+
 /**
- * Stands in for a section until its code is there, so that what the page starts with is small. Until then, `meanwhile` answers, and of every
- * other call the last one is repeated later. The section is made in the same turn as all others, in the order of the calls to this.
+ * Stands in for a section until its code is there, so that what the page starts with is small. Until then `meanwhile` answers. Of every other
+ * call, and of those named in `repeated`, the last one is made again later. The sections are made in one turn, in the order of the calls to this.
  */
-export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: Meanwhile<NoInfer<Section>>): Section {
+export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: Meanwhile<NoInfer<Section>>, repeated: readonly string[] = []): Section {
   type Call = (...values: unknown[]) => unknown;
   let section: Section | undefined;
   const calls = new Map<PropertyKey, readonly unknown[]>();
@@ -45,15 +70,17 @@ export function later<Section extends object>(make: (sections: Sections) => Sect
   });
   return new Proxy({} as Section, {
     get(_, name) {
-      const known = section ?? (name in meanwhile ? meanwhile : undefined);
-      const value: unknown = known && Reflect.get(known, name);
-      if (known && (section || typeof value !== "function")) return value;
+      if (section) return Reflect.get(section, name);
+      const answer: unknown = Reflect.get(meanwhile, name);
+      if (name in meanwhile && typeof answer !== "function") return answer;
       // Somebody can keep this and call it when the section is there.
       return (...values: unknown[]) => {
         if (section) return (Reflect.get(section, name) as Call)(...values);
-        calls.delete(name);
-        calls.set(name, values);
-        return (value as Call | undefined)?.(...values);
+        if (!answer || repeated.includes(String(name))) {
+          calls.delete(name);
+          calls.set(name, values);
+        }
+        return (answer as Call | undefined)?.(...values);
       };
     },
   });

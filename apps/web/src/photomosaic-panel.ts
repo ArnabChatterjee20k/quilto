@@ -4,7 +4,8 @@ import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { cutByShape, formedPhotoId, PHOTOMOSAIC_NOT_LOADED, startingPhotomosaic } from "./photomosaics.ts";
+import { formedPhotoId, PHOTOMOSAIC_NOT_LOADED, startingPhotomosaic } from "./chosen-photomosaic.ts";
+import { cutByShape } from "./photomosaics.ts";
 import { showWithin, slider } from "./settings.ts";
 import type { SliderChanges } from "./settings.ts";
 
