@@ -1068,6 +1068,9 @@ const sortingNote = createSortingNote({
   look: (groups) => allPhotos.openGroups(groups),
   areFacesToCome,
   findFacesSooner: library.findFacesSooner,
+  get isSaying() {
+    return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
+  },
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
@@ -2786,7 +2789,11 @@ function announceStep(text: string): void {
   stepSaid = text;
 }
 
+/** Nothing that can wait is said for so long after something else. */
+const TIME_TO_READ_MS = 8000;
+let saidAt = -Infinity;
 function announce(text: string): void {
   stepSaid = undefined;
+  saidAt = performance.now();
   element("status").textContent = text;
 }

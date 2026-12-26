@@ -120,6 +120,7 @@ test("a group is in doubt when its photos may have other people, or as long as n
   expect(doubtOf({ a: { faces: 2, like: ["b", "c"] }, b: { faces: 2, like: ["c"] }, c: { faces: 2 } })).toBeUndefined();
   // One is enough. They are compared with the best one.
   expect(doubtOf({ a: { faces: 2, sharpness: 0.7, like: ["b", "c"] }, b: { faces: 2, sharpness: 1, like: ["c"], others: { c: false } }, c: { faces: 2, sharpness: 0.7 } })).toBe("different people");
+  expect(doubtOf({ a: { faces: 0, like: ["b"], others: { b: false } }, b: { faces: 0, others: { a: false } } })).toBe("different picture"); // Nobody was found there.
   expect(doubtOf({ a: { faces: 2, like: ["b", "c"], others: { b: "to come" } }, b: { faces: 2, like: ["c"] }, c: { faces: 2 } })).toBe("faces to come");
   expect(doubtOf({ a: { faces: 2, like: ["b"] }, b: { faces: "to come" } })).toBe("faces to come");
   expect(doubtOf({ a: { like: ["b"] }, b: { faces: "to come" } })).toBe("faces to come");

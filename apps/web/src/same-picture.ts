@@ -97,13 +97,19 @@ interface Fit {
 
 /**
  * Whether every part of the first picture is in the other one too, near the same place. Somebody who left, came or changed is a part that isn't.
- * `faces` are those in the first one whose people were compared already.
+ * `faces` are those in the first one whose people were compared already. `pause` lets the page do other things between the steps.
  */
-export function isSamePicture(one: ComparedPicture, other: ComparedPicture, faces: readonly FaceBox[] = []): boolean {
+export async function isSamePicture(one: ComparedPicture, other: ComparedPicture, faces: readonly FaceBox[] = [], pause?: () => Promise<void>): Promise<boolean> {
   if (isSameWhenAsSharp(one, other, faces)) return true;
   if (Math.max(one.edges, other.edges) < CLEARLY_SHARPER * Math.min(one.edges, other.edges)) return false;
   const isOneSharper = one.edges > other.edges;
-  return BLURS.some((by) => isSameWhenAsSharp(isOneSharper ? one.blurred(by) : one, isOneSharper ? other : other.blurred(by), faces));
+  for (const by of BLURS) {
+    await pause?.();
+    const blurred = (isOneSharper ? one : other).blurred(by);
+    await pause?.();
+    if (isSameWhenAsSharp(isOneSharper ? blurred : one, isOneSharper ? other : blurred, faces)) return true;
+  }
+  return false;
 }
 
 function isSameWhenAsSharp(one: ComparedPicture, other: ComparedPicture, faces: readonly FaceBox[]): boolean {

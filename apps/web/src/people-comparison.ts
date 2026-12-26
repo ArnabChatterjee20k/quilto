@@ -12,6 +12,9 @@ export interface PeopleComparison {
   isUnderway(photoIds: readonly string[]): boolean;
 }
 
+/** Each step takes a few milliseconds, and there can be hundreds of pairs. */
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve));
+
 interface Seen {
   readonly people: PeopleInPhoto;
   readonly whole: ComparedPicture;
@@ -25,7 +28,12 @@ export function createPeopleComparison(facesOf: (photoId: string) => readonly Fa
   /** Undefined when it can't be seen now. */
   async function seen(photoId: string): Promise<Seen | undefined> {
     const picture = await pictureOf(photoId).catch(() => undefined);
-    return picture && { people: peopleIn(picture, facesOf(photoId)), whole: comparedPicture(picture) };
+    if (!picture) return undefined;
+    const people = peopleIn(picture, facesOf(photoId));
+    await pause();
+    const whole = comparedPicture(picture);
+    await pause();
+    return { people, whole };
   }
 
   async function compareAll(): Promise<void> {
@@ -34,7 +42,7 @@ export function createPeopleComparison(facesOf: (photoId: string) => readonly Fa
       if (last?.photoId !== one) last = { photoId: one, seen: await seen(one) };
       const [first, second] = [last.seen, await seen(other)];
       // Not every face is found, such as of somebody far away or from behind.
-      answers.set(key, first !== undefined && second !== undefined && showSamePeople(first.people, second.people) && isSamePicture(first.whole, second.whole, facesOf(one)));
+      answers.set(key, first !== undefined && second !== undefined && showSamePeople(first.people, second.people) && await isSamePicture(first.whole, second.whole, facesOf(one), pause));
       toCompare.delete(key);
     }
     onDone();

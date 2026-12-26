@@ -1813,7 +1813,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 /* One at a time. These last, so they wait. */
 #stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note),
 #stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #sorting-note),
-#stage:has(:is(#everybody-note, #covering-note):not([hidden])) #sorting-note,
+#stage:has(:is(#everybody-note, #covering-note, #mosaic-note):not([hidden])) #sorting-note,
 [data-all-photos] #sorting-note,
 #stage:has([data-sorting]) :is(#everybody-note, #covering-note),
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),

@@ -1,5 +1,6 @@
 import { sortText } from "./sorting-out.ts";
 import type { SortGroup } from "./sorting-out.ts";
+import { isShown } from "./shown.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -11,10 +12,13 @@ export interface PhotosToSort {
   /** Whether faces are still to be looked for in one of them. They say which photo is the best. */
   areFacesToCome(photoIds: readonly string[]): boolean;
   findFacesSooner(photoIds: readonly string[]): void;
+  /** Something was said a moment ago, or is still in sight or underway. This line is never as urgent. */
+  readonly isSaying: boolean;
 }
 
 /** Finding faces can take long, or never end. The line comes after so long anyway. */
 const LONGEST_WAIT_MS = 15_000;
+const ASK_AGAIN_MS = 1000;
 
 /** One quiet line after photos were added, when some of them are alike, blurry or very dark. */
 export interface SortingNote {
@@ -40,15 +44,22 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   let shown: readonly SortGroup[] = [];
   let shownFor: object | undefined;
   let faceWait: ReturnType<typeof setTimeout> | undefined;
+  /** It has something to say once nothing else is said. */
+  let turnWait: ReturnType<typeof setTimeout> | undefined;
   /** The photos that it waits for. */
   let awaitedIds: readonly string[] = [];
 
   const groupsToShow = () => (added.size === 0 ? [] : photos.sortOut().filter(({ photoIds }) => photoIds.some((id) => added.has(id))));
 
   function tell(): void {
-    const wasAwaited = faceWait !== undefined;
+    const wasAwaited = faceWait !== undefined || turnWait !== undefined;
     clearTimeout(faceWait);
-    faceWait = undefined;
+    clearTimeout(turnWait);
+    faceWait = turnWait = undefined;
+    if (note.hidden && photos.isSaying && groupsToShow().length > 0) {
+      turnWait = setTimeout(tell, ASK_AGAIN_MS);
+      return;
+    }
     const before = note.hidden ? "" : text.textContent;
     show();
     if (!note.hidden && text.textContent !== before) announce(text.textContent!);
@@ -65,7 +76,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   }
 
   function answer(): void {
-    added.clear();
+    for (const id of photos.photoIds) added.delete(id); // Other pages have photos of their own.
     show();
   }
 
@@ -95,7 +106,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
     },
     answer,
     get goesFirst() {
-      return faceWait !== undefined || note.checkVisibility();
+      return faceWait !== undefined || turnWait !== undefined || isShown(note);
     },
   };
 }

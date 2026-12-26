@@ -5,7 +5,7 @@ import type { SwatchPicture } from "./swatch-drawing.ts";
 export type SortKind = "alike" | "blurry" | "dark";
 
 /** Why nothing is suggested in a group of alike photos: somebody could be missing without one of them, or nobody knows yet, or ever. */
-export type Doubt = "different people" | "faces to come" | "faces unknown";
+export type Doubt = "different people" | "different picture" | "faces to come" | "faces unknown";
 
 /** Photos that somebody may not want in the collage. */
 export interface SortGroup {
@@ -115,7 +115,7 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, showS
     if (faces.includes("to come")) return "faces to come";
     if (faces.includes(undefined)) return "faces unknown";
     const answers = group.map((id) => showSamePeople(best, id));
-    return answers.includes(false) ? "different people" : answers.includes("to come") ? "faces to come" : undefined;
+    return answers.includes(false) ? (faces.some((found) => typeof found === "object" && found.length > 0) ? "different people" : "different picture") : answers.includes("to come") ? "faces to come" : undefined;
   };
   const grouped = new Set<string>();
   const alike: SortGroup[] = [];

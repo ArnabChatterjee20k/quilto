@@ -42,38 +42,38 @@ function photoOf(people: readonly Person[], { dx = 0, dy = 0, brighter = 1, blur
   }
   return comparedPicture({ data, width: WIDTH, height: HEIGHT });
 }
-const isSame = (one: readonly Person[], other: readonly Person[], camera?: Camera) => isSamePicture(photoOf(one), photoOf(other, camera));
+const isSame = async (one: readonly Person[], other: readonly Person[], camera?: Camera) => isSamePicture(photoOf(one), photoOf(other, camera));
 
-test("the same scene with the camera moved, in other light or a little out of focus is the same", () => {
-  expect(isSame([anna, ben], [anna, ben])).toBe(true);
-  expect(isSame([anna, ben], [{ ...anna, x: 151 }, { ...ben, x: 71 }], { dx: 7, dy: -4 })).toBe(true);
-  for (const brighter of [0.8, 1.2]) expect(isSame([anna, ben], [anna, ben], { brighter }), String(brighter)).toBe(true); // The sky gets too bright.
-  expect(isSame([anna, ben], [anna, ben], { blur: 1, dx: 2 })).toBe(true);
-  expect(isSame([anna, ben], [anna, ben], { blur: 5, dx: 3 })).toBe(true); // Clearly out of focus, which is why one of them can go.
-  expect(isSame([], [], { dx: -5, brighter: 0.9 })).toBe(true);
+test("the same scene with the camera moved, in other light or a little out of focus is the same", async () => {
+  expect(await isSame([anna, ben], [anna, ben])).toBe(true);
+  expect(await isSame([anna, ben], [{ ...anna, x: 151 }, { ...ben, x: 71 }], { dx: 7, dy: -4 })).toBe(true);
+  for (const brighter of [0.8, 1.2]) expect(await isSame([anna, ben], [anna, ben], { brighter }), String(brighter)).toBe(true); // The sky gets too bright.
+  expect(await isSame([anna, ben], [anna, ben], { blur: 1, dx: 2 })).toBe(true);
+  expect(await isSame([anna, ben], [anna, ben], { blur: 5, dx: 3 })).toBe(true); // Clearly out of focus, which is why one of them can go.
+  expect(await isSame([], [], { dx: -5, brighter: 0.9 })).toBe(true);
 });
 
-test("somebody else far away, whose face nobody could find, makes it another picture", () => {
+test("somebody else far away, whose face nobody could find, makes it another picture", async () => {
   const clara: Person = { ...anna, coat: [225, 220, 210], hair: [220, 190, 120] };
   for (const camera of [{}, { dx: 6, dy: 3 }, { brighter: 1.15 }, { blur: 1 }, { blur: 4 }]) {
-    expect(isSame([anna], [clara], camera), JSON.stringify(camera)).toBe(false);
-    expect(isSame([ben, anna], [ben, clara], camera), JSON.stringify(camera)).toBe(false);
+    expect(await isSame([anna], [clara], camera), JSON.stringify(camera)).toBe(false);
+    expect(await isSame([ben, anna], [ben, clara], camera), JSON.stringify(camera)).toBe(false);
   }
-  expect(isSame([anna, ben], [anna])).toBe(false);
-  expect(isSame([anna], [anna, ben])).toBe(false);
+  expect(await isSame([anna, ben], [anna])).toBe(false);
+  expect(await isSame([anna], [anna, ben])).toBe(false);
 });
 
-test("who was compared by the face may move a little more, but not become somebody else", () => {
+test("who was compared by the face may move a little more, but not become somebody else", async () => {
   const near = { ...ben, x: 120, y: 200, size: 150 }, face = { x: 105 / WIDTH, y: 48 / HEIGHT, width: 30 / WIDTH, height: 28 / HEIGHT };
   const warmer = { ...near, coat: [46, 74, 124] as const };
-  expect(isSamePicture(photoOf([near]), photoOf([warmer]))).toBe(false);
-  expect(isSamePicture(photoOf([near]), photoOf([warmer]), [face])).toBe(true);
-  expect(isSamePicture(photoOf([near]), photoOf([{ ...near, coat: [180, 40, 45] }]), [face])).toBe(false);
+  expect(await isSamePicture(photoOf([near]), photoOf([warmer]))).toBe(false);
+  expect(await isSamePicture(photoOf([near]), photoOf([warmer]), [face])).toBe(true);
+  expect(await isSamePicture(photoOf([near]), photoOf([{ ...near, coat: [180, 40, 45] }]), [face])).toBe(false);
 });
 
-test("another picture, a black one and a tiny one say no or yes, and never fail", () => {
+test("another picture, a black one and a tiny one say no or yes, and never fail", async () => {
   const plain = (width: number, height: number, value: number) => comparedPicture({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(value) });
-  expect(isSamePicture(photoOf([anna]), plain(WIDTH, HEIGHT, 120))).toBe(false);
-  expect(isSamePicture(plain(WIDTH, HEIGHT, 0), plain(WIDTH, HEIGHT, 0))).toBe(true);
-  for (const [width, height] of [[1, 1], [3, 256], [256, 2]] as const) expect(typeof isSamePicture(plain(width, height, 90), plain(width, height, 90))).toBe("boolean");
+  expect(await isSamePicture(photoOf([anna]), plain(WIDTH, HEIGHT, 120))).toBe(false);
+  expect(await isSamePicture(plain(WIDTH, HEIGHT, 0), plain(WIDTH, HEIGHT, 0))).toBe(true);
+  for (const [width, height] of [[1, 1], [3, 256], [256, 2]] as const) expect(typeof await isSamePicture(plain(width, height, 90), plain(width, height, 90))).toBe("boolean");
 });

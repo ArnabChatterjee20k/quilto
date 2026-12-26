@@ -86,7 +86,7 @@ const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
 /** Beside it. */
-const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
+const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "different picture": "Not quite the same, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
