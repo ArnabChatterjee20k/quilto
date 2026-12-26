@@ -46,7 +46,7 @@ const centered = (area: Area, width: number, height: number): Area => ({ x: area
 function isInHeart(x: number, y: number): boolean {
   const across = Math.abs(x);
   if (across > 1 || y < -1 || y > 1) return false;
-  const [middle, radius, top] = [0.51, 0.49, -0.42];
+  const middle = 0.51, radius = 0.49, top = -0.42;
   if (y <= top) return ((across - middle) / radius) ** 2 + ((y - top) / 0.58) ** 2 <= 1 || (across < middle && y > -0.62 - 0.36 * Math.sqrt(across / middle));
   const down = (y - top) / (1 - top);
   return across <= (1 - down ** 1.75) ** 0.86;
@@ -54,15 +54,14 @@ function isInHeart(x: number, y: number): boolean {
 
 function isInStar(x: number, y: number): boolean {
   // Its points don't reach the bottom of the circle around it, so it is moved down to fill its box.
-  const [px, py] = [x * 0.951, (y * (1 + 0.809)) / 2 - (1 - 0.809) / 2];
+  const px = x * 0.951, py = (y * (1 + 0.809)) / 2 - (1 - 0.809) / 2;
   const part = Math.PI / 5;
   const turn = Math.abs(((Math.atan2(px, -py) + part * 21) % (part * 2)) - part);
   const radius = Math.hypot(px, py);
   const inner = 0.52;
   // On the line from a point to the next hollow.
-  const [ax, ay, bx, by] = [1, 0, inner * Math.cos(part), inner * Math.sin(part)];
-  const [qx, qy] = [radius * Math.cos(turn), radius * Math.sin(turn)];
-  return (bx - ax) * (qy - ay) - (by - ay) * (qx - ax) >= 0;
+  const bx = inner * Math.cos(part) - 1, by = inner * Math.sin(part);
+  return bx * radius * Math.sin(turn) - by * (radius * Math.cos(turn) - 1) >= 0;
 }
 
 const isInCircle = (x: number, y: number): boolean => x * x + y * y <= 1;
@@ -76,9 +75,9 @@ const box = (left: number, top: number, right: number, bottom: number): Part => 
 function rounded(left: number, top: number, right: number, bottom: number, radii: readonly [number, number, number, number]): Part {
   return (x, y) => {
     if (!(x >= left && x <= right && y >= top && y <= bottom)) return false;
-    const [isRight, isBelow] = [x > (left + right) / 2, y > (top + bottom) / 2];
+    const isRight = x > (left + right) / 2, isBelow = y > (top + bottom) / 2;
     const radius = Math.min(radii[isBelow ? (isRight ? 2 : 3) : isRight ? 1 : 0], (right - left) / 2, (bottom - top) / 2);
-    const [dx, dy] = [radius - (isRight ? right - x : x - left), radius - (isBelow ? bottom - y : y - top)];
+    const dx = radius - (isRight ? right - x : x - left), dy = radius - (isBelow ? bottom - y : y - top);
     return dx <= 0 || dy <= 0 || Math.hypot(dx, dy) <= radius;
   };
 }
