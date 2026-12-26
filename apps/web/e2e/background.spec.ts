@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { fitView, gradientExtent, gradientRamp } from "@quilto/engine";
 import type { Background, GradientBackground } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
-import { gradientChoices, patternChoices, suggestedChoices } from "../src/background-choices.ts";
+import { gradientChoices, patternChoices, patternGroups, suggestedChoices } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
@@ -917,6 +917,19 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
         }, kind);
         await expect.poll(covered, kind).toEqual([]);
       }
+    });
+
+    test("a group of patterns is one row, moved to the chosen one", async ({ page }) => {
+      await start(page, ["#d02020", "#2050d0"]);
+      await openTab(page, "Pattern");
+      const labels = page.locator("#background-choices label");
+      await expect(labels).toHaveCount(patternChoices.length);
+      expect(new Set(await labels.evaluateAll((all) => all.map((label) => (label as HTMLElement).offsetTop))).size).toBe(patternGroups.length);
+      await page.getByRole("radio", { name: "Sandy scales", exact: true }).click();
+      await openTab(page, "Color");
+      await openTab(page, "Pattern");
+      const chosen = page.locator("#background-choices label", { has: page.getByRole("radio", { name: "Sandy scales" }) });
+      await expect.poll(() => chosen.evaluate((label) => label.getBoundingClientRect().right <= label.parentElement!.getBoundingClientRect().right - 40)).toBe(true);
     });
 
     test("opening a section shows it from its heading", async ({ page }) => {

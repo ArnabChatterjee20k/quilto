@@ -1,4 +1,4 @@
-import { backgroundLimits as limits } from "./background.ts";
+import { backgroundLimits as limits, patternShapes } from "./background.ts";
 import type { Background, ColorStop, MeshPoint } from "./background.ts";
 import { color, fields, id, InvalidValue, list, number, oneOf } from "./checked-values.ts";
 
@@ -55,7 +55,7 @@ function background(value: unknown): Background {
     case "pattern":
       return {
         kind,
-        shape: oneOf(from.shape, "shape", ["dots", "lines", "checks"]),
+        shape: oneOf(from.shape, "shape", patternShapes),
         spacing: number(from.spacing, "spacing", limits.minSpacing, limits.maxSpacing),
         size: number(from.size, "size", 0, 1),
         angle: number(from.angle, "angle", -360, 360),

@@ -1,0 +1,6 @@
+import type { stickerGroups } from "@quilto/engine";
+
+/** By preset, the stickers that belong to its occasion. */
+export const fittingStickers: Readonly<Record<string, (typeof stickerGroups)[number]>> = {
+  birthday: "party", wedding: "love", travel: "travel", baby: "love", holidays: "holidays", "year-in-review": "party", garden: "seasons", love: "love",
+};
