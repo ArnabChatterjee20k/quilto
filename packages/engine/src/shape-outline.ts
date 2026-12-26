@@ -3,10 +3,13 @@ import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example">;
 
+const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
-export const EXAMPLE_LETTERS = "50";
+export const exampleOf = ({ example }: Pick<ShapeLayout, "example">): string => lettersIn(example ?? "") || EXAMPLE_LETTERS;
+/** The letters that photos form, for the form "letters". */
+export const lettersOf = (form: Pick<ShapeLayout, "words" | "example">): string => lettersIn(form.words ?? "") || exampleOf(form);
 
 /**
  * A piece of an outline. A figure is all its groups together, and a group is where all its parts are: in every solid one
@@ -32,7 +35,7 @@ export const MOST_FIGURE_PARTS = 8;
 /** Width over height of a letter with one stroke at each side, at its narrowest and widest. */
 const NARROWEST = 0.42, WIDEST = 0.8;
 const LETTER_GAP = 0.12;
-const SHAPES = { heart: 1.08, star: 1.051 };
+const SHAPES = { heart: 1.08, star: 1.051, circle: 1 };
 
 /** What cuts the photos of this collage, if anything does. */
 export function figuresOf(collage: Collage): readonly Figure[] | undefined {
@@ -42,7 +45,7 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
 export function figuresIn(form: ShapeForm, area: Area): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
-  const letters = [...(lettersIn(form.words ?? "") || EXAMPLE_LETTERS)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
+  const letters = [...lettersOf(form)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
   const each = Math.min(area.height * WIDEST, area.width / total);
   const height = Math.min(area.height, each / NARROWEST);
@@ -96,8 +99,8 @@ const centered = (area: Area, width: number, height: number): Area => ({ x: area
 
 function plainFigure(kind: keyof typeof SHAPES, area: Area): Figure {
   const width = Math.min(area.width, area.height * SHAPES[kind]), height = width / SHAPES[kind];
-  const groups = kind === "star" ? star(width) : heart(width);
-  return figureOf(centered(area, width, height), groups);
+  const draw = { heart, star, circle: (width: number) => circle(width / 2, width / 2, width / 2) }[kind];
+  return figureOf(centered(area, width, height), draw(width));
 }
 
 type Part = Omit<FigurePart, "beginsGroup">;

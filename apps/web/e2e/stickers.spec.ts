@@ -643,6 +643,71 @@ test.describe("on a phone", () => {
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
   });
 
+  test("a pull inside a large drawn heart is for the photo below, and one on its line moves it", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.getByRole("button", { name: "Add drawn heart", exact: true }).tap();
+    const size = page.getByLabel("Sticker size");
+    await expect.poll(() => count(page, RED)).toBeGreaterThan(50); // Its drawing comes from a file.
+    const small = await ring(page);
+    await swipe(page, small, { x: small.x + 20, y: small.y + 9 }); // All of a small one is for the finger.
+    expect((await ring(page)).x).toBeCloseTo(small.x + 20, 0);
+    await size.focus();
+    while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    const heart = await ring(page);
+    const before = await edge(page);
+    const steps = (await page.locator("#undo").getAttribute("title"))!;
+    await swipe(page, heart, { x: heart.x + 30, y: heart.y });
+    expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", steps);
+    const now = await ring(page);
+    expect(now.x).toBeCloseTo(heart.x + 30, 0); // Along with the collage.
+
+    const line = { x: now.x - now.width / 2 + 8, y: now.y - now.height * 0.15 };
+    await swipe(page, line, { x: line.x + 5, y: line.y + 31 });
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    expect((await ring(page)).y).toBeGreaterThan(now.y + 5); // It catches at the edge.
+    expect((await edge(page)).x).toBeCloseTo(before.x + 30, 0);
+    await page.locator("[data-text=done]").tap();
+    await page.touchscreen.tap(now.x, now.y + 10); // A tap in its empty middle, too.
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await expect(page.locator("#text-toolbar")).toBeHidden();
+    await page.locator("#photo-toolbar [data-photo=done]").tap();
+    await page.touchscreen.tap(now.x - now.width / 2 + 8, now.y - now.height * 0.15 + 31);
+    await expect(page.locator("#text-toolbar")).toHaveAttribute("aria-label", "Selected sticker");
+  });
+
+  test("what counts as the sticker is turned and mirrored along with it", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Stickers").tap();
+    await page.locator("#sticker-group").getByText("Words").tap();
+    await page.getByRole("button", { name: "Add curved arrow", exact: true }).tap();
+    await page.getByLabel("Sticker size").focus();
+    while ((await ring(page)).width < 190) for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    const { x, y, width, height } = await ring(page);
+    await page.locator("[data-text=done]").tap();
+    /** Which corners of its box are for the sticker. At the lower right there is only the tip of the arrow. */
+    const corners = async () => {
+      const taken = [];
+      for (const [across, down] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        await page.touchscreen.tap(x + across * width * 0.43, y + down * height * 0.43);
+        await nextFrame(page);
+        taken.push(await page.locator("#text-toolbar").isVisible());
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#text-toolbar")).toBeHidden();
+      }
+      return taken;
+    };
+    expect((await corners()).slice(0, 2)).toEqual([true, false]);
+    const change = async (change: () => Promise<void>) => {
+      await page.locator("#sticker-list button").first().tap();
+      await change();
+      await page.locator("[data-text=done]").tap();
+    };
+    await change(() => page.getByRole("button", { name: "Mirror" }).tap());
+    expect((await corners()).slice(0, 2)).toEqual([false, true]);
+    await change(() => page.getByRole("slider", { name: "Sticker angle" }).press("End"));
+    expect((await corners()).slice(2)).toEqual([true, false]);
+  });
+
   test("above the keyboard there is only the collage and the field for the words", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Stickers").tap();
     await page.locator("#sticker-group").getByText("Words").tap();

@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
-test("photos form a heart, a star or what the person writes, which is one undo step and comes back in the next visit", async ({ page }) => {
+test("photos form a heart, a star, a circle or what the person writes, which is one undo step and comes back in the next visit", async ({ page }) => {
   await start(page, 12);
   const [field, summary] = [page.getByLabel("Your number or letters"), page.locator("#layout-summary")];
   await section(page, "Layout");
@@ -21,6 +21,9 @@ test("photos form a heart, a star or what the person writes, which is one undo s
   await expect(field).toBeHidden();
   await expect(page.locator("#shape-few")).toBeHidden();
   await form(page, "Star").click();
+  await form(page, "Circle").click();
+  await expect(form(page, "Circle")).toBeChecked();
+  await expect(field).toBeHidden();
   await form(page, "Number or letters").click();
   await expect(field).toHaveValue("");
   await expect(page.locator("#shape-note")).toContainText("“50” is an example.");
@@ -128,7 +131,7 @@ test.describe("on a phone", () => {
     const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
     await expect(change).toBeHidden();
     await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).tap();
-    await expect(change).toHaveText("Change 50");
+    await expect(change).toHaveText("Your number or letters");
     const preview = () => page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
     await page.waitForTimeout(600);
     const before = await preview();
@@ -156,6 +159,75 @@ test.describe("on a phone", () => {
     await expect(change).toHaveText("Change 70");
     await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart" }).tap();
     await expect(change).toBeHidden();
+  });
+
+  test("a tap on the chosen preset opens the field too, and what was written stays from Big number to Big letter", async ({ page }) => {
+    await start(page, 12);
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name });
+    const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
+    await preset("Big letter").tap();
+    await expect(preset("Big letter")).toBeChecked();
+    await preset("Big letter").tap(); // The second of two quick taps.
+    await expect(field).toBeHidden();
+    await expect(change).toHaveText("Your number or letters");
+    await page.waitForTimeout(1100);
+    await preset("Big letter").tap();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("placeholder", "A");
+    await expect(page.locator("#own-letters #shape-note")).toHaveText("Numbers, letters, & and ♥");
+    await page.keyboard.type("mia");
+    await page.keyboard.press("Enter");
+    await expect(change).toHaveText("Change MIA");
+    await preset("Big number").tap();
+    await expect(preset("Big number")).toBeChecked();
+    await expect(change).toHaveText("Change MIA");
+    await expect(field).toBeHidden();
+    await page.waitForTimeout(1100);
+    await preset("Big number").press("Space");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("MIA");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
+    await page.getByRole("button", { name: "Undo" }).tap(); // Opening the field is no step.
+    await expect(preset("Big letter")).toBeChecked();
+    await preset("Sweetheart").tap();
+    await page.waitForTimeout(1100);
+    await preset("Sweetheart").tap();
+    await expect(field).toBeHidden();
+  });
+
+  test("a tap on the chosen preset first brings its background, when that was kept out until then", async ({ page }) => {
+    await start(page, 12);
+    const preset = page.locator("#preset-strip").getByRole("radio", { name: "Big letter" });
+    const field = page.getByLabel("Your number or letters");
+    await page.getByRole("checkbox", { name: "Keep background" }).tap();
+    await preset.tap();
+    await page.getByRole("checkbox", { name: "Keep background" }).tap();
+    await page.waitForTimeout(1100);
+    const picture = () => page.locator("#collage").screenshot();
+    const before = await picture();
+    await preset.tap();
+    await expect(field).toBeHidden();
+    await expect.poll(async () => (await picture()).equals(before)).toBe(false);
+    await page.waitForTimeout(1100);
+    await preset.tap();
+    await expect(field).toBeVisible();
+  });
+
+  test("the field says at once what becomes of an accent", async ({ page }) => {
+    await start(page, 12);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Big letter" }).tap();
+    await page.locator("#change-letters").tap();
+    const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#own-letters #shape-note")];
+    await page.keyboard.type("é");
+    await expect(field).toHaveValue("E");
+    await expect(note).toHaveText("É becomes E: no accents yet.");
+    await page.keyboard.type("v");
+    await expect(field).toHaveValue("EV");
+    await expect(note).toContainText("no accents"); // Somebody who types fast can still read it.
+    await page.keyboard.press("Enter");
+    await page.locator("#change-letters").tap();
+    await expect(note).toHaveText("Numbers, letters, & and ♥");
   });
 
   test("a double tap on the button writes nothing, and Enter goes back to it", async ({ page }) => {

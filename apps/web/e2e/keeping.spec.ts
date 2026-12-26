@@ -3256,6 +3256,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expectPhotos(page, 3);
   for (const box of keepBoxes) await expect(box).toBeChecked();
   await expect(centerpiece).toBeChecked();
+  await expect(centerpiece).toBeInViewport({ ratio: 1 }); // Though it is far along the row.
   await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
   const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
   expect(keptChoices).toMatchObject({ presetId: "centerpiece", largePhotoIds: [expect.stringMatching(/^photo-/)], keepLayout: true, keepBackground: true });
