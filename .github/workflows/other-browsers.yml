@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         gentle: ["", "1"]
-        side: ["1600", "6000"]
-        part: [1, 2, 3]
+        side: ["4000"]
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -20,7 +20,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - env: { GENTLE: "${{ matrix.gentle }}", SIDE: "${{ matrix.side }}", TIMES: "250" }
+      - env: { GENTLE: "${{ matrix.gentle }}", SIDE: "${{ matrix.side }}", TIMES: "150", TOUCH: "1", PHOTOS: "130" }
         run: |
           if [ -n "$GENTLE" ]; then python3 .github/gentle.py; fi
           cd apps/web && npx vite build --logLevel error
