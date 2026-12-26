@@ -383,6 +383,25 @@ it("works out the room again for another size, as if the preset was chosen again
   expect(fittedToSpace({ ...free, size: "Square" }, free).layout).toBe(free.layout);
 });
 
+it("gives a size back what it had when the person went on to another one, also after a crop by hand", () => {
+  let others = 0;
+  for (const presetId of ["birthday", "our-day", "taped-up"]) for (const crop of [{ zoom: 1.1, x: 0.5, y: 0.5 }, { zoom: 1.4, x: 0.5, y: 0.45 }]) {
+    const { look, fitted, fittedToSpace } = oneByHand(presetId, "Post 4:5");
+    const cropped = { ...look, layout: fitted(look), crops: { 0: crop } }; // Cropping leaves the place as it is.
+    if (fitted({ ...cropped, layout: look.layout }) !== cropped.layout) others++;
+    let now: CollageChoices = cropped;
+    for (const size of ["Wide 16:9", "Story 9:16", "Post 4:5"]) now = fittedToSpace({ ...now, size }, now);
+    expect(now.layout, presetId).toEqual(cropped.layout);
+    // Another crop in between counts.
+    const again = { zoom: 1, y: 0.51 };
+    now = fittedToSpace({ ...now, size: "Square" }, now);
+    now = { ...now, crops: { 0: again } };
+    now = fittedToSpace({ ...now, size: "Post 4:5" }, now);
+    expect(now.layout, presetId).toEqual(fitted({ ...look, crops: { 0: again } }));
+  }
+  expect(others).toBeGreaterThan(0);
+});
+
 it("makes room for the face that somebody has moved in its place, but not where they enlarged something else", () => {
   const isRoomy = (crop: PhotoCrop) => {
     const { look, fitted } = oneByHand("our-day", "Photo 3:2", crop);

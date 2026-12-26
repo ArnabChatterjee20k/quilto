@@ -71,6 +71,8 @@ export interface ShowingEverybody {
 export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, library: PhotoLibrary, cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined): ShowingEverybody {
   /** Those that were worked out. The previews ask for each of theirs in every frame, and placing photos anew would undo what `places.prepare` has done so far. */
   const fits = new Map<string, Layout>();
+  /** What sizes had when the person went on to another one. A crop by hand doesn't work the room out again, so it can be another than the rules give. */
+  const left = new Map<string, Layout>();
 
   function placedIn(choices: CollageChoices, arrangement: Arrangement | undefined): PhotosInPlaces {
     const readable = library.photosOf(choices.photoIds);
@@ -89,6 +91,16 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
 
   /** In a photo with a crop of the person's own. */
   const facesByHand = (id: string, { crops }: CollageChoices): readonly FaceBox[] | undefined => (crops[id] ? library.facesOf(id) : undefined);
+
+  const facesNow = (choices: CollageChoices) => ({ cropsNow: choices.photoIds.map((id) => cropOf(id, choices.crops)), byHand: choices.photoIds.map((id) => facesByHand(id, choices)) });
+
+  /** All that the room depends on. */
+  function spaceOf(choices: CollageChoices, texts: unknown): string {
+    const { photoIds, largePhotoIds, captions, captionLook } = choices;
+    const { cropsNow, byHand } = facesNow(choices);
+    const readable = library.photosOf(photoIds);
+    return JSON.stringify([collageFrom(choices, readable.length), largePhotoIds, texts, captions, captionLook, photosInPlaces(readable, choices), cropsNow, byHand]);
+  }
 
   function bestFit(choices: CollageChoices, count: number): Layout {
     const { layout } = choices;
@@ -152,11 +164,9 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       const count = library.photosOf(choices.photoIds).length;
       // Without a margin, the photos are meant to reach the edges.
       if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind) || (layout.kind === "grid" && layout.strips)) return layout; // Strips hang from the edge or run into it.
-      const { photoIds, largePhotoIds, texts, captions, captionLook, crops } = choices;
-      const cropsNow = photoIds.map((id) => cropOf(id, crops));
-      const byHand = photoIds.map((id) => facesByHand(id, choices));
+      const { cropsNow, byHand } = facesNow(choices);
       if (![...byHand, ...cropsNow.map((crop) => crop?.faces)].some((faces) => faces?.length)) return layout;
-      const key = JSON.stringify([collageFrom(choices, count), largePhotoIds, texts, captions, captionLook, photosInPlaces(library.photosOf(photoIds), choices), cropsNow, byHand]);
+      const key = spaceOf(choices, choices.texts);
       const known = fits.get(key);
       if (known) return known;
       const best = bestFit(choices, count);
@@ -169,7 +179,12 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       const { layout, texts, margin, size, isFreeform } = choices;
       if ((texts === before.texts && size === before.size) || isFreeform || layout !== before.layout || margin !== before.margin) return choices;
       if (isSame([insideOf(choices), titlesIn(choices)?.room], [insideOf(before), titlesIn(before)?.room])) return choices;
-      const next = everybody.fitted({ ...choices, layout: withoutFit(layout) });
+      const inSize = (one: CollageChoices) => spaceOf({ ...one, layout: withoutFit(one.layout) }, titlesIn(one)?.room);
+      if (size !== before.size) {
+        if (left.size >= MOST_FITS) left.clear();
+        left.set(inSize(before), before.layout);
+      }
+      const next = (size !== before.size && left.get(inSize(choices))) || everybody.fitted({ ...choices, layout: withoutFit(layout) });
       return isSame(next, layout) ? choices : { ...choices, layout: next };
     },
     missingIn(choices, arrangement) {
