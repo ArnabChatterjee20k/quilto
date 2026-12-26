@@ -162,6 +162,35 @@ test("for people who want less motion, the preview is the finished collage", asy
   expect(await previewMoves(page)).toBe(false);
 });
 
+test("the preview has the colors of the saved picture, with matched photos on a glow", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("summary:has(#background-summary)").click();
+  await page.getByRole("radio", { name: "Glow", exact: true }).click();
+  await page.locator("aside label", { has: page.getByRole("radio", { name: "Two corners", exact: true }) }).first().click();
+  await page.locator("#photo-colors-section > summary").click();
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  const saved = (await readFile(await picture.path())).toString("base64");
+  await openVideo(page);
+  /** In the middle of the first photo and in two corners. */
+  const furthestApart = () => page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement, saved) => {
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${saved}` });
+    await image.decode();
+    const colorsOf = (source: CanvasImageSource) => {
+      const context = new OffscreenCanvas(108, 27).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, 108, 27);
+      return [[8, 13], [2, 2], [105, 24]].flatMap(([x, y]) => [...context.getImageData(x!, y!, 1, 1).data.subarray(0, 3)]);
+    };
+    const expected = colorsOf(image);
+    return Math.max(...colorsOf(canvas).map((value, i) => Math.abs(value - expected[i]!)));
+  }, saved);
+  await expect.poll(furthestApart, { timeout: 15_000 }).toBeLessThan(10); // Unmatched it is 21.
+});
+
 test("a video that is canceled leaves nothing, and the choice is there again", async ({ page }) => {
   await openVideo(page);
   await page.getByRole("button", { name: "Save video" }).click();
