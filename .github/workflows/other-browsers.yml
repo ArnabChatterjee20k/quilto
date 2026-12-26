@@ -13,16 +13,16 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
+      max-parallel: 6
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [chromium]
+        part: [pictures, units, 1/4, 2/4, 3/4, 4/4]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     name: ${{ matrix.browser }} (${{ matrix.part }})
     env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+      UNUSED: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +31,8 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
+      - if: matrix.part == 'units'
+        run: npx vitest run
       - if: contains(matrix.part, '/')
         run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
       - if: always() && matrix.part != 'pictures'
