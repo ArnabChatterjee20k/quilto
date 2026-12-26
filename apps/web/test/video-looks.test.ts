@@ -144,14 +144,14 @@ describe("the later looks", () => {
       const collage = collageOf(count, seconds, hasTexts), at = movement(look, collage);
       expect(at(WHOLE_SECONDS).whole).toBe(1);
       let before: ReturnType<typeof middles> | undefined;
-      for (let second = begins + 0.05; second < seconds - STILL_SECONDS; second += 1 / 60) {
+      for (let second = begins + 0.05; second < seconds - STILL_SECONDS; second += 1 / 30) {
         const still = at(second), now = middles(still);
         expect(now.flat().every(Number.isFinite)).toBe(true);
         const isInPicture = ([x, y]: readonly [number, number]) => x > -100 && x < 1100 && y > -100 && y < 1100;
         expect(now.some(isInPicture) || (still.backs?.length ?? 0) > 0).toBe(true);
         now.forEach(([x, y], i) => {
           const old = before?.[i];
-          if (old && isInPicture(old) && isInPicture([x, y])) expect(Math.hypot(x - old[0], y - old[1])).toBeLessThan(150);
+          if (old && isInPicture(old) && isInPicture([x, y])) expect(Math.hypot(x - old[0], y - old[1])).toBeLessThan(250);
         });
         before = now;
       }

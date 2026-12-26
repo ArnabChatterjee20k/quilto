@@ -331,12 +331,14 @@ const videoLooks = {
     const { canvas, placements } = collage;
     const { still, put, setRest, textsFrom } = start(collage);
     const away = Array.from({ length: placements.length / 4 }, (_, i) => Math.hypot((placements[i * 4]! + placements[i * 4 + 2]! / 2) / canvas.width - 0.5, (placements[i * 4 + 1]! + placements[i * 4 + 3]! / 2) / canvas.height - 0.5));
-    const [nearest, farthest] = [Math.min(...away), Math.max(...away)];
+    const nearestFirst = [...away.keys()].sort((a, b) => away[a]! - away[b]!), [nearest, farthest] = [away[nearestFirst[0]!]!, away[nearestFirst.at(-1)!]!];
+    // Half by how far away it is and half by its turn, so that nothing waits where a ring of photos is far from the next one.
+    const turns = new Map(nearestFirst.map((photo, i) => [photo, i / Math.max(1, away.length - 1)]));
     const lasts = 0.9, spread = Math.min(textsFrom - lasts, LONGEST_WAIT_SECONDS * (away.length - 1));
     return (second) => {
       setRest(second);
       away.forEach((distance, photo) => {
-        const from = farthest - nearest < 1e-6 ? (photo / away.length) * spread : ((distance - nearest) / (farthest - nearest)) * spread;
+        const from = ((turns.get(photo)! + (farthest - nearest < 1e-6 ? turns.get(photo)! : (distance - nearest) / (farthest - nearest))) / 2) * spread;
         put(photo, { size: from < 0.05 ? 1 : settled((second - from) / lasts) });
       });
       return still;
