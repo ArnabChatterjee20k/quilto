@@ -6,7 +6,7 @@ const ROW_DISTANCE = Math.sqrt(3) / 2;
 const MOST_STRETCH = 1.08;
 
 /** Rows with one middle are taken when their photos have at least this part of the largest area. */
-const LEAST_CENTRED = 0.7;
+const LEAST_CENTRED = 0.75;
 
 /** Rows of a honeycomb: how many photos each has, and how far its middle is moved, in photos. */
 interface Rows {

@@ -121,7 +121,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("backdrop", "Backdrop", "Colorful", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("darkroom", "Darkroom", "Dark", rows, 22, 62, 0, safelight, ["Dark"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.6, 30, 8) }),
+  preset("darkroom", "Darkroom", "Dark", columns, 22, 62, 0, safelight, ["Dark"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.6, 30, 8) }),
   preset("picnic", "Picnic", "Colorful", mosaic(2), 3, 84, 0, presetPatterns.picnic, ["Pattern"]),
   preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 3, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
@@ -150,7 +150,7 @@ export const collagePresets: readonly CollagePreset[] = [
 
   preset("contact-sheet", "Contact sheet", "Handmade", grid, 0, 44, 0, solid("#eceae4"), ["Neutral"], { frame: border(8, "#121212") }),
   preset("magazine", "Magazine", "Calm", oneLarge("corner", 35), 10, 0, 0, solid("#ffffff"), []),
-  preset("quiet", "Quiet", "Calm", grid, 32, 92, 0, solid("#cfd5cd"), ["Neutral", "Soft"]),
+  preset("quiet", "Quiet", "Calm", grid, 26, 74, 0, solid("#cfd5cd"), ["Neutral", "Soft"]),
   preset("scrapbook", "Scrapbook", "Handmade", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
   preset("neon", "Neon", "Dark", { kind: "honeycomb", isCentered: true }, 20, 44, 0, builtIn("night-out"), ["Dark"], { frame: border(5, "#ff3ea5") }),
   preset("sherbet", "Sherbet", "Colorful", grid, 20, 48, 80, builtIn("sorbet"), ["Soft", "Warm"]),
@@ -164,7 +164,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("taped-up", "Taped up", "Handmade", rows, 34, 60, 0, pattern("paper", 50, 0.7, 0, "#a37d54", "#cda97c"), ["Neutral", "Wood", "Soft"], { frame: { kind: "tape", width: 11, color: colorFromHex("#e8b84a") }, shadow: shadow(0.35, 14, 4) }),
   preset("matinee", "Matinee", "Colorful", mosaic(4), 14, 40, 0, solid("#d99a2b", 0.2), ["Warm", "Vivid"], { frame: { kind: "film", width: 17 } }),
   preset("postage", "Postage", "Handmade", columns, 22, 52, 0, pattern("linen", 18, 0.75, 0, "#46607f", "#8099b3"), ["Cool", "Neutral"], { frame: { kind: "stamp", width: 13 }, shadow: shadow(0.35, 12, 3) }),
-  preset("seaside", "Seaside", "Calm", mosaic(6), 22, 56, 26, pattern("waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
+  preset("seaside", "Seaside", "Calm", rows, 22, 56, 26, pattern("waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
   preset("starry-night", "Starry night", "Dark", columns, 16, 56, 0, pattern("stars", 56, 0.34, 15, "#f3e2a4", "#22305a"), ["Dark"], { frame: { kind: "double", width: 8, color: colorFromHex("#f3e2a4") } }),
   preset("living-room", "Living room", "Calm", mosaic(8), 34, 78, 0, solid("#c9d3cc", 0.2), ["Neutral", "Soft"], { frame: { kind: "framed", width: 18, color: colorFromHex("#4a3426") }, shadow: shadow(0.4, 20, 7) }),
   preset("sunday-lunch", "Sunday lunch", "Colorful", grid, 24, 64, 0, pattern("gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"), ["Warm", "Neutral"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.35, 16, 5) }),
@@ -179,6 +179,17 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("comic", "Comic", "Colorful", mosaic(15), 18, 34, 0, pattern("dots", 26, 0.5, 45, "#f59a23", "#ffd93d"), ["Vivid"], { frame: border(9, "#15131a"), shadow: shadow(0.9, 0, 7) }),
   preset("museum-wall", "Museum wall", "Calm", rows, 32, 58, 0, builtIn("paper", 0.2), ["Neutral"], { frame: { kind: "framed", width: 40, color: colorFromHex("#1d1b1a") }, shadow: shadow(0.4, 24, 9) }),
   preset("velvet", "Velvet", "Dark", oneLarge("corner"), 22, 66, 0, builtIn("emerald", 0.35), ["Dark"], { frame: { kind: "double", width: 13, color: colorFromHex("#e2bd6e") }, shadow: shadow(0.55, 34, 9) }),
+
+  preset("eid", "Eid", "Occasions", mosaic(9), 26, 74, 38, pattern("lattice", 92, 0.03, 0, "#d9b45f", "#0b3b36"), ["Dark"], { frame: border(5, "#e6c67a"), shadow: shadow(0.55, 28, 7) }),
+  preset("lunar-new-year", "Lunar New Year", "Occasions", columns, 20, 74, 0, pattern("blossoms", 62, 0.5, 0, "#e2983f", "#b51d26"), ["Warm", "Vivid"], { frame: border(8, "#f6d58e"), shadow: shadow(0.45, 22, 6) }),
+  preset("graduation", "Graduation", "Occasions", oneLarge("corner"), 26, 72, 0, pattern("lines", 130, 0.5, 45, "#1d2f5c", "#16244a"), ["Dark"], { frame: { kind: "framed", width: 22, color: colorFromHex("#d3ae5e") }, shadow: shadow(0.55, 26, 8) }),
+  preset("anniversary", "Anniversary", "Occasions", oneLarge("corner", -60), 24, 74, 10, builtIn("champagne", 0.2), ["Neutral", "Warm"], { frame: border(3, "#c19a4b"), shadow: shadow(0.22, 26, 6) }, { pattern: "sparkles", colors: ["#d2ae5c"], strength: 0.7, size: 0.4, angle: 0 }),
+  preset("team", "Team", "Occasions", grid, 22, 54, 10, pattern("lines", 150, 0.5, 90, "#1c5fd0", "#134aa8"), ["Vivid", "Cool"], { frame: border(9, "#ffffff"), shadow: shadow(0.45, 0, 7) }),
+  preset("fridge-door", "Fridge door", "Handmade", scatter, 14, 60, 0, solid("#a8d5ca", 0.08), ["Soft", "Cool"], { frame: { kind: "magnet", width: 11 }, shadow: shadow(0.4, 16, 5) }),
+  preset("passport", "Passport", "Handmade", mosaic(3), 20, 74, 0, pattern("postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"), ["Neutral", "Cool"], { frame: { kind: "stamp", width: 12 }, shadow: shadow(0.3, 12, 3) }),
+  preset("checkerboard", "Checkerboard", "Colorful", rows, 9, 72, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(10, "#ffcf1f") }),
+  preset("disco", "Disco", "Dark", { kind: "circles", isCentered: true }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
+  preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
 ];
 
 /**
@@ -187,11 +198,12 @@ export const collagePresets: readonly CollagePreset[] = [
  */
 const order = [
   "gallery", "living-room", "spotlight", "our-day", "paper-number", "afterglow", "sweetheart", "snapshots", "postage", "pastel-name", "year-in-review", "taped-up",
-  "daydream", "big-number", "blush", "diwali", "big-letter", "beehive", "classic", "centerpiece", "comic", "seaside", "edge-to-edge",
-  "quiet", "this-way", "festival-of-colors", "theatre", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "photo-booth", "magazine", "love-notes",
-  "prints", "bright-star", "garden", "corkboard", "holidays", "love", "aurora", "gold-initials", "travel", "film-strip", "scrapbook", "neon",
-  "exhibition", "pebbles", "monogram", "velvet", "notebook", "sunshine", "baby", "chalkboard", "museum-wall", "sherbet", "darkroom", "birthday",
-  "backdrop", "contact-sheet", "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
+  "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "beehive", "classic", "lunar-new-year", "centerpiece", "comic",
+  "seaside", "edge-to-edge", "quiet", "linen-cloth", "this-way", "festival-of-colors", "theatre", "passport", "neon-number", "wedding", "sunday-lunch", "new-year",
+  "starry-night", "photo-booth", "fridge-door", "magazine", "love-notes", "prints", "bright-star", "garden", "team", "corkboard", "holidays", "love",
+  "aurora", "disco", "gold-initials", "travel", "film-strip", "scrapbook", "neon", "checkerboard", "exhibition", "pebbles", "monogram", "velvet",
+  "notebook", "graduation", "sunshine", "baby", "chalkboard", "museum-wall", "eid", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet",
+  "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
 ];
 /** As they are shown. Photo pile isn't: it was Snapshots with cut edges. Kept collages still have it. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
@@ -205,8 +217,8 @@ function letters(example: string): Layout {
   return { kind: "shape", form: "letters", example };
 }
 
-function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
-  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle };
+function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {
+  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle, ...(patternOnTop && { patternOnTop }) };
 }
 
 function builtIn(id: string, grain = 0): Background {
@@ -241,6 +253,8 @@ export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: Ph
   return { layout, ...spacesOf(preset, count), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 
+/** Looks like a line. Between many small photos there is none. */
+const THIN_GAP = 3;
 /** With up to this many photos, a preset has its own spaces. */
 const FEW = 24;
 /** From this many on, it leaves no more of the canvas empty than `MOST_EMPTY`. */
@@ -261,7 +275,7 @@ export function spacesOf(preset: Pick<CollagePreset, "layout" | "gap" | "margin"
   }
   const tighter = tightest ** Math.min(1, Math.log(photoCount / FEW) / Math.log(MANY / FEW));
   return {
-    gap: preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * tighter * Math.sqrt(FEW / photoCount))),
+    gap: Math.max(preset.gap <= THIN_GAP ? 0 : 1, Math.round(preset.gap * tighter * Math.sqrt(FEW / photoCount))),
     margin: Math.round(preset.margin * tighter),
     corners: Math.round(preset.corners * tighter),
   };

@@ -84,6 +84,7 @@ export const meshPresets: readonly BackgroundPreset[] = [
   mesh("emerald", "Emerald", "Dark", [[0.15, -0.1, "#14755b"], [1.1, 0.2, "#083028"], [0.75, 1.1, "#0e4d3e"], [-0.1, 0.85, "#041a16"]]),
   mesh("tropics", "Tropics", "Vivid", [[0, -0.1, "#35c4a8"], [1.1, 0.1, "#ffd84a"], [0.9, 1.1, "#ff5a8a"], [-0.1, 0.9, "#2f7de8"]]),
   mesh("carnival", "Carnival", "Vivid", [[0, -0.1, "#ffbb2e"], [1.1, 0.1, "#ff4488"], [0.9, 1.1, "#6a35ea"], [-0.1, 0.9, "#ff6446"]]),
+  mesh("champagne", "Champagne", "Neutral", [[0.1, -0.1, "#fffaf0"], [1.1, 0, "#f0dcb4"], [0.55, 0.45, "#fcf3e0"], [1.05, 1.1, "#ecd3a2"], [-0.1, 0.9, "#f3e2c0"], [0.4, 1.1, "#f8ecd2"]]),
   mesh("color-powder", "Color powder", "Vivid", [[-0.1, 0, "#ff3d8b"], [0.5, -0.1, "#ff8a3c"], [1.1, 0, "#ffd21f"], [1.1, 1.05, "#17c3a2"], [0.5, 1.1, "#2f8df0"], [-0.1, 1.05, "#8a3ff0"], [0.5, 0.5, "#ffd9ea"]]),
 ];
 
