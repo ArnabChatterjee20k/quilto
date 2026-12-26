@@ -43,7 +43,8 @@ export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } 
 export type { PlacedTile } from "./outline.ts";
 export { exampleOf, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures } from "./shape-outline.ts";
 export type { Figure, FigurePart } from "./shape-outline.ts";
-export { orderInShape } from "./photo-shape.ts";
+export { orderInShape, shapePlaces, usableOrder } from "./photo-shape.ts";
+export type { ShapePlace } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";

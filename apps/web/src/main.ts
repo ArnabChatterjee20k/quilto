@@ -18,7 +18,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withEverybodyInShape, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -328,13 +328,25 @@ const editing = createEditing(startingChoices, (before) => {
   }
   showChange(before);
   noteChange();
-}, (after, before) => withShapeOrder(withOwnLetters(after), before, photosWithFaces));
-
-function photosWithFaces(choices: CollageChoices): readonly Photo[] {
-  return photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
-    const crop = cropOf(photo.id, choices.crops);
-    return crop ? { ...photo, crop } : photo;
-  });
+}, (after, before) => {
+  const written = withOwnLetters(after);
+  const next = withShapeOrder(written, before, photosWithFaces);
+  // Writing the same letters again gives another layout, in which nobody has moved.
+  if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) laidInShape = next;
+  return next;
+});
+/** The last choices whose photos were laid in a shape by themselves. */
+let laidInShape: CollageChoices | undefined;
+const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
+const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
+  const crop = cropOf(photo.id, choices.crops);
+  return crop ? { ...photo, crop } : photo;
+});
+/** More faces are known than when the photos were laid in the shape. Once the person has locked or moved a photo, all stay, and so they do in a kept collage. */
+function showFoundPeopleInShape(): void {
+  const { lockedPhotoIds, placesTaken } = editing.choices;
+  if (!isAsLaidInShape(editing.choices) || lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0) return;
+  editing.correct((choices) => (laidInShape = withEverybodyInShape(choices, photosWithFaces)));
 }
 
 function noteChange(): void {
@@ -762,7 +774,7 @@ const everybodyNote = createEverybodyNote({
     return editing.history.undoSteps;
   },
   get isChanging() {
-    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
+    return isPressed || isDragging() || library.isImporting || layoutChanged;
   },
   showEverybody() {
     const { choices } = editing;
@@ -1775,7 +1787,7 @@ function useFacesSoon(): void {
 
 /** Photos don't move in their frames while the person does something, or before a picture of them was shared. With another layout or after a Shuffle everything moves anyway. */
 function mayUseFaces(): boolean {
-  if (isPressed || editing.history.gesture || cropping.photoId !== undefined || exporting.hasPicture) return false;
+  if (isPressed || isDragging() || cropping.photoId !== undefined || exporting.hasPicture) return false; // Typing can take minutes.
   if (!allPlacesAreNew && !(facesAreDue && quietTime.isQuiet)) return false;
   facesAreDue = false;
   return true;
@@ -1828,6 +1840,7 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
+    showFoundPeopleInShape();
     textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);

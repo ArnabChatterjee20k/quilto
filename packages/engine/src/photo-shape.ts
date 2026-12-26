@@ -394,10 +394,15 @@ export function usableOrder(order: readonly number[] | undefined, count: number)
   return [...named];
 }
 
+/** The places of a shape, from left to right and from top to bottom. The same ones for these photos in any order. */
+export function shapePlaces(photos: readonly Photo[], collage: Collage): readonly ShapePlace[] {
+  return collage.layout.kind === "shape" ? placesInShape(photos, collage.layout, areaForPhotos(collage), collage.gap) : [];
+}
+
 /** The order for a layout in which people aren't cut, as far as that is possible. It begins with the layout's own, and photos in `staying` keep their place in that. */
-export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>): readonly number[] {
+export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>, places = shapePlaces(photos, collage), farthest = Infinity): readonly number[] {
   if (collage.layout.kind !== "shape") return photos.map((_, i) => i);
-  return placesForPeople(photos, placesInShape(photos, collage.layout, areaForPhotos(collage), collage.gap), collage.layout.order, staying);
+  return placesForPeople(photos, places, collage.layout.order, staying, farthest);
 }
 
 /** People fit well in a place with at least this much of it in sight. Less counts for one that is narrower than `NARROW`. */
@@ -406,9 +411,9 @@ const WHOLE = 0.97, NARROW = 0.7;
 /**
  * Which photo goes to which place, so that people aren't cut by the outline: photos with faces that would be, trade places
  * with the nearest one without, whose place is whole. When there is none left, with the one whose place shows most.
- * It begins with `start`, and photos in `staying` keep their place in it.
+ * It begins with `start`, and photos in `staying` keep their place in it. Nobody moves by more than `farthest` places.
  */
-export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[], start?: readonly number[], staying?: ReadonlySet<number>): number[] {
+export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[], start?: readonly number[], staying?: ReadonlySet<number>, farthest = Infinity): number[] {
   const order = usableOrder(start, photos.length);
   const fits = places.map(({ seen, width, height }) => Math.min(WHOLE, seen * Math.min(1, width / height / NARROW)));
   const hasPeople = (at: number) => (photos[order[at]!]!.crop?.faces?.length ?? 0) > 0;
@@ -419,7 +424,7 @@ export function placesForPeople(photos: readonly Photo[], places: readonly Shape
     const [from, own] = [places[at]!, fits[at]!];
     let nearest = -1, least = Infinity, most = Math.min(WHOLE, own + 0.05);
     for (const other of free) {
-      if (fits[other]! < most) continue;
+      if (fits[other]! < most || Math.abs(other - at) > farthest) continue;
       const to = places[other]!;
       const distance = Math.hypot(to.x + to.width / 2 - from.x - from.width / 2, to.y + to.height / 2 - from.y - from.height / 2);
       if (fits[other]! === most && distance >= least) continue;

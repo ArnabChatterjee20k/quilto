@@ -195,7 +195,7 @@ export function createPresetStrip(
       return date && !date.isOfFile ? date.at : undefined; // Copying changes the dates of files.
     };
     // Part of choosing the preset, so undo has one step.
-    if (editing.choices === sorting) editing.correctTexts((text) => text, (choices, corrected) => (choices === sorting ? withArrowByDate(corrected, takenAt, photosWithFaces) : corrected));
+    if (editing.choices === sorting) editing.correct((choices) => withArrowByDate(choices, takenAt, photosWithFaces));
   }
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
