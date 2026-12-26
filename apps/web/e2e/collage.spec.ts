@@ -6487,7 +6487,8 @@ async function asksBeforeReload(page: Page): Promise<boolean> {
     };
     const leave = () => finish(false);
     page.on("dialog", stay).on("load", leave);
-    void page.evaluate(() => void setTimeout(() => location.reload()));
+    // Not `location.reload()`: after one question, Firefox ignores the next ones.
+    void page.evaluate(() => void setTimeout(() => location.replace(location.href)));
   });
 }
 
