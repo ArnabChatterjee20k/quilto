@@ -31,7 +31,7 @@ const BREAK_MS = 50;
  */
 export async function drawPicture(
   wanted: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
-  openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
+  openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   const picture = await withReadableFiles(wanted);
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
@@ -55,11 +55,11 @@ export async function drawPicture(
   const context = new OffscreenCanvas(size.width, bandRows).getContext("2d", { willReadFrequently: true });
   if (!context) throw new RangeError("No memory for the canvas");
   const background = await createPictureBackground(picture, size, async (photo, timesSmaller) => {
-    const bitmap = await decode({ photo, by: memory.readsSmaller ? smallerBy(photo, timesSmaller) : 1 });
+    const bitmap = await decode({ photo, by: memory.readsSmaller ? smallerBy(photo, timesSmaller, memory.mostDecodedPixels) : 1 });
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   }, openTiles, memory.mostBackgroundPixels);
-  const adjusting = createPhotoAdjusting(adjustingWorkers);
+  const adjusting = createPhotoAdjusting(adjustingWorkers, adjustingWorkerUrl);
   const { levels } = background;
   const captions = placeCaptions(picture);
   const largest = toDecode.reduce((most, photo) => Math.max(most, pixelsOf(photo)), 0);
@@ -351,14 +351,14 @@ interface PhotoToDecode {
 }
 
 /** A photo that is there more than once is read for its largest place. */
-function toDecodeFor({ photos, crops }: Picture, boxes: readonly (PhotoBox | undefined)[], { readsSmaller }: SavingMemory): PhotoToDecode[] {
+function toDecodeFor({ photos, crops }: Picture, boxes: readonly (PhotoBox | undefined)[], { readsSmaller, mostDecodedPixels }: SavingMemory): PhotoToDecode[] {
   if (!readsSmaller) return photos.map((photo) => ({ photo, by: 1 }));
   const timesSmaller = new Map<File, number>();
   photos.forEach(({ file, width, height }, i) => {
     const box = boxes[i];
     if (box) timesSmaller.set(file, Math.min(timesSmaller.get(file) ?? Infinity, timesSmallerIn(coverCrop(width, height, box.width, box.height, crops[i], box.outline), box)));
   });
-  return photos.map((photo) => ({ photo, by: smallerBy(photo, timesSmaller.get(photo.file) ?? 1) }));
+  return photos.map((photo) => ({ photo, by: smallerBy(photo, timesSmaller.get(photo.file) ?? 1, mostDecodedPixels) }));
 }
 
 const pixelsOf = ({ photo: { width, height }, by }: PhotoToDecode) => (width / by) * (height / by);

@@ -1,5 +1,9 @@
 import "./own-start.ts";
 import "./focus-of-clicks.ts";
+// All controls at once would hold up the page for a while. Each of these modules gives it a turn.
+import "./controls/segmented-controls.ts";
+import "./controls/sliders.ts";
+import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -40,9 +44,10 @@ import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
+import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
-import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
+import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
@@ -98,6 +103,8 @@ const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
 /** So long after the page can be used. */
 const PREPARE_AFTER_MS = 100;
+/** After photos have arrived. */
+const LOAD_PARTS_AFTER_MS = 1000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -223,7 +230,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -256,6 +264,15 @@ const quietTime = createQuietTime(1000, useFacesSoon);
 const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
+  loadPartsSoon();
+});
+/** Saving and the photomosaic should work without a connection, but the photos come first. */
+function loadPartsSoon(): void {
+  if (editing.choices.photoIds.length > 0 && !library.isImporting && !library.isBringingBack) void loadPartsAhead();
+}
+addEventListener("online", () => {
+  noteConnection();
+  loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
@@ -538,7 +555,7 @@ listenForStickers(() => {
   if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
   stickerPanel.showLaterDrawings();
   requestFrame();
-});
+}, () => laterStickers.load());
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -972,6 +989,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
     return void setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
+  void exporting.tellCutOff(opened.choices?.photoIds ?? []);
   if (!opened.choices) keeping.listOthers();
   if (!library.isImporting) {
     if (news || hasSaidSo) announce(news || (opened.choices ? "Your collage is open" : "Add your photos"));
@@ -1631,6 +1649,7 @@ function drawCollageFrame(): void {
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
     preparation.goOn();
+    setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   }
   showWithoutRoom();
   finishReplacing();
@@ -1765,6 +1784,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
   preparation.goOn();
+  setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
@@ -1805,11 +1825,11 @@ function placeAll(): void {
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
   const hasFailed = mosaic !== undefined && !isMosaicDue && photomosaics.hasFailed(photos, shownChoices());
-  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : hasFailed ? "failed" : "made");
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : !hasFailed ? "made" : photomosaics.missesPart ? "not loaded" : "failed");
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (!hasFailed ? "The photomosaic is ready" : photomosaics.missesPart ? `${PHOTOMOSAIC_NOT_LOADED}, then choose the photomosaic’s photo again` : PHOTOMOSAIC_FAILED), news].filter(Boolean).join(". "));
   if (isReady && hasFailed) void hasNewVersion().then((isNew) => isNew && tellNewVersion("The photomosaic couldn’t be made."));
   keepFocus(showScreen);
 }

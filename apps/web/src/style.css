@@ -3299,6 +3299,22 @@ body[data-keyboard] {
   }
 }
 
+/* Phones have a button for sharing, too. Then the way to a note gets its own row above the others. */
+@media (width < 480px) {
+  ui-dialog-content {
+    scroll-padding-bottom: 144px;
+  }
+
+  .dialog-buttons {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #go-to-note {
+    flex: 1 0 100%;
+  }
+}
+
 @media (width < 360px) {
   /* So that the longest name fits. */
   #photo-count,
@@ -3321,16 +3337,6 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
-    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
-  }
-
-  .dialog-buttons {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  #go-to-note {
-    flex: 1 0 100%;
   }
 
   .dialog-buttons :is(button, .primary) {
@@ -3877,6 +3883,11 @@ body[data-keyboard] {
   :is(#saving-result, #added-twice, #everybody-note, #photo-round) button,
   #added-twice summary {
     padding-inline: 9px;
+  }
+
+  /* One of the two is long enough there. This one waits. */
+  #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
+    display: none;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
