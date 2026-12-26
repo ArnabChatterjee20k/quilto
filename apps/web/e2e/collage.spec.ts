@@ -7230,7 +7230,7 @@ async function previewsDrawn(page: Page): Promise<void> {
 /** Also those out of sight, which wait until nobody does anything. */
 async function allPreviewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
-  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 40_000 }); // Without a graphics card, the surfaces in sight take seconds the first time.
 }
 
 /** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
