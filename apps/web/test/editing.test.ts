@@ -43,6 +43,20 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
 });
 
+test("a correction is no step of its own, also while somebody types", () => {
+  const editing = startEditing();
+  editing.startDrag("Edit letters");
+  editing.change("Edit letters", { gap: 40 });
+  editing.correct((choices) => ({ ...choices, photoIds: ["b", "a"] }));
+  expect(editing.choices.photoIds).toEqual(["b", "a"]);
+  editing.endDrag();
+  expect(editing.history.undoSteps).toHaveLength(1);
+  editing.undo();
+  expect(editing.choices.photoIds).toEqual(["a", "b"]);
+  editing.redo();
+  expect(editing.choices.photoIds).toEqual(["b", "a"]);
+});
+
 test("typing in a caption and taking it back leaves no step", () => {
   const editing = createEditing({ ...startingChoices, photoIds: ["a"], captions: { a: { words: "Mia" } } }, () => {});
   editing.startDrag("Edit caption");
