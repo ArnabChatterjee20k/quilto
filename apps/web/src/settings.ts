@@ -64,10 +64,10 @@ export interface DrawnLayout {
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
 
-/** The settings panel. `onLayout` runs when another layout was chosen. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
+/** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel, onLayout: () => void,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -104,12 +104,8 @@ export function createSettings(
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
     const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
-    onLayout();
   });
-  largeAt.addEventListener("valuechange", (event) => {
-    editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) });
-    onLayout();
-  });
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, lastLarge.size) }));
   const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 

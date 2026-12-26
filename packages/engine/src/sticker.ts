@@ -25,8 +25,6 @@ export interface CollageSticker {
   readonly isMirrored?: true;
   /** With a white edge, as if it were cut out of paper. It keeps the drawing readable on a busy photo. */
   readonly hasEdge?: true;
-  /** Quilto chose where it is, and chooses again when the photos move. Not any more once the person has moved it. */
-  readonly findsPlace?: true;
   /** One line of words that stand on it, for a drawing with room for them. Never mirrored. */
   readonly words?: StickerWords;
 }
@@ -96,7 +94,6 @@ function withinLimits(sticker: CollageSticker, before: Pick<CollageSticker, "x" 
     color: [red, green, blue, 1],
     ...(sticker.isMirrored && { isMirrored: true }),
     ...(sticker.hasEdge && { hasEdge: true }),
-    ...(sticker.findsPlace && { findsPlace: true }),
     ...(words && { words }),
   };
 }

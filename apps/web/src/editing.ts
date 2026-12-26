@@ -26,8 +26,6 @@ export interface Editing {
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
-  /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
-  finishStep(changed: Partial<Pick<CollageChoices, "texts" | "stickers">>): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -103,7 +101,6 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
     },
-    finishStep: (changed) => moveTo({ ...history, current: { ...history.current, ...changed } }),
     forgetPhotos(photoIds) {
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },

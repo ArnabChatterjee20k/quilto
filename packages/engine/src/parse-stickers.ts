@@ -59,7 +59,6 @@ function sticker(value: unknown, name: string): CollageSticker {
     color: [red, green, blue, 1],
     ...(from.isMirrored === true && { isMirrored: true }),
     ...(from.hasEdge === true && { hasEdge: true }),
-    ...(from.findsPlace === true && { findsPlace: true }),
     ...(words && { words }),
   };
 }
