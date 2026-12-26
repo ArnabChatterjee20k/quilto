@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { collagePresets, suggestPresets } from "../src/index.ts";
+import type { PhotoColor, PhotoFacts } from "../src/index.ts";
+
+const named = new Map(collagePresets.map((preset) => [preset.id, preset]));
+const color = (red: number, green: number, blue: number, share: number): PhotoColor => ({ color: [red, green, blue, 1], share });
+const colorful = [color(0.5, 0.72, 0.86, 0.5), color(0.91, 0.85, 0.72, 0.3), color(0.36, 0.54, 0.35, 0.2)];
+const night = [color(0.08, 0.09, 0.16, 0.7), color(0.18, 0.16, 0.29, 0.2), color(0.94, 0.65, 0.29, 0.1)];
+const pale = [color(0.96, 0.94, 0.9, 0.8), color(0.85, 0.82, 0.78, 0.2)];
+const shapes = [[4, 3], [3, 4], [16, 9], [1, 1]] as const;
+const photos = (count: number, changes: (i: number) => Partial<PhotoFacts> = () => ({})): PhotoFacts[] =>
+  Array.from({ length: count }, (_, i) => ({ width: shapes[i % 4]![0], height: shapes[i % 4]![1], ...changes(i) }));
+const people = (count: number) => Array.from({ length: count }, (_, i) => ({ x: 0.1 + i * 0.2, y: 0.2, width: 0.15, height: 0.2 }));
+const on = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).getTime();
+const reasons = (facts: PhotoFacts[], colors: readonly PhotoColor[] = colorful) => suggestPresets(facts, colors).map(({ reason }) => reason);
+const kinds = (facts: PhotoFacts[], colors: readonly PhotoColor[] = colorful) => reasons(facts, colors).map(({ kind }) => kind);
+
+const sets: [string, PhotoFacts[], readonly PhotoColor[]][] = [2, 3, 5, 12, 40, 130, 1000].flatMap((count): [string, PhotoFacts[], readonly PhotoColor[]][] => [
+  [`${count} of a trip`, photos(count, (i) => ({ takenAt: on(5, 3) + (i / count) * 5 * 864e5 })), colorful],
+  [`${count} of a party`, photos(count, (i) => ({ faces: people(i % 4), takenAt: on(6, 13, 18) + i * 6e4 })), night],
+  [`${count} of food`, photos(count, () => ({ width: 1, height: 1 })), pale],
+  [`${count} about which nothing is known`, photos(count), []],
+]);
+
+describe("suggestPresets", () => {
+  it("offers six different presets that share neither layout nor background with all others", () => {
+    for (const [name, facts, colors] of sets) {
+      const suggested = suggestPresets(facts, colors);
+      expect(suggested, name).toHaveLength(6);
+      expect(new Set(suggested.map(({ presetId }) => presetId)).size, name).toBe(6);
+      const presets = suggested.map(({ presetId }) => named.get(presetId)!);
+      expect(new Set(presets.map(({ layout }) => layout.kind)).size, name).toBeGreaterThanOrEqual(3);
+      expect(new Set(suggested.map(({ reason }) => reason.kind)).size, name).toBeGreaterThanOrEqual(colors.length === 0 ? 2 : facts.length < 4 ? 3 : 4);
+    }
+  });
+
+  it("gives the same for the same photos, and nothing for none", () => {
+    for (const [, facts, colors] of sets) expect(suggestPresets(facts, colors)).toEqual(suggestPresets(structuredClone(facts), structuredClone(colors)));
+    expect(suggestPresets([], colorful)).toEqual([]);
+  });
+
+  it("never guesses a birthday, a wedding, a festival, a baby, love or a pet", () => {
+    for (const [name, facts, colors] of sets) {
+      for (const { presetId, reason } of suggestPresets(facts, colors, { count: 200 })) {
+        const { group, layout } = named.get(presetId)!;
+        if (group === "Occasions") expect({ travel: ["days"], "year-in-review": ["months"], "best-friends": ["groups"], party: ["groups"] }[presetId], `${name}: ${presetId}`).toContain(reason.kind);
+        expect(layout, name).not.toMatchObject({ form: "letters" });
+      }
+    }
+  });
+
+  it("leaves out presets that aren't good enough", () => {
+    const [first] = suggestPresets(photos(12), colorful);
+    const others = suggestPresets(photos(12), colorful, { isGood: (id) => id !== first!.presetId });
+    expect(others).toHaveLength(6);
+    expect(others.map(({ presetId }) => presetId)).not.toContain(first!.presetId);
+    expect(suggestPresets(photos(12), colorful, { isGood: () => false })).toEqual([]);
+  });
+
+  it("speaks of dates only when it knows those of most photos, and they fit", () => {
+    const dated = (count: number, when: (i: number) => number) => reasons(photos(count, (i) => ({ takenAt: when(i) })));
+    expect(dated(12, (i) => on(5, 3 + (i % 5)))).toContainEqual({ kind: "days", days: 5, from: on(5, 3), to: on(5, 7) });
+    // Until four in the morning, it is still the evening before.
+    expect(dated(12, (i) => on(6, 13, 18 + i % 9))).toContainEqual({ kind: "day", from: on(6, 13, 18) });
+    expect(dated(12, (i) => on(1 + i, 5))).toContainEqual({ kind: "months", from: on(1, 5), to: on(12, 5) });
+    const isAboutDates = ({ kind }: { kind: string }) => ["day", "days", "months"].includes(kind);
+    expect(reasons(photos(12, (i) => (i < 8 ? { takenAt: on(5, 3) } : {}))).some(isAboutDates)).toBe(false);
+    // Two visits, half a year apart.
+    expect(dated(12, (i) => on(i % 2 ? 2 : 9, 3)).some(isAboutDates)).toBe(false);
+  });
+
+  it("speaks of faces, darkness and shapes only when they are there", () => {
+    expect(kinds(photos(12, () => ({ faces: people(3) })))).toContain("groups");
+    for (const faces of [undefined, []]) for (const kind of ["groups", "faces"]) expect(kinds(photos(12, () => ({ ...(faces && { faces }) })))).not.toContain(kind);
+    expect(kinds(photos(12), night)).toContain("dark");
+    for (const colors of [colorful, pale]) expect(kinds(photos(12), colors)).not.toContain("dark");
+    expect(kinds(photos(12), night)).not.toContain("bright");
+    expect(kinds(photos(12), [])).not.toEqual(expect.arrayContaining(["dark", "bright", "alike-color"]));
+    expect(kinds(photos(12, () => ({ width: 1, height: 1 })))).toContain("same-shape");
+    expect(kinds(photos(12))).not.toContain("same-shape");
+    expect(kinds(photos(12, () => ({ width: 1, height: 1 })))).not.toContain("wide");
+  });
+
+  it("puts no groups of people in circles or hexagons, which cut them", () => {
+    for (const count of [12, 40, 130]) for (const { presetId } of suggestPresets(photos(count, () => ({ faces: people(3) })), colorful)) {
+      expect(["circles", "honeycomb"], `${count}: ${presetId}`).not.toContain(named.get(presetId)!.layout.kind);
+    }
+  });
+
+  it("puts dark photos on no pale or loud background", () => {
+    for (const count of [5, 12, 40, 130]) for (const { presetId } of suggestPresets(photos(count), night)) {
+      expect(["gallery", "classic", "museum-wall", "pop", "sunshine", "magazine"], `${count}`).not.toContain(presetId);
+    }
+  });
+
+  it("is quick with ten thousand photos", () => {
+    const many = photos(10_000, (i) => ({ faces: people(i % 3), takenAt: on(1, 1) + i * 36e5 }));
+    const start = performance.now();
+    suggestPresets(many, colorful);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
