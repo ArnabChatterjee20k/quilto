@@ -239,6 +239,38 @@ test("patterns take the person's colors and size", async ({ page }) => {
   await expect.poll(async () => (await seen()).navy).toBeLessThan(20);
 });
 
+test("your own color shows the color of the part that was just chosen", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Pattern");
+  const picnic = patternChoices.find(({ name }) => name === "Picnic")!;
+  await choose(page, picnic.name);
+  await page.getByRole("option", { name: "Navy" }).click();
+  await page.getByRole("radio", { name: "Color behind" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  await page.locator("#background-color summary").click();
+  const code = page.getByRole("textbox", { name: "Color code", exact: true });
+  for (const [part, color] of [["Pattern color", /^#263b5e/i], ["Color behind", /^#a9cfe6/i], ["Pattern color", /^#263b5e/i]] as const) {
+    await page.getByRole("radio", { name: part }).click();
+    await expect(code).toHaveValue(color);
+  }
+
+  await openTab(page, "Glow");
+  await choose(page, "Tide");
+  const part = page.locator("#glow-part");
+  const colorOf = async (name: string) => {
+    await part.getByRole("radio", { name }).click();
+    return code.inputValue();
+  };
+  await colorOf("First color");
+  await page.getByRole("option", { name: "Navy" }).click();
+  await part.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  for (let i = 0; i < 2; i++) {
+    expect(await colorOf("First color")).toMatch(/^#263b5e/i);
+    expect(await colorOf("Second color")).toMatch(/^#a9cfe6/i);
+  }
+});
+
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
   await openTab(page, "From your photos");

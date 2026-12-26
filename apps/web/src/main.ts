@@ -32,7 +32,7 @@ import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyI
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
-import { createShowEverybody } from "./everybody.ts";
+import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFilterParts } from "./filter-parts.ts";
@@ -860,6 +860,7 @@ const everybodyNote = createEverybodyNote({
   get choices() {
     return editing.choices;
   },
+  arePlacedAsWith: (choices) => arePlacedAlike(choices as CollageChoices, editing.choices),
   get steps() {
     return editing.history.undoSteps;
   },
@@ -882,7 +883,7 @@ const everybodyNote = createEverybodyNote({
   },
   async betterLayout() {
     const { choices } = editing;
-    const layout = await layoutForEverybody(choices, () => editing.choices === choices);
+    const layout = await layoutForEverybody(choices, () => arePlacedAlike(choices, editing.choices));
     const name = layout && layoutNames[layout.layout.kind];
     return layout && { name: name!, use() {
       editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
