@@ -395,6 +395,23 @@ for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
   });
 
+test("a section is in its place as soon as it is open, so a quick press on a filter hits it", async ({ page }) => {
+  await resizeWindow(page, { width: 1280, height: 800 });
+  const summary = page.locator("aside > details > summary", { hasText: "Filters and effects" });
+  await summary.click();
+  await expect(look(page, "Bright")).toBeHidden();
+  // On a busy page the browser tells that a section has opened only after the next press has begun.
+  await page.evaluate(() => addEventListener("toggle", (event) => {
+    if (!event.isTrusted) return;
+    event.stopImmediatePropagation();
+    document.querySelector("#photo-looks")!.addEventListener("pointerdown", () => event.target!.dispatchEvent(new Event("toggle")), { once: true });
+  }, { capture: true }));
+  await summary.click();
+  await look(page, "Bright").click();
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Bright");
+  await expect(page.locator("#filter-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
+});
+
 test("the tiles are as sharp as the screen", async ({ page }) => {
   await expect.poll(() => look(page, "Bright").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThanOrEqual(200);
 });

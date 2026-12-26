@@ -131,8 +131,14 @@ export function createSettings(
   const collageFramePanel = createCollageFramePanel(editing, joinDrags, changesInDrags);
   const lightAndShadowPanel = createLightAndShadowPanel(editing, joinDrags, changesInDrags, collageInLight);
   const backgroundPanel = createBackgroundPanel(joinDrags);
-  // After the background panel, which fills its section when it opens.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  // At once: `toggle` can come after the next press has begun, and what moves away under that press isn't chosen.
+  const opening = new MutationObserver((changes) => {
+    for (const { target } of changes) if ((target as HTMLDetailsElement).open) showFromTop(target as HTMLDetailsElement);
+  });
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) {
+    opening.observe(section, { attributeFilter: ["open"] });
+    section.addEventListener("toggle", () => section.open && showFromTop(section)); // Once more, after the background panel has filled its section.
+  }
   // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
   new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
