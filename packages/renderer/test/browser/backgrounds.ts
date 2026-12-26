@@ -174,6 +174,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     for (const [shape, size, share, margin] of [
       ["grid", 0.2, 0.36, 0.01], ["waves", 0.4, 0.4, 0.01], ["zigzag", 0.4, 0.4, 0.01], ["gingham", 0.5, 0.5, 0.01], ["hearts", 0.6, 0.216, 0.03], ["stars", 0.6, 0.132, 0.03],
       ["scales", 0.2, PI / 4 * 0.19, 0.01], ["confetti", 0.6, 0.083, 0.03], ["linen", 0.8, 0.4, 0.05], ["paper", 0.8, 0.32, 0.05],
+      ["lights", 1, 0.042, 0.012], ["paws", 0.6, 0.162, 0.01],
     ] as const) {
       const background: Background = { ...DOTS, shape, size, spacing: 30, angle: 0 };
       const large = spread(show(stage, background, 240, 240));

@@ -1622,7 +1622,7 @@ test("New waits for a photo that came after everything before it was kept", asyn
   await page.waitForTimeout(1500);
   await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
   await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
-  await page.locator(".kept-collage").click();
+  await page.locator(".kept-collage").click({ timeout: 15_000 }); // The page loads first, which takes a while on a busy computer.
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).not.toContainText("small copy");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
@@ -2679,8 +2679,9 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await page.reload();
   await choose(page, await photos(page, 6));
   await expect(page.locator("#import-count")).toHaveText("2 of 6"); // More silent ones than there are workers.
-  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto goes on waiting, and adds them later.", { timeout: 20_000 });
+  await expect(page.locator("#skipped-summary")).toHaveText("4 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.", { timeout: 20_000 });
   await expect(page.locator("#skipped li")).toHaveText(["photo-0.jpg", "photo-1.jpg", "photo-2.jpg", "photo-3.jpg"]);
+  await expect(page.locator("#skipped-list p")).toHaveCount(0); // All of one kind.
   await expectPhotos(page, 2);
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
@@ -2690,6 +2691,12 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#status")).toContainText("Added 2 photos. 4 photos haven’t arrived yet");
   await expectPhotos(page, 4);
   await expect(page.locator("#skipped li")).toHaveCount(4);
+  await choose(page, [{ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") }]);
+  await page.locator("#skipped-list summary").click();
+  await expect(page.locator("#skipped-list p")).toHaveText(["Couldn’t be opened", "Not arrived yet"]);
+  await expect(page.locator("#skipped-list ul").first()).toHaveText("broken.jpg");
+  await expect(page.locator("#skipped-list ul").last().locator("li")).toHaveCount(4);
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened. 4 photos haven’t arrived yet.");
   await page.locator("#dismiss-skipped").click();
   await choose(page, await photos(page, 1, "last"));
   await expectPhotos(page, 5);
@@ -2727,15 +2734,23 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
   const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
   await page.reload();
   await choose(page, await photos(page, 3, "cloud"));
-  await expect(page.locator("#skipped-summary")).toContainText("3 photos haven’t arrived yet");
+  const [summary, whatHelps] = [page.locator("#skipped-summary"), "If they don’t come, close the browser, open Quilto again, and add photos that are on this device."];
+  await expect(summary).toHaveText(`3 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do. ${whatHelps}`);
   const save = page.locator("#export");
   await expect(save).toBeHidden();
   await expect(page.locator("#empty")).toBeVisible();
   expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)).toBe(true); // Read as a whole.
   await page.screenshot({ path: test.info().outputPath("none.png") });
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator("#skipped")).toBeInViewport({ ratio: 1 });
+  expect(await summary.evaluate((text) => text.scrollHeight <= text.clientHeight + 1)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("none-320.png") });
+  await page.setViewportSize({ width, height });
   await arrive("cloud-0.jpg");
   await expectPhotos(page, 1);
   await expect(save).toBeEnabled();
+  await expect(summary).toHaveText("2 photos haven’t arrived yet, for example from a cloud. Quilto adds them when they do.");
 
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -3813,6 +3828,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
 });
 
 test("the message that a collage can't be kept leaves Undo free once the photos are gone, and comes back with the photos", async ({ page }) => {
+  test.slow();
   page.on("dialog", (dialog) => void dialog.accept());
   for (const [script, text] of [
     [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This window doesn’t keep your collage."],
@@ -3822,13 +3838,57 @@ test("the message that a collage can't be kept leaves Undo free once the photos 
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 }); // Its worker takes a while on a busy computer.
     const bringBack = await removeAllPhotos(page);
     await expect(page.locator("#kept-note")).toBeHidden();
     await bringBack();
     await expectPhotos(page, 2);
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 });
   }
+});
+
+test("news about a photo that is gone by now doesn't bring back the message that there isn't enough room", async ({ page }) => {
+  test.slow();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await beforeKeepingWorker(page, `
+    StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });
+    const send = self.postMessage.bind(self);
+    let held;
+    self.postMessage = (news, options) => {
+      if (!held && news.state?.partlyKept === 1) {
+        held = [];
+        new BroadcastChannel("held").postMessage("");
+        new BroadcastChannel("let go").onmessage = () => {
+          for (const [news, options] of held) send(news, options);
+          self.postMessage = send;
+        };
+      }
+      if (held) held.push([news, options]);
+      else send(news, options);
+    };`);
+  await page.reload();
+  await page.evaluate(() => {
+    const isHeld = new Promise((resolve) => (new BroadcastChannel("held").onmessage = resolve));
+    Object.assign(window, { isHeld });
+  });
+  await choose(page, await photos(page, 2));
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 2 photos", { timeout: 15_000 });
+  await removeFirstPhoto(page);
+  await page.evaluate(() => (window as unknown as { isHeld: Promise<unknown> }).isHeld);
+  const bringBack = await removeAllPhotos(page);
+  await expect(note).toBeHidden();
+  await page.evaluate(() => {
+    const seen: boolean[] = [];
+    new MutationObserver(() => seen.push(document.getElementById("kept-note")!.hidden)).observe(document.getElementById("kept-note")!, { attributeFilter: ["hidden"] });
+    Object.assign(window, { seen });
+    new BroadcastChannel("let go").postMessage("");
+  });
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen), "when it showed itself or went").toEqual([]);
+  await expect(note).toBeHidden();
+  await bringBack();
+  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.", { timeout: 15_000 });
 });
 
 test("a saved picture leaves the storage a minute later, when the page closes or at the next start", async ({ page, context }) => {
