@@ -418,8 +418,8 @@ export const shapes = {
   "ticket": { name: "Ticket", group: "words", color: "#ee5a63", box: [4, 20, 122, 56], room: {"area":[18,29,66,38],"on":["color"]}, isLater: true, parts: [] },
   "underline": { name: "Underline", group: "words", color: "#ee5a63", box: [2.5, 6.6, 137.5, 32.9], isLater: true, parts: [] },
   "paper-tape": { name: "Paper tape", group: "desk", color: "#e5a79b", box: [3, 9, 124, 32], isLater: true, parts: [] },
-  "paper-clip": { name: "Paper clip", group: "desk", color: "#9aa0a8", box: [4, 0, 44, 98], isLater: true, parts: [] },
-  "pressed-leaves": { name: "Pressed leaves", group: "desk", color: "#8fa386", box: [16, 0, 70, 121], isLater: true, parts: [] },
-  "coffee-ring": { name: "Coffee ring", group: "desk", color: "#7a4a24", box: [2, 2, 108, 96], isLater: true, parts: [] },
-  "pencil": { name: "Pencil", group: "desk", color: "#dba62e", box: [2, 6, 190, 22], isLater: true, parts: [] },
+  "paper-clip": { name: "Paper clip", group: "desk", color: "#9aa0a8", box: [6.4, -0.6, 37.2, 96.2], isLater: true, parts: [] },
+  "pressed-leaves": { name: "Pressed leaves", group: "desk", color: "#8fa386", box: [21.6, -7.2, 59, 126.2], isLater: true, parts: [] },
+  "coffee-ring": { name: "Coffee ring", group: "desk", color: "#7a4a24", box: [3.3, 3.4, 100.3, 93.2], isLater: true, parts: [] },
+  "pencil": { name: "Pencil", group: "desk", color: "#dba62e", box: [3.6, 7.2, 186.5, 17.7], isLater: true, parts: [] },
 } as const;

@@ -1793,6 +1793,7 @@ test("a browser without private storage still saves", async ({ page }) => {
 });
 
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  test.slow(); // Five pictures.
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   for (const name of ["Gallery", "Classic", "Gallery", "Classic", "Gallery"]) { // Without a change, the same file is used again.

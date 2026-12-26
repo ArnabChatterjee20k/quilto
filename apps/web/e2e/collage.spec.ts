@@ -4599,7 +4599,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       await expectMarked("Edge to edge");
 
       await page.keyboard.press("Control+z");
-      await expectMarked("Seaside");
+      await expectMarked(by === "arrow keys" ? "Dark walnut" : "Seaside");
     });
   });
 

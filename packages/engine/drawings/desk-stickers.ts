@@ -47,11 +47,11 @@ export const deskDrawings = {
     ],
   },
   "paper-clip": {
-    name: "Paper clip", group: "desk", color: "#9aa0a8", box: [4, 0, 44, 98],
+    name: "Paper clip", group: "desk", color: "#9aa0a8", box: [6.4, -0.6, 37.2, 96.2],
     parts: [...shadowOf(wire, 2.2, 0.09, 3.4), own("dark", wire, 4.6), own("color", wire, 3.3), white(0.85, moved(wire, { right: -0.6, down: -0.6 }), 1)],
   },
   "pressed-leaves": {
-    name: "Pressed leaves", group: "desk", color: "#8fa386", box: [16, 0, 70, 121],
+    name: "Pressed leaves", group: "desk", color: "#8fa386", box: [21.6, -7.2, 59, 126.2],
     parts: [
       ...shadowOf(stem, 1.6, 0.07, 1.4), ...leaves.flatMap(({ place, long }) => shadowOf(place(leafShape(long, long * 0.34)), 1.7, 0.05)), own("dark", stem, 1.7), white(0.2, stem, 0.5),
       ...leaves.flatMap(({ tone, place, long }) => [
@@ -61,14 +61,14 @@ export const deskDrawings = {
     ],
   },
   "coffee-ring": {
-    name: "Coffee ring", group: "desk", color: "#7a4a24", box: [2, 2, 108, 96],
+    name: "Coffee ring", group: "desk", color: "#7a4a24", box: [3.3, 3.4, 100.3, 93.2],
     parts: [
       see("color", 0.05, ellipse(50, 50, 43, 43)), see("color", 0.22, ring(0.5, 5.9, 44), 3.4), see("color", 0.2, ring(1.2, 4.4, 44.6), 4.8), see("color", 0.22, ring(2.2, 3.6, 43.6), 6), see("color", 0.42, ring(0.7, 5.6, 46), 0.7),
       see("color", 0.3, ring(1.4, 4.9, 42), 0.6), see("color", 0.3, ellipse(100, 66, 3.1, 2.9)), see("color", 0.45, "M97 66 A3.1 2.9 0 1 1 103 66", 0.5), see("color", 0.32, ellipse(106, 75, 1.4, 1.3)), see("color", 0.3, ellipse(95, 80, 0.9, 0.9)),
     ],
   },
   "pencil": {
-    name: "Pencil", group: "desk", color: "#dba62e", box: [2, 6, 190, 22],
+    name: "Pencil", group: "desk", color: "#dba62e", box: [3.6, 7.2, 186.5, 17.7],
     parts: [
       ...shadowOf(pencil, 3, 0.085), own("color", box(26, 8, 134, 16)), white(0.28, box(26, 8, 134, 4.6)), black(0.2, box(26, 19, 134, 5)), white(0.4, "M26 12.6 H158", 0.5), black(0.12, "M26 19 H158", 0.5),
       own("light", "M160 8 L190 16 L160 24 Q163 21.3 160 18.8 Q163 16 160 13 Q163 10.6 160 8 Z"), black(0.14, "M160 24 L190 16 L160 18.8 Q163 21.3 160 24 Z"), black(0.78, "M181 13.6 L190 16 L181 18.4 Q183 16 181 13.6 Z"),
