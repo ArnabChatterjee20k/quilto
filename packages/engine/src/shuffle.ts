@@ -4,6 +4,7 @@ import { blurredPhoto, collagePresets, lookOf, planks, presetPatterns } from "./
 import type { Backdrop, CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
 import type { Layout } from "./collage.ts";
 import { isSame } from "./edit-history.ts";
+import type { PhotoFrame, PhotoStyle } from "./photo-style.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 
 /** What Shuffle must leave as it is. */
@@ -52,7 +53,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
     : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
 
   // Rounding photos that touch would only leave small holes between them, and hexagons and circles have no corners to round.
-  const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || ["scatter", "honeycomb", "circles"].includes(current.layout.kind));
+  const staysSquare = keep.layout && (isRound(current.layout) || (photoCount > 1 && (current.gap === 0 || current.layout.kind === "scatter")));
   // One large photo spreads into the middle, so those two are enough to choose from.
   const largeAt = random() < 0.5 ? "corner" : "center";
   const keepsLarge = keep.large && !keep.layout;
@@ -63,7 +64,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
   });
   const isNew = ({ suits, look }: (typeof all)[number], needsSuiting: boolean) => {
-    const hasSameStyle = look.corners === current.corners && isSame(look.photoStyle, current.photoStyle);
+    const hasSameStyle = look.corners === current.corners && isAlike(look.photoStyle, current.photoStyle, keep.layout ? current.layout : look.layout, current.layout);
     if (keep.layout) return suits.length > 0 && !hasSameStyle;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && hasSameStyle && (photoCount < 4 || isSameArrangement(look.layout, current.layout));
@@ -79,6 +80,25 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
     : suits.length === 0 ? look.background
     : pick(pick(suits.map((suit) => backdrops.get(suit)!.filter((choice) => !isSameBackground(choice, current.background))).filter(({ length }) => length > 0)));
   return { layout: keep.layout ? current.layout : layout, gap, margin, spacesFrom, corners: look.corners, cornersFrom: look.cornersFrom, photoStyle: look.photoStyle, background };
+}
+
+/** Whether two styles can hardly be told apart, each in its layout. */
+function isAlike(one: PhotoStyle, other: PhotoStyle, oneLayout: Layout, otherLayout: Layout): boolean {
+  const [a, b] = [one.shadow, other.shadow];
+  const isShadowAlike = a && b ? Math.abs(a.strength - b.strength) < 0.11 && Math.abs(a.softness - b.softness) <= 8 && Math.abs(a.distance - b.distance) <= 2 : a === b;
+  return isShadowAlike && isSame(frameSeenIn(oneLayout, one.frame), frameSeenIn(otherLayout, other.frame));
+}
+
+function isRound({ kind }: Layout): boolean {
+  return kind === "honeycomb" || kind === "circles";
+}
+
+/** Only a shape has an outline for the wider edge, and on a hexagon or circle there is no room for tape. */
+function frameSeenIn(layout: Layout, frame: PhotoFrame | undefined): PhotoFrame | undefined {
+  if (frame?.kind === "tape" && isRound(layout)) return { kind: "print", width: frame.width };
+  if (frame?.kind !== "border" || layout.kind === "shape") return frame;
+  const { edge: _, ...line } = frame;
+  return line;
 }
 
 function isSameArrangement(one: Layout, other: Layout): boolean {

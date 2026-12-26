@@ -65,6 +65,11 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
   return known.get(text);
 }
 
+export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookName) => {
+  const onPhotos = textLooks[name].on("photo");
+  return isSame(onPhotos.color, color) && isSame(onPhotos.backing, backing);
+};
+
 /** Letters with lines this thin sink into a color that thicker ones stand out from. */
 const THIN: readonly CollageText["font"][] = ["dancing-script"];
 /** Below this, letters can be read, but another color can be better. */

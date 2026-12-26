@@ -15,7 +15,7 @@ import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } 
 import { createTextLookRow } from "./text-look-row.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
-import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { fontShapes, hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms, isTooSmallToRead } from "./title-strip.ts";
 import { asUnmovedAs } from "./unmoved-texts.ts";
@@ -25,6 +25,8 @@ const numbers = new Intl.NumberFormat("en");
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
+
+const LETTERS_ON_BUTTONS = "Aa";
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
@@ -214,6 +216,15 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
+  const missingNote = element("font-missing");
+  function showMissingFont({ id, font, words }: CollageText): void {
+    const isMissing = isFontMissing([{ font: awaitedFonts.get(id)?.name ?? font, words }]);
+    const areSomeMissing = isMissing || (section.open && isFontMissing(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS }))));
+    const note = isMissing ? "This font needs a connection the first time. Until then, it looks different." : areSomeMissing ? "Some fonts need a connection the first time. Until then, they look different." : "";
+    if (missingNote.textContent !== note) missingNote.textContent = note;
+    missingNote.hidden = note === "";
+  }
+
   /** By text, the font that was chosen and isn't used yet. */
   const awaitedFonts = new Map<string, { readonly name: TextFont; readonly look: TextLookName | undefined; readonly before: CollageText; readonly stepCount: number; readonly step: EditStep<CollageChoices> | undefined; isLoaded: boolean }>();
   font.addEventListener("valuechange", ({ detail }) => void chooseFont(detail.value as TextFont));
@@ -291,7 +302,7 @@ export function createTextPanel(
     if (text.backing.kind === "none" || isForLetters()) {
       const { backing } = text;
       const isReadable = backing.kind === "none" || contrast(color, backing.color) >= READABLE_CONTRAST;
-      texts.change("Text color", { color, followsBackground: undefined, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
+      texts.change("Text color", { color, followsBackground: false, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
     } else {
       const { kind } = text.backing;
       const behind: TextBacking = { ...text.backing, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
@@ -315,6 +326,7 @@ export function createTextPanel(
     if (awaitedFonts.size > 0) useLoadedFonts();
     if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
+    if (text) showMissingFont(text); // It can fail while nothing else changes.
     const hasNewColors = text !== undefined && section.open && swatches.isOutdated;
     if (text === shownText && choices === shownChoices && !hasNewColors) return;
     if (text && text.id !== shownText?.id) {
@@ -417,8 +429,8 @@ export function showInFont({ style }: HTMLElement, font: TextFont): void {
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */
-export function loadShownFonts(retries: boolean): void {
-  void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+export function loadShownFonts(retries: boolean, words = ""): void {
+  void loadTextFonts(textFonts.map((font) => ({ font, words: LETTERS_ON_BUTTONS + words })), retries).catch(() => undefined);
 }
 
 /** The value next to the closed section's title. */
@@ -438,12 +450,12 @@ type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
 const hasGone = (from: CollageText, to: CollageText) => from.x !== to.x || from.y !== to.y;
 
 function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> {
-  return changes;
+  return { ...(!changes.titleAt && { followsBackground: undefined }), ...changes }; // It can have gone onto the photos.
 }
 
 /** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
-function keptColor({ color, withShadow }: CollageText): Partial<CollageText> {
-  return withShadow ? { color, followsBackground: undefined } : {};
+function keptColor({ color }: CollageText): Partial<CollageText> {
+  return { color, followsBackground: false };
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {

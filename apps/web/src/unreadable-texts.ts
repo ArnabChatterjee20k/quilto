@@ -1,9 +1,12 @@
-import type { Background, CollageText, Point } from "@quilto/engine";
-import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { isSame } from "@quilto/engine";
+import type { Background, CollageText, Color, Point } from "@quilto/engine";
+import { colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { shaded } from "./light-and-shadow.ts";
 import type { Picture } from "./picture.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
+import { clearLook } from "./title-strip.ts";
 
 /** Points across and down a frame that are looked at. */
 const [ACROSS, DOWN] = [15, 3];
@@ -14,10 +17,11 @@ const MOST_ON_BACKGROUND = 0.25;
  * Whether letters have nearly the color of the background that they are on. `words` is where each word is.
  * Only what is certain counts: not on a photo or a sticker, not on a background that is a photo, and only when no color of a gradient makes them clear.
  */
-export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers }: Pick<Picture, "collage" | "placements" | "angles" | "stickers">): boolean {
+export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers, light }: Pick<Picture, "collage" | "placements" | "angles" | "stickers" | "light">): boolean {
   const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
-  if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(color, one) >= READABLE_CONTRAST)) return false;
+  const inShade = (one: Color) => (light ? shaded(one, light.strength, 1) : one); // The words can be in it.
+  if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(inShade(color), inShade(one)) >= READABLE_CONTRAST)) return false;
   const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, beside] = [0, 0];
   for (const word of words)
@@ -52,19 +56,23 @@ const knownColors = (background: Background) => (["photo", "image", "transparent
 
 /**
  * What a new text looks like where it lands: on photos as readable as a first text, and with nothing behind it beside them. Its color is that of the
- * last text, unless nobody could read that. A look stays that look. `last` is as it is drawn.
+ * last text, unless nobody could read that. Beside the photos, one that no person chose follows the background from then on. A look stays that look, and
+ * does so by itself. `last` is as it is drawn.
  */
-export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> {
+export function lookWhereItLands(last: Pick<CollageText, "font" | "color" | "backing">, isBesidePhotos: boolean, background: Background): Pick<CollageText, "color" | "backing"> & { readonly followsBackground: true | undefined; readonly withShadow: true | undefined } {
   const { color, backing } = last;
   const behind = knownColors(background);
+  const asItIs = { followsBackground: undefined, withShadow: undefined };
   const look = lookNameOf(last);
   if (look) {
     const { color, backing } = lookOn(look, isBesidePhotos && behind.length > 0 ? background : undefined);
-    return { color, backing };
+    return { color, backing, ...asItIs };
   }
-  if (isBesidePhotos && behind.length > 0)
-    return { color: behind.every((one) => contrast(color, one) >= READABLE_CONTRAST) ? color : clearestOn(background), backing: { kind: "none" } };
-  return { color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
+  if (isBesidePhotos && behind.length > 0) {
+    const isChosen = !isSame(color, WHITE) && !isSame(color, INK) && behind.every((one) => contrast(color, one) >= READABLE_CONTRAST);
+    return isChosen ? { color, backing: { kind: "none" }, ...asItIs } : { ...clearLook(background), followsBackground: true, withShadow: true };
+  }
+  return { ...asItIs, color, backing: backing.kind === "none" ? { kind: "box", color: contrast(color, WHITE) >= contrast(color, INK) ? WHITE : INK } : backing };
 }
 
 /** The corners that an outline cuts off count as the photo's. */

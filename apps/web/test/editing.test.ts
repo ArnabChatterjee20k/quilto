@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
+import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { startingLight } from "../src/light-and-shadow.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -57,6 +59,17 @@ test("a correction is no step of its own, also while somebody types", () => {
   expect(editing.choices.photoIds).toEqual(["b", "a"]);
 });
 
+test("an older title follows another background in the same undo step", () => {
+  const texts: CollageText[] = [{ ...title, color: INK, titleAt: "top" }];
+  const editing = createEditing({ ...startingChoices, texts, background: solid("#ffffff") }, () => {});
+  editing.change("Space", { gap: 40 });
+  expect(editing.choices.texts).toBe(texts);
+  editing.change("Preset", { background: solid("#123524") });
+  expect(editing.choices.texts[0]).toMatchObject({ followsBackground: true, withShadow: true });
+  editing.undo();
+  expect(editing.choices.texts).toBe(texts);
+});
+
 test("typing in a caption and taking it back leaves no step", () => {
   const editing = createEditing({ ...startingChoices, photoIds: ["a"], captions: { a: { words: "Mia" } } }, () => {});
   editing.startDrag("Edit caption");
@@ -69,10 +82,11 @@ test("typing in a caption and taking it back leaves no step", () => {
 test("typing a caption needs no new layout, but it is something to see and to keep", () => {
   const before = startingChoices;
   const after = { ...before, captions: { a: { words: "Mia" } } };
-  expect(differsOnlyInTexts(after, before)).toBe(true);
-  expect(differsOnlyInTexts({ ...after, captionLook: { place: "under" } }, after)).toBe(true);
-  expect(differsOnlyInTexts({ ...after, gap: 3 }, before)).toBe(false);
-  expect(differsOnlyInTexts({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
+  expect(differsOnlyOverPhotos(after, before)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, captionLook: { place: "under" } }, after)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, lightAndShadow: startingLight("palm") }, after)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...after, gap: 3 }, before)).toBe(false);
+  expect(differsOnlyOverPhotos({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
   expect(looksTheSame(before, after)).toBe(false);
 });
 
@@ -124,9 +138,9 @@ test("a text change is told from others, and stays when an unreadable photo is f
   const editing = startEditing();
   const { choices } = editing;
   editing.change("Add text", { texts: [title] });
-  expect(differsOnlyInTexts(editing.choices, choices)).toBe(true);
-  expect(differsOnlyInTexts({ ...editing.choices, gap: 20 }, choices)).toBe(false);
-  expect(differsOnlyInTexts({ ...choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyOverPhotos(editing.choices, choices)).toBe(true);
+  expect(differsOnlyOverPhotos({ ...editing.choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyOverPhotos({ ...choices, gap: 20 }, choices)).toBe(false);
   editing.forgetPhotos(["b"]);
   expect(editing.choices.texts).toEqual([title]);
   editing.undo();

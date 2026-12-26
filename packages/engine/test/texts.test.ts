@@ -147,6 +147,9 @@ describe("the collage's title", () => {
     expect(parseTexts([title, top])).toEqual({ texts: [title, top], problems: [] });
     const { withShadow: _, ...older } = top;
     expect(parseTexts([older]).texts).toEqual([older]);
+    const chosen: CollageText = { ...older, followsBackground: false };
+    expect(parseTexts([chosen]).texts).toEqual([chosen]);
+    expect(changeText([chosen], "b", { size: 0.2 })[0]).toHaveProperty("followsBackground", false);
     const others = [{ ...title, titleAt: "bottom" }, { ...title, id: "c", titleAt: "top" }];
     expect(parseTexts([top, ...others])).toEqual({ texts: [top, ...others], problems: [] });
     expect(parseTexts([{ ...title, titleAt: "left" }]).texts).toEqual([]);

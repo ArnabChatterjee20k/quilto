@@ -11,6 +11,8 @@ const STILL_IN_SIGHT = 0.6;
 const ON_PURPOSE = 0.15;
 /** Where else a photo that hides others is tried, in halves of its size: nearer places first. */
 const SHIFTS = [1, 2, 3].flatMap((far) => [[far, 0], [-far, 0], [0, far], [0, -far], [far, far], [-far, far], [far, -far], [-far, -far]] as const);
+/** For a photo that covers a face, or whose face is covered. Often a small step is enough. In halves of its size. */
+const SMALL_SHIFTS = [0.5, 1, 1.5, 2, 2.5, 3].flatMap((far) => [[far, 0], [-far, 0], [0, far], [0, -far], [far, far], [-far, far], [far, -far], [-far, -far]] as const);
 /** Each photo is tried again after the others got their places. */
 const MOST_TURNS = 2;
 /**
@@ -18,6 +20,10 @@ const MOST_TURNS = 2;
  * many photos that one look at all takes most of it, the changed ones get the places of the first try, or nothing.
  */
 const MOST_LOOKED_AT = 1000;
+/** The same for places that hide no faces. */
+const MOST_FOR_FACES = 500;
+/** Looking for hidden faces takes so much of looking at each photo. */
+const LOOKING_FOR_FACES = 0.1;
 /** Finding out which ones changed takes so much of looking at each. */
 const WITHOUT_LOOKING = 0.05;
 /** How often photos are brought to the front for that. Each can cover another one. */
@@ -34,13 +40,14 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
  * the front. One that was whole on the canvas stays so, and one over an edge is over it by the same part of itself. Where others would
  * still lose much, a changed photo takes a place beside, and if that isn't enough, one over an edge is over it by more or less. `before`
  * and `after` are what the layout alone gives, for the arrangement's own canvas and for the other one. Null when most photos were moved, because then only the whole
- * of them makes sense, or when some would still lose that.
+ * of them makes sense, or when some would still lose that. `missingIn` tells which photos don't show everybody in them. Where that is so
+ * only since then, a changed photo takes a place near its own where nobody is hidden, if there is one.
  *
  * It is also the way back: `before` is then what this function made of `after`, and `arrangement` that with some changes. Photos that
  * weren't changed are then exactly as in `after`, also what covers what among them. The others give way: they come nearer to where they were
  * there, as far as needed. One that was moved in one direction only is in the other one where it was. Null only when all were changed.
  */
-export function arrangedAnew(arrangement: Arrangement, before: Arrangement, after: Arrangement, isWayBack = false): Arrangement | null {
+export function arrangedAnew(arrangement: Arrangement, before: Arrangement, after: Arrangement, isWayBack = false, missingIn?: (arrangement: Arrangement) => readonly string[]): Arrangement | null {
   const slots = new Map(before.tiles.map((tile) => [tile.photoId, { before: tile, after: tile }]));
   for (const tile of after.tiles) {
     const slot = slots.get(tile.photoId);
@@ -91,15 +98,47 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
   });
   for (const isLoose of isOver && tiles.length * 2 < MOST_LOOKED_AT ? [false, true] : [false]) {
     const anew = withPlacesFor(changed, { ...after, tiles: tiles.map((tile) => placed(tile, [0, 0], isLoose)) }, (id, shift) => placed(tileOf.get(id)!, shift, isLoose), partsBefore);
-    if (anew) return anew;
+    if (!anew) continue;
+    if (!missingIn) return anew.arrangement;
+    const isKnown = new Set([...missingIn(arrangement), ...missingIn(after).filter((id) => isUntouched(tileOf.get(id)!))]); // The layout itself can cut a face off.
+    const places = (id: string) => (isOver && !isLoose ? [false, true] : [isLoose]).flatMap((isLoose) => [[0, 0] as const, ...SMALL_SHIFTS].map((shift) => placed(tileOf.get(id)!, shift, isLoose)));
+    return withFacesInSight(changed, anew, places, partsBefore, (one) => missingIn(one).filter((id) => !isKnown.has(id)));
   }
   return null;
+}
+
+/** Moves changed photos to the first of their places where fewer photos miss somebody, as long as no photo loses much. */
+function withFacesInSight(changed: readonly string[], { arrangement, order: first }: Anew, places: (id: string) => readonly Tile[], partsBefore: ReadonlyMap<string, number>, missingIn: (arrangement: Arrangement) => readonly string[]): Arrangement {
+  const looks: Looks = { last: new Map(), count: 0 };
+  let [best, order, missing] = [arrangement, first, missingIn(arrangement)];
+  for (let turn = 0; turn < MOST_TURNS; turn++) {
+    for (const id of changed) {
+      const tile = best.tiles.find(({ photoId }) => photoId === id)!;
+      if (!best.tiles.some((other) => missing.includes(other.photoId) && (other === tile || reachesOver(tile, other)))) continue;
+      for (const there of places(id)) {
+        if (missing.length === 0 || looks.count >= MOST_FOR_FACES) return best;
+        const tried = { ...order, tiles: order.tiles.map((each) => (each.photoId === id ? there : each)) };
+        const next = withMostInSight(tried, partsBefore, looks);
+        if (next.lost.length > 0) continue;
+        looks.count += best.tiles.length * LOOKING_FOR_FACES;
+        const stillMissing = missingIn(next.arrangement);
+        if (stillMissing.length < missing.length) [best, order, missing] = [next.arrangement, tried, stillMissing];
+      }
+    }
+  }
+  return best;
+}
+
+interface Anew {
+  readonly arrangement: Arrangement;
+  /** Before any photo came to the front. */
+  readonly order: Arrangement;
 }
 
 type Shift = readonly [number, number];
 
 /** Gives each of the changed photos the place near its own where the least is lost, one after the other. Null when some still lose much. */
-function withPlacesFor(changed: readonly string[], first: Arrangement, placed: (id: string, shift: Shift) => Tile, partsBefore: ReadonlyMap<string, number>): Arrangement | null {
+function withPlacesFor(changed: readonly string[], first: Arrangement, placed: (id: string, shift: Shift) => Tile, partsBefore: ReadonlyMap<string, number>): Anew | null {
   const looks: Looks = { last: new Map(), count: 0 };
   let order = first; // Before any photo comes to the front.
   let best = withMostInSight(order, partsBefore, looks);
@@ -116,7 +155,7 @@ function withPlacesFor(changed: readonly string[], first: Arrangement, placed: (
       }
     }
   }
-  return best.lost.length === 0 ? best.arrangement : null;
+  return best.lost.length === 0 ? { arrangement: best.arrangement, order } : null;
 }
 
 /** Brings photos to the front that would lose much of what was in sight of them. `lost` are those that still do, and `missing` how much of them. */

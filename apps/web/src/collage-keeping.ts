@@ -67,8 +67,13 @@ export type StartedWith = OpenedWithPictures & {
   readonly isStillOpening?: boolean;
 };
 
-/** The page, when Back shows it again as it was. */
+/** The page, when Back shows it again as it was, or when the storage's script doesn't arrive. */
 export interface PageThatStays {
+  /**
+   * The script didn't arrive, and there is a collage with photos. When it returns true, the page has said so and has to be loaded again:
+   * nothing is opened or kept any more.
+   */
+  sayNotLoaded(): boolean;
   /** Whether leaving loses something that the page has, so it asked before. */
   readonly wouldLose: boolean;
   /** All photos and images that it could still need, with their originals. */
@@ -502,14 +507,17 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         };
         second.postMessage({ ...openRequest(ids), inSecond: true, hasSecond: false, isBack: false } satisfies KeepingRequest);
       };
-      const breakDown = () => {
-        void hasNewVersion();
+      const breakDown = async (event: Event) => {
+        const isNew = hasNewVersion();
         worker.terminate();
         missed = [];
         isGoingOn = false;
         endedAt = 0;
         goOnWithout(false);
         onAnswered();
+        // Only a script that didn't arrive has no message. `instanceof` wouldn't tell in WebKit, where the event can be of the frame's window.
+        // A new version may have taken the script away, which has its own words.
+        if (!("message" in event) && hasPhotosKept && !hasOpened && !(await isNew) && thisPage.sayNotLoaded()) return;
         show({ kind: "not kept", ...(!hasOpened && { neverOpened: { wasUsed: hasPhotosComing } }) });
         resolve({ ...nothing, hasFailed: false });
       };
@@ -644,11 +652,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       const ids = idsIn(false);
       newCopyId = ids.newCopyId;
       let hasPhotosComing = false;
+      let hasPhotosKept = false;
       /** The page before this one was there, so the first storage is known to hang. */
       let wasInSecond = false;
       try {
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
-        hasPhotosComing = withPhotosId !== null && withPhotosId === (ids.wantedId ?? ids.lastOpenId);
+        hasPhotosKept = withPhotosId !== null;
+        hasPhotosComing = hasPhotosKept && withPhotosId === (ids.wantedId ?? ids.lastOpenId);
         wasInSecond = sessionStorage.getItem(placeOf(WANTED_ID, true)) !== null;
       } catch {}
       ask({ ...openRequest(ids), inSecond: false, hasSecond: hasNotedSecond(), isBack: false });

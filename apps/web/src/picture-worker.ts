@@ -1,14 +1,21 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
+import { MissingFont, MissingPart, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
-import { savingMemory } from "./saving-memory.ts";
+import { loadPattern } from "./later-patterns.ts";
+import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
+import type { SavingMemory } from "./saving-memory.ts";
+import { tryReadingSmaller } from "./smaller-decoding.ts";
+import { loadFrame } from "./collage-frame.ts";
+import { laterFrameDrawings } from "./later-frame-drawings.ts";
 import { loadStickers } from "./later-stickers.ts";
+import { shadeRows } from "./light-and-shadow.ts";
+import type { DrawnLight } from "./light-and-shadow.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
@@ -23,6 +30,10 @@ export interface PictureRequest extends PictureChoices {
   readonly adjustingWorkerUrl: string | undefined;
   /** Unset without a sticker that needs it. */
   readonly stickersUrl: string | undefined;
+  /** Unset without light and shadow. */
+  readonly shade: DrawnLight | undefined;
+  /** Unset without a pattern that has drawings. */
+  readonly patternsUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -60,7 +71,12 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
+async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory> {
+  const limits = savingMemory[memory];
+  return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
+}
+
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl, shade }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -69,12 +85,21 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
   });
+  await loadPattern(picture.collage.patternOnTop, patternsUrl).catch((cause: unknown) => {
+    throw new MissingPart("The pattern can't be read", { cause });
+  });
+  await loadFrame(picture.frame, async () => laterFrameDrawings);
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    let top = 0;
+    await drawPicture(picture, size, (rgba) => {
+      if (shade) shadeRows(rgba, size, top, shade);
+      top += rgba.length / 4 / size.width;
+      file.write(encoder.writeStrip(rgba));
+    }, (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {

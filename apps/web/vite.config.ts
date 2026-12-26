@@ -62,7 +62,7 @@ function shorterShaders(): Plugin {
     apply: "build",
     enforce: "pre",
     transform: {
-      filter: { id: /packages\/renderer\/src\/(background-shaders|shaders|photo-adjusting|photo-effects)\.ts$/ },
+      filter: { id: /packages\/renderer\/src\/(background-shaders|pattern-shaders|shaders|photo-adjusting|photo-effects)\.ts$/ },
       handler: (code) => ({ code: code.replace(/^\s*\/\*\*?[^]*?\*\/\n/gm, "").replace(/\s*\/\/[^`\n]*/g, "").replace(/^\s+/gm, "").replace(/^(?!#).+$/gm, shorterLine).replace(/^([^#\n]*[;{}])\n(?=[\w}])/gm, "$1"), map: null }),
     },
   };

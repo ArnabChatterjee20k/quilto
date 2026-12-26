@@ -1,6 +1,6 @@
 import { changeSticker, changeText, isSame } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Point } from "@quilto/engine";
-import { canvasOf, textsOf } from "./collage-choices.ts";
+import { insideOf, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Freeform } from "./freeform.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
@@ -76,7 +76,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
 
   return {
     isBack(sticker, choices) {
-      const canvas = canvasOf(choices.size);
+      const canvas = insideOf(choices);
       const known = knownThings.get(keyOf(sticker, canvas));
       return known !== undefined && known.places.some((one) => one.among === amongIn(choices) && isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker)));
     },
@@ -85,7 +85,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
       if (known) knownThings.set(keyOf(after, canvas), known);
     },
     move(before, size) {
-      const [from, canvas] = [canvasOf(before.size), canvasOf(size)];
+      const [from, canvas] = [insideOf(before), insideOf({ ...before, size })];
       let { texts, stickers } = before;
       const among = amongIn(before);
       const find = (thing: CollageText | CollageSticker) => knownThings.get(keyOf(thing, from));
@@ -102,7 +102,7 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
 
       const titleOf = (choices: CollageChoices) => {
         const title = textsOf(choices).find(({ titleAt }) => titleAt);
-        return title && textFrame(title, canvasOf(choices.size));
+        return title && textFrame(title, insideOf(choices));
       };
       const after = { ...before, size, texts, arrangement };
       const [photosBefore, titleBefore, titleAfter] = [photoPlaces(before), titleOf(before), titleOf(after)];

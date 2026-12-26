@@ -300,6 +300,95 @@ for (const isBack of [false, true])
     await expect(message).toBeHidden();
   });
 
+for (const [when, chosen] of [
+  ["while the collage opens", undefined],
+  ["after photos were chosen", "photos"],
+  ["after a collage file was chosen", "collage"],
+  ["after the page went on without the storage", "late"],
+  ["after the page tried a second storage", "second"],
+] as const)
+  test(`when the script that reads the kept collage doesn't arrive, ${when}, the page says so and that the collage is safe`, async ({ page }) => {
+    test.slow();
+    await page.goto("/");
+    const files = await photos(page);
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    let breakOff = () => {};
+    const isBroken = new Promise<void>((resolve) => (breakOff = resolve));
+    await page.context().route(/keeping-worker/, async (route) => {
+      await isBroken;
+      await route.abort();
+    });
+    if (chosen === "second") await page.addInitScript(() => {
+      const { setTimeout } = window;
+      window.setTimeout = ((run: TimerHandler, ms = 0, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 1000 : ms, ...args)) as typeof window.setTimeout;
+    });
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForFunction(() => customElements.get("ui-segmented-control"));
+    if (chosen === "photos") await page.locator("#choose-photos").setInputFiles(files.slice(0, 1));
+    if (chosen === "collage") {
+      await page.locator("#choose-collage-file").setInputFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("a collage") });
+      await expect(page.getByRole("dialog")).toContainText("Opening Holiday…");
+    }
+    if (chosen === "second") await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.includes("second")), null, { timeout: 20_000 });
+    if (chosen === "late") await expect(page.locator("#kept-note")).toContainText("your last collage can’t be shown yet", { timeout: 20_000 });
+    breakOff();
+    const message = page.locator("#not-loaded");
+    await expect(message.getByRole("heading")).toHaveText("Quilto couldn’t be loaded completely");
+    await expect(message.getByText("Your collage is still on this device.")).toBeVisible();
+    await expect(message.getByText("After that, choose your files once more.")).toBeVisible({ visible: chosen === "photos" || chosen === "collage" });
+    for (const other of ["#empty", "#opening", "#kept-note"]) await expect(page.locator(other)).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.context().unroute(/keeping-worker/);
+    let asks = 0;
+    page.on("dialog", (dialog) => (asks++, void dialog.accept()));
+    await message.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("#photo-count")).toHaveText("3 photos");
+    await expect(message).toBeHidden();
+    expect(asks).toBe(0);
+  });
+
+test("when the script that reads the kept collage arrives but stops with an error, Quilto can be used without the storage", async ({ page }) => {
+  await page.goto("/");
+  const files = await photos(page);
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.context().route(/keeping-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "throw new Error();" }));
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("your last collage can’t be shown. Nothing of it was overwritten.");
+  await expect(page.locator("#not-loaded")).toBeHidden(); // Trying again wouldn't help.
+  await page.locator("#choose-photos").setInputFiles(files.slice(0, 2));
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+});
+
+test("without a kept collage, Quilto can be used also when the script that keeps it doesn't arrive", async ({ page }) => {
+  await page.context().route(/keeping-worker/, (route) => route.abort());
+  await page.goto("/");
+  await expect(page.locator("#kept-note")).toContainText("What you make now is only in this window, so save the picture before you close it.");
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#not-loaded")).toBeHidden();
+});
+
+test("nothing of a story's covered parts flashes before the collage is open, also when something measures the page before its styles are there", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.addInitScript(() => {
+    const measuring = setInterval(() => document.documentElement?.getBoundingClientRect(), 4);
+    Object.assign(window, { faded: [] });
+    addEventListener("transitionrun", ({ target }) => (window as unknown as { faded: string[] }).faded.push((target as Element).id), true);
+    addEventListener("load", () => clearInterval(measuring));
+  });
+  await page.route(/\.css/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  expect(await page.evaluate(() => (window as unknown as { faded: string[] }).faded)).not.toContain("covered-by-apps");
+});
+
 test("a connection that stops is no dead end: after 20 seconds the page offers to try again, until the scripts are there", async ({ page }) => {
   await page.clock.install();
   const letGo = await holdMain(page);

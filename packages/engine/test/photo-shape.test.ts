@@ -131,8 +131,32 @@ it("makes all letters of a word equally high, whichever has a mark", () => {
   }
 });
 
-it("lets no photo reach from a letter into its mark", () => {
-  for (const words of ["É", "JOSÉ", "ÄÖÜ", "ŅŠŽ", "Ï"]) for (const count of [6, 12, 30, 130, 1000]) for (const area of areas) {
+it("fills every letter as soon as there is a photo for each, and no photo is only in a mark while there are few", () => {
+  for (const words of ["É", "JÖRG", "JOSÉ", "ÄÖÜ", "ŽIŽI", "ĞÇİŞ", "ÇIØI", "ÍÍÍÍ", "ŅŠŽ", "ŐŰŐŰ"]) for (const area of areas) {
+    const figures = figuresIn(letters(words), area);
+    for (let count = words.length; count < words.length * 5 + 3; count++) {
+      const places = placesInShape(photos(count), letters(words), area, 0);
+      const label = `${words} with ${count} in ${area.width}`;
+      expect(places, label).toHaveLength(count);
+      let [all, empty] = [0, 0];
+      for (let y = area.y; y < area.y + area.height; y += 5) for (let x = area.x; x < area.x + area.width; x += 5) {
+        if (outsideFigures(figures, x, y) > -2) continue;
+        all++;
+        if (!places.some((place) => x >= place.x - 2 && x <= place.x + place.width + 2 && y >= place.y - 2 && y <= place.y + place.height + 2)) empty++;
+      }
+      expect(empty / all, label).toBeLessThan(0.02);
+      if (count >= words.length * 5) continue;
+      for (const { box, seam } of figures) if (seam !== undefined) {
+        const isAbove = seam < box.y + box.height / 2;
+        expect(places.filter(({ x, y, width, height }) => x >= box.x - 1 && x + width <= box.x + box.width + 1 && (isAbove ? y + height < seam + box.height * 0.05 : y > seam - box.height * 0.05)), label).toEqual([]);
+      }
+    }
+  }
+});
+
+it("lets no photo reach from a letter into its mark once there are enough for both", () => {
+  for (const words of ["É", "JOSÉ", "ÄÖÜ", "ŅŠŽ", "Ï"]) for (const count of [6, 20, 30, 130, 1000]) for (const area of areas) {
+    if (count < words.length * 5) continue;
     const figures = figuresIn(letters(words), area), places = placesInShape(photos(count), letters(words), area, 0);
     for (const { box, seam } of figures) {
       if (seam === undefined) continue;

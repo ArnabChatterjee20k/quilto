@@ -44,7 +44,7 @@ export function runInFrame(url: string): WorkerLike {
     if (listeners.length === 0) return void asWorker.onerror?.(new ErrorEvent("error"));
     requests.port2.onmessage = (event) => listeners.forEach((listener) => listener(event));
   };
-  script.onerror = () => asWorker.onerror?.(new ErrorEvent("error"));
+  script.onerror = () => asWorker.onerror?.(new Event("error") as ErrorEvent); // It didn't arrive. A worker tells that in the same way.
   inside.document.head.append(script);
   return worker;
 }

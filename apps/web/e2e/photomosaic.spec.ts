@@ -442,6 +442,8 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   const first = await collagePicture(page);
   await add(page, specs(1, 65), 66);
   await isMade(page);
+  // That it is ready can be said right after, and a screen reader may not have read this yet.
+  await expect(page.locator("#status")).toHaveText(/^Added 1 photo(\. The photomosaic is ready)?$/);
   const before = await collagePicture(page);
   expect(await changedTiles(page, first, before)).toBeLessThan(3);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });

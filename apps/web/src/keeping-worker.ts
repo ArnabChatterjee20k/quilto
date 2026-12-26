@@ -102,7 +102,7 @@ export type KeepingNews =
   /** In the order they were asked for. Undefined for one that isn't kept in full. */
   | { readonly originals: readonly (Blob | undefined)[]; readonly number: number }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
-  /** With an id, a collage that was opened from this file before, or was saved to it, is still kept and hasn't changed since. */
+  /** With an id, a collage that was opened from this file before, or was saved to it, is still kept, hasn't changed since and lost none of the photos. */
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
   | { readonly keptFile: { readonly problem: FileProblem } | { readonly keptId: string } }
   | { readonly isReadyToClose: true }
@@ -1482,6 +1482,7 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
   const openElsewhere = await openIds();
   for (const { id, changedAt, isNewer } of await keptCollages()) {
     if (isNewer || changedAt !== inFile.changedAt || (openElsewhere.has(id) && id !== collageId)) continue;
+    if (await lacksPhotoOf(inFile, id)) continue;
     const ids = (await stored<[string, string][]>("originals", (all) => all.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
     const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(id)));
     const sizeOf = new Map(ids.map((fileId, i) => [fileId, originals[i] instanceof Blob ? originals[i].size : 0]));
@@ -1494,6 +1495,17 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
     if (wasLeftOut.every(Boolean)) return { keptId: id };
   }
   return { keptId: undefined };
+}
+
+/** Photos that hadn't arrived when the page went aren't kept, but the file has their places. */
+async function lacksPhotoOf({ pictures }: CollageInFile, id: string): Promise<boolean> {
+  const keysOf = (store: "pictures" | "originals") => stored<[string, string][]>(store, (all) => all.getAllKeys(ofCollage(id)));
+  const kept = new Set([...(await keysOf("pictures")), ...(await keysOf("originals"))].map(([, pictureId]) => pictureId));
+  for (const { id: pictureId, start, pictureBytes } of pictures) {
+    if (!pictureId.startsWith("photo-") || kept.has(pictureId) || (id === collageId && needed.has(pictureId))) continue;
+    if (await unpackPicture(await partOf(start, start + pictureBytes))) return true; // `keepFile` leaves out a broken one.
+  }
+  return false;
 }
 
 /**

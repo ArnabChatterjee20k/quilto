@@ -321,9 +321,9 @@ describe("layout places", () => {
   it("starts Freeform from the old places, and keeps none once something was moved by hand", async () => {
     const { opened } = await openAgain(choices, olderPlaces);
     const editing = createEditing(choices, () => {});
-    const freeform = createFreeform(editing, opened, { photos: library, photosOf: () => library, collage: collageFrom(choices, 5), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1000 });
+    const freeform = createFreeform(editing, opened, { photos: library, photosOf: () => library, missingIn: () => [], collage: collageFrom(choices, 5), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1000 });
     freeform.start();
-    expect(freeform.arrangement).toEqual(arrangementFrom(library, older, { width: 2400, height: 1600 }, new Float32Array(5)));
+    expect(freeform.arrangement).toMatchObject(arrangementFrom(library, older, { width: 2400, height: 1600 }, new Float32Array(5)));
     expect(opened.toKeep(library, editing.choices)).toEqual(olderPlaces);
     freeform.nudge("photo-0", { x: 1, y: 0 }, false);
     expect(opened.toKeep(library, editing.choices)).toBeUndefined();

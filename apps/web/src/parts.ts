@@ -1,6 +1,7 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
+import shadeWorkerUrl from "./shade-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import wordWorkerUrl from "./word-worker.ts?worker&url";
 import bengaliUrl from "./fonts/letters/bengali.woff2?url&no-inline";
@@ -8,6 +9,7 @@ import devanagariUrl from "./fonts/letters/devanagari.woff2?url&no-inline";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import type { Script } from "@quilto/engine";
 import { laterStickersUrl } from "./later-stickers.ts";
+import { patternDrawingsUrl } from "./later-patterns.ts";
 import { MissingPart } from "./picture-problem.ts";
 import { fontAddress, loadedFontFiles } from "./text-fonts.ts";
 
@@ -32,6 +34,8 @@ export const pictureWorker = createPart(pictureWorkerUrl, JAVASCRIPT);
 export const encoder = createPart(encoderUrl, "application/wasm");
 export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
+/** Draws soft shadows. Not loaded ahead, because most collages have none. */
+export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
@@ -39,6 +43,8 @@ export const laterStickers = createPart(laterStickersUrl, "application/json");
 export const wordWorker = createPart(wordWorkerUrl, JAVASCRIPT);
 const letterFonts: Readonly<Record<Script, Part>> = { bengali: createPart(bengaliUrl, "font/woff2"), devanagari: createPart(devanagariUrl, "font/woff2") };
 export const letterFont = (script: Script): Part => letterFonts[script];
+/** Read when a pattern is shown or offered, and not ahead: most collages have none. */
+export const patternDrawings = createPart(patternDrawingsUrl, "application/json");
 const fonts = new Map<string, Part>();
 /** One of `loadedFontFiles`. What the page draws with, a worker can't use. */
 export function fontPart(name: string): Part {

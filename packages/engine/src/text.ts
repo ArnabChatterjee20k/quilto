@@ -63,8 +63,8 @@ export interface CollageText {
   readonly backing: TextBacking;
   /** It is in the strip at this edge, which no photo is under, below the ones there that come before it in the list. Its place follows from the strip. */
   readonly titleAt?: TitleRoom["side"];
-  /** Its color is chosen to be readable on the background, until the person chooses one. */
-  readonly followsBackground?: true;
+  /** Its color is chosen to be readable on the background. False once the person chose its colors. Nobody knows about texts from before that was written down. */
+  readonly followsBackground?: boolean;
   /** While it follows the background, a shadow comes and goes with it as well. Titles from before this was possible keep their look, and an older Quilto still follows without it. */
   readonly withShadow?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
@@ -140,7 +140,7 @@ export function changeText(
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
   const { titleAt, followsBackground, withShadow, clearOfApps, ...always } = text;
   const kept = {
-    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }) }),
+    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }) }),
     ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);

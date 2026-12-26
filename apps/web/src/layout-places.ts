@@ -1,6 +1,6 @@
 import { isSame, placeLayoutInSteps } from "@quilto/engine";
 import type { Collage, Photo, TilePlacements, TitleRoom, TitleStrip } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
+import { insideOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
@@ -93,7 +93,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
       const common = () => {
         const titleRoom = titlesIn(choices)?.room;
-        return { canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
+        return { canvas: insideOf(choices), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
       };
       if (photomosaicIn(choices)) {
         const mosaic = photos.length < choices.photoIds.length ? undefined : mosaics?.toKeep(photos, choices);
@@ -118,15 +118,15 @@ const isSamePhotos = (some: readonly Photo[], others: readonly Photo[]) => some.
   && some.every((photo, i) => photo === others[i] || (photo.id === others[i]!.id && photo.width === others[i]!.width && photo.height === others[i]!.height && photo.placeShape === others[i]!.placeShape));
 
 const goneBy = (choices: CollageChoices) => {
-  const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin, titlesIn(choices)?.room];
+  const { photoIds, placesTaken, replacedShapes, size, collageFrame, gap, margin } = choices;
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, collageFrame, gap, margin, titlesIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
     && isSameRoom(places.titleRoom, titlesIn(choices)?.room)
-    && isSame([places.canvas, places.layout], [canvasOf(choices.size), drawnLayout(choices)])
+    && isSame([places.canvas, places.layout], [insideOf(choices), drawnLayout(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 

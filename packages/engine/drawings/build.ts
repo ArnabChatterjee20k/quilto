@@ -1,6 +1,7 @@
-// Writes the stickers' shapes for the app, in two files. Usage: npm run build:stickers
+// Writes the stickers' shapes for the app, in two files, and the drawings of patterns in a third. Usage: npm run build:stickers
 import { writeFile } from "node:fs/promises";
 import { laterDrawings } from "./later-stickers.ts";
+import { patternDrawings } from "./patterns.ts";
 import { drawings } from "./stickers.ts";
 import type { StickerDrawing, StickerPart } from "../src/sticker-drawing.ts";
 
@@ -17,6 +18,11 @@ export function laterPartsFile(): string {
   return `{\n${Object.entries(laterDrawings).map(([id, { parts }]) => `${JSON.stringify(id)}: ${JSON.stringify(parts.map(roundedPart))}`).join(",\n")}\n}\n`;
 }
 
+/** The drawings of each pattern. */
+export function patternsFile(): string {
+  return `{\n${Object.entries(patternDrawings).map(([name, drawn]) => `${JSON.stringify(name)}: ${JSON.stringify(drawn.map((parts) => parts.map((part) => part.map((number) => Math.round(number * 100) / 100))))}`).join(",\n")}\n}\n`;
+}
+
 const roundedPart = (part: StickerPart): StickerPart => ({ ...part, path: rounded(part.path) });
 
 /** Less than a pixel on a poster, and a smaller file. */
@@ -26,8 +32,10 @@ function rounded(path: string): string {
 
 export const shapesPath = `${import.meta.dirname}/../src/sticker-shapes.ts`;
 export const laterPartsPath = `${import.meta.dirname}/../../../apps/web/src/later-stickers.json`;
+export const patternsPath = `${import.meta.dirname}/../../../apps/web/src/pattern-drawings.json`;
 
 if (import.meta.main) {
   await writeFile(shapesPath, shapesFile());
   await writeFile(laterPartsPath, laterPartsFile());
+  await writeFile(patternsPath, patternsFile());
 }

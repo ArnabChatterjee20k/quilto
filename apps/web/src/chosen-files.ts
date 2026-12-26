@@ -133,7 +133,11 @@ async function filesIn(entry: FileSystemEntry, otherwise: File | null = null): P
   for (;;) {
     // A folder is read in batches; an empty one means the end.
     const batch = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
-    if (batch === null) return [unreadable(entry)];
+    if (batch === null) {
+      const folder = unreadable(entry);
+      unreadFolders.add(folder);
+      return [folder];
+    }
     if (batch.length === 0) break;
     entries.push(...batch);
   }
@@ -146,13 +150,20 @@ function unreadable(entry: FileSystemEntry): File {
   return new File([], entry.name);
 }
 
+const unreadFolders = new WeakSet<File>();
+
+/** A folder that the browser couldn't read stands among the files with its name. */
+export const isUnreadFolder = (file: File): boolean => unreadFolders.has(file);
+
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;
 
 /** What other programs put beside photos, and other common files, for where the browser doesn't know their type. */
 const OTHER_ENDING = /\.(aae|csv|db|docx?|gpx|html?|ini|json|lnk|log|m4a|md|mov|mp[34]|pdf|quilto|txt|url|xlsx?|xmp|zip)$/i;
 
 /** Whether it is worth trying to open: a video would be read into memory as a whole. True when only opening it can tell. */
-export function mayBePhoto({ name, type }: File): boolean {
+export function mayBePhoto(file: File): boolean {
+  if (isUnreadFolder(file)) return false;
+  const { name, type } = file;
   return type === "" ? !OTHER_ENDING.test(name) : type.startsWith("image/");
 }
 

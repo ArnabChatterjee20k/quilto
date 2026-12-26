@@ -246,3 +246,46 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 }
+
+test("Border gets thick with many photos and is kept, and at the number of a preset it is again as that has it", async ({ page }) => {
+  test.slow();
+  await start(page, 40);
+  const { slider, number } = await adjusting(page, "Border");
+  await slider.press("End");
+  await expect(number).toHaveValue("24");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const photo = (await page.locator("#picked-ring").boundingBox())!;
+  /** Straight below the middle of its upper edge, as a part of its short side. */
+  const isDark = async (part: number) => {
+    const shot = await page.screenshot({ clip: { x: photo.x + photo.width / 2, y: photo.y + Math.min(photo.width, photo.height) * part, width: 1, height: 1 } });
+    return page.evaluate(async (image) => {
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(await createImageBitmap(await (await fetch(image)).blob()), 0, 0);
+      return Math.max(...context.getImageData(0, 0, 1, 1).data.slice(0, 3)) < 60;
+    }, `data:image/png;base64,${shot.toString("base64")}`);
+  };
+  await expect.poll(() => isDark(0.09)).toBe(true);
+  await expect.poll(() => isDark(0.16)).toBe(false);
+  await page.keyboard.press("Escape");
+
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("40 photos", { timeout: 20_000 });
+  await expect((await adjusting(page, "Border")).number).toHaveValue("24");
+
+  // The line and the field say the same, and going back to the preset's number is no change.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Love", exact: true }).click();
+  const summary = page.locator("#adjust-summary"), reset = page.getByRole("button", { name: "Reset", exact: true });
+  await expect(summary).not.toContainText("Border 24 ·"); // The preset has come.
+  const first = Number(await number.inputValue());
+  await expect(summary).toContainText(`Border ${first} ·`);
+  await expect(reset).toBeHidden();
+  await slider.press("ArrowRight");
+  await expect(number).toHaveValue(`${first + 0.5}`);
+  await expect(reset).toBeVisible();
+  await slider.press("ArrowLeft");
+  await expect(number).toHaveValue(`${first}`);
+  await expect(reset).toBeHidden();
+});
