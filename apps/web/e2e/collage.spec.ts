@@ -12,6 +12,7 @@ import { unitsFor } from "../src/own-size.ts";
 import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { changeRequests } from "./keeping-requests.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
@@ -242,6 +243,7 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
   expect(await asksBeforeReload(page)).toBe(false);
 
   await heading.click();
+  await changeRequests(page, ({ task }, send) => task !== "keep choices" && send()); // Once all is kept, there is nothing to lose.
   await choose(page, [photo!]);
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   expect(await asksBeforeReload(page), "while adding").toBe(true);
@@ -6540,7 +6542,8 @@ async function asksBeforeReload(page: Page): Promise<boolean> {
     };
     const leave = () => finish(false);
     page.on("dialog", stay).on("load", leave);
-    void page.evaluate(() => void setTimeout(() => location.reload()));
+    // Not `location.reload()`: after one question, Firefox ignores the next ones.
+    void page.evaluate(() => void setTimeout(() => location.replace(location.href)));
   });
 }
 

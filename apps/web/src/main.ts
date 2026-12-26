@@ -227,7 +227,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
