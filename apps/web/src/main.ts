@@ -80,7 +80,7 @@ import { listenForStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
-import { createTextPanel, isTyping } from "./text-panel.ts";
+import { createTextPanel, isTyping, loadShownFonts } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
 import { createCaptionLookPanel } from "./caption-look-panel.ts";
@@ -303,10 +303,18 @@ const searchPause = createQuietTime(500, () => {
 });
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
 function loadPartsSoon(): void {
-  if (editing.choices.photoIds.length > 0 && !library.isImporting && !library.isBringingBack) void loadPartsAhead();
+  if (editing.choices.photoIds.length === 0 || library.isImporting || library.isBringingBack) return;
+  void loadPartsAhead().then(() => {
+    const { texts } = editing.choices;
+    if (hasAskedForFonts || texts.length === 0) return;
+    hasAskedForFonts = true;
+    loadShownFonts(false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
+  });
 }
+let hasAskedForFonts = false;
 addEventListener("online", () => {
   noteConnection();
+  hasAskedForFonts = false;
   loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
