@@ -185,8 +185,8 @@ export const collagePresets: readonly CollagePreset[] = [
  */
 const order = [
   "gallery", "living-room", "spotlight", "our-day", "afterglow", "sweetheart", "snapshots", "postage", "year-in-review", "taped-up", "daydream", "big-number",
-  "blush", "anniversary", "diwali", "big-letter", "beehive", "classic", "lunar-new-year", "centerpiece", "comic", "photo-pile", "seaside", "linen-cloth",
-  "edge-to-edge", "quiet", "festival-of-colors", "theatre", "passport", "wedding", "sunday-lunch", "starry-night", "photo-booth", "fridge-door", "magazine", "love-notes",
+  "blush", "anniversary", "diwali", "big-letter", "beehive", "classic", "lunar-new-year", "centerpiece", "comic", "photo-pile", "seaside",
+  "edge-to-edge", "quiet", "linen-cloth", "festival-of-colors", "theatre", "passport", "wedding", "sunday-lunch", "starry-night", "photo-booth", "fridge-door", "magazine", "love-notes",
   "prints", "garden", "team", "corkboard", "holidays", "love", "aurora", "disco", "travel", "film-strip", "scrapbook", "neon",
   "checkerboard", "exhibition", "pebbles", "velvet", "notebook", "graduation", "sunshine", "baby", "chalkboard", "museum-wall", "eid", "sherbet",
   "darkroom", "birthday", "backdrop", "contact-sheet", "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel",
