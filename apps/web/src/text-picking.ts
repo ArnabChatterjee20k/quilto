@@ -16,7 +16,7 @@ import type { TextFrame } from "./text-drawing.ts";
 import { textsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
-import { areaOf, isApart, placeForSticker, placeForText } from "./text-place.ts";
+import { areaOf, coversFace, coversNothing, isApart, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
@@ -106,6 +106,15 @@ export interface TextPicking extends PhotoCommands {
   addSticker(drawing: StickerDrawingId): void;
   /** Changes the picked sticker. One undo step with this label, or part of the open drag with the same one. */
   changeSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void;
+  /** After a step that moves all photos. Once they are in their places, `finishStep` moves the stickers that nobody has put somewhere, if they cover something then. */
+  letStickersFollow(): void;
+  readonly isStepUnfinished: boolean;
+  /** Call it when the photos are in their new places. Returns what it was about. */
+  finishStep(): "stickers" | undefined;
+  /** One step. Returns false when there is no place without a face. */
+  moveOffFaces(stickerIds: readonly string[]): boolean;
+  /** The stickers that somebody put where faces are now. */
+  stickersOnFaces(): readonly string[];
   /** Puts the picked text in the strip at the top or bottom, or on the photos. */
   moveTitle(to: TitleRoom["side"] | undefined): void;
   /** A text or a sticker. */
@@ -142,6 +151,8 @@ export function createTextPicking(
   let draftFitsFiles = 0;
   let drag: { readonly label: string; readonly thing: Thing; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
+  /** A step whose photos aren't in their places yet. */
+  let unfinished: { readonly startedFrom: CollageChoices | undefined; readonly stickers: readonly CollageSticker[] } | undefined;
   /** Picks again what was picked before the last `pickUp`. */
   let pickAgain = () => {};
   let heldKey: string | undefined;
@@ -267,7 +278,7 @@ export function createTextPicking(
 
   /** What a drag or a key does. */
   function changePlace(thing: Thing, label: string, place: Place): void {
-    if (isSticker(thing)) changePickedSticker(label, place);
+    if (isSticker(thing)) changePickedSticker(label, "x" in place ? { ...place, findsPlace: undefined } : place);
     else change(label, place);
   }
 
@@ -511,8 +522,56 @@ export function createTextPicking(
     const place = placeForSticker(wide * size * canvas.width, high * size * canvas.width, seenArea, { ...takenAreas, texts: takenByThings() }, EDGE_MARGIN * canvas.width);
     const id = crypto.randomUUID();
     const color = colorOf(stickerDrawings[drawing].color);
-    editing.change("Add sticker", { stickers: addSticker(stickers, { id, drawing, x: place.x / canvas.width, y: place.y / canvas.height, size, angle: 0, color, hasEdge: true }) });
+    editing.change("Add sticker", { stickers: addSticker(stickers, { id, drawing, x: place.x / canvas.width, y: place.y / canvas.height, size, angle: 0, color, hasEdge: true, findsPlace: true }) });
     pick(id);
+  }
+
+  const whenDone = () => ({ startedFrom: startOfStep(), stickers: editing.choices.stickers });
+  const startOfStep = () => (editing.history.gesture ?? editing.history.undoSteps.at(-1))?.state;
+
+  function finishStep(): "stickers" | undefined {
+    const step = unfinished;
+    unfinished = undefined;
+    if (!step || step.startedFrom !== startOfStep() || step.stickers !== editing.choices.stickers) return undefined; // Undone, or something else came after it.
+    const stickers = stickersInPlace();
+    if (stickers !== editing.choices.stickers) editing.finishStep({ stickers });
+    return "stickers";
+  }
+
+  function moveOffFaces(stickerIds: readonly string[]): boolean {
+    const stickers = stickersInPlace(new Set(stickerIds));
+    const { faces } = shown.takenAreas;
+    if (stickers.some((sticker) => stickerIds.includes(sticker.id) && coversFace(areaIn(frameOf(sticker)), faces))) return false;
+    editing.change(stickerIds.length === 1 ? "Move sticker" : "Move stickers", { stickers });
+    return true;
+  }
+
+  /** The stickers that nobody has put somewhere, or those with these ids, each where it covers nothing. The same list when all can stay. */
+  function stickersInPlace(ids?: ReadonlySet<string>): readonly CollageSticker[] {
+    const { canvas, takenAreas } = shown;
+    const all = { left: 0, right: canvas.width, top: 0, bottom: canvas.height };
+    const texts = textsOf(editing.choices).map(frameOf).map(areaIn);
+    let { stickers } = editing.choices;
+    const areas = new Map(stickers.map((sticker) => [sticker.id, areaIn(frameOf(sticker))]));
+    for (const sticker of stickers) {
+      if (ids ? !ids.has(sticker.id) : !sticker.findsPlace) continue;
+      const own = areas.get(sticker.id)!;
+      areas.delete(sticker.id);
+      const taken = { ...takenAreas, texts: [...texts, ...areas.values()] };
+      if (!coversNothing(own, taken)) {
+        const near = { x: sticker.x * canvas.width, y: sticker.y * canvas.height };
+        const { x, y } = placeForSticker(own.right - own.left, own.bottom - own.top, all, taken, EDGE_MARGIN * canvas.width, near);
+        stickers = changeSticker(stickers, sticker.id, { x: x / canvas.width, y: y / canvas.height, findsPlace: true });
+      }
+      areas.set(sticker.id, areaIn(frameOf(stickers.find(({ id }) => id === sticker.id)!)));
+    }
+    return stickers;
+  }
+
+  function stickersOnFaces(): readonly string[] {
+    const { faces } = shown.takenAreas;
+    if (faces.length === 0) return [];
+    return editing.choices.stickers.filter((sticker) => !sticker.findsPlace && coversFace(areaIn(frameOf(sticker)), faces)).map(({ id }) => id);
   }
 
   const areaIn = ({ x, y, width, height, angle }: TextFrame): Area => areaOf(x, y, width, height, angle);
@@ -746,6 +805,13 @@ export function createTextPicking(
     addTitle: () => startWith(editing.choices.isFreeform ? "text at the top" : "title"),
     addSticker: startWithSticker,
     changeSticker: changePickedSticker,
+    letStickersFollow: () => (unfinished = editing.choices.stickers.length > 0 ? whenDone() : undefined),
+    get isStepUnfinished() {
+      return unfinished !== undefined;
+    },
+    finishStep,
+    moveOffFaces,
+    stickersOnFaces,
     moveTitle,
     pick,
     keepOnly: (label, stays) => changeTexts(label, editing.choices.texts.filter(stays)),

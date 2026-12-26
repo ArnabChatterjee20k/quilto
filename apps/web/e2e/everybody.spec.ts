@@ -5,6 +5,7 @@ import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
+import { edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -42,6 +43,119 @@ async function choosePreset(page: Page, name: string): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
 }
+
+/** How many of the mouths' pixels stickers and texts cover. */
+async function mouthsCovered(page: Page): Promise<number> {
+  await nextFrame(page);
+  const seen = async (hasThings: boolean) => {
+    await page.locator("#texts").evaluate((canvas: HTMLElement, hasThings) => (canvas.style.visibility = hasThings ? "" : "hidden"), hasThings);
+    return mouthIn(page, await page.locator("#stage").screenshot());
+  };
+  const free = await seen(false);
+  return free - (await seen(true));
+}
+
+/** Of the kept ones. */
+function photosWithFaces(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const all = await new Promise<unknown[]>((resolve) => {
+      const request = database.transaction("pictures").objectStore("pictures").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    const texts = await Promise.all(all.map((picture) => (picture instanceof Blob ? picture.text() : "")));
+    return texts.filter((text) => text.includes('"faces":[{')).length;
+  });
+}
+
+test.describe("on a phone, once faces are found", () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+  const tab = (page: Page, name: string) => page.locator("#panel-choice").getByText(name, { exact: true }).tap();
+  const shuffle = async (page: Page) => {
+    await page.locator("#shuffle").evaluate((button: HTMLElement) => button.click());
+    await nextFrame(page);
+  };
+  const placeOf = async (page: Page) => {
+    await tab(page, "Stickers");
+    await page.locator("#sticker-list button").first().tap();
+    const [{ x, y }, collage] = [await ring(page), await edge(page)];
+    await page.locator("[data-text=done]").tap();
+    return [(x - collage.x) / collage.width, (y - collage.y) / collage.height].map((share) => Math.round(share * 1000) / 1000);
+  };
+
+  test.beforeEach(async ({ page }) => {
+    // On these colors every face is found.
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.map((photo, i) => ({ ...photo, color: ["#a0c0e0", "#90b8a8", "#b0b8d8"][i % 3]! }))));
+    await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+    await tab(page, "Settings");
+    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.getByRole("radio", { name: "Story 9:16" }).tap();
+    await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
+    await page.waitForTimeout(1500); // They are used after a quiet second.
+    await tab(page, "Stickers");
+  });
+
+  test("a sticker that nobody has moved keeps off faces after Shuffle, a preset and another layout, in the same step", async ({ page }) => {
+    for (const name of ["Add star", "Add rose", "Add star"]) {
+      await page.getByRole("button", { name, exact: true }).tap();
+      await page.locator("[data-text=done]").tap();
+    }
+    expect(await mouthsCovered(page)).toBeLessThan(5);
+    const first = await placeOf(page);
+    const moves = [
+      ...Array.from({ length: 6 }, () => () => shuffle(page)),
+      () => page.locator("#preset-strip ui-segmented-control-item").nth(2).evaluate((item: HTMLElement) => item.click()),
+      () => page.locator('#layout [value="grid"]').evaluate((item: HTMLElement) => item.click()),
+    ];
+    let movedCount = 0;
+    let before = first;
+    for (const [i, move] of moves.entries()) {
+      await move();
+      expect(await mouthsCovered(page), `${i}`).toBeLessThan(5);
+      const now = await placeOf(page);
+      if (now.join() !== before.join()) movedCount++;
+      before = now;
+      await expect(page.locator("#covering-note")).toBeHidden();
+    }
+    expect(movedCount).toBeGreaterThan(0);
+    for (const _ of moves) await page.locator("#undo").tap();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add sticker");
+    expect(await placeOf(page)).toEqual(first);
+  });
+
+  test("a sticker that somebody moved stays there, and one line offers to move it off a face, only once", async ({ page }) => {
+    await page.getByRole("button", { name: "Add star", exact: true }).tap();
+    const start = await ring(page);
+    await swipe(page, start, { x: start.x + 21, y: start.y + 37 });
+    await page.locator("[data-text=done]").tap();
+    const put = await placeOf(page);
+    const asks = page.locator("#covering-note");
+    for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
+      await shuffle(page);
+      await page.waitForTimeout(400); // Until the photos were looked at.
+      if (await note(page).isVisible()) await page.locator("#dismiss-everybody-note").tap(); // It comes first.
+    }
+    await expect(asks).toBeVisible();
+    await expect(asks).toContainText("A sticker covers a face.");
+    expect(await mouthsCovered(page)).toBeGreaterThan(-5);
+    await page.getByRole("button", { name: "Move it" }).tap();
+    await expect(asks).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move sticker");
+    expect(await mouthsCovered(page)).toBeLessThan(5);
+    await page.locator("#undo").tap();
+    expect(await placeOf(page)).toEqual(put);
+    for (let i = 0; i < 12; i++) {
+      await shuffle(page);
+      await expect(asks).toBeHidden();
+    }
+    expect(await placeOf(page)).toEqual(put);
+  });
+});
 
 test("a caption goes off a face as soon as that is found, on screen and in the saved picture, unless it is wanted there", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);

@@ -26,6 +26,8 @@ const STEPS = 60;
 const STICKER_STEPS = 8;
 /** A photo counts as the large one when it is this many times as large as the next one. */
 const CLEARLY_LARGER = 2;
+/** A sticker's corners are mostly empty. */
+const COVERED_FACE = 0.2;
 
 /** How far down a new text goes, as a share of the canvas's height, and as near to `usualPlace` as it can be. It is in the middle from left to right. */
 export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: Omit<TakenAreas, "captions">, edge: number, usualPlace = USUAL_PLACE): number {
@@ -44,11 +46,11 @@ export function placeForText(width: number, height: number, canvas: CanvasSize, 
 }
 
 /**
- * The middle of a new sticker, near the middle of what the person sees of the collage. It keeps off faces, captions and what else
+ * The middle of a sticker, as near as possible to `near`, or else to the middle of what the person sees of the collage. It keeps off faces, captions and what else
  * lies on the photos, also so that stickers that are added quickly don't hide each other.
  */
-export function placeForSticker(width: number, height: number, seen: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">, edge: number): Point {
-  const middle = { x: (seen.left + seen.right) / 2, y: (seen.top + seen.bottom) / 2 };
+export function placeForSticker(width: number, height: number, seen: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">, edge: number, near?: Point): Point {
+  const middle = near ?? { x: (seen.left + seen.right) / 2, y: (seen.top + seen.bottom) / 2 };
   const along = (from: number, to: number, size: number) => {
     const room = Math.max(0, (to - from - size) / 2 - edge);
     return Array.from({ length: STICKER_STEPS * 2 + 1 }, (_, i) => (from + to) / 2 + (room * (i - STICKER_STEPS)) / STICKER_STEPS);
@@ -62,6 +64,16 @@ export function placeForSticker(width: number, height: number, seen: Area, { tex
     return [allCovered(texts), faces.filter((face) => covered(face) > 0).length, allCovered(captions), Math.hypot(x - middle.x, y - middle.y)];
   });
   return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
+}
+
+/** Whether a sticker, or one of its lines or corners, is on something that it should keep off. */
+export function coversNothing(sticker: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">): boolean {
+  return [texts, faces, captions].every((areas) => isApart(sticker, areas));
+}
+
+/** So much of a face is below it that somebody would mind. */
+export function coversFace(sticker: Area, faces: readonly Area[]): boolean {
+  return faces.some((face) => sharedArea(sticker, face) > (face.right - face.left) * (face.bottom - face.top) * COVERED_FACE);
 }
 
 /** The photo that is clearly larger than all others. `placements` are as in the engine's `Placements`. */
