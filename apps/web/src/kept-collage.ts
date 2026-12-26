@@ -241,9 +241,12 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
-    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+    return isSavedLookId(value) || collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
   },
 };
+
+/** One that the person saved. It can be gone, or be on another device. */
+export const isSavedLookId = (id: unknown): id is string => typeof id === "string" && /^mine-[0-9a-z]{1,30}$/.test(id);
 
 /** Another version can have other looks. */
 function knownLook(value: unknown): string | null {
