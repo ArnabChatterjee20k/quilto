@@ -1407,6 +1407,11 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+/* Its photo goes on on the next page. */
+.ring[data-goes-on] {
+  clip-path: inset(-6px 0 -6px -6px);
+}
+
 #swap-target-ring:not([data-is-hexagon]) {
   outline-style: dashed;
 }
@@ -2198,6 +2203,18 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 #continue-photo {
   flex: none;
   margin-left: 4px;
+}
+
+#continue-photo[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
+  outline: 1.5px solid var(--accent);
+}
+
+#continue-hint {
+  max-width: 230px;
+  margin-left: 8px;
+  font-size: 0.8125rem;
 }
 
 #page-strip[data-choosing] li button:not([aria-current]) {

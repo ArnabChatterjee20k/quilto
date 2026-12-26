@@ -21,22 +21,42 @@ export interface Edges {
 
 type OfPage = Pick<Page, "goesOver" | "photoIds" | "isFreeform" | "layout" | "margin" | "crops" | "ownAdjustments">;
 
-/** In Freeform, photos are where somebody put them, and in a photomosaic they are too small. */
-export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean => !isFreeform && layout.kind !== "photomosaic";
+/** Layouts that fill the page to its edges. The others make a figure in its middle, or places of another outline. */
+const withEdges: ReadonlySet<string> = new Set(["grid", "justified", "masonry", "mosaic", "feature"]);
+/** With a photo at both edges, the others still have about a third of the page. */
+const MOST_WITH_TWO = 0.31;
 
-function goingFrom(page: OfPage | undefined, next: OfPage | undefined): PhotoAtEdge | undefined {
-  if (!page?.goesOver || !next || !hasEdges(page) || !hasEdges(next) || !page.photoIds.includes(page.goesOver.photoId)) return undefined;
-  const { photoId, share } = page.goesOver;
-  return { photoId, share, margin: page.margin, crop: page.crops[photoId], adjustments: page.ownAdjustments[photoId] };
-}
+/** In Freeform, photos are where somebody put them. */
+export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean => !isFreeform && withEdges.has(layout.kind);
 
-export function edgesBetween(before: OfPage | undefined, page: OfPage, after: OfPage | undefined): Edges {
-  const [left, right] = [goingFrom(before, page), goingFrom(page, after)];
+const goesOn = (page: OfPage | undefined, next: OfPage | undefined): boolean =>
+  Boolean(page?.goesOver && next && hasEdges(page) && hasEdges(next) && page.photoIds.includes(page.goesOver.photoId));
+
+/** What is at the edges of the page at `index`. Both pages of a photo find the same for it. */
+export function edgesAt(pages: readonly OfPage[], index: number): Edges {
+  const goesFrom = (at: number) => goesOn(pages[at], pages[at + 1]);
+  const from = (at: number): PhotoAtEdge | undefined => {
+    if (!goesFrom(at)) return undefined;
+    const { goesOver, margin, crops, ownAdjustments } = pages[at]!;
+    const { photoId, share } = goesOver!;
+    const hasTwo = goesFrom(at - 1) || goesFrom(at + 1);
+    return { photoId, share: hasTwo ? Math.min(share, MOST_WITH_TWO) : share, margin, crop: crops[photoId], adjustments: ownAdjustments[photoId] };
+  };
+  const [left, right] = [from(index - 1), from(index)];
   return { ...(left && { left }), ...(right && { right }) };
 }
 
-/** Of a page alone, `choicesOfPage` has noted them. */
-export const edgesOf = (choices: CollageChoices): Edges => choices.edges ?? (choices.pages ? edgesBetween(choices.pages.before.at(-1), choices, choices.pages.after[0]) : {});
+const NO_EDGES: Edges = {};
+
+/** Of a page alone, `choicesOfPage` has noted them. A frame around each page would part the halves. */
+export function edgesOf(choices: CollageChoices): Edges {
+  const { pages, collageFrame, edges } = choices;
+  if (collageFrame || (!pages && !edges)) return NO_EDGES;
+  return edges && !pages ? edgesOfAlone(edges, choices) : edgesAt([...pages!.before, choices, ...pages!.after], pages!.before.length);
+}
+
+/** Another layout can have been tried on it since. */
+const edgesOfAlone = (edges: Edges, choices: CollageChoices): Edges => (hasEdges(choices) ? edges : NO_EDGES);
 
 /** All photos that are drawn on the page: its own, and the one that comes over from the page before. */
 export function photoIdsOnPage(choices: CollageChoices): readonly string[] {
