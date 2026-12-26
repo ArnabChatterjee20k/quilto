@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noAdjustments } from "@quilto/engine";
+import { drawingFrom, noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK } from "../src/background-choices.ts";
 import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, KEPT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage } from "../src/kept-collage.ts";
+import { formatFor, KEPT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -63,6 +63,21 @@ describe("a kept collage with several pages", () => {
     expect(withPhotoOnPage(choices, "photo-5", 0).matching).toEqual(matching);
     expect(withoutPhotos(choices, new Set(["photo-5"])).matching).toEqual({ strength: 60, photoId: null });
     expect(read(keptAs({ ...choices, matching: { strength: 60, photoId: "photo-9" } })).choices.matching.photoId).toBe(null);
+  });
+
+  // A Quilto that knows these letters but no pages would keep only the open page. All that know pages know the letters.
+  it("has the format of pages with a Hindi or Bengali word on any page, and keeps the word and its drawing", async () => {
+    const drawn = drawingFrom({ columns: 40, lines: 30, distances: Float32Array.from({ length: 1200 }, (_, i) => Math.hypot(i % 40 - 20, Math.floor(i / 40) - 15) - 12) });
+    const written = { ...three(), layout: { kind: "shape", form: "letters", words: "শ্রী♥", drawn } } as CollageChoices;
+    expect(formatFor({ ...written, pages: null })).toBe(SCRIPTS_FORMAT);
+    for (const open of [0, 1, 2]) {
+      const choices = withPageOpen(written, open);
+      const packed = packCollage(keptAs(choices), false);
+      expect(packed.format).toBe(PAGES_FORMAT);
+      const opened = read(await unpackCollage(packed));
+      expect(opened).toMatchObject({ isRepaired: false });
+      expect(choicesOfPage(opened.choices, 1).layout).toEqual(written.layout);
+    }
   });
 
   it("has the format it always had with a single page", () => {

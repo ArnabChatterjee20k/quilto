@@ -67,6 +67,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
           ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
           ...("corners" in changed ? { cornersFrom: null } : {}),
+          ...(history.current.fromLook.some((part) => part in changed) ? { fromLook: history.current.fromLook.filter((part) => !(part in changed)) } : {}), // It is the person's own now.
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
         }, history.current), history.current), history.current), history.current);
@@ -246,7 +247,7 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
   const unseen: CollageChoices = {
     ...other,
-    lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId,
+    lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId, fromLook: one.fromLook,
     spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);

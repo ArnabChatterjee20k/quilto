@@ -118,6 +118,20 @@ export interface CollageChoices {
   readonly presetId: string | null;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
+  /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
+  readonly fromLook: readonly PartFromLook[];
+}
+
+export const partsFromLook = ["lightAndShadow", "adjustments", "matching"] as const;
+export type PartFromLook = (typeof partsFromLook)[number];
+
+/** What another look takes away of the saved one before it. */
+export function withoutFormerLook({ fromLook }: CollageChoices): Partial<CollageChoices> {
+  const { lightAndShadow, adjustments, matching } = startingChoices;
+  return {
+    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }),
+    fromLook: startingChoices.fromLook,
+  };
 }
 
 /** A name in `canvasSizes`, or the person's own. */
@@ -268,6 +282,7 @@ export const startingChoices: CollageChoices = {
   stickers: [],
   presetId: "gallery",
   pages: null,
+  fromLook: [],
 };
 
 export const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntries(OWN.map((key) => [key, choices[key]])) as unknown as Page), usualSpaces: choices.usuals.spaces });
