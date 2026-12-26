@@ -28,7 +28,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, fromLook: ["lightAndShadow", "matching"],
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pages: null, fromLook: ["lightAndShadow", "matching"],
   patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
@@ -225,8 +225,8 @@ describe("readCollage", () => {
   });
 
   it("doesn't open what only another newer version has", () => {
-    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([18, 25]);
-    expect(readCollage({ ...stored, format: 18 }, pictures)).toEqual({ kind: "newer" });
+    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([25]);
+    expect(readCollage({ ...stored, format: 25 }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
@@ -309,7 +309,7 @@ describe("readCollage", () => {
     expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
     expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
     // Lower numbers can also be from a newer version.
-    for (const format of [18, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
@@ -431,7 +431,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![18, 19, 25].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![19, 25].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -473,7 +473,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [18, 19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -690,6 +690,7 @@ describe("readCollage", () => {
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],
       usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
+      pages: [4, "all", [], {}, { before: 3, after: [] }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

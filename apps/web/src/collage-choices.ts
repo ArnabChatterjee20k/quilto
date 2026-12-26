@@ -7,6 +7,7 @@ import type { Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import type { KeptPlaces } from "./kept-collage.ts";
 import { patternFrom } from "./pattern-choices.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
@@ -115,6 +116,8 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** The other pages. Null with a single one. */
+  readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
@@ -247,6 +250,25 @@ export function sizeName(size: ChosenSize): string {
   return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;
 }
 
+/** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
+const OWN = [
+  "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+] as const satisfies readonly (keyof CollageChoices)[];
+
+export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
+  /** The look that its spaces can go back to. What shadow and frame go back to is the same for all pages. */
+  readonly usualSpaces: string;
+  /** Where its photos were when it was open last, so that they stay there when a newer Quilto has other rules. */
+  readonly places?: KeptPlaces | undefined;
+}
+
+/** The pages around the open one, which is in the choices themselves. So everything that works on a collage works on the open page. */
+export interface Pages {
+  readonly before: readonly Page[];
+  readonly after: readonly Page[];
+}
+
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
@@ -282,8 +304,22 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pages: null,
   fromLook: [],
 };
+
+export const ownOf = (choices: CollageChoices): Page => ({ ...(Object.fromEntries(OWN.map((key) => [key, choices[key]])) as unknown as Page), usualSpaces: choices.usuals.spaces });
+
+/** The choices for this page alone, with what it shares. */
+export const inLookOf = (shared: CollageChoices, { usualSpaces, places: _, ...page }: Page): CollageChoices =>
+  ({ ...shared, ...page, usuals: { spaces: usualSpaces, style: shared.usuals.style }, pages: null });
+
+/** Whoever keeps, copies or cleans up photos has to ask for these and not for `photoIds`, or those of the other pages get lost. */
+export const photoIdsOfAllPages = ({ pages, photoIds }: Pick<CollageChoices, "pages" | "photoIds">): readonly string[] => (pages ? inPageOrder(pages, photoIds, (page) => page.photoIds) : photoIds);
+
+export const textsOfAllPages = ({ pages, texts }: Pick<CollageChoices, "pages" | "texts">): readonly CollageText[] => (pages ? inPageOrder(pages, texts, (page) => page.texts) : texts);
+
+const inPageOrder = <Each>({ before, after }: Pages, open: readonly Each[], of: (page: Page) => readonly Each[]): readonly Each[] => [...before.flatMap(of), ...open, ...after.flatMap(of)];
 
 export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
   return isSame(lookIn(one), lookIn(other));
@@ -297,10 +333,10 @@ export function withoutPersonalThings({ background }: Pick<CollageChoices, "back
   return { frameWords: startingChoices.frameWords, background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
-/** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
+/** Nothing personal is left with the last photo, and only one page. The preset stays marked if it still looks the same. */
 export function clearedIfEmpty(left: CollageChoices): CollageChoices {
-  if (left.photoIds.length > 0) return left;
-  const cleared = { ...left, ...withoutPersonalThings(left) };
+  if (photoIdsOfAllPages(left).length > 0) return left;
+  const cleared = { ...left, ...withoutPersonalThings(left), pages: null };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 
@@ -501,11 +537,12 @@ function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths
 }
 
 /**
- * The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
+ * The choices with these photos gone from all pages. Locked photos keep their place, and the others close the holes around them. When they are `lost`, nobody
  * asked for that, so the layout goes on working as it did, also one from an earlier version.
  */
 export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>, why: "removed" | "lost" = "removed"): CollageChoices {
-  const { photoIds } = choices;
+  const { photoIds, pages } = choices;
+  const without = (page: Page) => (page.photoIds.some((id) => goneIds.has(id)) ? ownOf(withoutPhotos(inLookOf(choices, page), goneIds, why)) : page);
   const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
   const locked = new Set(lockedPhotoIds);
   const others = photoIds.filter((id) => !goneIds.has(id) && !locked.has(id));
@@ -527,6 +564,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
     matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
+    pages: pages && { before: pages.before.map(without), after: pages.after.map(without) },
   };
 }
 

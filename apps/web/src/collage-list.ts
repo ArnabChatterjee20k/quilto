@@ -126,9 +126,9 @@ function explainOnce(): void {
 }
 
 /** It has no name of its own: its title or largest text, or else the day it was last changed. */
-export function describe({ words, isCopy, photoCount, changedAt }: Pick<OtherCollage, "words" | "isCopy" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
+export function describe({ words, isCopy, photoCount, pageCount, changedAt }: Pick<OtherCollage, "words" | "isCopy" | "photoCount" | "pageCount" | "changedAt">, now: Date): { name: string; line: string } {
   const ownWords = words?.trim().replace(/\s+/g, " ");
-  const photos = photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`;
+  const photos = `${photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`}${pageCount > 1 ? `, ${pageCount} pages` : ""}`;
   const copy = isCopy ? COPY : "";
   if (changedAt === 0) return { name: (ownWords || "Date unknown") + copy, line: ownWords ? `${photos}, date unknown` : photos };
   const changed = new Date(changedAt);
