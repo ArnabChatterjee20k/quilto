@@ -29,6 +29,13 @@ it("asks for the order once, and then everybody stays", () => {
   expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
 });
 
+it("gives the same places when the same shape is chosen again, also when nobody was known before", () => {
+  const layout = { kind: "shape", form: "heart" } as const;
+  const unknown = withShapeOrder({ ...grid, layout }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
+  expect(orderOf(unknown)).not.toEqual(orderOf(heart));
+  for (const before of [heart, unknown, inShape(grid, { layout: { kind: "shape", form: "star" } })]) expect(inShape(before, { layout: { ...layout } })).toEqual(heart);
+});
+
 it("puts the oldest photo where the arrow begins and the newest at its tip, and leaves alone what the person placed", () => {
   const arrow = inShape(grid, { layout: { kind: "shape", form: "arrow" } });
   const nobody = (choices: CollageChoices) => photosOf(choices).map(({ crop: _, ...photo }) => photo);

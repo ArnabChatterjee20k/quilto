@@ -559,27 +559,30 @@ test("a note says who is missing, leads there, and one undo step shows everybody
 test("when a photo is removed, the others only close the gap in a heart, and the same groups stay wide in a grid", async ({ page }) => {
   await start(page, "Classic");
   await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(photos.length);
-  const remove = async (id: string) => {
-    const { photoIds, inShape } = await keptPlaces(page);
+  /** With the keyboard, the one that is so many steps from the first. Gives its id. */
+  const remove = async (steps: number) => {
+    const { photoIds } = await keptPlaces(page);
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
-    for (let i = 0; i < (inShape.length > 0 ? inShape : photoIds).indexOf(id); i++) await page.keyboard.press("ArrowRight"); // In a shape from place to place.
+    for (let i = 0; i < steps; i++) await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Delete");
-    await expect(page.locator("#photo-count")).toHaveText(`${photoIds.length - 1} photos`);
+    await expect.poll(async () => (await keptPlaces(page)).photoIds.length).toBe(photoIds.length - 1);
+    const left = (await keptPlaces(page)).photoIds;
+    return photoIds.find((id) => !left.includes(id))!;
   };
   await choosePreset(page, "Snapshots");
   await choosePreset(page, "Classic"); // Now with the faces.
   await expect.poll(async () => (await keptPlaces(page)).wide.length).toBe(2);
   const { wide, photoIds } = await keptPlaces(page);
-  await remove(photoIds.find((id) => !wide.includes(id))!);
+  expect(wide).not.toContain(await remove(photoIds.findIndex((id) => !wide.includes(id))));
   await expect.poll(async () => (await keptPlaces(page)).wide).toEqual(wide);
 
   await choosePreset(page, "Sweetheart");
   await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(11);
   const { inShape } = await keptPlaces(page);
-  await remove(inShape[1]!);
-  const left = inShape.filter((_, i) => i !== 1);
-  await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(left);
+  const gone = await remove(1);
+  const left = inShape.filter((id) => id !== gone);
+  expect((await keptPlaces(page)).inShape).toEqual(left);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("10 photos", { timeout: 15_000 });
   await page.waitForTimeout(1500); // Looking at the faces again, and keeping.
@@ -608,7 +611,7 @@ test("after Show everybody, no preset asks again, and each shows everybody it ca
 });
 
 /** The photos in the collage's order, or where they are in Freeform, as that is kept. */
-function photoOrder(page: Page, what: "photoIds" | "arrangement" | "stickers" | "texts" = "photoIds"): Promise<string> {
+function photoOrder(page: Page, what: "photoIds" | "layout" | "arrangement" | "stickers" | "texts" = "photoIds"): Promise<string> {
   return page.evaluate(async (what) => {
     const database = await new Promise<IDBDatabase>((resolve) => {
       const request = indexedDB.open("quilto");
@@ -817,11 +820,15 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
 });
 
 for (const isChanged of [false, true])
-  test(isChanged ? "the first photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
+  test(isChanged ? "photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
     const bringFaceFinder = await holdFaceFinder(page);
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "portrait.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.3, 0.2] }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
-    if (isChanged) await choosePreset(page, "Gallery");
+    if (isChanged) {
+      await choosePreset(page, "Gallery");
+      await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+      await page.getByRole("radio", { name: "Square" }).click();
+    }
     await page.waitForTimeout(1000);
     expect(await keptFit(page)).toBeUndefined();
     bringFaceFinder();
@@ -837,6 +844,32 @@ for (const isChanged of [false, true])
     await page.waitForTimeout(1500);
     expect(await keptFit(page)).toEqual(found);
   });
+
+test("a preset that is chosen before the faces are found gives the same as afterwards, whatever was chosen before it", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Bright star");
+  const layout = async () => {
+    await page.waitForTimeout(1500); // A change is written half a second later.
+    return photoOrder(page, "layout");
+  };
+  const early = await layout();
+  bringFaceFinder();
+  await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
+  await expect.poll(() => photoOrder(page, "layout"), FACE_WAIT).not.toBe(early);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  const found = await layout();
+  await choosePreset(page, "Bright star");
+  expect(await layout()).toBe(found);
+  await choosePreset(page, "Gallery");
+  await choosePreset(page, "Bright star");
+  expect(await layout()).toBe(found);
+
+  await choosePreset(page, "Classic");
+  const calm = await layout();
+  expect(calm).toContain('"wide"');
+  await choosePreset(page, "Classic");
+  expect(await layout()).toBe(calm);
+});
 
 test("the first three photos, one with a face near its edge, move once, without a step, to the places of a tap on the marked preset", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);

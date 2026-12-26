@@ -14,7 +14,8 @@
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
-    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
+    <input type="file" id="choose-look" accept=".txt" hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto,.txt" hidden />
     <header>
       <strong>Quilto</strong>
       <!-- Without autocomplete="off", Firefox enables them again when the page is loaded anew. -->
@@ -40,7 +41,7 @@
           </ui-segmented-control>
           <div id="video-choices">
             <div id="video-looks">
-              <div id="video-preview"><canvas aria-hidden="true"></canvas></div>
+              <div id="video-preview"><canvas aria-hidden="true"></canvas><span hidden>Preparing the preview</span></div>
               <ui-segmented-control id="video-look" aria-label="How it moves" orientation="vertical" default-value="fly-in">
                 <ui-segmented-control-item value="fly-in"><span>Fly in</span><span class="note">The photos come in from below</span></ui-segmented-control-item>
                 <ui-segmented-control-item value="one-by-one"><span>One by one</span><span class="note">Each grows in its place</span></ui-segmented-control-item>
@@ -410,6 +411,11 @@
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
       </div>
 
+      <div id="own-look-message" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-look" class="quiet accent">Undo</button>
+      </div>
+
       <div id="kept-note" class="message" hidden>
         <span id="kept-note-text"></span>
         <details id="kept-note-names" class="names">
@@ -545,6 +551,17 @@
         <select id="preset-group" aria-label="Kind of presets"></select>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <button type="button" id="edit-look" hidden>Edit</button>
+      <form id="own-look-form" hidden>
+        <canvas aria-hidden="true"></canvas>
+        <div>
+          <input id="own-look-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="Name of your look" />
+          <button type="submit"></button>
+          <button type="button" id="cancel-look" aria-label="Cancel"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+        </div>
+        <p id="own-look-note"></p>
+        <div id="own-look-actions"><button type="button" id="share-look">Share</button><button type="button" id="delete-look">Delete</button></div>
+      </form>
       <button type="button" id="offered-title" hidden><span>Add title: </span><b></b></button>
       <div id="own-letters" hidden><button type="button" id="change-letters"><span></span><b></b></button></div>
     </section>
@@ -791,6 +808,9 @@
             </div>
             <div class="tiles" role="group" aria-labelledby="sizes-to-print">
               <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="10 × 15 cm"><i style="width: 26.7px; height: 40px"></i><span>10 × 15 cm</span><small>4 ×&nbsp;6&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="13 × 18 cm"><i style="width: 28.9px; height: 40px"></i><span>13 × 18 cm</span><small>5 ×&nbsp;7&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="A5 portrait"><i style="width: 28.2px; height: 40px"></i><span>A5</span><small>14.8 ×&nbsp;21&nbsp;cm&#10;5.8 ×&nbsp;8.3&nbsp;in</small></ui-segmented-control-item>
               <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
               <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
               <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>

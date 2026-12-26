@@ -20,11 +20,11 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withEverybodyInShape, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
-import { collagePicture } from "./collage-picture.ts";
+import { collagePicture, layOverPhotos } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
@@ -72,6 +72,7 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { setText } from "./set-text.ts";
 import { noteShape, withOwnLetters } from "./shape-panel.ts";
+import { isLookFile } from "./saved-looks.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -92,8 +93,9 @@ import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
 import { createMarksBesideFaces, frameAsText, frameInWords, kindOf, listenForFrames } from "./collage-frame.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
-import { listenForShades } from "./later-shades.ts";
+import { listenForShades, shadeSheet } from "./later-shades.ts";
 import { createLightAndShadowLayer } from "./light-and-shadow-layer.ts";
+import { drawnLight } from "./light-and-shadow.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import { tonesOf } from "./shade-place.ts";
 import type { FaceInLight } from "./shade-place.ts";
@@ -303,6 +305,7 @@ const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
   presetStrip.goOnSuggesting();
+  presetStrip.goOnDrawing();
   loadPartsSoon();
 });
 /** Saving and the photomosaic should work without a connection, but the photos come first. */
@@ -364,40 +367,53 @@ const editing = createEditing(startingChoices, (before) => {
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
-  const written = withOwnLetters(after);
+  const written = withOwnLetters(fitting.fittedToTitles(after, before));
   const next = arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
   // Writing the same letters again gives another layout, in which nobody has moved.
-  if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) laidInShape = next;
+  if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
+    laidInShape = next;
+    layAgain = areFacesKnown(next.photoIds) ? undefined : () => arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
+  }
   return next;
 });
 /** The last choices whose photos were laid in a shape by themselves. */
 let laidInShape: CollageChoices | undefined;
+/** Lays them as if their faces had been known then. Unset when they were. */
+let layAgain: (() => CollageChoices) | undefined;
+/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
+const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
   const crop = cropOf(photo.id, choices.crops);
   return crop ? { ...photo, crop } : photo;
 });
 const arrowDates = createArrowDates(editing, library, photosWithFaces);
-/** More faces are known than when the photos were laid in the shape. Once the person has locked or moved a photo, all stay, and so they do in a kept collage. */
+/** All faces are known now, and weren't when the photos were laid in the shape: they move once. After the person has locked or moved a photo, all stay, and so they do in a kept collage. */
 function showFoundPeopleInShape(): void {
-  const { lockedPhotoIds, placesTaken } = editing.choices;
-  if (isByDate(editing.choices) || !isAsLaidInShape(editing.choices) || lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0) return;
-  editing.correct((choices) => (laidInShape = withEverybodyInShape(choices, photosWithFaces)));
+  const { choices } = editing;
+  if (!layAgain || isByDate(choices) || !isAsLaidInShape(choices) || choices.lockedPhotoIds.length > 0 || Object.keys(choices.placesTaken).length > 0 || !areFacesKnown(choices.photoIds)) return;
+  const { layout } = layAgain();
+  layAgain = undefined;
+  editing.correct((now) => (laidInShape = { ...now, layout }));
 }
-/** The layout of the photos that began this collage, until their faces were looked at. */
-let firstPlaced: Pick<CollageChoices, "layout" | "photoIds"> | undefined;
-/** The first photos get the places that a tap on the marked preset would give them, once all their faces are known: they move once at most. Not after any change by the person. */
-function placeFirstPhotosWell(): void {
-  if (!firstPlaced) return;
-  const { choices, history } = editing;
-  if (choices.layout !== firstPlaced.layout || choices.photoIds !== firstPlaced.photoIds || history.undoSteps.length !== 1 || history.redoSteps.length > 0 || history.gesture) firstPlaced = undefined;
-  else if (!library.isImporting && choices.photoIds.every((id) => library.facesOf(id))) {
-    firstPlaced = undefined;
-    const layout = fitting.fitted(fitting.inWidePlaces(choices));
-    if (layout === choices.layout) return;
-    editing.correct((now) => ({ ...now, layout }));
-    textPicking.letStickersFollow();
-  }
+/** What there was once photos began this collage or a preset was chosen, if their faces weren't known then, and what Undo brings back since. */
+let placedEarly: { readonly layout: Layout; readonly photoIds: readonly string[]; readonly before: CollageChoices | undefined } | undefined;
+function notePlaced(): void {
+  const { choices: { layout, photoIds }, history: { gesture, undoSteps } } = editing;
+  placedEarly = areFacesKnown(photoIds) ? undefined : { layout, photoIds, before: (gesture ?? undoSteps.at(-1))?.state };
+}
+/** The photos get the places that a tap on the marked preset would give them, once all their faces are known: they move once at most. Not after any change by the person. */
+function placeWell(): void {
+  if (!placedEarly || editing.history.gesture) return;
+  const { choices, history: { undoSteps, redoSteps } } = editing;
+  const isUnchanged = choices.layout === placedEarly.layout && choices.photoIds === placedEarly.photoIds && undoSteps.at(-1)?.state === placedEarly.before && redoSteps.length === 0;
+  if (isUnchanged && !areFacesKnown(choices.photoIds)) return;
+  placedEarly = undefined;
+  if (!isUnchanged) return;
+  const placed = presetStrip.placedWell(choices);
+  if (isSame(placed, choices)) return;
+  editing.correct(() => placed);
+  textPicking.letStickersFollow();
 }
 
 function noteChange(): void {
@@ -788,6 +804,22 @@ const exporting = createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
+  drawFromScreen(context) {
+    if (allPhotos.isOpen || cropping.photoId !== undefined) return;
+    const collage = collageNow(), whole = wholeCanvas(collage), fitted = fittedView();
+    const { scale, offsetX, offsetY } = ofWhole(fitted), { width, height } = context.canvas;
+    // Zoomed in, a part of it is on the screen.
+    if (!viewIsFitted) renderer.setView(fitted);
+    renderer.draw(); // What the canvas shows can only be read right after.
+    context.imageSmoothingQuality = "high";
+    context.drawImage(canvas, offsetX * devicePixelRatio, offsetY * devicePixelRatio, whole.width * scale * devicePixelRatio, whole.height * scale * devicePixelRatio, 0, 0, width, height);
+    if (!viewIsFitted) {
+      renderer.setView(view);
+      renderer.draw();
+    }
+    const { lightAndShadow: light, stickers } = editing.choices, sheet = light && shadeSheet(light.kind);
+    layOverPhotos(context, { ...captionsNow(), collage, placements: drawn.placements, angles: drawn.angles }, frameNow(), light && sheet ? drawnLight(light, sheet) : undefined, stickers, textsOf(editing.choices));
+  },
   async drawSmall({ width, height }, still) {
     if (!still) return renderer.drawApart(width, height, collageNow(), [], new Float32Array());
     await matchedPhotos.allMatched(() => editing.choices);
@@ -970,6 +1002,7 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
     });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
+  if (chosen.length === 1 && isLookFile(chosen[0]!)) return void presetStrip.openLook(chosen[0]!);
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const files = chosen.filter(mayBePhoto);
   // Folders are full of other files, and nobody meant those.
@@ -1008,7 +1041,7 @@ const noteOpened = listenForBack([
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
-makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"));
+makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 element("to-collage-frame").addEventListener("click", () => showSection("settings", "collage-frame-section"));
@@ -1148,7 +1181,13 @@ window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
   return leave(then);
-}, goTo, announce);
+}, goTo, announce, async (file) => {
+  if (!isLookFile(file)) return false;
+  await comeBack;
+  if (editing.choices.photoIds.length > 0) return false; // Its own button is beside the presets.
+  await presetStrip.openLook(file);
+  return true;
+});
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1367,7 +1406,10 @@ function addPhotos(files: readonly File[]): void {
   photosAddedTwice.noteAdding(newIds);
   const isFirst = editing.choices.photoIds.length === 0;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
-  firstPlaced = isFirst ? editing.choices : undefined;
+  if (isFirst) {
+    presetStrip.useWaitingLook();
+    notePlaced();
+  }
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
@@ -1556,7 +1598,8 @@ function fit(): void {
   requestFrame();
 }
 
-function onLook(): void {
+function onLook(by: "preset" | "shuffle"): void {
+  if (by === "preset") notePlaced();
   showNewLook();
   textPicking.letStickersFollow();
 }
@@ -1697,7 +1740,8 @@ function findEdge(): void {
 /** With the title that is about to be typed, so the photos don't move at its first letter. */
 function shownChoices(): CollageChoices {
   const { waitingTitle } = textPicking;
-  return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
+  const { choices } = editing;
+  return waitingTitle ? fitting.fittedToTitles({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
 }
 
 /** Its cells are too small for words. Until the first one is made, the layout from before is still drawn. */
@@ -2060,13 +2104,15 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
-    showFoundPeopleInShape();
     textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;
   }
-  if (areFacesUsed) placeFirstPhotosWell(); // Also when nobody is in the last photo that was looked at.
+  if (areFacesUsed) { // Also when nobody is in the last photo that was looked at.
+    showFoundPeopleInShape();
+    placeWell();
+  }
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(editing.choices.photoIds, editing.choices.matching);
   let hasMoved = layoutChanged || cropsChanged;

@@ -67,6 +67,8 @@ export interface CollageText {
   readonly followsBackground?: boolean;
   /** While it follows the background, a shadow comes and goes with it as well. Titles from before this was possible keep their look, and an older Quilto still follows without it. */
   readonly withShadow?: true;
+  /** Somebody chose what is behind it, or that nothing is, so that stays wherever it goes. Its color was not chosen: with nothing or a shadow behind it, `followsBackground` says that another one is shown where nobody could read its own. Unset, false there stands for a chosen color. */
+  readonly hasUsualColor?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
@@ -138,9 +140,9 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, withShadow, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, ...always } = text;
   const kept = {
-    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }) }),
+    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
     ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
