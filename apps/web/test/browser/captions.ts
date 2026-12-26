@@ -5,10 +5,10 @@ import { createShowEverybody } from "../../src/everybody.ts";
 import type { Freeform } from "../../src/freeform.ts";
 import type { LayoutPlaces } from "../../src/layout-places.ts";
 import type { PhotoLibrary } from "../../src/photo-library.ts";
-import type { Collage, PhotoFrame } from "@quilto/engine";
+import type { CaptionStrips, Collage, PhotoFrame } from "@quilto/engine";
 import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
-import { isSizeInVain, stripsInDrag } from "../../src/caption-strips.ts";
+import { isSizeInVain, sizeGroupsOf, stripsInDrag } from "../../src/caption-strips.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -209,6 +209,37 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     expect(placeCaptions(withFace, [usual!])[0]!.y === usual!.y && placeCaptions(withFace)[0]!.y < usual!.y, "it leaves its place for a face");
     const covered = placeCaptions(captioned({ placements: Float32Array.from([...big, 0, 600, 1200, 200]) }), [usual!])[0]!;
     expect(lowerEdge(covered) <= 600, "it stays under another photo");
+  },
+  "captions: while the gap is dragged, hardly any is suddenly larger or smaller": async () => {
+    const words = ["Mia", "Grandma & Mia", "Two weeks by the sea with everyone we love", "Sommerfest"];
+    await loadTextFonts([{ font: "montserrat", words: words.join("") }]);
+    for (const isUnder of [false, true]) {
+      let [anew, inDrags] = [0, 0];
+      for (let seed = 1; seed <= 40; seed++) {
+        const photos = Array.from({ length: 5 + (seed % 14) }, (_, i) => ({ id: `${i}`, width: 400 + ((i * 97 + seed * 31) % 500), height: 400 + ((i * 53 + seed * 71) % 400) }));
+        const drag = Array.from({ length: 41 }, (_, gap) => {
+          const look: Collage = { ...collage, layout: seed % 2 ? { kind: "mosaic", seed } : { kind: "masonry", columns: 3 }, gap };
+          return captioned({ collage: look, placements: placeLayout(photos, look).placements, captions: photos.map((_, i) => words[(i + seed) % 4]), hasOneSize: true, captionSize: "medium" });
+        });
+        const sizeGroups = sizeGroupsOf(drag[0]!);
+        for (const inDrag of [false, true]) {
+          let before: readonly PlacedCaption[] = [];
+          let strips: CaptionStrips | undefined;
+          let jumps = 0;
+          for (const step of drag) {
+            const photos = inDrag ? { ...step, sizeGroups } : step;
+            if (isUnder) strips = captionStrips(photos, inDrag ? strips : undefined);
+            const now = placeCaptions({ ...photos, collage: { ...step.collage, captionStrips: strips } }, before);
+            jumps += now.filter((one) => before.some((other) => other.index === one.index && Math.max(one.size / other.size, other.size / one.size) > 1.12)).length;
+            before = now;
+          }
+          if (inDrag) inDrags += jumps;
+          else anew += jumps;
+        }
+      }
+      // A long one can still get smaller by two steps at once, when its own photo gets too narrow for its words.
+      expect(anew > 5 && inDrags * 10 < anew, `${isUnder ? "under" : "on"} photos ${inDrags} jump in a drag, and ${anew} without the groups from its start`);
+    }
   },
   "captions: in Snapshots nearly all can be read whole": async () => {
     const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];

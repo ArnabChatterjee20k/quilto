@@ -83,7 +83,7 @@ import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
-import { stripsInDrag } from "./caption-strips.ts";
+import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
@@ -1535,9 +1535,10 @@ function captionStripsNow(): CaptionStrips | undefined {
   const staysInPlace = isDragging() && before?.madeFrom[0] === captions && isSame(before.ids, drawn.ids);
   const dragged = captionsShown && draggedPhoto();
   const collage = { ...collageFrom(choices, drawn.photoCount), outline: drawn.outline };
+  const sizeGroups = staysInPlace && captionsShown ? sizeGroupsOf(captionsShown) : undefined;
   const next = staysInPlace && dragged && captionsShown!.collage.captionStrips
     ? stripsInDrag(captionsShown!, dragged.index, dragged.tile)
-    : captionStrips({ ...captionsWithoutFaces(), faces: [], collage, placements: drawn.placements, angles: drawn.angles }, staysInPlace ? before!.strips : undefined);
+    : captionStrips({ ...captionsWithoutFaces(), faces: [], collage, placements: drawn.placements, angles: drawn.angles, sizeGroups }, staysInPlace ? before!.strips : undefined);
   const isAsBefore = before && isSame(next.color, before.strips.color) && (["heights", "sizes"] as const).every((name) => isSame(Array.from(next[name]), Array.from(before.strips[name])));
   const strips = isAsBefore ? before.strips : next;
   stripsMade = { strips, ids: drawn.ids, staysInPlace, madeFrom };
@@ -1554,7 +1555,8 @@ function shownCaptions(): ShownCaptions | undefined {
   if (captionsShown && isSameCaptions && draggedPhoto()) return captionsShown; // The others find their places when the drag ends.
   const madeFrom = [captions, drawn, crops, captionFontNow(), captionLook, strips, timesFacesCame];
   if (!captionsShown || (captionsShown.staysInPlace && !isDragging()) || madeFrom.some((value, i) => value !== captionsShown!.madeFrom[i])) {
-    captionsShown = { ...captionsNow(), staysInPlace: isDragging() && Boolean(isSameCaptions), ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
+    const staysInPlace = isDragging() && Boolean(isSameCaptions);
+    captionsShown = { ...captionsNow(), staysInPlace, sizeGroups: staysInPlace ? sizeGroupsOf(captionsShown!) : undefined, ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
   }
   return captionsShown;
 }

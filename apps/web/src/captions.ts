@@ -32,6 +32,8 @@ export interface CaptionsOfPhotos {
   readonly hasOneSize: boolean;
   /** With one, photos of about the same size share a size that can be read, and a longer caption gets two lines. `hasOneSize` is for those without. */
   readonly captionSize?: CaptionSize | undefined;
+  /** While a slider is dragged, those from before, see `sizeGroupsOf`. A caption would suddenly be larger or smaller when its photo got into another one. */
+  readonly sizeGroups?: readonly (readonly number[])[] | undefined;
   /** Where the person wants them on their photos, also if that is on a face. */
   readonly captionSides: readonly (CaptionSide | undefined)[];
   /** The faces that can be seen in each photo with a caption, in canvas pixels. What matters most of a face can be there more than once, and counts more then. */
@@ -166,8 +168,7 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
   for (const letters of lettersFor(photos, index, words, wanted, false)) {
     if (!first) {
       first = letters;
-      const isAsBefore = ({ lines, size }: Letters) => size <= first!.size * (before!.part ?? 1) * (1 + 1e-6) && lines.length === before!.lines.length;
-      const same = before && Array.from(lettersFor(photos, index, words, wanted, false)).find(isAsBefore);
+      const same = before && lettersAsBefore(photos, index, words, wanted, first.size * (before.part ?? 1) * (1 + 1e-6), before.lines.length);
       const found = same && placeLetters(photos, index, words, same, photosAt, before);
       if (found && found.hidden < 1) return { ...found.caption, part: before.part, hidesFace: before.hidesFace };
     }
@@ -178,6 +179,12 @@ function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, wa
     if (best.hidden < 1) break;
   }
   return best && { ...best.caption, hidesFace: best.hidden > mostHidden };
+}
+
+/** The first letters that are no larger than `most` and have as many lines. Those after them aren't worked out, because each step of a drag asks for them. */
+function lettersAsBefore(photos: CaptionsOfPhotos, index: number, words: string, wanted: number, most: number, lineCount: number): Letters | undefined {
+  for (const letters of lettersFor(photos, index, words, wanted, false, most)) if (letters.lines.length === lineCount) return letters;
+  return undefined;
 }
 
 /** A place for a caption, and about how much of the faces it hides there. */

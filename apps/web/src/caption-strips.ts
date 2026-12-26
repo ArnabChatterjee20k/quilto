@@ -44,19 +44,33 @@ const ABOUT = 1.02;
 
 /** The font size that each caption should have, by the index of its photo, before anything is done to make its words fit. Undefined when each has its own. */
 export function sizesWanted(photos: CaptionsOfPhotos, isUnder?: boolean): (index: number) => number | undefined {
-  const { captionSize, captions } = photos;
+  const { captionSize } = photos;
   if (!captionSize) {
     const forAll = sizeForAll(photos, isUnder);
     return () => forAll;
   }
   const sizes = new Map<number, number>();
-  const sides = Array.from(captions.keys()).filter((i) => captions[i]).map((i) => [i, shortSide(photos, i)] as const).sort((one, other) => other[1] - one[1]);
-  for (let first = 0, next = 0; first < sides.length; first = next) {
-    while (next < sides.length && sides[next]![1] * ABOUT_THE_SAME >= sides[first]![1]) next++;
-    const size = sizeOn(photos, captionSize, sides[next - 1]![1]);
-    for (const [i] of sides.slice(first, next)) sizes.set(i, size);
+  for (const group of sizeGroupsOf(photos)) {
+    const size = sizeOn(photos, captionSize, Math.min(...group.map((i) => shortSide(photos, i))));
+    for (const i of group) sizes.set(i, size);
   }
   return (index) => sizes.get(index);
+}
+
+/** The photos whose captions share a size, because they are about as large. By index, and only those with a caption. */
+export function sizeGroupsOf(photos: CaptionsOfPhotos): readonly (readonly number[])[] {
+  if (photos.sizeGroups) return photos.sizeGroups;
+  const sides = Array.from(photos.captions.keys()).filter((i) => photos.captions[i]).map((i) => [i, shortSide(photos, i)] as const).sort((one, other) => other[1] - one[1]);
+  const groups: number[][] = [];
+  let largest = Infinity;
+  for (const [i, side] of sides) {
+    if (side * ABOUT_THE_SAME < largest) {
+      groups.push([]);
+      largest = side;
+    }
+    groups.at(-1)!.push(i);
+  }
+  return groups;
 }
 
 /** Whether the chosen size makes no caption larger than the next smaller one, or than the next larger one would when it is the smallest, because there is no room. */
@@ -95,13 +109,14 @@ export interface Letters {
 /**
  * What a caption with a chosen size can look like, the best first: whole in one line or two, then in smaller and smaller letters down to the
  * least ones that can be read, then without its end, and at last in letters that are too small to read. Those are only for a caption
- * that would hide a face or be hidden itself.
+ * that would hide a face or be hidden itself. Those larger than `most` are left out.
  */
-export function* lettersFor(photos: CaptionsOfPhotos, index: number, words: string, wanted: number, isUnder: boolean): Generator<Letters, void> {
+export function* lettersFor(photos: CaptionsOfPhotos, index: number, words: string, wanted: number, isUnder: boolean, most = Infinity): Generator<Letters, void> {
   const least = Math.min(wanted, leastIn(photos, index));
-  for (const size of sizesDown(wanted, least)) for (const lines of linesWith(photos, index, words, size, isUnder).whole) yield { lines, size };
-  for (const lines of linesWith(photos, index, words, least, isUnder).cut()) yield { lines, size: least };
+  for (const size of sizesDown(wanted, least)) if (size <= most) for (const lines of linesWith(photos, index, words, size, isUnder).whole) yield { lines, size };
+  if (least <= most) for (const lines of linesWith(photos, index, words, least, isUnder).cut()) yield { lines, size: least };
   for (const size of sizesDown(least, Math.min(least, leastSize(photos.collage.canvas))).slice(1)) {
+    if (size > most) continue;
     const { whole, cut } = linesWith(photos, index, words, size, isUnder);
     for (const lines of [...whole, ...cut()]) yield { lines, size };
   }
@@ -297,5 +312,5 @@ export function stripsInDrag(photos: CaptionsOfPhotos, index: number, tile: Plac
 
 /** The photo at this index as the only one, in another place. */
 export function alone(photos: CaptionsOfPhotos, index: number, { x, y, width, height, angle }: PlacedTile): CaptionsOfPhotos {
-  return { ...photos, captions: [photos.captions[index]], placements: Float32Array.of(x - width / 2, y - height / 2, width, height), angles: Float32Array.of(angle), captionSides: [], faces: [] };
+  return { ...photos, sizeGroups: undefined, captions: [photos.captions[index]], placements: Float32Array.of(x - width / 2, y - height / 2, width, height), angles: Float32Array.of(angle), captionSides: [], faces: [] };
 }
