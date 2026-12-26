@@ -508,7 +508,7 @@
     <ui-segmented-control id="filter-parts" class="tabs" aria-label="Kind of change" default-value="filters">
       <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
       <ui-segmented-control-item value="effects">Effects</ui-segmented-control-item>
-      <ui-segmented-control-item value="frames">Frames</ui-segmented-control-item>
+      <ui-segmented-control-item value="frames">Photo frames</ui-segmented-control-item>
       <ui-segmented-control-item value="adjust">Fine-tune</ui-segmented-control-item>
     </ui-segmented-control>
 
@@ -882,9 +882,11 @@
         </details>
 
       <details name="settings" id="collage-frame-section">
-        <summary><span>Frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
+        <summary><span>Collage frame</span><span class="summary"><span id="collage-frame-summary"></span></span></summary>
         <div class="controls">
+          <p id="collage-frame-missing" class="note" hidden>Some frames can’t be shown now. They come once there is a connection.</p>
           <ui-segmented-control id="collage-frame-kind" aria-label="Frame around the collage" default-value="none"></ui-segmented-control>
+          <button type="button" class="quiet other-frames" id="to-photo-frames">Around each photo: <span>Filters, </span><b>Photo frames</b></button>
           <div id="collage-frame-controls" hidden>
             <div id="collage-frame-words-part" hidden></div>
             <ui-segmented-control id="collage-frame-tone" class="tabs" aria-label="Light or dark frame" default-value="light" hidden>
@@ -1191,7 +1193,7 @@
       </details>
 
       <details name="settings" id="photo-style-section">
-        <summary><span>Photo frame</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
+        <summary><span>Photo frames</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
           <p id="no-shadows-or-frames" hidden>Frames would hide the picture that these photos form, so they are left out here.</p>
           <div class="style-group">
@@ -1209,6 +1211,7 @@
               <ui-segmented-control-item value="torn"><i></i>Torn</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="frame-note" hidden></p>
+            <button type="button" class="quiet other-frames" id="to-collage-frame">Around the whole collage: <span>Settings, </span><b>Collage frame</b></button>
           </div>
         </div>
       </details>
@@ -1380,13 +1383,20 @@
               <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="caption-hidden" class="note" hidden></p>
+            <button type="button" id="captions-under" class="quiet" hidden>Put captions under the photos</button>
           </div>
           <details id="caption-look" hidden>
-            <summary>Font and place of all captions</summary>
+            <summary>Font, size and place of all captions</summary>
             <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
               <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
               <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
             </ui-segmented-control>
+            <ui-segmented-control id="caption-size" class="tabs" aria-label="Size of all captions" default-value="medium">
+              <ui-segmented-control-item value="small">Small</ui-segmented-control-item>
+              <ui-segmented-control-item value="medium">Medium</ui-segmented-control-item>
+              <ui-segmented-control-item value="large">Large</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="caption-size-note" class="note" role="status" hidden>These photos have no room for larger letters.</p>
             <p id="caption-sample" dir="auto" aria-hidden="true"></p>
             <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>
           </details>

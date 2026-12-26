@@ -153,6 +153,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   element.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId) || isLeftOver()) return;
     const at = pointAt(event);
+    if (restedAt && isCarrying && !photos.isCropping && !isDrag(event, restedAt, at)) return; // It still only slips.
     if (restedAt && isDrag(event, restedAt, at)) {
       const from = restedAt;
       restedAt = undefined;
@@ -161,17 +162,21 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
         isCarrying = false;
         pressedAt = from;
         pointers.set(event.pointerId, from);
-      }
+      } else if (!photos.isCropping) slip = slipBetween(from, at);
     }
     if (pressedAt && !isDrag(event, pressedAt, at)) return;
-    if (pressedAt && holding !== undefined && (restBefore(event, pressedAt) ?? 0) >= HOLD_MS) pickUpRested(pressedAt); // The page was too busy to notice the rest.
+    if (pressedAt && holding !== undefined && (restBefore(event, pressedAt) ?? 0) >= HOLD_MS) { // The page was too busy to notice the rest.
+      const from = pressedAt;
+      pickUpRested(from);
+      if (isCarrying) {
+        restedAt = undefined;
+        if (!photos.isCropping) slip = slipBetween(from, at);
+      }
+    }
     if (pressedAt) {
       const isFinger = event.pointerType === "touch";
       const drag = isSpaceDown ? "moves view" : photos.pickUp(pressedAt, isFinger ? "finger" : "mouse");
-      if (isFinger && !photos.isCropping) {
-        const part = FINGER_DRAG_DISTANCE / Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y);
-        slip = { x: (at.x - pressedAt.x) * part, y: (at.y - pressedAt.y) * part };
-      }
+      if (isFinger && !photos.isCropping) slip = slipBetween(pressedAt, at);
       isCarrying = drag === "carries photo";
       isPanning = drag === "moves view";
       stopPressing();
@@ -247,6 +252,12 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
 }
 
 const isDrag = ({ pointerType }: PointerEvent, from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) >= (pointerType === "touch" ? FINGER_DRAG_DISTANCE : DRAG_DISTANCE);
+
+/** The part of the way that turned a finger's press into a drag. */
+function slipBetween(from: Point, to: Point): Point {
+  const part = FINGER_DRAG_DISTANCE / Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: (to.x - from.x) * part, y: (to.y - from.y) * part };
+}
 
 /** The middle of the fingers on the canvas, and how far apart the first two are. */
 function middleAndSpread(points: readonly Point[]): Point & { spread: number } {

@@ -9,9 +9,10 @@ import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } 
 import { startingFrame } from "../src/collage-frame.ts";
 import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
+import type { FrameKind } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -31,7 +32,7 @@ const choices: CollageChoices = {
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
   matching: { strength: 0, photoId: null },
-  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
+  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat", size: "large" },
   collageFrame: null, frameWords: { title: "Lisbon שלום", address: "our-days" },
   lightAndShadow: null,
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
@@ -273,7 +274,7 @@ describe("readCollage", () => {
     expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
     expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
     // Lower numbers can also be from a newer version.
-    for (const format of [16, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
@@ -318,9 +319,12 @@ describe("readCollage", () => {
     for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][]) for (const color of [undefined, [1, 0.5, 0, 1] as const]) {
       const framed: CollageChoices = { ...choices, collageFrame: { ...startingFrame(kind, photoBackground), ...(color && { color, isDark: true }) } };
       const packed = packCollage({ ...stored, choices: framed }, false);
-      expect(packed.format).toBe(COLLAGE_FRAME_FORMAT);
+      expect(packed.format, kind).toBe((collageFrameKinds[kind] as FrameKind).isLater ? UNUSUAL_FRAMES_FORMAT : COLLAGE_FRAME_FORMAT);
       expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { collageFrame: framed.collageFrame, frameWords: choices.frameWords } });
     }
+    const withMonth = (month: string) => read({ ...stored, choices: { ...choices, frameWords: { month, title: "Lisbon" } } });
+    expect(withMonth("2028-02")).toMatchObject({ isRepaired: false, choices: { frameWords: { month: "2028-02", title: "Lisbon" } } });
+    for (const month of ["2028-13", "2028-00", "July", "0028-02", "2028-2"]) expect(withMonth(month), month).toMatchObject({ isRepaired: true, choices: { frameWords: { title: "Lisbon" } } });
     // Together with what has a number of its own, the frame's is written: every version that knows the frame knows the others.
     expect(formatFor({ ...choices, layout: { kind: "shape", form: "arrow", order: [2, 0, 1] }, collageFrame: startingFrame("mac", photoBackground) })).toBe(COLLAGE_FRAME_FORMAT);
     const wide = { frame: { kind: "border", width: 20, color: [1, 0, 0, 1], edge: 40, most: 0.5 } } as const;
@@ -341,6 +345,9 @@ describe("readCollage", () => {
     const others = { ...choices, background: { kind: "pattern", shape: "lights", colors: [[0, 0, 0, 1], [1, 1, 1, 1]], size: 40, angle: 0 } as unknown as Background, collageFrame: startingFrame("wood", photoBackground) };
     expect(formatFor({ ...others, lightAndShadow: startingLight("palm") })).toBe(LIGHT_AND_SHADOW_FORMAT);
     expect(formatFor({ ...others, lightAndShadow: null })).not.toBe(LIGHT_AND_SHADOW_FORMAT);
+    // Light and shadow came first, so whoever knows this frame knows them too.
+    expect(formatFor({ ...others, collageFrame: startingFrame("ticket", { kind: "transparent" }), lightAndShadow: startingLight("palm") })).toBe(UNUSUAL_FRAMES_FORMAT);
+    expect(formatFor({ ...others, collageFrame: startingFrame("card", photoBackground), matching: { strength: 1, photoId: null }, background: glowPresets[0]!.background })).toBe(UNUSUAL_FRAMES_FORMAT);
     const { lightAndShadow: _, ...before } = choices;
     expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { lightAndShadow: null } });
   });
@@ -385,7 +392,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [16, 18, 19, 20, 21, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 19, 20, 21, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -541,6 +548,7 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, captionLook: null } })).toMatchObject({ isRepaired: false, choices: { captionLook: null } });
     expect(read({ ...stored, choices: { ...older, captions: {} } }).choices.captionLook).toEqual(startingChoices.captionLook);
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "beside", font: "caveat" } } }).choices.captionLook).toEqual({ font: "caveat" });
+    expect(read({ ...stored, choices: { ...choices, captionLook: { size: "huge" } } }).choices.captionLook).toEqual({ size: "medium" });
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
   });
 
