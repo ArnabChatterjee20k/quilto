@@ -203,6 +203,27 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "no stray lines go through the later patterns"() {
+    const stage = openStage(2160, 300);
+    // A stray line comes from a pixel that lies exactly on a border of the pattern. A hundred-thousandth larger, no pixel does, and all else looks the same.
+    for (const [width, height, scale, spacings, angles] of [[2160, 2160, 1, [38.88, 47.52, 100], [0, 45, 135]], [3000, 1500, 1, [54, 66], [0, 45]], [1080, 1350, 2, [19.44, 23.76], [0]], [1500, 1000, 1, [100], [45, 135]]] as const) {
+      for (const shape of patternShapes.slice(3)) for (const spacing of spacings) for (const angle of angles) {
+        const background: Background = { ...DOTS, shape, size: 0.5, spacing, angle };
+        const [exact, larger] = [scale, scale * 1.00001].map((drawn) => show(stage, background, width, height, drawn, Math.min(0, Math.round(1080 - width * scale / 2)), Math.round(150 - height * scale / 2)));
+        for (let i = 0; i < exact!.length; i += 4) {
+          if (Math.abs(exact![i]! - larger![i]!) > 20) throw new Error(`${shape}, ${spacing} apart at ${angle} degrees on ${width} x ${height}: ${i / 4 % 2160},${Math.floor(i / 4 / 2160)} is ${exact![i]}, not ${larger![i]}`);
+        }
+      }
+    }
+  },
+
+  async "stars of any size are whole"() {
+    const stage = openStage(200, 200);
+    // Where two rows meet, every star has ended.
+    const pixels = show(stage, { ...DOTS, shape: "stars", spacing: 100, size: 1 }, 200, 200);
+    for (let x = 0; x < 200; x++) for (const y of [49, 50, 149, 150]) expectPixel(stage, pixels, x, y, [0, 0, 0, 255]);
+  },
+
   async "patterns too small to see become their average"() {
     const stage = openStage(100, 100);
     for (const [shape, share] of [["dots", Math.PI / 4 * 0.36], ["lines", 0.6], ["checks", 0.18]] as const) {

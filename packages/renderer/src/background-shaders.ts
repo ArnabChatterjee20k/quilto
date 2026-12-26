@@ -109,6 +109,7 @@ vec3 randomIn(vec2 cell, uint salt) {
 /** Quiet noise from 0 to 1 with a mean of a half, about one bump per unit. Too small to see, it is its mean. */
 float noise(vec2 at, uint salt, float pixel) {
   vec2 part = smoothstep(0.0, 1.0, fract(at));
+  at = floor(at); // Right before a whole number, adding 1 would round up to the one after next.
   float value = mix(
     mix(randomIn(at, salt).x, randomIn(at + vec2(1, 0), salt).x, part.x),
     mix(randomIn(at + vec2(0, 1), salt).x, randomIn(at + 1.0, salt).x, part.x), part.y);
@@ -121,6 +122,7 @@ vec2 threads(vec2 at, uint salt, float pixel) {
   float isNext = clamp((at.x + pixel * 0.5 - first - 1.0) / pixel, 0.0, 1.0);
   float way = at.y * 0.12;
   float part = smoothstep(0.0, 1.0, fract(way));
+  way = floor(way); // As in noise.
   vec2 strong = mix(
     vec2(randomIn(vec2(first, way), salt).x, randomIn(vec2(first + 1.0, way), salt).x),
     vec2(randomIn(vec2(first, way + 1.0), salt).x, randomIn(vec2(first + 1.0, way + 1.0), salt).x), part);
@@ -137,13 +139,13 @@ float outsideHeart(vec2 at) {
 
 /** How far outside a star with five points and a width of 1. */
 float outsideStar(vec2 at) {
-  at.y = -at.y - 0.03;
+  at.y = 0.05 - at.y; // So that it is as far from the upper as from the lower side of its tile.
   float turn = mod(atan(at.x, at.y) + 0.628318531, 1.256637061) - 0.628318531;
   at = length(at) * vec2(abs(sin(turn)), cos(turn)) - vec2(0, 0.5257);
   // The side from the point to the inner corner, which is 0.45 as far out.
   const vec2 side = vec2(0.13906, -0.33430);
   at -= side * clamp(dot(at, side) / dot(side, side), 0.0, 1.0);
-  return length(at) * sign(at.x);
+  return length(at) * (at.x < 0.0 ? -1.0 : 1.0); // Never 0 on the line through a point.
 }
 
 /** The shapes that came later, in tiles. */

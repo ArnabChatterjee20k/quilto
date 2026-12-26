@@ -1,6 +1,7 @@
 import { COLLAGE_ENDING, COLLAGE_TYPE } from "./collage-file.ts";
 import type { CopyNews, CopyRequest } from "./collage-file-worker.ts";
 import { noteFailures } from "./new-version.ts";
+import { collageFileWorker } from "./parts.ts";
 import { newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { problemOf } from "./picture-problem.ts";
@@ -68,7 +69,10 @@ async function choosePlace(name: string): Promise<FileSystemFileHandle | "cancel
   }
 }
 
+let placesChosen = 0;
+
 async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<File | undefined>, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
+  placesChosen++;
   // The browser has made an empty file already, or emptied the one that was there.
   const isEmpty = (await handle.getFile()).size === 0;
   let writing: FileSystemWritableFileStream | undefined;
@@ -91,8 +95,24 @@ async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<Fi
   } catch (error) {
     await writing?.abort().catch(() => {});
     if (!isEmpty) throw error;
-    await handle.remove?.().catch(() => {});
+    await removeEmpty(handle);
     return { kind: "emptied chosen file", problem: error instanceof DOMException && error.name === "AbortError" ? "canceled" : problemOf(error) };
+  }
+}
+
+/** The browser can refuse it for a moment after the writing was given up. */
+const REMOVE_TRIES = 10;
+const REMOVE_EVERY_MS = 200;
+
+async function removeEmpty(handle: FileSystemFileHandle): Promise<void> {
+  const place = placesChosen; // The next save can go to the same file.
+  for (let i = 0; handle.remove && i < REMOVE_TRIES && place === placesChosen; i++) {
+    try {
+      return await handle.remove();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotFoundError") return;
+      await new Promise((resolve) => setTimeout(resolve, REMOVE_EVERY_MS));
+    }
   }
 }
 
@@ -120,8 +140,10 @@ async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (par
 }
 
 /** Settles when `signal` is aborted, too. */
-function copyToPrivateFiles(request: CopyRequest, signal: AbortSignal, onProgress: (part: number) => void): Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }> {
-  const worker = noteFailures(new Worker(new URL("./collage-file-worker.ts", import.meta.url), { type: "module" }));
+async function copyToPrivateFiles(request: CopyRequest, signal: AbortSignal, onProgress: (part: number) => void): Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }> {
+  const url = await Promise.race([collageFileWorker.load(), untilAborted(signal)]);
+  if (!url || signal.aborted) return { isOnDisk: false };
+  const worker = noteFailures(new Worker(url, { type: "module", name: "collage-file-worker" }));
   return new Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }>((resolve) => {
     signal.addEventListener("abort", () => resolve({ isOnDisk: false }), { once: true });
     worker.onerror = ({ message }) => resolve({ problem: { kind: "unknown", reason: message || "The worker for the file didn’t start" } });

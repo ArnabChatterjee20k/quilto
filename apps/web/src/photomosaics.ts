@@ -5,6 +5,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
 import { whenReadable } from "./kept-originals.ts";
 import { noteFailures } from "./new-version.ts";
+import { photomosaicWorker } from "./parts.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
@@ -19,6 +20,8 @@ export interface KeptCells extends PhotomosaicGrid {
 export interface Photomosaics {
   /** Whether the mosaic of these photos is ready. If not, it is made, and `onMade` runs then. Only the latest one asked for is. */
   make(photos: readonly Photo[], choices: CollageChoices): boolean;
+  /** The last one failed because a file of Quilto couldn't be loaded. */
+  readonly missesPart: boolean;
   /** Whether the worker failed. Then its photos have no colors of the picture. For one that `make` called ready. */
   hasFailed(photos: readonly Photo[], choices: CollageChoices): boolean;
   /** The mosaic, or until it is made one that looks like the last one. Undefined when there was none. */
@@ -220,15 +223,29 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     return true;
   }
 
+  let isLoading = false;
+  /** Known for the next one, which can't be made then. */
+  let isPartMissing = false;
+  let missesPart = false;
+  function loadWorker(): void {
+    if (isLoading) return;
+    isLoading = true;
+    void photomosaicWorker.load().catch(() => void (isPartMissing = true)).then(() => {
+      isLoading = false;
+      start();
+      isPartMissing = false; // Nobody may want one any more.
+    });
+  }
+
   function start(): void {
     if (underway || !next) return;
     const { photos, choices } = next;
     const { formedId: waitsFor, former: isThere } = planFor(photos, choices);
     if (!choices.crops[waitsFor] && !isThere && isWaitingForFaces(waitsFor)) return;
+    if (!worker && !photomosaicWorker.url && !isPartMissing) return loadWorker();
     next = undefined;
     const plan = planFor(photos, choices);
     const { photoIds, formedId, former, grid, shaped, lockedCells, madeFor, picture, known, shown, locks, layout } = plan;
-    worker ??= startWorker();
     const places = new Map(photoIds.map((id, i) => [id, i]));
     const alike = photoIds.map((id) => {
       const others = alikeTo(id);
@@ -248,28 +265,37 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       madeFor, picture, known, shown, locks, photoIds, ...grid,
       knew: (same ?? former)?.knew ?? knownNow(photoIds, formedId), cells: same?.cells ?? new Int32Array(),
     };
-    const asked = worker;
+    missesPart = isPartMissing;
+    if (isPartMissing) {
+      isPartMissing = false;
+      sentIds = new Set();
+      finish({});
+      return;
+    }
+    const asked = worker ??= startWorker(photomosaicWorker.url!);
     whenReadable(request.formed.file, (file) => asked.postMessage({ ...request, formed: { ...request.formed, file } } satisfies PhotomosaicRequest));
   }
 
-  function startWorker(): Worker {
-    const started = noteFailures(new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" }));
-    const finish = ({ cells, ...colors }: Partial<PhotomosaicAnswer>) => {
-      const { photoIds, columns, rows, cells: before } = underway!;
-      // A face was found just now. Nobody has seen this one yet, so the one with the face can take its place.
-      const after = next && planFor(next.photos, next.choices);
-      if (after && after.picture === underway!.picture && after.known === underway!.known && !after.former && knownNow(after.photoIds, after.formedId) > underway!.knew) {
-        underway = undefined;
-        return start();
-      }
-      // Without an answer the photos are in their order, which is no mosaic but can still be used and saved.
-      lastPlan = undefined; // It didn't know of this one.
-      remember({ ...underway!, ...(!cells && { knew: FAILED, isInOrder: before.length === 0 }), cells: before.length > 0 ? before : cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
+  /** Without an answer it failed. */
+  function finish({ cells, ...colors }: Partial<PhotomosaicAnswer>): void {
+    const { photoIds, columns, rows, cells: before } = underway!;
+    // A face was found just now. Nobody has seen this one yet, so the one with the face can take its place.
+    const after = next && planFor(next.photos, next.choices);
+    if (after && after.picture === underway!.picture && after.known === underway!.known && !after.former && knownNow(after.photoIds, after.formedId) > underway!.knew) {
       underway = undefined;
-      madeCount++;
-      start();
-      onMade();
-    };
+      return start();
+    }
+    // Without an answer the photos are in their order, which is no mosaic but can still be used and saved.
+    lastPlan = undefined; // It didn't know of this one.
+    remember({ ...underway!, ...(!cells && { knew: FAILED, isInOrder: before.length === 0 }), cells: before.length > 0 ? before : cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
+    underway = undefined;
+    madeCount++;
+    start();
+    onMade();
+  }
+
+  function startWorker(url: string): Worker {
+    const started = noteFailures(new Worker(url, { type: "module", name: "photomosaic-worker" }));
     started.onmessage = ({ data }: MessageEvent<PhotomosaicAnswer | null>) => finish(data ?? {});
     started.onerror = (event) => {
       console.warn("The photomosaic can’t be made:", event.message);
@@ -298,6 +324,9 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       next = isUnderway ? undefined : { photos, choices };
       start();
       return false;
+    },
+    get missesPart() {
+      return missesPart;
     },
     hasFailed: (photos, choices) => find(planFor(photos, choices))?.colors === undefined,
     place(photos, choices) {
