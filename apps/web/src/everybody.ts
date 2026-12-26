@@ -47,7 +47,7 @@ type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTa
 /** Whether both have every photo in the same place, with the same part of it, also in another layout. Texts matter only for the room they take. */
 export function arePlacedAlike(one: CollageChoices, other: CollageChoices): boolean {
   if (one === other) return true;
-  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, lightAndShadow, presetId, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
+  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, matching, patternOnTop, lightAndShadow, presetId, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
   return isSame(placed(one), placed(other)) && isSame(titlesIn(one)?.room, titlesIn(other)?.room);
 }
 

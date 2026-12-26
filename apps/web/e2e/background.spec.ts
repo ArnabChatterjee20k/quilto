@@ -72,6 +72,52 @@ test("dragging the angle turns the gradient, as one undo step", async ({ page })
   await expect(page.locator("#background-angle ui-slider-value")).toHaveText("150°");
 });
 
+test("a glow takes the person's colors and angle, keeps them after a reload, and goes back step by step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Glow");
+  await choose(page, "Two corners");
+  await expect(summary(page)).toHaveText("Two corners");
+  const corners = async () => {
+    const seen = await marginPixels(page, [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99]]);
+    const isNavy = (pixel: readonly number[]) => [0x26, 0x3b, 0x5e].every((value, i) => Math.abs(pixel[i]! - value) < 12);
+    return seen.map((pixel) => (isNavy(pixel) ? "navy" : pixel[2]! > 225 ? "white" : "other")).join(" ");
+  };
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await expect(summary(page)).toHaveText("Two corners");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  // A drag is one step, and names the color too.
+  await page.locator("#background-color summary").click();
+  const hue = page.locator("#background-color ui-color-picker-slider");
+  await hue.scrollIntoViewIfNeeded();
+  const hues = (await hue.boundingBox())!;
+  await page.mouse.move(hues.x + hues.width * 0.6, hues.y + hues.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hues.x + hues.width * 0.05, hues.y + hues.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(corners).toBe("other white other");
+  await expect(undo).toHaveAttribute("title", "Undo: Second color");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.locator("#background-adjustments > summary").click();
+  const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  await expect.poll(corners).toBe("navy white other");
+  await undo.click();
+  await expect.poll(corners).toBe("other white navy");
+  await undo.click();
+  await expect.poll(corners).toBe("other white other");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(corners).toBe("other white navy");
+  await page.waitForTimeout(1500); // Until it is kept.
+  await page.reload();
+  await expect(summary(page)).toHaveText("Two corners", { timeout: 20_000 });
+  await expect.poll(corners, { timeout: 15_000 }).toBe("other white navy");
+});
+
 test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page, browserName }) => {
   await start(page, ["#d02020"]);
   await page.locator("#background-tab [value=color]").focus();
@@ -206,6 +252,22 @@ test("your own color shows the color of the part that was just chosen", async ({
   for (const [part, color] of [["Pattern color", /^#263b5e/i], ["Color behind", /^#a9cfe6/i], ["Pattern color", /^#263b5e/i]] as const) {
     await page.getByRole("radio", { name: part }).click();
     await expect(code).toHaveValue(color);
+  }
+
+  await openTab(page, "Glow");
+  await choose(page, "Tide");
+  const part = page.locator("#glow-part");
+  const colorOf = async (name: string) => {
+    await part.getByRole("radio", { name }).click();
+    return code.inputValue();
+  };
+  await colorOf("First color");
+  await page.getByRole("option", { name: "Navy" }).click();
+  await part.getByRole("radio", { name: "Second color" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  for (let i = 0; i < 2; i++) {
+    expect(await colorOf("First color")).toMatch(/^#263b5e/i);
+    expect(await colorOf("Second color")).toMatch(/^#a9cfe6/i);
   }
 });
 
@@ -926,7 +988,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();
@@ -986,7 +1048,7 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Glow", "Tide"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();

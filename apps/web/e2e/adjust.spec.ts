@@ -255,6 +255,7 @@ test("Border gets thick with many photos and is kept, and at the number of a pre
   await expect(number).toHaveValue("24");
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
+  await expect(page.locator("#picked-ring")).toBeVisible();
   const photo = (await page.locator("#picked-ring").boundingBox())!;
   /** Straight below the middle of its upper edge, as a part of its short side. */
   const isDark = async (part: number) => {

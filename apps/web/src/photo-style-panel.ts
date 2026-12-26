@@ -32,9 +32,9 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): P
       if (frame.value !== frameChoice) frame.value = frameChoice;
       const isLost = isLostOn(background, photoStyle);
       const plain = shown && (shape !== undefined || isCut) ? leftOut[shown.kind as keyof typeof leftOut] : undefined;
-      const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape");
+      const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape" || shown?.kind === "magnet");
       lostNote.hidden = !isLost && !isPlain;
-      const help = [...(shown && "color" in shown && shown.kind !== "tape" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
+      const help = [...(shown && "color" in shown && shown.kind !== "tape" && shown.kind !== "magnet" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
       lostNote.textContent = isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
         : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
     },
@@ -42,6 +42,6 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): P
 }
 
 /** What a frame doesn't have around photos without four corners. */
-const leftOut = { film: "holes", tape: "tape", stamp: "teeth", torn: "a torn edge" };
+const leftOut = { film: "holes", tape: "tape", magnet: "a magnet", stamp: "teeth", torn: "a torn edge" };
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
