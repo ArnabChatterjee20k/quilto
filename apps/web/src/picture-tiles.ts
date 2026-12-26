@@ -82,6 +82,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async draw(context, { x, y, level, needed }, toX, toY) {
       await surface;
+      await renderer.preparePattern(); // Only the first time.
       renderer.setView({ scale, offsetX: (collage.within?.x ?? 0) * scale - x, offsetY: (collage.within?.y ?? 0) * scale - y });
       renderer.drawUnderPhotos(level, needed);
       context.drawImage(canvas, toX, toY);

@@ -10,3 +10,4 @@ export type { SheetRequest, SurfaceSheet } from "./surface-painting.ts";
 export { sheetSide } from "./surface-drawing.ts";
 export type { DrawSheet } from "./surface-drawing.ts";
 export type { SharperCopy } from "./sharper-copies.ts";
+export { givePatternDrawings, needsDrawings } from "./pattern-drawing.ts";

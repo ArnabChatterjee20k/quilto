@@ -12,7 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -342,16 +342,16 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(240_000); // Seven pictures.
+    test.setTimeout(240_000); // Eight pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const summary = page.locator("#background-summary");
-    const saveAs = async (name: string, wait?: number) => {
+    const saveAs = async (name: string, edges?: number, wait?: number) => {
       await expect(summary).toHaveText(name);
-      await expectSavedAsShown(page, undefined, wait);
+      await expectSavedAsShown(page, edges, wait);
     };
 
     await page.getByRole("option", { name: "Ink" }).click();
@@ -359,7 +359,7 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
-      await saveAs(name, kind === "Surface" ? 60_000 : undefined); // Without a graphics card, a surface takes several seconds.
+      await saveAs(name, undefined, kind === "Surface" ? 60_000 : undefined); // Without a graphics card, a surface takes several seconds.
     }
     await tab("From your photos");
     await page.locator("#background-choices input").first().check();
@@ -374,8 +374,39 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await expect(summary).toHaveText("Your image");
     await page.getByRole("radio", { name: "Whole image" }).click();
     await saveAs("Your image");
+    await page.locator("#pattern-on-top > summary").click();
+    for (const name of ["Graffiti", "Leaves"]) {
+      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+      await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
+      await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20); // It has been built.
+      await saveAs(`Your image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
+    }
   });
 }
+
+test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(20_000);
+  const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: `${i}.jpg`, width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)` })));
+  await choose(page, some.map((photo, i) => taken(photo, `${i % 2 ? 2019 : 2024}:05:${String(i + 1).padStart(2, "0")} 12:00:00`)));
+  const open = (section: string) => page.locator("aside > details > summary", { hasText: section }).first().click();
+  if (!(await page.locator("#layout").isVisible())) await open("Layout");
+  await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+  await page.locator("#shape-form").getByRole("radio", { name: "Arrow" }).click();
+  await page.getByRole("checkbox", { name: "By date" }).click();
+  await open("Background");
+  await page.getByRole("option", { name: "Ink" }).click();
+  await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await expect.poll(() => colorsAtTop(page), { timeout: 30_000 }).toBeGreaterThan(20);
+  await page.locator("#collage-frame-section > summary").click();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
+  await expect(page.locator("#collage-frame")).toBeVisible();
+  // The pattern goes with the background, so it is also around the window.
+  expect(await colorsAtTop(page)).toBeGreaterThan(20);
+  await expectSavedAsShown(page, 0.01); // The edges along the arrow, and the words of the window.
+  await expect(page.locator("#background-summary")).toHaveText("Ink, leaves");
+});
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
   test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
@@ -2421,6 +2452,20 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
     await page.clock.runFor(100);
     await expect(page.locator("#saving-result")).toBeVisible({ timeout: 100 });
   }).toPass({ timeout: 30_000 });
+}
+
+/** How many colors there are in the margin above the photos. */
+async function colorsAtTop(page: Page): Promise<number> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const clip = { x: stage.x + 28 + offsetX + 4, y: stage.y + 28 + offsetY + 4, width: 2400 * scale - 8, height: 12 };
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (shot) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+    context.drawImage(picture, 0, 0);
+    return new Set(new Uint32Array(context.getImageData(0, 0, picture.width, picture.height).data.buffer)).size;
+  }, shot);
 }
 
 /** Saves a picture and compares it with the fitted collage in the window. */

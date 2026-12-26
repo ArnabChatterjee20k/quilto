@@ -47,7 +47,7 @@ export async function createPictureBackground(
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
   const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
-  const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
+  const isPlain = !collage.patternOnTop && (background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0));
   if (isPlain && !isStyled) {
     const [red, green, blue, opacity] = background.kind === "solid" ? background.color : [0, 0, 0, 0];
     return {
@@ -94,8 +94,9 @@ export async function createPictureBackground(
   return {
     levels,
     async draw(context, top, level) {
-      const { width, height } = context.canvas;
-      if (level === 0) context.clearRect(0, 0, width, height);
+      const { width } = context.canvas;
+      if (level === 0) context.clearRect(0, 0, width, context.canvas.height);
+      const height = Math.min(context.canvas.height, size.height - top); // The last band can be lower than its canvas.
       for (let y = 0; y < height; y += tiles.height) {
         for (let x = 0; x < width; x += tiles.width) {
           const isTouched = level === 0 || boxesOf[level]!.some((box) =>

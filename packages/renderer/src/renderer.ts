@@ -1,7 +1,8 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf, wholeCanvas,
-  type Background, type CanvasSize, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View,
+  type Background, type CanvasSize, type Collage, type Figure, type Outline, type PatternOnTop, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceBackground, type SurfaceName, type Thumbnail, type View,
 } from "@quilto/engine";
+import { createPatternDrawing, type PatternDrawing } from "./pattern-drawing.ts";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
 import { EFFECT_KINDS, SOFT_COLUMNS } from "./photo-effects.ts";
@@ -63,7 +64,11 @@ export interface Renderer {
    * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
    * Pass it to the next `setCollage` as well.
    */
-  setBackground(background: Collage["background"]): void;
+  setBackground(background: Collage["background"], patternOnTop?: PatternOnTop): void;
+  /** Builds what the collage's pattern needs, or this one. Until then it isn't drawn: `onPatternReady` says when it is. A pattern whose drawings are missing stays out. */
+  preparePattern(patternOnTop?: PatternOnTop): Promise<void>;
+  /** Call it when `givePatternDrawings` brought what was missing. */
+  redrawPattern(): void;
   /**
    * Call it before reading the picture of an image or photo background, and give the number along with the picture. Only
    * the latest request counts. It ends for each photo whose thumbnail is removed or replaced, so a picture that was read
@@ -208,6 +213,7 @@ const SHARPER_UNIT = MAX_CHUNKS;
 const LARGEST_PART = 2 ** 20;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
 const BACKGROUND_UNIT = SHARPER_UNIT + 1;
+const PATTERN_UNIT = BACKGROUND_UNIT + 5;
 /** In CSS pixels. */
 const CHECK_SIZE = 8;
 
@@ -218,7 +224,7 @@ const CHECK_SIZE = 8;
  */
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
-    onRestored(): void; readonly showsCheckerboard?: boolean;
+    onRestored(): void; onPatternReady?(): void; readonly showsCheckerboard?: boolean;
     /**
      * Called when drawing again would show a surface behind the photos better. With it, a surface is there within a moment and gets
      * good over the next ones. Without it, as for a file, each drawing waits until it is as good as it can be, after `prepareSurface`.
@@ -247,6 +253,10 @@ export function createRenderer(
 
   let collage: Collage | undefined;
   let background: Background = { kind: "transparent" };
+  let patternOnTop: PatternOnTop | undefined;
+  let patternDrawing = createPatternDrawing(gl, PATTERN_UNIT);
+  /** One after the other. */
+  let patternPreparation: Promise<void> | undefined;
   /** The background picture asked for last. Undefined once it has ended. */
   let requestedPicture: {
     readonly request: number;
@@ -726,6 +736,14 @@ export function createRenderer(
         drawCalls++;
       }
 
+      // It goes with the background, so it is also around a frame.
+      if (patternOnTop && !levelToDraw) {
+        if (patternDrawing.isReady(patternOnTop)) {
+          patternDrawing.draw(patternOnTop, outer!, { scale, offsetX, offsetY }, heightPx);
+          drawCalls++;
+        } else if (!apart && patternDrawing.canPrepare(patternOnTop)) void preparePattern(patternOnTop);
+      }
+
       const photoCount = Math.min(photoIds.length, placements.length / 4);
       const used = photoCount > 0 ? preparePhotos(collage, photoCount, place) : undefined;
       if (used) {
@@ -831,8 +849,8 @@ export function createRenderer(
   }
 
   /** One after the other, so that others get their turn in between. */
-  async function drawAhead(drawing: BackgroundDrawing, warmUps: readonly WarmUp[]): Promise<void> {
-    const isStillNeeded = () => backgroundDrawing === drawing && !disposed && !gl!.isContextLost();
+  async function drawAhead(drawing: BackgroundDrawing | PatternDrawing, warmUps: readonly WarmUp[]): Promise<void> {
+    const isStillNeeded = () => (backgroundDrawing === drawing || patternDrawing === drawing) && !disposed && !gl!.isContextLost();
     for (const { program, draw } of warmUps) {
       await linked(program, isStillNeeded);
       if (!isStillNeeded()) return;
@@ -844,6 +862,18 @@ export function createRenderer(
   function prepareBackgrounds(): Promise<void> {
     if (disposed || gl!.isContextLost() || (backgroundDrawing.isBuilt && !backgroundPreparation)) return Promise.resolve();
     return (backgroundPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.warmUps()));
+  }
+
+  function preparePattern(needed = patternOnTop): Promise<void> {
+    if (patternPreparation) return patternPreparation.then(() => preparePattern(needed));
+    if (!needed || disposed || gl!.isContextLost() || !patternDrawing.canPrepare(needed)) return Promise.resolve();
+    const drawing = patternDrawing;
+    return (patternPreparation = drawAhead(drawing, drawing.warmUps(needed)).then(() => {
+      if (drawing !== patternDrawing) return; // After a lost context there is another one.
+      patternPreparation = undefined;
+      isUpToDate = false;
+      options.onPatternReady?.();
+    }));
   }
 
   function prepareBlur(): Promise<void> {
@@ -961,6 +991,7 @@ export function createRenderer(
     if (disposed) return;
     collage = nextCollage;
     background = asBackground(nextCollage.background);
+    ({ patternOnTop } = nextCollage);
     outline = outlineOf(nextCollage);
     figures = figuresOf(nextCollage);
     cornerRadius = cornerRadiusOf(nextCollage);
@@ -1004,16 +1035,17 @@ export function createRenderer(
 
   const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
     if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-    const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
+    const before = { collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
     const surface = background.kind === "surface" ? background : undefined, [outer, target] = [wholeCanvas(nextCollage), { width, height }];
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target));
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!surface || backgroundDrawing.isSurfaceReadyApart(surface, outer, target))
+      && !(nextCollage.patternOnTop && patternDrawing.canPrepare(nextCollage.patternOnTop));
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
-    ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
+    ({ collage, background, patternOnTop, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurfaceApart(surface, outer, target)).then(() => nextCollage.patternOnTop && preparePattern(nextCollage.patternOnTop)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
   };
 
   function drawInto(width: number, height: number, nextCollage: Collage): Promise<ImageData | undefined> {
@@ -1043,7 +1075,8 @@ export function createRenderer(
     resources = new Map(options.startsWithoutPhotos ? [] : [["plain", createResources(gl!, "plain")]]);
     started.clear();
     preparations.clear();
-    blurPreparation = backgroundPreparation = undefined;
+    blurPreparation = backgroundPreparation = patternPreparation = undefined;
+    patternDrawing = createPatternDrawing(gl!, PATTERN_UNIT);
     backgroundDrawing = startBackgroundDrawing();
     chunks = [];
     isFull = false;
@@ -1098,8 +1131,9 @@ export function createRenderer(
 
     setCollage,
 
-    setBackground(nextBackground) {
+    setBackground(nextBackground, nextPattern) {
       background = asBackground(nextBackground);
+      patternOnTop = nextPattern;
       isUpToDate = false;
     },
 
@@ -1227,6 +1261,8 @@ export function createRenderer(
     prepareBackgrounds,
     prepareSurface: (surface) => backgroundDrawing.prepareSurface(surface),
     giveSurface: (sheet, surface, canvas) => backgroundDrawing.giveSurface(sheet, surface, canvas),
+    preparePattern,
+    redrawPattern: () => void (isUpToDate = false),
 
     get isUpToDate() {
       return isUpToDate;
@@ -1247,7 +1283,7 @@ export function createRenderer(
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
+        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + patternDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
           + (incoming ? incoming.width * incoming.height * 4 : 0),
         drawMs,
         gpuName,
@@ -1262,6 +1298,7 @@ export function createRenderer(
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
+      patternDrawing.dispose();
       for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer, vertexArray, program } of resources.values()) {
         for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, effectBuffer]) if (buffer) gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vertexArray);
