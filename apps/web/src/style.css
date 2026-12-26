@@ -1571,6 +1571,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   & button {
     flex: none;
   }
+
+  /* It keeps its size, so that it can be told when there is room again. */
+  &[data-waits] {
+    visibility: hidden;
+  }
 }
 
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
