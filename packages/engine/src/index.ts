@@ -27,7 +27,7 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { glowPresets, gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf, presetGroups, presetsInOrder, spacesOf } from "./collage-presets.ts";
+export { collagePresets, lookOf, presetGroups, presetsIn, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { suggestPresets } from "./suggested-presets.ts";
 export type { PhotoFacts, SuggestedPreset, SuggestionReason } from "./suggested-presets.ts";
@@ -49,9 +49,9 @@ export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } 
 export type { PlacedTile } from "./outline.ts";
 export { drawingFrom, mapOf, MOST_CELLS, MOST_LINES, needsDrawing, parseWordDrawing, scriptOf, scripts, splitLetters } from "./word-drawing.ts";
 export type { DistanceMap, Script } from "./word-drawing.ts";
-export { charactersIn, exampleOf, figuresIn, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures } from "./shape-outline.ts";
+export { canStandInRows, charactersIn, exampleOf, figuresIn, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures, rowsOf } from "./shape-outline.ts";
 export type { Figure, FigurePart } from "./shape-outline.ts";
-export { orderInShape, shapePlaces, usableOrder } from "./photo-shape.ts";
+export { orderInShape, shapePlaces, usableOrder, widestGapIn } from "./photo-shape.ts";
 export type { ShapePlace } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
@@ -69,5 +69,7 @@ export { stickerDrawings, stickerGroups } from "./sticker-drawing.ts";
 export type { StickerDrawing, StickerDrawingId, StickerPart, StickerTone } from "./sticker-drawing.ts";
 export { parseStickers } from "./parse-stickers.ts";
 export type { ParsedStickers } from "./parse-stickers.ts";
+export { canSpreadByDate, pageCountLimits, spreadOverPages, usualPageCount } from "./spread-over-pages.ts";
+export type { PhotoSpread } from "./spread-over-pages.ts";
 export { colorCountOf, drawnPatterns, patternLimits, topPatterns } from "./pattern-on-top.ts";
 export type { ChosenPattern, DrawnPattern, PatternDrawings, PatternOnTop, PatternPart, TopPattern } from "./pattern-on-top.ts";

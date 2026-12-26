@@ -58,7 +58,7 @@
           </ui-segmented-control>
           <div id="video-choices">
             <div id="video-looks">
-              <div id="video-preview"><canvas aria-hidden="true"></canvas></div>
+              <div id="video-preview"><canvas aria-hidden="true"></canvas><span hidden>Preparing the preview</span></div>
               <ui-segmented-control id="video-look" aria-label="How it moves" orientation="vertical" default-value="fly-in">
                 <ui-segmented-control-item value="fly-in"><span>Fly in</span><span class="note">The photos come in from below</span></ui-segmented-control-item>
                 <ui-segmented-control-item value="one-by-one"><span>One by one</span><span class="note">Each grows in its place</span></ui-segmented-control-item>
@@ -97,6 +97,7 @@
             <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
             <button type="button" id="save-collage-file">Save as a file…</button>
           </div>
+          <p id="export-page" class="note" hidden></p>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -225,6 +226,11 @@
       <div id="crop-note" aria-hidden="true" hidden></div>
       <div id="photo-note" aria-hidden="true" hidden></div>
       <div id="nothing-new-note" aria-hidden="true" hidden></div>
+
+      <div id="fill-page" hidden>
+        <button type="button" data-choose="photos">Add photos</button>
+        <p id="page-note" hidden></p>
+      </div>
 
       <p id="opening" hidden>Opening your collage…</p>
 
@@ -561,6 +567,18 @@
       </div>
     </main>
 
+    <nav id="page-strip" aria-label="Pages" aria-description="Arrow keys go through them. Shift and arrow keys change their order." hidden>
+      <ol></ol>
+      <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
+      <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
+    </nav>
+
+    <div id="pages-note" hidden>
+      <span id="pages-note-text"><span></span><span> on one page</span>.</span>
+      <button type="button" id="spread-many" class="quiet accent"></button>
+      <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
+    </div>
+
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
       <ui-segmented-control-item value="filters">Filters</ui-segmented-control-item>
@@ -844,6 +862,9 @@
             </div>
             <div class="tiles" role="group" aria-labelledby="sizes-to-print">
               <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="10 × 15 cm"><i style="width: 26.7px; height: 40px"></i><span>10 × 15 cm</span><small>4 ×&nbsp;6&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="13 × 18 cm"><i style="width: 28.9px; height: 40px"></i><span>13 × 18 cm</span><small>5 ×&nbsp;7&nbsp;in</small></ui-segmented-control-item>
+              <ui-segmented-control-item value="A5 portrait"><i style="width: 28.2px; height: 40px"></i><span>A5</span><small>14.8 ×&nbsp;21&nbsp;cm&#10;5.8 ×&nbsp;8.3&nbsp;in</small></ui-segmented-control-item>
               <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
               <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
               <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>
@@ -866,6 +887,24 @@
             <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
+          <div id="pages" role="group" aria-labelledby="pages-title">
+            <h2 id="pages-title">Pages</h2>
+            <ui-slider id="page-count" min="2" max="10" default-value="2">
+              <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Number of pages"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p id="page-plan" aria-live="polite"></p>
+            <div class="page-buttons">
+              <button type="button" id="spread-photos"></button>
+              <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
+              <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
+            </div>
+          </div>
         </div>
       </details>
 

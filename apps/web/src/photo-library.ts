@@ -164,8 +164,8 @@ export function createPhotoLibrary(
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
-  /** The last answer of `photosOf`. */
-  let listed: { photoIds: readonly string[]; photos: readonly Photo[] } | undefined;
+  /** The answers of `photosOf`. */
+  let listed = new WeakMap<readonly string[], readonly Photo[]>();
   let everAdded = 0;
   /** Of photos, not only of those in the collage. */
   const silent = new Set<string>();
@@ -204,7 +204,7 @@ export function createPhotoLibrary(
       noLongerSilent(id);
       library.get(id)!.unreadable = false;
     }
-    listed = undefined;
+    listed = new WeakMap();
     onAnswered();
   }
 
@@ -257,7 +257,7 @@ export function createPhotoLibrary(
         noLongerSilent(id);
         library.get(id)!.unreadable = false;
       }
-      if (back.length > 0) listed = undefined;
+      if (back.length > 0) listed = new WeakMap();
       askForShapes();
       decode([...shown].filter((id) => loading.has(id))); // A replacement comes first.
       if (back.length > 0) onAnswered();
@@ -374,7 +374,7 @@ export function createPhotoLibrary(
   let shapesTimer: ReturnType<typeof setTimeout> | undefined;
   const shapeWorker = noteFailures(new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" }));
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
-    listed = undefined;
+    listed = new WeakMap();
     for (const { photoId, width, height } of data) {
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
@@ -513,7 +513,7 @@ export function createPhotoLibrary(
           entry.unreadable = entry.isAbsent = entry.isNamed = false;
           heldUp.delete(id);
           if (silent.has(id)) noLongerSilent(id);
-          listed = undefined;
+          listed = new WeakMap();
           if (!entry.faces) unsearched.set(id, file);
           completedIds.push(id);
         }
@@ -569,9 +569,8 @@ export function createPhotoLibrary(
       useFreedRoom(freed);
     },
     photosOf(photoIds) {
-      if (listed?.photoIds !== photoIds)
-        listed = { photoIds, photos: photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo) };
-      return listed.photos;
+      if (!listed.has(photoIds)) listed.set(photoIds, photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo));
+      return listed.get(photoIds)!;
     },
     has: (photoId) => library.has(photoId),
     get silentIds() {
@@ -676,7 +675,7 @@ export function createPhotoLibrary(
       const budget = bringingBack.size > 0 && !isInUse() ? BRINGING_BACK_BUDGET_MS : isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
-      if (arrivals.length > 0) listed = undefined;
+      if (arrivals.length > 0) listed = new WeakMap();
       while (taken < arrivals.length && (taken === 0 || performance.now() - started < budget)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);

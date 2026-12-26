@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arrangementOf, collagePresets, frameKinds, glowPresets, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom } from "@quilto/engine";
 import type { Background, ChosenPattern, CollageSticker, CollageText, Layout } from "@quilto/engine";
-import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
+import { canvasSizes, cornersChoice, drawnLayout, mostSpacing, sheetOf, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { ownCanvas } from "../src/own-size.ts";
+import type { OwnSize } from "../src/own-size.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { startingFrame } from "../src/collage-frame.ts";
@@ -12,7 +14,7 @@ import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
+import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, IN_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEAT_LETTERS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SCRIPTS_FORMAT, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -26,7 +28,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, fromLook: ["lightAndShadow", "matching"],
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pages: null, fromLook: ["lightAndShadow", "matching"],
   patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
@@ -111,6 +113,17 @@ describe("readCollage", () => {
         expect(isRepaired).toBe(true);
       }
     }
+  });
+
+  it("writes the sizes of prints and cards in numbers, which an older version reads too, and finds their names again", () => {
+    const names = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
+    for (const size of names) {
+      const written = writtenDown({ ...choices, size });
+      expect(written.size).toEqual({ ...sheetOf(size), unit: "cm" });
+      expect(ownCanvas(written.size as OwnSize)).toEqual(canvasSizes[size]);
+      expect(read({ ...stored, choices: written })).toMatchObject({ choices: { size }, isRepaired: false });
+    }
+    for (const size of ["A4 print", "Square", { width: 10, height: 16, unit: "cm" }] as const) expect(writtenDown({ ...choices, size }).size).toBe(size);
   });
 
   it("loses only the crop that is broken", () => {
@@ -212,8 +225,8 @@ describe("readCollage", () => {
   });
 
   it("doesn't open what only another newer version has", () => {
-    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([18, 25]);
-    expect(readCollage({ ...stored, format: 18 }, pictures)).toEqual({ kind: "newer" });
+    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([25]);
+    expect(readCollage({ ...stored, format: 25 }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("tells an older Quilto that it is too old for a new frame, which it would leave out for good", async () => {
@@ -296,7 +309,7 @@ describe("readCollage", () => {
     expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
     expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
     // Lower numbers can also be from a newer version.
-    for (const format of [18, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
@@ -418,7 +431,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![18, 19, 25].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![19, 25, 28, 29].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -457,10 +470,28 @@ describe("readCollage", () => {
     }
   });
 
+  it("keeps letters and strips in several rows, and says so to an older Quilto", () => {
+    for (const layout of [{ kind: "shape", form: "letters", words: "2027", isTall: true }, { kind: "grid", columns: "auto", strips: "rows" }, { kind: "grid", columns: "auto", strips: "reels" }] as const) {
+      expect(formatFor({ ...choices, layout, patternOnTop })).toBe(IN_ROWS_FORMAT);
+      expect(readCollage({ ...stored, format: IN_ROWS_FORMAT as never, choices: { ...choices, layout } }, pictures)).toMatchObject({ choices: { layout } });
+    }
+    // Where they can't stand in rows, an older one shows the same.
+    for (const words of ["7", "50", "MIA"]) expect(formatFor({ ...choices, layout: { kind: "shape", form: "letters", words, isTall: true, isNeat: true } })).toBe(NEAT_LETTERS_FORMAT);
+  });
+
+  it("keeps the way letters place their photos, new or former", () => {
+    const former = { kind: "shape", form: "letters", words: "25" } as const, neat = { ...former, isNeat: true } as const;
+    expect(formatFor({ ...choices, layout: neat, patternOnTop })).toBe(NEAT_LETTERS_FORMAT);
+    expect(formatFor({ ...choices, layout: former })).toBeLessThan(NEAT_LETTERS_FORMAT);
+    expect(read({ ...stored, format: NEAT_LETTERS_FORMAT as never, choices: { ...choices, layout: neat } }).choices.layout).toEqual(neat);
+    expect(read({ ...stored, choices: { ...choices, layout: former } }).choices.layout).toEqual(former);
+    expect(read({ ...stored, choices: { ...choices, layout: { ...former, isNeat: "yes" } } }).choices.layout).toEqual(former);
+  });
+
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [18, 19, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [19, 25, 28, 29]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -677,6 +708,7 @@ describe("readCollage", () => {
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],
       usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
+      pages: [4, "all", [], {}, { before: 3, after: [] }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {
