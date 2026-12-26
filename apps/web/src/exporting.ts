@@ -158,7 +158,7 @@ interface Made {
   readonly isPdf: boolean;
   /** Of pages. */
   readonly count: number;
-  /** When only one of several pages was saved. */
+  /** When only one of several pages was saved, whichever is open now. */
   readonly page: PageOfPicture | undefined;
   /** Several pictures were saved as one file. */
   readonly isZip: boolean;
@@ -633,11 +633,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!open) return sayWhatItWaitsFor();
     const canvas = wholeCanvas(open.collage);
     const works = pagesFor(choices.pages).map((page) => ({ number: page.number, ...(page.isOpen ? { files: originalsOf(open), picture: async () => open } : page.prepare()) }));
-    const pageOf = (number: number) => collage.page && { ...collage.page, number };
-    const [size, texts, now, openNumber] = [collage.size, collage.textsForName, new Date(), collage.page?.number ?? 1]; // Later, they can be of another collage.
+    const [size, texts, now, openPage] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
+    const pageOf = (number: number) => openPage && { ...openPage, number };
     const nameOf = (scale: PictureScale, factor: number, page: PageOfPicture | undefined) => pictureName(size, scale, factor, texts, now, page);
     const factorOf = (picture: Picture, scale: PictureScale) => pictureScales[scale](canvas, sizeOfZoom(picture, size).scale);
-    const madeFor = JSON.stringify(isVideo ? ["video", video, openNumber] : [format, works.map(({ number }) => number), factorOf(open, choices.scale), nameOf(choices.scale, factorOf(open, choices.scale), pageOf(openNumber))]);
+    const madeFor = JSON.stringify(isVideo ? ["video", video, openPage?.number] : [format, works.map(({ number }) => number), factorOf(open, choices.scale), nameOf(choices.scale, factorOf(open, choices.scale), openPage)]);
     // A smaller one than chosen is only used to share what was saved, or the other way round. The same press again can be meant as another try.
     if (finished?.madeFor === madeFor && (isVideo || finished.outcome.smallerSize === undefined || finished.forSharing !== forSharing)) return useFinished(finished.outcome, folder);
     forgetFinished();
@@ -715,7 +715,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     for (const [i, { number, picture }] of works.entries()) {
       const showPartOfPage = (part: number) => showPart(((i + part) / works.length) * drawingPart);
       if (works.length > 1) {
-        pageUnderway = `page ${number} of ${collage.pages().length}`;
+        pageUnderway = `page ${number} of ${openPage!.count}`;
         isTryingAgain = false;
         showPartOfPage(0);
         showWhichCollage();
