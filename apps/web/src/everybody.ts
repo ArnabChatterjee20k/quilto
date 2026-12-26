@@ -50,6 +50,8 @@ export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
   /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
+  /** The same together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
+  fittedForEverybody(choices: CollageChoices, mostMs?: number): CollageChoices;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
 }
@@ -121,7 +123,15 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     return undefined;
   }
 
-  return {
+  const everybody: ShowingEverybody = {
+    fittedForEverybody(choices, mostMs) {
+      const layout = everybody.fitted(choices);
+      const fitted = everybody.showEverybody({ ...choices, layout }, mostMs);
+      if (layout === choices.layout) return fitted;
+      const without = everybody.showEverybody(choices, mostMs);
+      const shownIn = (choices: CollageChoices) => shownFacesIn(placedIn(choices, undefined));
+      return showLess(shownIn(fitted), shownIn(without)) ? without : fitted;
+    },
     fitted(choices) {
       const { layout, margin, isFreeform } = choices;
       const count = library.photosOf(choices.photoIds).length;
@@ -172,4 +182,5 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       }
     },
   };
+  return everybody;
 }

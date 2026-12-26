@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, placeTiles } from "@quilto/engine";
 import type { FaceBox, Photo } from "@quilto/engine";
-import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { photosInPlaces, collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { peopleCutIn, showLess, shownFacesIn } from "../src/cut-faces.ts";
 import { createEditing } from "../src/editing.ts";
@@ -247,8 +247,8 @@ it("never takes a part of any face away, however the photos and faces are shaped
       const { choices, layout, shownBefore, shownAfter } = chosen(id, size, shown);
       if (layout === choices.layout) continue;
       fitted++;
-      for (const [face, { eyes, points }] of shownBefore) {
-        expect(shownAfter.get(face)!.eyes, `${id}, ${size}, round ${round}, eyes of ${face}`).toBeGreaterThanOrEqual(eyes);
+      for (const [face, { eyeLine, points }] of shownBefore) {
+        expect(shownAfter.get(face)!.eyeLine, `${id}, ${size}, round ${round}, eyes of ${face}`).toBeGreaterThanOrEqual(eyeLine);
         expect(shownAfter.get(face)!.points, `${id}, ${size}, round ${round}, ${face}`).toBeGreaterThanOrEqual(points);
       }
     }
@@ -257,11 +257,40 @@ it("never takes a part of any face away, however the photos and faces are shaped
 });
 
 it("tells when a face shows less, also when another one shows more", () => {
-  const before = new Map([["0 0", { eyes: 2, points: 30 }], ["1 0", { eyes: 1, points: 20 }]]);
+  const before = new Map([["0 0", { eyeLine: 21, points: 30 }], ["1 0", { eyeLine: 12, points: 20 }]]);
   expect(showLess(before, before)).toBe(false);
-  expect(showLess(new Map([["0 0", { eyes: 2, points: 40 }], ["1 0", { eyes: 1, points: 20 }]]), before)).toBe(false);
-  expect(showLess(new Map([["0 0", { eyes: 2, points: 49 }], ["1 0", { eyes: 0, points: 25 }]]), before)).toBe(true);
-  expect(showLess(new Map([["0 0", { eyes: 2, points: 29 }], ["1 0", { eyes: 2, points: 49 }]]), before)).toBe(true);
+  expect(showLess(new Map([["0 0", { eyeLine: 21, points: 40 }], ["1 0", { eyeLine: 12, points: 20 }]]), before)).toBe(false);
+  expect(showLess(new Map([["0 0", { eyeLine: 21, points: 49 }], ["1 0", { eyeLine: 11, points: 25 }]]), before)).toBe(true);
+  expect(showLess(new Map([["0 0", { eyeLine: 21, points: 29 }], ["1 0", { eyeLine: 21, points: 49 }]]), before)).toBe(true);
+});
+
+it("takes nothing away either after the swaps that come with choosing a preset", () => {
+  let last = 7, fits = 0, withoutRoom = 0;
+  const random = (from: number, to: number) => from + ((last = (last * 48271) % 2147483647) / 2147483647) * (to - from);
+  for (let round = 0; round < 150; round++) {
+    const few: Photo[] = Array.from({ length: round < 90 ? 2 : 3 + (round % 3) }, (_, i) => ({ id: `${i}`, ...[{ width: 900, height: 1200 }, { width: 800, height: 1200 }, { width: 1000, height: 1000 }][Math.floor(random(0, 3))]! }));
+    const crops = few.map(({ width, height }) => {
+      const across = random(0.4, 0.8), down = Math.min(0.8, ((across * width) / height) * random(1, 1.4));
+      return { zoom: 1, faces: [{ x: random(0, 1 - across), y: random(0.05, 0.95 - down), width: across, height: down }] };
+    });
+    const photosOf = (ids: readonly string[]) => ids.map((id) => few[Number(id)]!), ids = few.map(({ id }) => id);
+    const places = createLayoutPlaces();
+    const { fitted, fittedForEverybody, showEverybody } = createShowEverybody(places, undefined as never, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, (id) => crops[Number(id)]);
+    const shownWith = (choices: CollageChoices) => {
+      const { photoIds, placements, angles } = places.place(photosInPlaces(photosOf(choices.photoIds), choices), choices);
+      return shownFacesIn({ collage: collageFrom(choices, few.length), ids: photoIds, photos: photosOf(photoIds), crops: photoIds.map((id) => crops[Number(id)]), placements, angles });
+    };
+    for (const presetId of ["spotlight", "love", "our-day", "taped-up"]) {
+      const choices: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids, colors: [] }), size: "Square", photoIds: ids };
+      if (fitted(choices) === choices.layout) continue;
+      const chosen = fittedForEverybody(choices, 10_000);
+      if (chosen.layout === choices.layout) withoutRoom++;
+      else fits++;
+      expect(showLess(shownWith(chosen), shownWith(showEverybody(choices, 10_000))), `${presetId}, round ${round}`).toBe(false);
+    }
+  }
+  expect(fits).toBeGreaterThan(100);
+  expect(withoutRoom).toBeGreaterThan(5);
 });
 
 it("takes no more room than it needs: with less, somebody would lose more", () => {
