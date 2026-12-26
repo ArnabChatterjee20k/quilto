@@ -6882,7 +6882,7 @@ async function openSection(page: Page, title: string): Promise<void> {
   const tabs = page.locator("#panel-choice");
   if (title === "Photo frame" && (await tabs.isVisible())) {
     await tabs.getByRole("radio", { name: "Filters" }).click();
-    return page.locator("#filter-parts").getByRole("radio", { name: "Frames" }).click();
+    return page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" }).click();
   }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();

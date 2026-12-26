@@ -71,7 +71,7 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await expect(page.locator("#shadow-note")).toContainText("no shadows");
   await section(page, "Photo frame");
   await page.locator("#frame").getByRole("radio", { name: "Film", exact: true }).click();
-  await expect(page.locator("#frame-note")).toHaveText("This frame needs photos with four corners. In a shape it is plain, without holes.");
+  await expect(page.locator("#frame-note")).toHaveText("This photo frame needs photos with four corners. In a shape it is plain, without holes.");
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await section(page, "Text");
