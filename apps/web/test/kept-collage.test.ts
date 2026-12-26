@@ -212,7 +212,7 @@ describe("readCollage", () => {
   });
 
   it("doesn't open what only another newer version has", () => {
-    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([18, 21, 25]);
+    expect([9, 14, 16, 18, 21, 23, 24, 25].filter(isTooNew)).toEqual([18, 25]);
     expect(readCollage({ ...stored, format: 18 }, pictures)).toEqual({ kind: "newer" });
   });
 
@@ -296,7 +296,7 @@ describe("readCollage", () => {
     expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
     expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
     // Lower numbers can also be from a newer version.
-    for (const format of [18, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
