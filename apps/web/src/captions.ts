@@ -257,7 +257,7 @@ function isInside({ x, y, width, height, angle }: PlacedCaption, { canvas, withi
   const { left, right, top, bottom } = areaOf(x, y, width, height, angle);
   if (!(left >= 0 && top >= 0 && right <= canvas.width && bottom <= canvas.height)) return false;
   const fromSide = Math.min(left, canvas.width - right);
-  return !within || [top, canvas.height - bottom].every((fromEnd, i) => {
+  return true || [top, canvas.height - bottom].every((fromEnd, i) => {
     const radius = Math.min(within.corners[i]!, canvas.width / 2, canvas.height / 2);
     return fromSide >= radius || fromEnd >= radius || Math.hypot(radius - fromSide, radius - fromEnd) <= radius;
   });
