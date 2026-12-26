@@ -119,7 +119,7 @@ export function createAllPhotos(
   /** A finger rests on a photo and can still turn out to scroll. */
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
-  let ticking: { readonly from: string; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
+  let ticking: { readonly from: string; readonly hasTicked: boolean; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
   /** Two fingers, how far they were from each other, and the photo between them. */
   let pinch: { readonly distance: number; readonly id: string } | undefined;
   /** Letting go after that is no tap. */
@@ -604,10 +604,11 @@ export function createAllPhotos(
     const index = indexOf(from);
     if (index < 0) return;
     wasHeld = true;
-    if (!ticked.has(from)) tick(index);
+    const hasTicked = !ticked.has(from);
+    if (hasTicked) tick(index);
     currentId = from;
     range = undefined;
-    ticking = { from, pointerId, startY: clientY, clientX, clientY, scrolledAt: performance.now() };
+    ticking = { from, hasTicked, pointerId, startY: clientY, clientX, clientY, scrolledAt: performance.now() };
   }
 
   /** As with Shift: all from the first one on, and going back unticks again. */
@@ -670,7 +671,11 @@ export function createAllPhotos(
     usesKeys = false;
     requestFrame();
     if (event.pointerType === "mouse") return;
-    if (!event.isPrimary) return stopTicking();
+    if (!event.isPrimary) {
+      // Two fingers change the size, also when the second one comes late, and tick nothing.
+      if (ticking?.hasTicked && !range && ticked.has(ticking.from)) tick(indexOf(ticking.from));
+      return stopTicking();
+    }
     ticking = undefined;
     const id = photoAt(event)?.id;
     if (id === undefined) return;

@@ -71,6 +71,8 @@ export interface PhotoLibrary {
   has(photoId: string): boolean;
   /** Photos in the collage, or on their way to it, whose files don't answer. In collage order. */
   readonly silentIds: readonly string[];
+  /** Only its place is here, because its file never arrived. */
+  isAbsent(photoId: string): boolean;
   /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
@@ -118,6 +120,8 @@ interface LibraryPhoto {
   isUntried: boolean;
   /** It is from an earlier visit. */
   readonly isKept: boolean;
+  /** It hadn't arrived when its collage was saved as a file. */
+  isAbsent: boolean;
   /** An import told that it is unreadable. */
   isNamed: boolean;
   /** Its size is known for certain. */
@@ -379,7 +383,7 @@ export function createPhotoLibrary(
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
+        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isUntried: false, isKept: false, isAbsent: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
       for (const { photoId, file } of added) unanswered.set(photoId, file);
       askForShapes();
       return added.map(({ photoId }) => photoId);
@@ -390,7 +394,7 @@ export function createPhotoLibrary(
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isUntried: false, isKept: true, isAbsent, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable && !isAbsent) unanswered.set(id, file);
       }
@@ -445,7 +449,7 @@ export function createPhotoLibrary(
         if (isIncomplete(id)) {
           entry.file = file;
           entry.traits = undefined;
-          entry.unreadable = entry.isNamed = false;
+          entry.unreadable = entry.isAbsent = entry.isNamed = false;
           if (silent.has(id)) noLongerSilent(id);
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
@@ -510,6 +514,7 @@ export function createPhotoLibrary(
     get silentIds() {
       return silent.size === 0 ? [] : [...shown].filter((id) => silent.has(id));
     },
+    isAbsent: (photoId) => library.get(photoId)!.isAbsent || (silent.has(photoId) && !library.get(photoId)!.sample),
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);

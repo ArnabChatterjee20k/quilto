@@ -39,6 +39,9 @@ export interface Picture {
   readonly faces: readonly (readonly Area[] | undefined)[];
 }
 
+/** The file of each photo and then of the background. */
+export const chosenIn = ({ photos, backgroundPhoto }: Picture): File[] => [...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file);
+
 export type PictureFormat = "png" | "jpeg";
 
 /** What the person chose in the export dialog. */

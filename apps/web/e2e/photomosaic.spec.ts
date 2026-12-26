@@ -491,7 +491,7 @@ for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] 
     if (await panels.isVisible()) await panels.locator("[value=settings]").click();
     const [message, status, undo, photo] = [page.locator("#mosaic-failed"), page.locator("#status"), page.locator("#undo"), page.locator("#formed-photos input:checked")];
     const again = message.getByRole("button", { name: "Try again" });
-    const failed = "The photomosaic couldn’t be made. Choose its photo again to try once more";
+    const failed = "A part of Quilto couldn’t be loaded. Check your connection, then choose the photomosaic’s photo again";
     await expect(message).toBeHidden();
     await layoutButton(page).click();
     await expect(status).toHaveText(failed);
@@ -510,6 +510,19 @@ for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] 
     await expect(status).toHaveText(failed);
     await expect(message).toBeVisible();
     expect(await page.evaluate(() => document.activeElement!.id)).toBe("collage");
+
+    // The hint while a photo is cropped is in the same place, and nothing lies over it.
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-photo=crop]").click();
+    const hint = page.locator("#crop-note");
+    await expect(hint).toBeVisible();
+    await expect(message).toBeHidden();
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(hint).toBeHidden();
+    await expect(message).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await page.context().unroute(isWorker);
     if (width === 1280) {

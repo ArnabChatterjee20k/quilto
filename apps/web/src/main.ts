@@ -1,5 +1,9 @@
 import "./own-start.ts";
 import "./focus-of-clicks.ts";
+// All controls at once would hold up the page for a while. Each of these modules gives it a turn.
+import "./controls/segmented-controls.ts";
+import "./controls/sliders.ts";
+import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -40,9 +44,10 @@ import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
+import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
-import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
+import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
@@ -99,6 +104,8 @@ const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
 /** So long after the page can be used. */
 const PREPARE_AFTER_MS = 100;
+/** After photos have arrived. */
+const LOAD_PARTS_AFTER_MS = 1000;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -226,7 +233,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
@@ -259,6 +267,15 @@ const quietTime = createQuietTime(1000, useFacesSoon);
 const searchPause = createQuietTime(500, () => {
   library.goOnFindingFaces();
   alikePhotos.goOn();
+  loadPartsSoon();
+});
+/** Saving and the photomosaic should work without a connection, but the photos come first. */
+function loadPartsSoon(): void {
+  if (editing.choices.photoIds.length > 0 && !library.isImporting && !library.isBringingBack) void loadPartsAhead();
+}
+addEventListener("online", () => {
+  noteConnection();
+  loadPartsSoon();
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
@@ -543,7 +560,7 @@ listenForStickers(() => {
   if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
   stickerPanel.showLaterDrawings();
   requestFrame();
-});
+}, () => laterStickers.load());
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -599,6 +616,7 @@ const allPhotos = createAllPhotos(renderer, {
   canvas.inert = false;
   hideRemoved();
   cropsChanged = true; // Sends the collage again.
+  renderer.setBackground(collageNow().background); // Not only in the next frame, or a photo that is read before that is refused and stays blurred.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
   if (pickedId) picking.pick(pickedId);
@@ -631,12 +649,15 @@ const exporting = createExporting({
   get fileSize() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
-    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
+    return photoIds.reduce((sum, id) => sum + (library.isAbsent(id) ? 0 : library.fileOf(id).size + USUAL_PICTURE_BYTES), behind ?? 0);
+  },
+  get absentCount() {
+    return editing.choices.photoIds.filter(library.isAbsent).length;
   },
   get smallCopyCount() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
-    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
+    return photosKeptSmall().length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -873,6 +894,13 @@ const makeRoomForMessages = () => {
   otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
+};
+/** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
+const mosaicFailed = element("mosaic-failed");
+const letMosaicMessageWait = () => {
+  if (!isShown(mosaicFailed)) return;
+  const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
@@ -1174,6 +1202,8 @@ function finishReplacing(): void {
   }
 }
 
+const photosKeptSmall = () => editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id)) && !library.isAbsent(id));
+
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
@@ -1185,9 +1215,8 @@ function finishPhotos(completedIds: readonly string[]): void {
   backgroundPictures.showAgain();
   const { photoIds } = editing.choices;
   const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
-  const incomplete = photoIds.filter((id) => visible.has(id) && isStandIn(library.fileOf(id)));
   const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
-  announce(keepingNotes.showCompleted(completedIds.length, namesOf(incomplete), namesOf(photoIds.filter((id) => !visible.has(id)))));
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall().filter((id) => visible.has(id))), namesOf(photoIds.filter((id) => !visible.has(id) && !library.isAbsent(id)))));
 }
 
 /** Nobody knows whether a silent one ever comes. */
@@ -1664,6 +1693,7 @@ function drawCollageFrame(): void {
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
     preparation.goOn();
+    setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   }
   showWithoutRoom();
   finishReplacing();
@@ -1710,6 +1740,7 @@ function drawCollageFrame(): void {
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
+  letMosaicMessageWait();
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
@@ -1798,6 +1829,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
   preparation.goOn();
+  setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
@@ -1838,11 +1870,11 @@ function placeAll(): void {
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
   const hasFailed = mosaic !== undefined && !isMosaicDue && photomosaics.hasFailed(photos, shownChoices());
-  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : hasFailed ? "failed" : "made");
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : !hasFailed ? "made" : photomosaics.missesPart ? "not loaded" : "failed");
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (!hasFailed ? "The photomosaic is ready" : photomosaics.missesPart ? `${PHOTOMOSAIC_NOT_LOADED}, then choose the photomosaic’s photo again` : PHOTOMOSAIC_FAILED), news].filter(Boolean).join(". "));
   if (isReady && hasFailed) void hasNewVersion().then((isNew) => isNew && tellNewVersion("The photomosaic couldn’t be made."));
   keepFocus(showScreen);
 }
@@ -1983,7 +2015,9 @@ function showProgress(): void {
   element("import-label").textContent = `${progress.ariaLabel}.`;
   progress.max = total;
   progress.value = done;
-  element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  const count = element("import-count");
+  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 
 /** Once an import is done, so that the number doesn't grow in front of the person. */

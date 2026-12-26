@@ -9,9 +9,11 @@ import { solid } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -31,6 +33,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
@@ -276,7 +279,7 @@ test("a text whose font can't be loaded is saved as it is on screen, and that is
   await page.unroute(/fonts?.*woff2|montserrat.*woff2/);
   // Following the advice works.
   await page.getByRole("button", { name: "Export" }).click();
-  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => family.includes("montserrat") && status === "loaded"))).toBe(true);
   await page.keyboard.press("Escape");
   await expectSavedAsShown(page, 0.008);
   await expect(result).toHaveText("Your picture is now in Downloads");
@@ -894,7 +897,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Swap photos");
 });
 
-test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page }) => {
+test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page, browserName }) => {
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
@@ -916,7 +919,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await page.mouse.move(x + 20, y + 20);
   await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
-  await expect(message).toBeHidden({ timeout: 3000 });
+  if (browserName !== "webkit") await expect(message).toBeHidden({ timeout: 3000 }); // There it goes only when the button is up again.
   await page.waitForTimeout(200);
   await expect(zoom).toHaveText(smaller!);
   await page.mouse.up();
@@ -1082,7 +1085,7 @@ test("a message that nothing was saved stays until the photos are gone", async (
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
-  await holdSaving(page);
+  const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
   let downloads = 0;
   page.on("download", () => downloads++);
@@ -1092,16 +1095,16 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect(page.locator("#saving")).toBeHidden();
   await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   await expect.poll(() => storedPictures(page)).toBe(0);
-  expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
   expect(downloads).toBe(0);
-  await page.unrouteAll();
+  for (const _ of ["the canceled one", "the next one"]) letDraw();
   await exportPicture(page, "PNG", "Quick share");
 });
 
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
   // They are never done, and say that they are still there.
   const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
-  await beforePictureWorker(page, `{
+  const asBefore = await beforePictureWorker(page, `{
     const { Worker } = self;
     self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); } };
   }`);
@@ -1122,7 +1125,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(workersAlive).toBe(0);
-  await page.unrouteAll();
+  await asBefore();
   await exportPicture(page, "JPEG", "Large print");
 });
 
@@ -1177,7 +1180,7 @@ test("photos whose files are gone are saved from the kept copies, also when they
     await page.goto(baseURL!);
     const letGo = await holdSaving(page);
     const paths = await addFromDisk(page, testInfo.outputPath());
-    const started = page.waitForEvent("worker", (worker) => worker.url().includes("picture-worker"));
+    const started = page.waitForEvent("worker", (worker) => worker.url().startsWith("blob:"));
     const saving = exportPicture(page, "PNG", "Full quality");
     await (await started).evaluate(() => 0);
     await page.waitForTimeout(500); // It has found by then that all can be read.
@@ -1201,27 +1204,73 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
-for (const isKept of [true, false])
-  test(`a photo whose file never answers is ${isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy"}`, async ({ page }, testInfo) => {
+for (const isKept of [true, false]) {
+  const outcome = isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy";
+  const problem = "Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.";
+
+  test(`a photo whose file never answers is ${outcome}`, async ({ page }, testInfo) => {
+    test.slow();
+    if (!isKept) await leaveNoRoomForOriginals(page);
+    await addFromDisk(page, testInfo.outputPath(), isKept);
+    await page.evaluate(() => {
+      const { slice } = Blob.prototype;
+      const asked = Object.assign(window, { timesAsked: 0 });
+      let silent: Blob | undefined;
+      Blob.prototype.slice = function (start, end, type) {
+        const part = slice.call(this, start, end, type);
+        if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
+        if (this === silent) part.arrayBuffer = () => (asked.timesAsked++, new Promise(() => {}));
+        return part;
+      };
+    });
+    if (isKept) {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      await expectPhotosIn(page, await exportPicture(page, "JPEG", "Full quality"));
+      expect(await page.evaluate(() => (window as unknown as { timesAsked: number }).timesAsked)).toBe(1); // Each question takes a place of the browser for good.
+      return;
+    }
+    await startExport(page, "PNG", "Quick share");
+    await expect(page.locator("#saving-result-text")).toHaveText(problem, { timeout: 45_000 });
+  });
+
+  test(`a photo whose file falls silent while it is decoded is ${outcome}`, async ({ page }, testInfo) => {
     test.slow();
     if (!isKept) await leaveNoRoomForOriginals(page);
     await beforePictureWorker(page, `{
-      const { slice } = Blob.prototype;
-      let silent;
+      const { slice, stream } = Blob.prototype;
+      let silent, slow;
+      addEventListener("message", ({ data }) => ({ file: silent, kept: slow } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && ${isKept ? "kept" : "!kept"}) ?? {}));
+      // There is nothing else to read instead of the kept copy, so it may take longer.
+      let readyAt;
+      const later = async (read) => (await new Promise((resolve) => setTimeout(resolve, (readyAt ??= Date.now() + 7500) - Date.now())), read());
+      const never = () => (console.log("Asked b.jpg"), new Promise(() => {}));
       Blob.prototype.slice = function (start, end) {
         const part = slice.call(this, start, end);
-        if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
-        if (this === silent) part.arrayBuffer = () => new Promise(() => {});
+        if (this === silent) part.arrayBuffer = never;
+        if (this === slow) part.arrayBuffer = () => later(() => Blob.prototype.arrayBuffer.call(part));
         return part;
       };
       const create = createImageBitmap;
-      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? new Promise(() => {}) : create(file, ...rest));
+      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? never() : file === slow ? later(() => create(file, ...rest)) : create(file, ...rest));
+      Blob.prototype.stream = function () {
+        return this === silent ? new ReadableStream({ pull: never }) : stream.call(this);
+      };
     }`);
+    let timesAsked = 0;
+    page.on("console", (message) => (timesAsked += Number(message.text() === "Asked b.jpg")));
     await addFromDisk(page, testInfo.outputPath(), isKept);
-    if (isKept) return expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+    if (isKept) {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      const before = timesAsked;
+      expect(before).toBeGreaterThan(0);
+      await expectPhotosIn(page, await exportPicture(page, "JPEG", "Full quality"));
+      expect(timesAsked).toBe(before); // Each question takes a place of the browser for good.
+      return;
+    }
     await startExport(page, "PNG", "Quick share");
-    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.", { timeout: 45_000 });
+    await expect(page.locator("#saving-result-text")).toHaveText(problem, { timeout: 50_000 });
   });
+}
 
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   await leaveNoRoomForOriginals(page);
@@ -1271,7 +1320,7 @@ test("running out of room says so and leaves nothing behind", async ({ page }) =
 });
 
 test("a worker that fails says so", async ({ page }) => {
-  await page.route(/picture-worker/, (route) => route.abort());
+  await beforePictureWorker(page, "throw new Error('no worker');");
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
@@ -1279,7 +1328,7 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
-  await beforePictureWorker(page, `{
+  const asBefore = await beforePictureWorker(page, `{
     const { getContext } = OffscreenCanvas.prototype;
     OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
       const context = getContext.call(this, kind, ...rest);
@@ -1292,15 +1341,16 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
   expect(await storedPictures(page)).toBe(0);
-  await page.unroute(/picture-worker/);
+  await asBefore();
   const download = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
-test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context, browserName }) => {
+  const canReadClipboard = browserName === "chromium"; // Others can't be told to allow it.
+  if (canReadClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // While it decodes the photos.
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
@@ -1313,13 +1363,14 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. This device couldn’t make the picture. Close other tabs and apps, then try again.");
   await expect.poll(() => storedPictures(page)).toBe(0);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
+  if (!canReadClipboard) return;
   // For a report: each try, and never a name.
   await page.getByRole("button", { name: "Copy details" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const details = await page.evaluate(() => navigator.clipboard.readText());
   expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
   for (const { name } of photos) expect(details).not.toContain(name);
-  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 /** A device that has no memory for a canvas with more pixels than this. */
@@ -1356,7 +1407,7 @@ test("a size that is made instead has its own name, and the message still says s
   await page.reload();
   await beforePictureWorker(page, `{
     const { getContext } = OffscreenCanvas.prototype;
-    const go = fetch("/go-on");
+    const go = fetch(self.origin + "/go-on");
     globalThis.createImageBitmap = ((create) => async (...asked) => (await go, create(...asked)))(createImageBitmap);
     OffscreenCanvas.prototype.getContext = function (...asked) { return this.width > 2500 ? null : getContext.apply(this, asked); };
   }`);
@@ -1535,7 +1586,7 @@ test("several exports keep no worker, and their files go after a minute", async 
     await exportPicture(page, "PNG", "Quick share");
   }
   expect(await storedPictures(page)).toBe(5);
-  expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);
@@ -1667,7 +1718,7 @@ test.describe("on a phone that can share files", () => {
     const saved = await exportPicture(page, "PNG", "Quick share");
     await page.locator("#dismiss-saving-result").tap();
     let workers = 0;
-    page.on("worker", (worker) => /picture-worker/.test(worker.url()) && workers++);
+    page.on("worker", (worker) => worker.url().startsWith("blob:") && workers++);
     await page.getByRole("button", { name: "Export" }).tap();
     await page.locator("#share-picture").tap();
     await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
@@ -1784,6 +1835,26 @@ test.describe("on a phone that can share files", () => {
     await expect.poll(() => redOnScreen(page), { timeout: 10_000 }).toBeLessThan(60);
   });
 
+  test("the way to a note below is in sight beside all buttons, on every width of a phone", async ({ page }) => {
+    await resizeWindow(page, { width: 1000, height: 700 });
+    await page.locator("aside > details > summary", { hasText: "Size" }).tap();
+    await page.getByRole("radio", { name: "Your own", exact: true }).tap();
+    await page.getByRole("radio", { name: "Centimeters" }).tap();
+    await typeSide(page, "Width", "120");
+    await typeSide(page, "Height", "90");
+    const dialog = page.getByRole("dialog", { name: "Export your collage" });
+    const goToNote = dialog.getByRole("button", { name: "Note below" });
+    for (const width of [320, 360, 390, 430, 479, 480]) {
+      await resizeWindow(page, { width, height: width < 480 ? 420 : 320 });
+      await page.getByRole("button", { name: "Export" }).tap();
+      for (const name of ["Note below", "Cancel", "Share", "Save image"]) await expect(dialog.getByRole("button", { name, exact: true }), `${name}, ${width}`).toBeInViewport({ ratio: 1 });
+      const place = (await goToNote.boundingBox())!;
+      await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2); // A tap by its name scrolls first.
+      await expect(dialog.locator("#print-note")).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+    }
+  });
+
   test("a picture with a text in the device's font can be shared until the right font is there", async ({ page }) => {
     await page.route(/montserrat.*woff2/, (route) => route.abort());
     await typeText(page, "Mia");
@@ -1864,7 +1935,7 @@ test.describe("on a phone that can share files", () => {
     letDraw();
     await expect.poll(() => storedPictures(page)).toBe(0);
     await expect(page.locator(result)).toContainText(outdated);
-    await page.unrouteAll();
+    for (const _ of ["the next one", "the one that it is compared with"]) letDraw();
     await again(page).tap();
     await expectSharedAsNow(page);
   });
@@ -1887,7 +1958,7 @@ test.describe("on a phone that can share files", () => {
       letDraw();
     })()]);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
-    await page.unrouteAll();
+    letDraw(); // For the next one.
     const [second] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), again(page).tap()]);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
@@ -2295,14 +2366,7 @@ async function leaveNoRoomForOriginals(page: Page): Promise<void> {
   await page.reload();
 }
 
-/** Runs `script` at the start of every worker that saves a picture. */
-async function beforePictureWorker(page: Page, script: string): Promise<void> {
-  await page.route(/picture-worker/, async (route) => {
-    const response = await route.fetch();
-    // WebKit would use this one again after `unroute`.
-    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `${script}\n${await response.text()}` });
-  });
-}
+const beforePictureWorker = (page: Page, script: string) => beforeWorker(page, "picture-worker", script);
 
 /**
  * Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started.
@@ -2323,7 +2387,7 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
     await route.fulfill({ body: "" }).catch(() => {}); // The save can have been canceled.
   });
   await beforePictureWorker(page, `{
-    const go = fetch("/hold-this-save");
+    const go = fetch(self.origin + "/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
     ${fails === "unreadable" ? "File.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}

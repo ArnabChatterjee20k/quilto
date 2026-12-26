@@ -10,7 +10,7 @@ import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
-import { readableOnes } from "./silent-files.ts";
+import { FEW, unlessSilent } from "./silent-files.ts";
 import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -30,10 +30,9 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  wanted: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
-  openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
-  const picture = await withReadableFiles(wanted);
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
@@ -59,7 +58,7 @@ export async function drawPicture(
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   }, openTiles, memory.mostBackgroundPixels);
-  const adjusting = createPhotoAdjusting(adjustingWorkers);
+  const adjusting = createPhotoAdjusting(adjustingWorkers, adjustingWorkerUrl);
   const { levels } = background;
   const captions = placeCaptions(picture);
   const largest = toDecode.reduce((most, photo) => Math.max(most, pixelsOf(photo)), 0);
@@ -404,9 +403,28 @@ async function inOrder(photos: readonly PhotoToDecode[], mostPixels: number, mos
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }
 
-/** From the kept file when the chosen one went away since the picture was begun. */
+/** Files that answered when the picture was begun, and then no more. A photo can be decoded again for the next band. */
+const silent = new Set<File>();
+let onSilent = (_file: File) => {};
+
+/** `tell` gets each file that falls silent, so that the next save doesn't ask it again. */
+export function whenSilent(tell: (file: File) => void): void {
+  onSilent = tell;
+}
+
+/** From the kept file when the chosen one went away or fell silent since the picture was begun. After a few silent ones, the kept file comes first. */
 async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
-  return (await decodeFile({ photo, by })) ?? (photo.kept && decodeFile({ photo: { ...photo, file: photo.kept }, by }));
+  for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
+    if (!file || silent.has(file)) continue;
+    const decoding = decodeFile({ photo: { ...photo, file }, by });
+    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined);
+    if (bitmap === "silent") {
+      if (!silent.has(file)) onSilent(file);
+      silent.add(file);
+      void decoding.then((late) => late?.close(), () => {});
+    } else if (bitmap) return bitmap;
+  }
+  return undefined;
 }
 
 /** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
@@ -426,23 +444,4 @@ async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | u
   if (bitmap.width === width && bitmap.height === height) return bitmap;
   bitmap.close();
   return undefined;
-}
-
-/**
- * Takes the kept file of each photo whose chosen one can't be read or doesn't answer soon. Before any work is done, so that all
- * photos of which there is neither can be named at once. A chosen file without a kept one gets more time.
- */
-async function withReadableFiles(picture: Picture): Promise<Picture> {
-  const { photos, backgroundPhoto } = picture;
-  const keptOf = new Map([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file, kept }) => [file, kept]));
-  const chosen = [...keptOf.keys()];
-  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), { hurries: true }), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
-  const gone = chosen.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
-  if (gone.length === 0) return picture;
-  const { readable: readableKept } = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), { hurries: true, areStored: true });
-  const unreadable = gone.filter((file) => !readableKept.has(keptOf.get(file)!));
-  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
-  const areGone = new Set(gone);
-  const readable = (photo: PhotoToDraw): PhotoToDraw => (areGone.has(photo.file) ? { ...photo, file: photo.kept!, kept: undefined } : photo);
-  return { ...picture, photos: photos.map(readable), backgroundPhoto: backgroundPhoto && readable(backgroundPhoto) };
 }

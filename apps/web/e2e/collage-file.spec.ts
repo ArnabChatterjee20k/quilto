@@ -1,12 +1,15 @@
 import { createHash, randomFillSync } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { KEPT_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -23,6 +26,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test("a collage saved as a file opens again with everything, and once more without a second copy", async ({ page }) => {
   test.slow();
@@ -173,7 +177,7 @@ test("a damaged, foreign or too large file gets one sentence, and the open colla
   const expectProblem = async (buffer: Buffer, words: string) => {
     await page.locator("#choose-collage-file").setInputFiles({ name: "Lake.quilto", mimeType: "", buffer });
     await expect(text).toHaveText(words);
-    await expect(page.locator("#open-file-title")).toHaveText("This file can’t be opened");
+    await expect(page.locator("#open-file-title")).toHaveText("Lake can’t be opened");
     await page.getByRole("button", { name: "OK" }).click();
     await expect(text).toBeHidden();
   };
@@ -383,7 +387,7 @@ test.describe("while the storage doesn't answer", () => {
     await page.locator("#choose-collage-file").setInputFiles(file);
     await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
     await tell("break");
-    await expect(title(page)).toHaveText("This file can’t be opened");
+    await expect(title(page)).toHaveText(`${basename(file, ".quilto")} can’t be opened`);
     await expect(page.locator("#open-file-text")).toContainText("Close Quilto and open it again.");
   });
 });
@@ -728,6 +732,13 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.locator("#choose-photos").setInputFiles(paths);
   await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
   await kept(page);
+  const willMiss = async (count: number, words: string) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(page.locator("#collage-file-size")).toHaveText(new RegExp(`^The file has about [\\d.]+ [kKM]B\\.${words}$`));
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+  };
+  await willMiss(3, " 2 photos won’t be in it, because they haven’t arrived yet\\.");
   const file = await saveFile(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. 2 photos are not in this file, because they haven’t arrived yet.");
   await page.locator("#saving-result summary").click();
@@ -745,8 +756,13 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.reload();
   await expect(note).toContainText("2 photos are not here");
   await page.evaluate(() => (sessionStorage.isDriveBack = "yes"));
-  await page.locator("#choose-photos").setInputFiles([paths[3]!, paths[1]!]);
+  await willMiss(3, " 2 photos won’t be in it, because they haven’t arrived yet\\.");
+  await page.locator("#choose-photos").setInputFiles(paths[3]!);
+  await expect(note).toHaveText("1 photo is complete again. 1 photo is still not here.");
+  await willMiss(4, " 1 photo won’t be in it, because it hasn’t arrived yet\\.");
+  await page.locator("#choose-photos").setInputFiles(paths[1]!);
   await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 20_000 });
+  await willMiss(5, "");
   await kept(page);
   const whole = await saveFile(page);
   await expect(page.locator("#saving-result-text")).toContainText("Later changes stay on this device");
@@ -792,7 +808,10 @@ test.describe("in a browser", () => {
   const chosenFiles = () => page.evaluate(async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> };
     const files: { name: string; bytes: number[] }[] = [];
-    for await (const handle of folder.values()) files.push({ name: handle.name, bytes: [...new Uint8Array(await (await handle.getFile()).arrayBuffer())] });
+    for await (const handle of folder.values()) {
+      const file = await handle.getFile().catch(() => undefined); // It can be removed just now.
+      if (file) files.push({ name: handle.name, bytes: [...new Uint8Array(await file.arrayBuffer())] });
+    }
     return files;
   });
   const save = async () => {
@@ -857,6 +876,25 @@ test.describe("in a browser", () => {
     await givePlaces("is full");
     await save();
     await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again. If you chose an existing file, it is gone.");
+    await expect.poll(chosenFiles).toEqual([]);
+
+    // The browser can still hold the file for a moment.
+    await page.evaluate(() => {
+      const { showSaveFilePicker } = window;
+      window.showSaveFilePicker = async (options) => {
+        const handle = await showSaveFilePicker!(options);
+        const remove = handle.remove!.bind(handle);
+        let tries = 0;
+        handle.remove = async () => {
+          if (++tries < 3) throw new DOMException("", "NoModificationAllowedError");
+          await remove();
+        };
+        return handle;
+      };
+    });
+    await save();
+    await expect.poll(async () => (await chosenFiles()).length).toBe(1);
+    await expect(news()).toContainText("There isn’t enough free space on this device");
     await expect.poll(chosenFiles).toEqual([]);
   });
 
@@ -938,10 +976,7 @@ test.describe("in a browser", () => {
     await page.evaluate(() => {
       delete window.showSaveFilePicker;
     });
-    await page.route(/collage-file-worker/, async (route) => {
-      const answer = await route.fetch();
-      await route.fulfill({ response: answer, body: `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));\n${await answer.text()}` });
-    });
+    await beforeWorker(page, "collage-file-worker", `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));`);
     await addPhotos(page, 2);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const path = `${await download.path()}.quilto`;
