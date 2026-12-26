@@ -299,7 +299,7 @@ it("a change to colors, stickers or a title of the same height leaves the photos
 });
 
 describe("what somebody chose behind a text", () => {
-  it.each<CollageText["backing"]>([{ kind: "box", color: WHITE }, { kind: "box", color: INK }, { kind: "shadow", color: INK }, { kind: "outline", color: WHITE }, textLooks.magazine.on("photo").backing])("stays at each place, %j", (backing) => {
+  it.each<CollageText["backing"]>([{ kind: "box", color: WHITE }, { kind: "box", color: INK }, { kind: "outline", color: WHITE }, textLooks.magazine.on("photo").backing])("stays at each place, %j", (backing) => {
     for (const color of [INK, WHITE]) for (const ground of [solid("#ffffff"), solid("#101418")]) for (const { font } of [title, textLooks.magazine.on("photo")]) {
       let text: CollageText = { ...title, font, color, backing, followsBackground: false, hasUsualColor: true };
       for (const side of ["bottom", undefined, "top"] as const) {
@@ -312,6 +312,29 @@ describe("what somebody chose behind a text", () => {
   it("goes at the top and bottom when Quilto put it there for the photos", () => {
     const text: CollageText = { ...title, color: WHITE, backing: { kind: "box", color: INK } };
     expect(coloredText({ ...text, ...asTitle(text, "bottom", solid("#ffffff")) }, solid("#ffffff"))).toMatchObject({ color: INK, backing: { kind: "none" } });
+  });
+});
+
+describe("a chosen shadow", () => {
+  const seen = (color: CollageText["color"], shadow: CollageText["color"], hex: string) => {
+    const text: CollageText = { ...title, color, backing: { kind: "shadow", color: shadow }, followsBackground: false, hasUsualColor: true };
+    const placed = { ...text, ...asTitle(text, "top", solid(hex)) };
+    expect(withoutStrip(placed)).toMatchObject({ color, backing: text.backing, hasUsualColor: true });
+    const { color: letters, backing } = coloredText(placed, solid(hex));
+    return [letters, backing];
+  };
+  const faint = ([red, green, blue]: CollageText["color"]): CollageText["color"] => [red, green, blue, SHADOW_OPACITY];
+  const shadow = (color: CollageText["color"]) => ({ kind: "shadow", color });
+
+  it("stays, and turns light or dark with letters that could not be read", () => {
+    expect(seen(INK, faint(WHITE), "#101418")).toEqual([WHITE, shadow(faint(INK))]);
+    expect(seen(WHITE, faint(INK), "#ffffff")).toEqual([INK, shadow(faint(WHITE))]);
+    expect(seen(INK, faint(WHITE), "#ffffff")).toEqual([INK, shadow(faint(WHITE))]);
+  });
+
+  it("keeps a color of its own", () => {
+    const pink = faint(colorOf("#ff2fa8"));
+    expect(seen(INK, pink, "#101418")).toEqual([WHITE, shadow(pink)]);
   });
 });
 
