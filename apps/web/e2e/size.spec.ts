@@ -714,7 +714,7 @@ async function openLayout(page: Page): Promise<void> {
 async function showSizes(page: Page): Promise<void> {
   const settings = page.getByRole("radio", { name: "Settings" });
   if (await settings.isVisible()) await settings.click();
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
 }
 
 /** The other side stays as it is. */

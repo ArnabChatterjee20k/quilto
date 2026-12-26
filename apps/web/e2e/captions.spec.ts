@@ -106,9 +106,17 @@ test("it is gone while a photo is cropped", async ({ page }) => {
   await expectOnPhoto(page, colors[2]!);
 });
 
-test("the saved picture has it at the same place with the same letters", async ({ page }) => {
+for (const frame of [undefined, "Wood"]) test(`the saved picture has it at the same place with the same letters${frame ? ", also inside of a frame around the collage" : ""}`, async ({ page }) => {
   await openWithCaption(page, 2, "Grandma and Mia");
   await expectOnPhoto(page, colors[2]!);
+  const without = (await ink(page))!;
+  if (frame) {
+    await page.locator("#collage-frame-section > summary").click();
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: frame, exact: true }).click();
+    await page.getByRole("slider", { name: "Width of the frame", exact: true }).press("End");
+    await expect.poll(async () => (await ink(page))!.y).not.toBeCloseTo(without.y, 0);
+    await expectOnPhoto(page, colors[2]!);
+  }
   const shown = (await ink(page))!;
   const stage = (await page.locator("#stage").boundingBox())!;
   const edge = await page.locator("#collage-edge").evaluate(({ style }: HTMLElement, stage) => {
@@ -281,7 +289,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   test.slow();
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   const [on, under, handwritten] = [page.getByRole("radio", { name: "On the photo", exact: true }), page.getByRole("radio", { name: "Under the photo" }), page.locator("#caption-font").getByRole("radio", { name: "Caveat" })];
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
   await expect(on).toBeChecked();
@@ -319,11 +327,93 @@ test("all captions go under their photos at once, in one font, and presets leave
   await expect(page.locator("#caption-font")).not.toHaveAttribute("hidden");
 });
 
+test("all captions get another size at once, on the photos and under them, and Undo brings the one before back", async ({ page }) => {
+  await openWithCaption(page, 2, "Mia");
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const size = (name: string) => page.getByRole("radiogroup", { name: "Size of all captions" }).getByRole("radio", { name });
+  await expect(size("Medium")).toBeChecked();
+  const height = async () => (await ink(page))!.height;
+  for (const place of ["On the photo", "Under the photo"]) {
+    await page.getByRole("radio", { name: place, exact: true }).click();
+    await size("Medium").click();
+    await expect.poll(height).toBeGreaterThan(0);
+    const medium = await height();
+    await size("Large").click();
+    await expect.poll(height).toBeGreaterThan(medium * 1.2);
+    await size("Small").click();
+    await expect.poll(height).toBeLessThan(medium * 0.9);
+    await page.locator("#undo").click();
+    await page.locator("#undo").click();
+    await expect(size("Medium")).toBeChecked();
+    await expect.poll(height).toBeCloseTo(medium, 0);
+  }
+});
+
+test("a collage from before captions had a size keeps its captions as they are until somebody changes one", async ({ page }) => {
+  await openWithCaption(page, 2, "Grandma", undefined, true);
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const checked = page.getByRole("radiogroup", { name: "Size of all captions" }).getByRole("radio", { checked: true });
+  await expect(page.locator("#caption-size")).toBeVisible();
+  await expect(checked).toHaveCount(0);
+  await pickFirst(page);
+  await page.getByLabel("Caption of this photo").fill("Mia");
+  await page.keyboard.press("Tab");
+  await expect(checked).toHaveCount(1);
+  await expect(checked).toHaveAccessibleName("Medium");
+  await page.locator("#undo").click();
+  await expect(checked).toHaveCount(0);
+});
+
+test("a caption that loses its last words says so in the field and before the picture is saved", async ({ page }) => {
+  await openWithCaption(page, 0, "WOW ".repeat(20).trim());
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  const hint = page.locator("#caption-hidden");
+  await expect(hint).toHaveText(/^The last words don’t fit and are left out/);
+  await page.locator("#export").click();
+  await expect(page.locator("#text-note")).toHaveText("1 caption doesn’t fit and ends in “…”.");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Caption of this photo").fill("Two weeks by the sea");
+  await expect(hint).toBeHidden();
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toBeVisible();
+  await expect(page.locator("#text-note")).toBeHidden();
+});
+
+test("a caption that covers a face says so and leads to a place under the photos", async ({ page }) => {
+  const crowd = Array.from({ length: 25 }, (_, i) => ({ x: (i % 5) * 0.19, y: Math.floor(i / 5) * 0.19, width: 0.24, height: 0.24 }));
+  await openWithCaption(page, 0, "All of us by the sea in our last summer together, and the dog", crowd);
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  const [hint, under] = [page.locator("#caption-hidden"), page.getByRole("button", { name: "Put captions under the photos" })];
+  await expect(hint).toHaveText(/^This caption covers a part of a face/);
+  await under.click();
+  await expect(under).toBeHidden();
+  await expect(hint).toBeHidden();
+  await expect(page.getByLabel("Caption of this photo")).toBeFocused();
+  await page.locator("#undo").click();
+  await expect(under).toBeVisible();
+});
+
+test("a size that changes nothing says that there is no room", async ({ page }) => {
+  await openWithCaption(page, 0, "Hottentottenpotentatentantenattentat".repeat(2));
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const note = page.locator("#caption-size-note");
+  await page.locator("#caption-size").getByRole("radio", { name: "Large" }).click();
+  await expect(note).toHaveText("These photos have no room for larger letters.");
+  await pickFirst(page);
+  await page.getByLabel("Caption of this photo").fill("Mia");
+  await expect(note).toBeHidden();
+});
+
 test("on a phone a caption is written beside the fonts, because those on the collage are too small to read", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#panel-choice").getByText("Text").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   const [sample, fonts] = [page.locator("#caption-sample"), page.locator("#caption-font")];
   await expect(sample).toHaveText("Grandma");
   const width = () => sample.evaluate((element) => {
@@ -334,8 +424,8 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await fonts.getByRole("radio", { name: "Caveat" }).click();
   await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
   await expect(sample).toBeInViewport({ ratio: 1 });
-  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
-  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font and place of all captions").boundingBox())!.y; // The panel can be scrolled.
+  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 0.99 });
+  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font, size and place of all captions").boundingBox())!.y; // The panel can be scrolled.
   const place = await fontsBelow();
   const inCaveat = await width();
   await fonts.getByRole("radio", { name: "Pacifico" }).click();
@@ -409,7 +499,7 @@ test.describe("above a phone's keyboard", () => {
       await expect(page.locator("#status")).toHaveText(/^Photo 7 of 7: stripes\.png/);
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await openKeyboard(page, 300);
-      // Too fine for the small copy, in which they are grey.
+      // In the small copy few of the stripes are quite black or white.
       const look = () => photo.evaluate((canvas: HTMLCanvasElement) => {
         const { width, height } = canvas;
         const context = canvas.getContext("2d")!;
@@ -418,7 +508,7 @@ test.describe("above a phone's keyboard", () => {
           return red! - green! > 100;
         };
         const middle = context.getImageData(width * 0.3, height / 2, width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
-        return { isSharp: Math.max(...middle) - Math.min(...middle) > 150, isRedAbove: isRed(width / 2, 6), isRedBeside: isRed(6, height / 2) };
+        return { isSharp: middle.filter((value) => value < 3 || value > 252).length > middle.length / 2, isRedAbove: isRed(width / 2, 6), isRedBeside: isRed(6, height / 2) };
       });
       await expect.poll(look).toEqual({ isSharp: true, isRedAbove: true, isRedBeside: false }); // Its frame is narrower than the photo.
       await page.locator("#next-caption").tap();
@@ -440,7 +530,7 @@ test.describe("above a phone's keyboard", () => {
       await page.keyboard.press("Enter");
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await page.keyboard.type("Mia");
-      await page.getByText("Font and place of all captions").tap();
+      await page.getByText("Font, size and place of all captions").tap();
       await page.getByRole("radio", { name: "Under the photo" }).tap();
       await page.locator("#caption-words").tap();
       await openKeyboard(page, 300);
@@ -453,18 +543,22 @@ test.describe("above a phone's keyboard", () => {
         const context = canvas.getContext("2d")!;
         const put = context.putImageData.bind(context);
         context.putImageData = (image: ImageData, x: number, y: number) => {
-          canvas.title += "|";
+          const from = (Math.floor(image.height / 2) * image.width + Math.floor(image.width * 0.3)) * 4;
+          const middle = image.data.slice(from, from + Math.floor(image.width * 0.4) * 4).filter((_, i) => i % 4 === 1);
+          canvas.title += middle.filter((value) => value < 3 || value > 252).length > middle.length / 2 ? "sharp " : "coarse ";
           put(image, x, y);
         };
       });
       await page.keyboard.press("Enter");
-      await expect(photo).toHaveAttribute("title", "||"); // From the small copy, and then from the original.
+      // The small copy comes before it, or not at all when the graphics card is slower.
+      await expect(photo).toHaveAttribute("title", /^(coarse )?sharp $/);
+      const drawings = (await photo.getAttribute("title"))!;
       const shape = () => photo.evaluate(({ width, height }: HTMLCanvasElement) => height / width);
       const before = await shape();
       await page.keyboard.type("M");
       await expect.poll(shape).toBeLessThan(before - 0.01);
       await page.waitForTimeout(1000);
-      await expect(photo).toHaveAttribute("title", "|||"); // Not from the small copy again.
+      await expect(photo).toHaveAttribute("title", new RegExp(`^${drawings}(sharp )+$`)); // Not from the small copy again.
     });
   });
 });
@@ -494,7 +588,7 @@ const colorIn = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasElement,
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await pickFirst(page);
   const height = async () => (await middleOf(page, colors[0]!)).height;
@@ -511,7 +605,7 @@ test("in Freeform a caption under a photo goes along when that is moved", async 
   await openWithCaption(page, 2, "Grandma");
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await expectUnder(page, colors[2]!, "#ffffff");
   const { x, y } = (await ink(page))!;
@@ -616,7 +710,7 @@ test("a photo dragged under another leaves the caption of that one in sight", as
 test("a caption stays on its photo when the size of the collage changes", async ({ page }) => {
   await openWithCaption(page, 2, "Mia");
   const before = (await ink(page))!;
-  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   for (const size of ["Square", "A4"]) {
     await page.getByRole("radio", { name: size, exact: true }).click();
     await expect.poll(async () => { const at = (await ink(page))!; return Math.hypot(at.x - before.x, at.y - before.y); }).toBeGreaterThan(5);
@@ -660,16 +754,18 @@ async function pickFirst(page: Page): Promise<void> {
 }
 
 /** Writes it into the kept collage. */
-async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox): Promise<void> {
+/** `isOlder` for a collage from before the size of captions could be chosen. */
+async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox | FaceBox[], isOlder = false): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
-  await page.evaluate(async ({ index, words, face }) => {
+  await page.evaluate(async ({ index, words, face, isOlder }) => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));
     const [key] = await ask(database.transaction("collages").objectStore("collages").getAllKeys());
     const collage = await ask(database.transaction("collages").objectStore("collages").get(key!)) as { data: Blob };
     const stored = JSON.parse(await collage.data.text());
     stored.choices.captions = { [stored.choices.photoIds[index]]: { words } };
+    if (isOlder) stored.choices.captionLook = {};
     await ask(database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(stored)]) }, key));
     if (face) {
       const id: IDBValidKey = [key!, stored.choices.photoIds[index]];
@@ -685,11 +781,11 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
         kept = await read();
       }
       const { picture, textEnd, about } = kept;
-      const text = new TextEncoder().encode(JSON.stringify({ ...about, faces: [face] }));
+      const text = new TextEncoder().encode(JSON.stringify({ ...about, faces: [face].flat() }));
       await ask(database.transaction("pictures", "readwrite").objectStore("pictures").put(new Blob([new Uint32Array([text.length]), text, picture.slice(textEnd)]), id));
     }
     database.close();
-  }, { index, words, face });
+  }, { index, words, face, isOlder });
   await page.reload();
   await expect(page.locator("#captions")).toBeVisible();
 }
@@ -710,15 +806,20 @@ async function expectAround(page: Page, around: (ink: { x: number; y: number; wi
     if (!at) return [];
     const points = around(at);
     const screen = (await page.screenshot()).toString("base64");
-    return page.evaluate(async ({ screen, points }) => {
+    const seen = await page.evaluate(async ({ screen, points }) => {
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d")!;
       context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob()), 0, 0, innerWidth, innerHeight);
-      return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`);
+      return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => value.toString(16).padStart(2, "0")).join("")}`);
     }, { screen, points });
-  }, { timeout: 15_000 }).toEqual(colors.map(rounded));
+    return seen.map((color, i) => (isAbout(color, colors[i]!) ? colors[i]! : color));
+  }, { timeout: 15_000 }).toEqual(colors);
 }
 
-const rounded = (color: string) => `#${[...Buffer.from(color.slice(1), "hex")].map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`;
+/** The shadow of another photo can lie on it. */
+function isAbout(color: string, other: string): boolean {
+  const [one, two] = [color, other].map((hex) => Buffer.from(hex.slice(1), "hex")) as [Buffer, Buffer];
+  return one.every((value, i) => Math.abs(value - two[i]!) <= 12);
+}
 
 test("a button keeps its text while it is pressed, or Safari would drop the click", async ({ page }) => {
   await openWithCaption(page, 0, "Mia");

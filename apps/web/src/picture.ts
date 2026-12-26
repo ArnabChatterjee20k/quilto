@@ -1,5 +1,6 @@
 import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
 import { wholeCanvas } from "@quilto/engine";
+import type { CaptionSize } from "./collage-choices.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -24,7 +25,7 @@ export interface Picture {
   readonly light?: LightAndShadow | null | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
-  /** In the same order. A photo keeps the color of its magnet by its id. */
+  /** In the same order. A photo keeps the color of its magnet by its id, and in a video its dust. */
   readonly photoIds: readonly string[];
   readonly placements: Placements;
   /** Which part of each photo shows. Undefined for the usual part. */
@@ -48,6 +49,7 @@ export interface Picture {
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
   readonly hasOneSize: boolean;
+  readonly captionSize?: CaptionSize | undefined;
   readonly captionSides: readonly (CaptionSide | undefined)[];
   readonly faces: readonly (readonly Area[] | undefined)[];
 }

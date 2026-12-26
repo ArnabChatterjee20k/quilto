@@ -1,4 +1,6 @@
 import type { Collage } from "@quilto/engine";
+import { isTooSmall } from "./captions.ts";
+import type { PlacedCaption } from "./captions.ts";
 import { sheetOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { CM_PER_INCH, PRINT_DPI } from "./own-size.ts";
@@ -52,6 +54,13 @@ export function zoomNote(pixelsAcross: number): string {
 }
 
 const MOST_QUOTED = 30;
+
+/** Says how many captions lose their last words, and how many nobody can read. One can be both, and then it counts twice: larger letters alone would not bring its words back. */
+export function captionNote(captions: readonly Pick<PlacedCaption, "size" | "isCut">[], collage: Pick<Collage, "canvas" | "within">): string {
+  const [cutCount, smallCount] = [captions.filter(({ isCut }) => isCut).length, captions.filter((caption) => isTooSmall(caption, collage)).length];
+  const about = (count: number, one: string, more: string) => (count === 0 ? [] : [count === 1 ? `1 caption ${one}.` : `${numbers.format(count)} captions ${more}.`]);
+  return [...about(cutCount, "doesn’t fit and ends in “…”", "don’t fit and end in “…”"), ...about(smallCount, "is too small to read", "are too small to read")].join(" ");
+}
 
 /** Says which texts reach over the collage's edge, and which have nearly the background's color. */
 export function textNote(cut: readonly string[], lost: readonly string[]): string {

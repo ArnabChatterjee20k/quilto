@@ -291,7 +291,7 @@ test("the open collage is kept whole before a file opens, also right after a cha
 test("a file that is opened while another collage is copied opens, and the copy is in the list", async ({ page }) => {
   test.slow();
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     // Every original takes two seconds, which only a copy asks for.
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
       const { arrayBuffer } = Blob.prototype;
@@ -329,7 +329,7 @@ test.describe("while the storage doesn't answer", () => {
     await addPhotos(page, 3, "mine");
     await kept(page);
     await page.route(/keeping-worker/, async (route) => {
-      const answer = await route.fetch();
+      const answer = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
         const { open } = IDBFactory.prototype;
         const goes = new Promise((resolve) => (new BroadcastChannel("storage").onmessage = ({ data }) => {

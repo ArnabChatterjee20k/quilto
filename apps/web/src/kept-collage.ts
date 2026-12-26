@@ -2,7 +2,7 @@ import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder,
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
@@ -47,13 +47,15 @@ export const MAGNET_FORMAT = 15;
 export const MATCHING_FORMAT = 17;
 /** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
 export const LIGHT_AND_SHADOW_FORMAT = 12;
+/** There were ten frames around the collage before. */
+export const UNUSUAL_FRAMES_FORMAT = 16;
 /** Has a border that older versions would draw and keep thinner. */
 export const WIDE_BORDER_FORMAT = 22;
 /** Has a background that glows. Older versions would show and keep a white one instead. */
 export const GLOW_FORMAT = 24;
 export const NEWEST_FORMAT = GLOW_FORMAT;
-/** Lower ones for things that this version doesn't know: more presets, unusual frames, and more. */
-const OTHERS_FORMATS: readonly number[] = [16, 18, 19, 20, 21, 23];
+/** Lower ones for things that this version doesn't know: pages, accents, and more. */
+const OTHERS_FORMATS: readonly number[] = [18, 19, 20, 21, 23];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -77,6 +79,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (collageFrame && (collageFrameKinds[collageFrame.kind] as FrameKind).isLater) return UNUSUAL_FRAMES_FORMAT;
   if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || photoStyle?.frame?.kind === "magnet") return MAGNET_FORMAT;
   if (background?.kind === "glow") return GLOW_FORMAT;
@@ -237,7 +240,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   },
   collageFrame: (value) => (value === null ? null : collageFrame(value)),
   frameWords: (value, noteRepair) => {
-    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) ? [[id, usableCaption(words)]] : []));
+    const usable = Object.entries(entriesOf(value)).flatMap(([id, words]) => (frameWordIds.has(id) && typeof words === "string" && usableCaption(words) && (id !== "month" || isMonth(words)) ? [[id, usableCaption(words)]] : []));
     if (usable.length < Object.keys(value as object).length) noteRepair();
     return Object.fromEntries(usable);
   },
@@ -383,6 +386,8 @@ function caption(value: unknown): PhotoCaption {
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
+const isMonth = (words: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(words);
+
 const frameWordIds: ReadonlySet<string> = new Set(Object.values<FrameKind>(collageFrameKinds).flatMap(({ words = [] }) => words.map(({ id }) => id)));
 
 function collageFrame(value: unknown): CollageFrame {
@@ -404,13 +409,14 @@ function lightAndShadow(value: unknown): LightAndShadow {
   return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
 }
 
-/** Another version can have other fonts and places. */
+/** Another version can have other fonts, places and sizes. */
 function captionLook(value: unknown): CaptionLook {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
   const place = (["photo", "under"] as const).find((one) => one === fields.place);
   const font = keptFont(fields);
-  return { ...(place && { place }), ...(font && { font }) };
+  const size = captionSizes.find((one) => one === fields.size) ?? (fields.size === undefined ? undefined : "medium");
+  return { ...(place && { place }), ...(font && { font }), ...(size && { size }) };
 }
 
 /** A broken one costs only itself. */

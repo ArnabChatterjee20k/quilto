@@ -11,6 +11,7 @@ import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createCollageFramePanel } from "./collage-frame-panel.ts";
+import type { FrameWords } from "./frame-kinds.ts";
 import { createLightAndShadowPanel } from "./light-and-shadow-panel.ts";
 import type { CollageInLight } from "./light-and-shadow-panel.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
@@ -53,6 +54,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field of these words on the frame around the collage. */
+  typeOnFrame(id: FrameWords["id"]): void;
   /** Opens the field for the number or letters that photos form. */
   writeLetters(): void;
 }
@@ -64,6 +67,8 @@ export interface DrawnLayout {
   readonly photoCount: number;
   readonly placements: Placements;
   readonly rowsOrColumns: number;
+  /** The choices have changed since, and the next frame has the new layout. */
+  readonly isOutdated?: boolean;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
   /** Every size of the large photos that there is room for, from small to large, found in parts, because all of it takes longer than a frame. */
@@ -178,10 +183,11 @@ export function createSettings(
   addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    typeOnFrame: collageFramePanel.startTyping,
     changesInDrags,
     joinDrags,
     writeLetters: () => shapePanel.write(),
-    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
+    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, isOutdated, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;
       const { name, counts: usualCounts } = layouts[choices.layout.kind];
@@ -238,13 +244,14 @@ export function createSettings(
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
-        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
+        const number = isOutdated && chosen !== "auto" ? chosen : drawnCount; // The next press goes on from here.
+        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${number})` : "Auto") : `${number}`;
         countLabel.textContent = counts;
         count.querySelector("ui-slider-thumb")!.ariaLabel = counts;
         if (text !== shownCount) count.format = () => text;
         shownCount = text;
         count.disabled = false; // A disabled slider ignores a new value.
-        const value = chosen === "auto" ? 0 : drawnCount;
+        const value = chosen === "auto" ? 0 : number;
         showWithin(count, value, Math.max(2, Math.min(MOST_ROWS_OR_COLUMNS, Math.floor(photoCount / 2)), value));
         count.disabled = photoCount < 2;
       }

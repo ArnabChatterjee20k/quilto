@@ -19,9 +19,10 @@ import { tryReadingSmaller } from "../../src/smaller-decoding.ts";
 import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
-import { drawFrameAround, drawnFrame, placeOf, placeWithin, startingFrame, viewIn } from "../../src/collage-frame.ts";
+import { drawFrameAround, drawnFrame, frameAsText, loadFrame, placeOf, placeWithin, startingFrame, viewIn } from "../../src/collage-frame.ts";
 import type { CollageFrame } from "../../src/collage-frame.ts";
 import { collageFrameKinds } from "../../src/frame-kinds.ts";
+import type { FrameKind } from "../../src/frame-kinds.ts";
 import { captionStrips, placeCaptions } from "../../src/captions.ts";
 import { startingWidths } from "../../src/photo-style-choices.ts";
 import { captionChecks } from "./captions.ts";
@@ -649,14 +650,15 @@ const white: Background = { kind: "solid", color: [1, 1, 1, 1], grain: 0 };
 /** Photos up to the edge of the frame's inside, without corners of their own there, and over it, and all that can lie behind it. */
 for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
   checks[`has the frame around the collage of the preview: ${kind}`] = async () => {
-    await loadTextFonts([{ font: "caveat", words: "Summer in Lisbon…" }, { font: "montserrat", words: "Summer in Lisbon…" }]);
+    const written = Object.fromEntries(((collageFrameKinds[kind] as FrameKind).words ?? []).map(({ id, example }) => [id, example]));
+    await Promise.all([loadFrame(startingFrame(kind, white)), loadTextFonts(frameAsText(drawnFrame(startingFrame(kind, white), written, white)))]);
     const shadow = { strength: 0.6, softness: 30, distance: 12 };
     for (const [background, scale, rows, changes, isFreeform] of [
       [backgrounds["linear gradient"]!, 1, 101, { gap: 0, margin: 0 }, false], [{ kind: "transparent" }, 0.5, 400, { margin: 0, cornerRadius: 0 }, false], [{ kind: "transparent" }, 1, 400, { gap: 0, margin: 0, cornerRadius: 0 }, false],
       [backgrounds.dots!, 1, 333, { photoStyle: { shadow } }, true], [backgrounds.photo!, 2, 700, {}, true],
     ] as const satisfies readonly (readonly [Background, number, number, Partial<Collage>, boolean])[]) {
       const chosen: CollageFrame = { ...startingFrame(kind, background), isDark: isFreeform };
-      const frame = drawnFrame(isFreeform ? chosen : { ...chosen, corners: 60 }, { title: "Summer in Lisbon", address: "our-days" }, background);
+      const frame = drawnFrame(isFreeform ? chosen : { ...chosen, corners: 60 }, written, background);
       const within = placeWithin(frame, CANVAS);
       const { inside } = placeOf(frame, CANVAS);
       const framed = { ...changes, background, within, canvas: { width: inside.width, height: inside.height } };
