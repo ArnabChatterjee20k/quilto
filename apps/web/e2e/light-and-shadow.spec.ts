@@ -121,13 +121,9 @@ test("while the view moves it has fewer pixels and looks the same, and it is sha
     window.setTimeout = ((act: TimerHandler, ms?: number, ...values: unknown[]) => (ms === 250 ? atRest.push(act) * 0 : setTimeout(act, ms, ...values))) as typeof window.setTimeout;
     addEventListener("rest", () => (atRest.at(-1) as () => void)());
   });
-  // Steps count as one movement when they are close together, and a slow machine may need more than one try.
-  await expect.poll(async () => {
-    await move();
-    const [across, whole] = await pixelsAcross();
-    return across === Math.ceil(whole! / 2);
-  }, { timeout: 30_000 }).toBe(true);
-  const [, whole] = await pixelsAcross();
+  await move();
+  const [across, whole] = await pixelsAcross();
+  expect(across).toBe(Math.ceil(whole! / 2));
   const moving = await seen(page);
   await page.evaluate(() => dispatchEvent(new Event("rest")));
   await expect(layer).not.toHaveAttribute("data-coarse");
