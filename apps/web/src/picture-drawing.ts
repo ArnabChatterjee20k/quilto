@@ -436,10 +436,10 @@ async function withReadableFiles(picture: Picture): Promise<Picture> {
   const { photos, backgroundPhoto } = picture;
   const keptOf = new Map([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file, kept }) => [file, kept]));
   const chosen = [...keptOf.keys()];
-  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), true), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
-  const gone = chosen.filter((file) => !answered.has(file) && !awaited.has(file));
+  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), { hurries: true }), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
+  const gone = chosen.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
   if (gone.length === 0) return picture;
-  const readableKept = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), true);
+  const { readable: readableKept } = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), { hurries: true, areStored: true });
   const unreadable = gone.filter((file) => !readableKept.has(keptOf.get(file)!));
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
   const areGone = new Set(gone);

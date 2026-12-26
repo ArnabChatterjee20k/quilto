@@ -1,6 +1,7 @@
 import type { Renderer } from "@quilto/renderer";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import type { FaceRequest, FacesOfPhoto } from "../src/face-worker.ts";
+import type { FileChecks } from "../src/silent-files.ts";
 import type { PhotoDecoder } from "../src/photo-decoder.ts";
 import type { DecodedPhoto } from "../src/photo-worker.ts";
 import { createPhotoLibrary } from "../src/photo-library.ts";
@@ -19,6 +20,7 @@ let answer: (data: readonly ShapeResult[] | FacesOfPhoto) => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  answerOf = () => true;
   unanswered = [];
   searched = [];
   msPerFile = now = 0;
@@ -43,6 +45,15 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** The files answer at once, unless a test says something else. */
+let answerOf: FileChecks["check"];
+let onNews = () => {};
+vi.mock("../src/silent-files.ts", () => ({
+  readableOnes: async (files: File[]) => ({ readable: new Set(files.filter((file) => answerOf(file) === true)) }),
+  createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }),
+}));
+const tellNews = () => (onNews(), vi.advanceTimersByTime(1));
 
 function answerFirst(): void {
   answer(unanswered.shift()!.map(({ photoId }) => ({ photoId, width: 300, height: 200 })));
@@ -81,7 +92,7 @@ test("the layout changes once, when the shapes of all photos are known, also of 
   while (unanswered.length > 0) {
     expect(onShapes).not.toHaveBeenCalled();
     answerFirst();
-    vi.runAllTimers();
+    vi.advanceTimersByTime(1);
   }
   expect(onShapes).toHaveBeenCalledTimes(1);
   expect(library.photosOf(ids).every(({ width, height }) => width === 300 && height === 200)).toBe(true);
@@ -179,7 +190,7 @@ test("no photo is searched while the page is in use, and all others are afterwar
 });
 
 /** A library whose renderer has room for `room` thumbnails, and what it was asked for. */
-function withRenderer(room = Infinity) {
+function withRenderer(room = Infinity, onAnswered = () => {}) {
   const onGpu = new Set<string>();
   const asked: string[][] = [];
   let hasSmallCopies = true;
@@ -194,7 +205,7 @@ function withRenderer(room = Infinity) {
   const library = createPhotoLibrary(renderer, decoder as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false, (ids) => {
     if (hasSmallCopies) asked.push([...ids]);
     return hasSmallCopies;
-  });
+  }, onAnswered);
   const bitmap = () => ({ close() {} }) as ImageBitmap;
   return {
     library, onGpu, asked,
@@ -214,6 +225,107 @@ function withRenderer(room = Infinity) {
     },
   };
 }
+
+test("silent files hold up nothing, and their photos come once they answer", () => {
+  const answers = new Map<Blob, boolean | "silent">();
+  const onAnswered = vi.fn();
+  answerOf = (file) => answers.get(file);
+  const { library, onGpu, decode, waitingForDecode } = withRenderer(100, onAnswered);
+  const ids = library.add(files(5)) as [string, string, string, string, string];
+  const answer = (id: string, how: boolean | "silent") => void answers.set(library.fileOf(id), how);
+  library.show(ids);
+  expect(waitingForDecode()).toEqual([]);
+  answer(ids[2], true);
+  answer(ids[4], false); // The decoder finds out why.
+  tellNews();
+  expect(waitingForDecode()).toEqual([ids[2], ids[4]]);
+  expect(decode()).toBeUndefined();
+  expect(library.progress).toEqual({ done: 2, total: 5 });
+
+  for (const id of [ids[0], ids[1], ids[3]]) answer(id, "silent");
+  tellNews();
+  expect(library.takeArrivals(false)).toEqual({ openedIds: [ids[2], ids[4]], unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [ids[0], ids[1], ids[3]] });
+  expect([library.isImporting, library.silentIds.length, library.photosOf(ids).length]).toEqual([false, 3, 2]);
+  library.show(ids); // Nothing begins again.
+  expect([library.isImporting, onAnswered.mock.calls.length]).toEqual([false, 0]);
+  library.show(ids.slice(1)); // Undo.
+  expect(library.silentIds).toEqual([ids[1], ids[3]]);
+
+  answer(ids[1], true);
+  answer(ids[3], false);
+  tellNews();
+  expect(onAnswered).toHaveBeenCalledTimes(1);
+  library.show(ids);
+  expect(library.progress).toEqual({ done: 0, total: 2 });
+  expect(waitingForDecode()).toEqual([ids[1], ids[3]]);
+  expect(decode()).toEqual({ openedIds: [ids[1], ids[3]], unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [] });
+  expect(library.silentIds).toEqual([ids[0]]);
+  library.keepOnly(new Set(ids.slice(1)));
+  answers.clear();
+  tellNews(); // Nobody waits for the first one any more.
+  expect(onGpu.size).toBe(4);
+});
+
+test.each(["answers", "is added again"])("a photo is not lost when its silent file %s before the next frame", (how) => {
+  let isBack = false;
+  const same = new File([], "0.jpg", { lastModified: 1 });
+  answerOf = (file) => isBack || file === same || "silent";
+  const { library, decode } = withRenderer();
+  const ids = library.add([new File([], "0.jpg", { lastModified: 1 })]);
+  library.show(ids);
+  expect(library.silentIds).toEqual(ids);
+  if (how === "answers") {
+    isBack = true;
+    tellNews();
+  } else library.complete([same], ids, new Map());
+  library.show(ids);
+  expect(decode()).toEqual({ openedIds: ids, unreadableIds: [], untriedIds: [], keptIds: [], silentIds: [] });
+});
+
+test("a replacement whose file answers last is decoded first", () => {
+  const answered = new Set<Blob>();
+  answerOf = (file) => answered.has(file) || undefined;
+  const { library, waitingForDecode } = withRenderer();
+  const ids = library.add(files(3));
+  library.show(ids);
+  const [newId] = library.add(files(1)) as [string];
+  library.show([newId, ...ids]);
+  for (const id of [...ids, newId]) answered.add(library.fileOf(id));
+  tellNews();
+  expect(waitingForDecode()).toEqual([newId, ...ids]);
+});
+
+test("a photo whose file is silent takes the same file when it is added again", () => {
+  answerOf = () => "silent";
+  const { library } = withRenderer();
+  const ids = library.add([new File([], "a.jpg", { lastModified: 1 })]);
+  library.show(ids);
+  expect(library.takeArrivals(false)?.silentIds).toEqual(ids);
+  const same = new File([], "a.jpg", { lastModified: 1 });
+  answerOf = (file) => file === same || "silent";
+  expect(library.complete([same], ids, new Map())).toEqual({ completedIds: ids, others: [] });
+  expect(library.silentIds).toEqual([]);
+  library.show(ids);
+  expect(library.isImporting).toBe(true);
+});
+
+test("the layout doesn't wait for shapes that never come", () => {
+  const onShapes = vi.fn();
+  const library = createPhotoLibrary({} as Renderer, { makeThumbnails() {} } as unknown as PhotoDecoder, () => {}, onShapes, () => {}, () => {}, () => false);
+  const answered = new Set<Blob>();
+  answerOf = (file) => answered.has(file) || undefined;
+  const ids = library.add(files(3));
+  for (const id of ids.slice(1)) answered.add(library.fileOf(id));
+  expect(unanswered).toEqual([]);
+  tellNews();
+  answerFirst();
+  vi.advanceTimersByTime(900);
+  answerFirst();
+  vi.advanceTimersByTime(900);
+  expect(onShapes).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(200);
+  expect(onShapes).toHaveBeenCalledTimes(1);
+});
 
 test("after the graphics stopped, thumbnails come again from the small copies, first those of the shown photos", () => {
   const { library, onGpu, asked, decode, answer } = withRenderer();
@@ -389,6 +501,18 @@ describe("photos with the same name, size and second", () => {
       throw new Error("It can’t be read");
     };
     expect(await completed([undefined, one], [unreadable])).toEqual([{}, [0]]);
+  });
+
+  it("hold up nothing when one of them is silent", async () => {
+    const [one, silent] = [photo("11111"), photo("22222")];
+    silent.slice = () => {
+      throw new Error("Nobody should read it");
+    };
+    answerOf = (file) => file !== silent || "silent";
+    expect(await completed([undefined, one], [silent])).toEqual([{}, [0]]);
+    const read = vi.spyOn(silent, "slice");
+    await completed([undefined, one], [silent]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("are completed as ever when it is the same file twice, or the dates are exact", async () => {

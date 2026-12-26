@@ -5,6 +5,7 @@ import { pictureIdsOf, withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
 import { answerStarts } from "./open-tabs.ts";
+import { countTogether } from "./silent-files.ts";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import type { FindKept } from "./kept-originals.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
@@ -97,6 +98,8 @@ export interface CollageKeeping {
   addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
+  /** All photos of the collage whose files don't answer. They count as kept meanwhile. */
+  noteSilent(files: ReadonlyMap<string, File>): void;
   /** What is kept of these chosen files, as far as it is all of them. Soon, or nothing. `areNeeded` when the chosen ones can't be read. */
   originalsOf: FindKept;
   /** Asks for thumbnails from the small copies. Returns false when that can't be answered. */
@@ -137,10 +140,13 @@ export interface CollageKeeping {
   readonly isUnkept: boolean;
 }
 
-/** The collage as a file. `incomplete` are the names of photos that aren't in it in full. */
+/** The collage as a file. `absent` are the names of photos that aren't in it because they haven't arrived, `incomplete` of those of which it has only a small copy. */
 export interface PackedCollageFile {
   readonly file: Blob;
+  readonly absent: readonly string[];
   readonly incomplete: readonly string[];
+  /** Whether files of some of the latter didn't answer yet, such as in a cloud. */
+  readonly areStillComing: boolean;
   /** Call it when the file is where the person wanted it. */
   noteSaved(): void;
 }
@@ -160,6 +166,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let inSecond = false;
   const placeOf = (name: string, isSecond = inSecond) => (isSecond ? `${name}-in-second` : name);
   let requestCount = 0;
+  let silent: ReadonlyMap<string, File> = new Map();
   const ask = (request: KeepingRequest) => {
     requestCount++;
     if (IS_WEBKIT && request.task === "keep picture") unsaved.set(request.id, request);
@@ -310,6 +317,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   answerStarts(() => collageId);
+  const noteUnanswered = countTogether((count) => worker.postMessage({ task: "note unanswered", count } satisfies KeepingRequest));
 
   // The first can still be a tab in the background, the second is the last sign of life.
   document.addEventListener("visibilitychange", () => {
@@ -494,8 +502,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         showLate();
         for (const request of missed) ask(request);
         missed = [];
+        tellSilent();
         onAnswered();
       };
+      /** A worker that hasn't heard of them needs all their files. */
+      const tellSilent = () => silent.size > 0 && ask({ task: "note silent", ids: [...silent.keys()], files: silent });
       /** The page has everything, so only what isn't stored goes to the new worker. */
       const goOnWith = (stored: OpenedCollage) => {
         // Another page changed it since, has it open, or deleted it. What is stored counts then.
@@ -513,6 +524,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         }
         for (const request of missed) if (request.task !== "keep picture") ask(request);
         missed = [];
+        tellSilent();
         unwritten ??= written;
         write();
         thisPage.askAgain();
@@ -582,6 +594,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           if (data.takenIn.count + data.takenIn.leftOutCount + data.takenIn.failedCount > 0) onStorage(data.takenIn);
         }
         else if ("settled" in data) onKept();
+        else if ("unanswered" in data) noteUnanswered(data.unanswered);
         else if ("isReadyToClose" in data) onReadyToClose();
         else if (!isLettingGo) show(data.state, data.knows);
       };
@@ -641,6 +654,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       void navigator.storage?.persist?.().catch(() => {});
     },
     addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
+    noteSilent(files) {
+      ask({ task: "note silent", ids: [...files.keys()], files: new Map([...files].filter(([id]) => !silent.has(id))) }); // Handing over a file takes a moment.
+      silent = files;
+    },
     addOriginal(id, file) {
       idOf.set(file, id);
       ask({ task: "keep original", id, file });

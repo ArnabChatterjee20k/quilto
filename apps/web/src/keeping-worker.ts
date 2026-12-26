@@ -9,7 +9,7 @@ import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } 
 import type { PackedCollage } from "./kept-files.ts";
 import type { LeftChoices } from "./left-choices.ts";
 import { untilClosedTabsAreGone } from "./open-tabs.ts";
-import { canRead, canReadSoon, createFileChecks, readableOnes } from "./silent-files.ts";
+import { canRead, canReadSoon, countTogether, createFileChecks, readableOnes } from "./silent-files.ts";
 import { openCopy } from "./small-copies.ts";
 
 export type KeepingRequest =
@@ -36,6 +36,11 @@ export type KeepingRequest =
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
   /** Answered with their `thumbnails`. */
+  /** Photos whose files don't answer, so nothing of them can be kept yet. */
+  /** Photos that don't arrive. `files` are of those that are new. */
+  | { readonly task: "note silent"; readonly ids: readonly string[]; readonly files: ReadonlyMap<string, File> }
+  /** So many files that the page asked for haven't answered. */
+  | { readonly task: "note unanswered"; readonly count: number }
   | { readonly task: "send thumbnails"; readonly ids: readonly string[] }
   /** What the collage with the last choices looks like, small. The next choices remove it, so it never shows a photo that is gone. */
   | { readonly task: "keep collage picture"; readonly picture: Blob }
@@ -77,6 +82,8 @@ export type KeepingNews =
   | { readonly otherCountAfterStart: number }
   | { readonly copied: CopiedCollage }
   | { readonly settled: true }
+  /** So many files that the worker asked for haven't answered. */
+  | { readonly unanswered: number }
   /** Its photos may not be stored yet. */
   | { readonly storedChoices: number }
   /** Of these collages, nothing is left to store. */
@@ -90,8 +97,8 @@ export type KeepingNews =
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
   | { readonly needsRoom: true }
-  /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
+  /** The collage as a file, the names of photos that aren't in it at all because they haven't arrived, and of those of which it has only a small copy. Undefined when there is none. */
+  | { readonly packed: { readonly file: Blob; readonly absent: readonly string[]; readonly incomplete: readonly string[]; readonly areStillComing: boolean; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
   /** In the order they were asked for. Undefined for one that isn't kept in full. */
   | { readonly originals: readonly (Blob | undefined)[]; readonly number: number }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
@@ -111,6 +118,8 @@ export interface OpenedPicture extends Partial<Omit<KeptPicture, "small">> {
   readonly file?: File;
   /** Something of it is stored, but it can't be read now. */
   readonly isUnreadable?: true;
+  /** Only what its file was like is known, because it hadn't arrived when the collage was saved as a file. */
+  readonly isAbsent?: true;
 }
 
 /** Without an `id`, nothing was copied. */
@@ -170,11 +179,12 @@ export type KeepingState =
   /** `canBeOpened` as soon as the next visit would find it, with at least one of its photos. */
   | { readonly kind: "keeping"; readonly hasNewPictures: boolean; readonly canBeOpened: boolean }
   /**
-   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
+   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. The files of
+   * `stillComing` of them didn't answer yet, and are kept when they do. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
    * `hasRoomLater` when files of removed photos still take up room, and no longer do once the page is loaded again.
    */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly stillComing: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /**
    * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
    * `quittingHelps` when quitting the browser usually makes the storage answer again.
@@ -271,8 +281,11 @@ let writeFacesAt = 0;
 const onlyStored = new Set<string>();
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
+/** The page waits for their files. */
+let silent: ReadonlyMap<string, File> = new Map();
 /** For the originals that aren't stored yet. */
 const checks = createFileChecks(() => void work());
+const noteUnanswered = countTogether((count) => tell({ unanswered: count }));
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
 const notReadBack = new Set<string>();
 let needed: ReadonlySet<string> = new Set();
@@ -361,6 +374,10 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       writeAgainAt = undefined;
       return void work();
     }
+    case "note unanswered": return noteUnanswered(data.count);
+    case "note silent":
+      silent = new Map(data.ids.map((id) => [id, data.files.get(id) ?? silent.get(id)!]));
+      return void work();
     case "send thumbnails": return void sendThumbnails(data.ids);
     case "keep collage picture":
       waitingPicture = data.picture;
@@ -659,6 +676,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
     const file = original ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     if (file) onlyStored.add(id);
+    if (picture && isAbsent({ id, picture, file })) return { id, small: false, name, fileSize: picture.fileSize, fileDate: picture.fileDate, isAbsent: true };
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...unreadable.get(id), ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
   });
@@ -965,6 +983,7 @@ async function startAnew(): Promise<void> {
   copiedWords = inFileAt = undefined;
   numbersUsed = 0;
   needed = new Set();
+  silent = new Map();
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
@@ -1147,18 +1166,32 @@ async function writeFaces(): Promise<void> {
 function* waitingOriginals(): Generator<string, undefined> {
   if (isClosing) return;
   for (const isAgain of [false, true])
-    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && isExpected(id)) yield id;
+    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && canStillAnswer(id)) yield id;
 }
 
 /** Whether its original can be read, as far as anybody knows. */
-function isExpected(id: string): boolean {
+function canStillAnswer(id: string): boolean {
   const file = known.get(id)?.file;
   return file !== undefined && !lost.has(id) && !checks.isSilent(file);
 }
 
+/** Nobody knows yet whether it can be read. */
+function isStillComing(id: string): boolean {
+  const file = known.get(id)?.file;
+  return file !== undefined && !lost.has(id) && (checks.isSilent(file) || checks.isHeldUp(file));
+}
+
+/** Too many others are silent to ask it. */
+const isHeldUp = (id: string) => canStillAnswer(id) && checks.isHeldUp(known.get(id)!.file!);
+
+function newestWaiting(): string[] {
+  const waiting = new Set(waitingOriginals());
+  return [...known.keys()].reverse().filter((id) => waiting.has(id));
+}
+
 /** One that has answered. While all are awaited there is none, and `work` runs again when one answers. */
 function readableOriginal(): string | undefined {
-  for (const id of waitingOriginals()) {
+  for (const id of checks.areManySilent ? newestWaiting() : waitingOriginals()) {
     const isReadable = checks.check(known.get(id)!.file!);
     if (isReadable === true) return id;
     if (isReadable === false) lost.add(id);
@@ -1310,14 +1343,20 @@ function deletePictures(stores: Stores, owner: string, ids: readonly string[]): 
   }
 }
 
-const hasNewPictures = () => [...needed].some((id) => !storedPictures.has(id) || (isExpected(id) && !storedOriginals.has(id) && !hasNoRoom));
+/** Nothing of the photo is there, only its place. A background image never has a small copy. */
+const isAbsent = ({ id, picture, file }: { readonly id: string; readonly picture: KeptPicture; readonly file: File | undefined }) => !file && !picture.small && id.startsWith("photo-");
+
+/** In a collage file, for a photo that hasn't arrived. Its place stays, and the same file can be added to it later. */
+const absentPicture = ({ name, size, lastModified }: File) => packPicture({ name, fileSize: size, fileDate: lastModified, width: 1, height: 1, sample: { width: 1, height: 1, pixels: new Uint8ClampedArray(4) } });
+
+const hasNewPictures = () => [...needed].some((id) => (!storedPictures.has(id) && !silent.has(id)) || (canStillAnswer(id) && !isHeldUp(id) && !storedOriginals.has(id) && !hasNoRoom));
 const isWaitingToWrite = () => waitingChoices !== undefined || hasNewPictures();
 
 function tellState(): void {
   const smallOnes = [...needed].filter((id) => known.has(id) && !storedOriginals.has(id));
-  const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
+  const leftSmall = smallOnes.filter((id) => !known.get(id)!.file && !isAbsent({ id, ...known.get(id)! }));
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
-  const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
+  const small = { partlyKept: smallOnes.filter((id) => known.get(id)!.file).length, stillComing: smallOnes.filter(isStillComing).length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
   const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures(), canBeOpened: waitingChoices === undefined && [...needed].some((id) => id.startsWith("photo-") && storedPictures.has(id)) } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && (hasDeletedRoom || [...removeAt.keys()].some((id) => storedOriginals.has(id))), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
@@ -1351,28 +1390,44 @@ async function findOriginals({ ids, areNeeded, number }: Extract<KeepingRequest,
   tell({ originals, number });
 }
 
-async function packForFile(): Promise<{ file: Blob; incomplete: string[]; collageId: string; changedAt: number } | undefined> {
+async function packForFile(): Promise<{ file: Blob; absent: string[]; incomplete: string[]; areStillComing: boolean; collageId: string; changedAt: number } | undefined> {
   const collage = latest;
   if (!collage || collage.choices.photoIds.length === 0) return undefined;
   const owner = collageId;
+  const fromStorage = new Set<unknown>();
   const found: { id: string; picture: KeptPicture | undefined; original: File | undefined }[] = [];
   for (const id of pictureIdsOf(collage.choices)) {
     // The kept one first, because the person can move or change the file it came from.
     const kept = storedOriginals.has(id) ? await stored<unknown>("originals", (originals) => originals.get([owner, id])).catch(() => undefined) : undefined;
+    fromStorage.add(kept);
     const { picture, file } = known.get(id) ?? {};
     const original = [kept, file].find((each): each is File => each instanceof File && isWhole(each.size, picture?.fileSize));
     found.push({ id, picture, original: original && original.size > 0 && original.size <= MOST_ORIGINAL_BYTES ? original : undefined });
   }
+  const isStored = (file: File) => fromStorage.has(file);
   const originals = found.flatMap(({ original }) => original ?? []);
   // Asks each now, because one that could be read before can be gone. The person waited for the silent ones already.
-  const readable = await readableOnes(originals, originals.some((file) => checks.isSilent(file)));
+  const hurries = originals.some((file) => checks.isSilent(file));
+  const fromBrowser = await readableOnes(originals.filter(isStored), { hurries, areStored: true });
+  const fromDevice = await readableOnes(originals.filter((file) => !isStored(file)), { hurries });
+  const readable = new Set([...fromBrowser.readable, ...fromDevice.readable]);
+  const absent: string[] = [];
   const incomplete: string[] = [];
   const pictures = found.map(({ id, picture, original }) => {
+    const awaited = picture ? undefined : silent.get(id);
+    if (awaited) {
+      absent.push(awaited.name);
+      return { id, picture: absentPicture(awaited) };
+    }
     const isReadable = original !== undefined && readable.has(original);
+    if (picture && !isReadable && isAbsent({ id, picture, file: known.get(id)?.file })) {
+      absent.push(picture.name); // As in the file that the collage came from.
+      return { id, picture: packPicture(picture) };
+    }
     if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
     return { id, picture: picture && packPicture(picture), original: isReadable ? original : undefined };
   });
-  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, collageId: owner, changedAt: collage.changedAt };
+  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), absent, incomplete, areStillComing: fromDevice.areStillComing, collageId: owner, changedAt: collage.changedAt };
 }
 
 function noteFile(changedAt: number): void {

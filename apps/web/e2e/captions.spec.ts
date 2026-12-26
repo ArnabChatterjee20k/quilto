@@ -722,3 +722,19 @@ async function expectAround(page: Page, around: (ink: { x: number; y: number; wi
 }
 
 const rounded = (color: string) => `#${[...Buffer.from(color.slice(1), "hex")].map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`;
+
+test("a button keeps its text while it is pressed, or Safari would drop the click", async ({ page }) => {
+  await openWithCaption(page, 0, "Mia");
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  await page.getByLabel("Caption of this photo").focus();
+  const next = page.getByRole("button", { name: "Next photo" });
+  const { x, y, width, height } = (await next.boundingBox())!;
+  const text = await next.evaluateHandle((button) => button.firstChild);
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down(); // The field loses the focus.
+  await expect(page.getByLabel("Caption of this photo")).not.toBeFocused();
+  expect(await next.evaluate((button, before) => button.firstChild === before, text)).toBe(true);
+  await page.mouse.up();
+  await expect(page.locator("#status")).toContainText("Photo 2 of");
+});

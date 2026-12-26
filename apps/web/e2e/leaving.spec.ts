@@ -240,6 +240,42 @@ test("photos that aren't kept yet stay in the page after Back, and are kept then
   await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
 });
 
+test("after Back, a collage file still names photos that haven't arrived, and they are kept once they do", async ({ page }) => {
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const isSilent = (file: Blob) => file instanceof File && file.name === "photo-3-0.jpg" && !("isDriveBack" in parent);
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      return !isSilent(this) ? part : Object.assign(part, { arrayBuffer: async () => {
+        while (isSilent(this)) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+    Reflect.deleteProperty(window, "showSaveFilePicker");
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, 3);
+  await expect(page.locator("#skipped-summary")).toContainText("1 photo hasn’t arrived yet");
+  await kept(page, 2);
+  await goAndBack(page);
+  await kept(page, 2);
+  expect(await isSamePage(page)).toBe(true);
+
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toContainText("photo-3-0.jpg is not in this file, because it hasn’t arrived yet");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+});
+
 test("after Back, photos of an earlier visit are still there for Undo, and everything is kept in the same collage", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);
