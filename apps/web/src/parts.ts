@@ -3,6 +3,7 @@ import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
+import { laterStickersUrl } from "./later-stickers.ts";
 import { MissingPart } from "./picture-problem.ts";
 import { fontAddress, loadedFontFiles } from "./text-fonts.ts";
 
@@ -29,6 +30,7 @@ export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
+export const laterStickers = createPart(laterStickersUrl, "application/json");
 const fonts = new Map<string, Part>();
 /** One of `loadedFontFiles`. What the page draws with, a worker can't use. */
 export function fontPart(name: string): Part {
@@ -40,10 +42,12 @@ export function fontPart(name: string): Part {
 function createPart(address: string, type: string): Part {
   let held: string | undefined;
   let underway: Promise<string> | undefined;
+  let hasFailed = false;
   const read = () => underway ??= (async () => {
     try {
-      return held = URL.createObjectURL(new Blob(await readFile(address), { type }));
+      return held = URL.createObjectURL(new Blob(await readFile(address, hasFailed), { type }));
     } catch (cause) {
+      hasFailed = true;
       throw new MissingPart(`${address} can't be loaded`, { cause });
     } finally {
       underway = undefined;
@@ -64,14 +68,19 @@ function createPart(address: string, type: string): Part {
 /** The desktop app brings its files along and runs no others. While Quilto is developed, a file asks for more files. */
 const isAtHand = () => import.meta.env.DEV || window.saveFile !== undefined;
 
-async function readFile(address: string): Promise<Uint8Array<ArrayBuffer>[]> {
+/** A page can come instead of it. */
+const isFile = (answer: Response) => answer.ok && !answer.headers.get("content-type")?.startsWith("text/html");
+
+async function readFile(address: string, hasFailed: boolean): Promise<Uint8Array<ArrayBuffer>[]> {
   const stalling = new AbortController();
   const restart = () => setTimeout(() => stalling.abort(new Error("The connection stalled")), STALLED_AFTER_MS);
   let timer = restart();
   try {
-    // Its name is another one in each version, so an old copy is right.
-    const answer = await fetch(address, { cache: "force-cache", priority: "low", signal: stalling.signal });
-    if (!answer.ok || answer.headers.get("content-type")?.startsWith("text/html")) throw new Error(`The answer is ${answer.status}`); // A page can come instead of the file.
+    const ask = (cache: RequestCache) => fetch(address, { cache, priority: "low", signal: stalling.signal });
+    // Its name is another one in each version, so an old copy is right. But the browser also keeps an answer that there is no such file.
+    let answer = await ask(hasFailed ? "reload" : "force-cache");
+    if (!hasFailed && !isFile(answer)) answer = await ask("reload");
+    if (!isFile(answer)) throw new Error(`The answer is ${answer.status}`);
     const parts: Uint8Array<ArrayBuffer>[] = [];
     const reader = answer.body!.getReader();
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
@@ -93,7 +102,7 @@ export async function loadPartsAhead(): Promise<void> {
   if (isLoadingAhead || performance.now() - failedAt < NEXT_TRY_AFTER_MS) return;
   isLoadingAhead = true;
   try {
-    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, ...loadedFontFiles().map(fontPart)]) await part.load();
+    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
   } catch {
     failedAt = performance.now(); // Whoever needs it is told then.
   }

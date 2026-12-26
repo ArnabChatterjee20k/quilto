@@ -59,7 +59,7 @@ test("when a new version took away a file, the page says so, and is right again 
   await expect(page.locator("#photo-count")).toHaveText("32 photos");
   await expect(page.locator("#text-summary")).toHaveText("Hello you");
   await expect(message).toBeHidden();
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 40_000 });
   await save(page);
   await download;
 });

@@ -40,7 +40,7 @@ import { isStandIn } from "./missing-originals.ts";
 import { hasNewVersion, listenForNewVersion, tellNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { hasLittleMemory } from "./saving-memory.ts";
-import { loadPartsAhead, noteConnection } from "./parts.ts";
+import { laterStickers, loadPartsAhead, noteConnection } from "./parts.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
@@ -536,7 +536,7 @@ listenForStickers(() => {
   if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
   stickerPanel.showLaterDrawings();
   requestFrame();
-});
+}, () => laterStickers.load());
 
 const captionField = createCaptionField(editing, {
   get pickedId() {

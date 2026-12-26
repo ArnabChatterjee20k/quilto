@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker"];
+const PARTS = ["picture-worker", "quilto_imaging", "collage-file-worker", "photomosaic-worker", "adjusting-worker", "later-stickers"];
 const missing = "Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.";
 const result = (page: Page) => page.locator("#saving-result-text");
 
@@ -28,6 +28,18 @@ async function save(page: Page, button: string): Promise<Buffer> {
   return readFile(await download.path());
 }
 
+const SMILE = [246, 176, 50];
+
+const countOf = (page: Page, picture: Buffer, color: readonly number[]) => page.evaluate(async ([picture, color]) => {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) if (color.every((channel, c) => data[i + c] === channel)) count++;
+  return count;
+}, [picture.toString("base64"), color] as const);
+
 test("once photos are there, pictures, collage files and a photomosaic need no connection", async ({ page, context }) => {
   test.slow();
   await page.goto("/");
@@ -46,9 +58,13 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   // As ten minutes later, when the browser asks the server again for what it kept. That is off with a route, and nothing gets through this one.
   const askedFor: string[] = [];
   await context.route(/\/assets\//, (route) => (askedFor.push(route.request().url()), route.abort()));
+  await page.locator("#panel-choice [value=stickers]").tap();
+  await page.locator("#sticker-group").getByText("Everyday").tap(); // Its drawings have a file of their own.
+  await page.getByRole("button", { name: "Add smile", exact: true }).tap();
   for (let i = 0; i < 2; i++) { // Each picture has a worker of its own.
     const picture = await save(page, "Save image");
-    expect(picture.subarray(1, 4).toString()).toBe("PNG");
+    await writeFile(test.info().outputPath(`${i}.png`), picture);
+    expect(await countOf(page, picture, SMILE), "pixels of the smile").toBeGreaterThan(1000);
     await expect(result(page)).toHaveText("Your picture is now in Downloads");
   }
   expect((await save(page, "Save as a file…")).length).toBeGreaterThan(5000);
@@ -56,7 +72,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
   await page.locator('#layout [value="photomosaic"]').tap();
   await expect(page.locator("#status")).toContainText("The photomosaic is ready");
   await expect(page.locator("#mosaic-failed")).toBeHidden();
-  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker/.test(address))).toEqual([]);
+  expect(askedFor.filter((address) => /\.(woff2|wasm)$|(picture|file|mosaic|adjusting)-worker|later-stickers/.test(address))).toEqual([]);
 });
 
 test("a part that is missing is said as that, for pictures, files and the photomosaic, and it works with the connection back", async ({ page, context }) => {

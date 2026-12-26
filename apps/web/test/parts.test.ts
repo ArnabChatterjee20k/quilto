@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 /** What the server does with each request. */
 let answers: (() => Promise<Response>)[] = [];
 const asked: string[] = [];
+const caches: (RequestCache | undefined)[] = [];
 const file = () => Promise.resolve(new Response("file", { headers: { "content-type": "text/javascript" } }));
 
 beforeEach(() => {
@@ -10,10 +11,11 @@ beforeEach(() => {
   vi.resetModules(); // Each test starts with a page that holds nothing.
   vi.stubEnv("DEV", false);
   vi.stubGlobal("window", {});
-  asked.length = 0;
+  asked.length = caches.length = 0;
   answers = [];
-  vi.stubGlobal("fetch", (address: string, { signal }: RequestInit) => {
+  vi.stubGlobal("fetch", (address: string, { signal, cache }: RequestInit) => {
     asked.push(address);
+    caches.push(cache);
     return Promise.race([(answers.shift() ?? file)(), new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)))]);
   });
 });
@@ -43,8 +45,25 @@ test("a connection that stalls ends in a missing part, and the next try is a new
 
 test("a page instead of the file, or no file, is a missing part", async () => {
   const [{ encoder }, { MissingPart }] = await Promise.all([import("../src/parts.ts"), import("../src/picture-problem.ts")]);
-  answers = [() => Promise.resolve(new Response("<html>", { headers: { "content-type": "text/html" } })), () => Promise.resolve(new Response("", { status: 404 }))];
+  const page = () => Promise.resolve(new Response("<html>", { headers: { "content-type": "text/html" } }));
+  const nothing = () => Promise.resolve(new Response("", { status: 404 }));
+  answers = [page, nothing, nothing];
   for (let i = 0; i < 2; i++) await expect(encoder.load()).rejects.toBeInstanceOf(MissingPart);
+});
+
+test("a wrong answer that the browser kept is asked for again, past the browser", async () => {
+  const { encoder } = await import("../src/parts.ts");
+  answers = [() => Promise.resolve(new Response("", { status: 404 }))];
+  expect(await encoder.load()).toMatch(/^blob:/);
+  expect(caches).toEqual(["force-cache", "reload"]);
+});
+
+test("after a failure the next try goes past the browser, too", async () => {
+  const { encoder } = await import("../src/parts.ts");
+  answers = [() => Promise.reject(new TypeError("offline"))];
+  await expect(encoder.load()).rejects.toThrow();
+  await encoder.load();
+  expect(caches).toEqual(["force-cache", "reload"]);
 });
 
 test("whoever joins a request that is stuck gets one of their own", async () => {
@@ -66,6 +85,6 @@ test("without a connection the parts are not asked for all the time, but at once
   expect(asked).toHaveLength(1);
   noteConnection();
   await loadPartsAhead();
-  expect(asked).toHaveLength(6);
+  expect(asked).toHaveLength(7);
   expect(collageFileWorker.url).toMatch(/^blob:/);
 });

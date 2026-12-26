@@ -21,6 +21,8 @@ export interface PictureRequest extends PictureChoices {
   /** Addresses of what the page holds, like those of the fonts. */
   readonly encoderUrl: string;
   readonly adjustingWorkerUrl: string | undefined;
+  /** Unset without a sticker that needs it. */
+  readonly stickersUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -52,13 +54,13 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
   });
-  await loadStickers(picture.stickers).catch((cause: unknown) => {
+  await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
