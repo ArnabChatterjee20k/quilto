@@ -55,6 +55,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     const { frameWords: before } = editing.choices;
     const needsMonth = collageFrame && !before.month && kindOf(collageFrame).words?.some(({ id }) => id === "month");
     const frameWords = collageFrame ? { ...startingWords(collageFrame.kind, before, emptied.has(collageFrame.kind)), ...(needsMonth && { month: monthNow() }) } : before;
+    if (collageFrame && kindOf(collageFrame).isLater) void askAgainForLaterFrames().catch(() => undefined);
     if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(!isSame(frameWords, before) && { frameWords }) });
   });
   for (const [name, label] of [["width", "Width of the collage frame"], ["corners", "Corners of the collage frame"], ["shadow", "Shadow of the collage frame"], ["space", "Space outside the collage frame"]] as const) {
