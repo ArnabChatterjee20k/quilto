@@ -1,5 +1,6 @@
 import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Color, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
+import { hasLaterStickers, partsOfSticker } from "./later-stickers.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
 import { kept, prepareLetters } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
@@ -172,8 +173,8 @@ function fitted(drawing: StickerDrawingId, words: StickerWords): FittedWords {
 }
 
 function partsOf(drawing: StickerDrawingId) {
-  const parts = readParts.get(drawing) ?? stickerDrawings[drawing].parts.map((part) => ({ ...part, path: new Path2D(part.path) }));
-  readParts.set(drawing, parts);
+  const parts = readParts.get(drawing) ?? partsOfSticker(drawing).map((part) => ({ ...part, path: new Path2D(part.path) }));
+  if (!stickerDrawings[drawing].isLater || hasLaterStickers()) readParts.set(drawing, parts);
   return parts;
 }
 

@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, parsePhotoStyle, photoArea } from "@quilto/engine";
-import type { Background, PhotoStyle } from "@quilto/engine";
+import { collagePresets, frameKinds as kinds, lookOf, parsePhotoStyle, photoArea } from "@quilto/engine";
+import type { Background, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { colorOf, solid } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { hidesShadows, isLostOn, shadowChoiceOf, shadows, styleInWords, widestUsefulFrame, withFrame, withShadow } from "../src/photo-style-choices.ts";
 
 const [light, dark] = [solid("#ffffff"), solid("#141416")];
-const kinds = ["border", "print", "paper"] as const;
 
 describe("shadows and frames", () => {
   it("are what was chosen, and changing one leaves the other alone", () => {
@@ -26,13 +25,27 @@ describe("shadows and frames", () => {
     };
     expect(colorOn(light)).toBeLessThan(0.2);
     expect(colorOn(dark)).toBe(1);
-    for (const kind of ["print", "paper"] as const) {
+    for (const kind of ["print", "paper", "stamp", "tape", "torn"] as const) {
       expect(withFrame({}, kind, light).shadow).toBe(shadows.soft);
       expect(withFrame({}, kind, dark).shadow).toBeUndefined();
       expect(withFrame({ shadow: shadows.strong }, kind, light).shadow).toBe(shadows.strong);
     }
     expect([hidesShadows(light), hidesShadows(dark), hidesShadows(solid("#e8b4a0"))]).toEqual([false, true, false]);
     for (const preset of collagePresets) expect(typeof hidesShadows(lookOf(preset, { ids: ["a"], colors: [] }).background)).toBe("boolean");
+  });
+
+  it("give a new frame a color that shows, and let tape keep its own", () => {
+    const colorOn = (kind: "double" | "framed" | "tape", background: Background, earlier?: PhotoFrame) => {
+      const { frame } = withFrame({}, kind, background, earlier);
+      return frame && "color" in frame ? frame.color : undefined;
+    };
+    const wood = solid("#8a6242"), red = colorOf("#ff0000");
+    expect([colorOn("double", light), colorOn("double", dark)]).toEqual([colorOf("#1b1b1c"), colorOf("#ffffff")]);
+    expect([colorOn("framed", light), colorOn("framed", wood), colorOn("framed", dark)]).toEqual([colorOf("#1b1b1c"), colorOf("#1b1b1c"), colorOf("#d6b271")]);
+    for (const background of [light, wood, dark]) expect(colorOn("tape", background, { kind: "tape", width: 3, color: red })).toEqual(red);
+    for (const kind of ["double", "framed", "film"] as const) expect(withFrame({}, kind, light).shadow).toBeUndefined();
+    for (const kind of kinds) for (const background of [light, wood, dark])
+      expect(isLostOn(background, withFrame({}, kind, background)), kind).toBe(kind === "film" && background === dark);
   });
 
   it("know which frames can hardly be seen", () => {

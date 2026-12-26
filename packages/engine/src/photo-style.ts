@@ -1,6 +1,7 @@
 import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 import type { Collage, Outline } from "./collage.ts";
+import { cornerRadiusOf, outlineOf } from "./outline.ts";
 
 /*
  * Lengths are in canvas pixels, as for the gap and the corner radius. On small photos they are held back to a share of
@@ -32,7 +33,21 @@ export type PhotoFrame =
   /** An even white edge, on white paper. */
   | { readonly kind: "print"; readonly width: number }
   /** Warm white paper with a lower edge that is wider than `width`, as on an instant photo. */
-  | { readonly kind: "paper"; readonly width: number };
+  | { readonly kind: "paper"; readonly width: number }
+  /** Two thin lines in one color, with the background between them. */
+  | { readonly kind: "double"; readonly width: number; readonly color: Color }
+  /** A frame in one color around a wide white mat, as on a wall. */
+  | { readonly kind: "framed"; readonly width: number; readonly color: Color }
+  /** Black film with see-through holes along the two long sides. */
+  | { readonly kind: "film"; readonly width: number }
+  /** White paper with the edge of a stamp. */
+  | { readonly kind: "stamp"; readonly width: number }
+  /** White paper held by a strip of tape in one color. The tape reaches past the paper, so the paper begins lower than the tile. */
+  | { readonly kind: "tape"; readonly width: number; readonly color: Color }
+  /** Warm paper with a torn edge. */
+  | { readonly kind: "torn"; readonly width: number };
+
+export const frameKinds = ["border", "print", "paper", "double", "framed", "film", "stamp", "tape", "torn"] as const satisfies readonly PhotoFrame["kind"][];
 
 /** How every photo of a collage looks. */
 export interface PhotoStyle {
@@ -62,11 +77,32 @@ export const photoStyleLimits = {
 } as const;
 
 /** Most of the tile's short side that each length takes. */
-const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05 };
+const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05, double: 0.05, framed: 0.12, film: 0.13, stamp: 0.07, tape: 0.07, torn: 0.07 };
 /** Times the paper frame's width. */
 const PAPER_LOWER_EDGE = 3.5;
+/** Between two pictures on film, as a part of the frame's width. */
+const FILM_BETWEEN = 0.2;
+/** In a circle or hexagon, as a part of its width. */
+const FILM_WITHOUT_HOLES = 0.4;
 const WHITE_PAPER: Color = [1, 1, 1, 1];
 const WARM_PAPER: Color = [0.985, 0.975, 0.95, 1];
+const BLACK_FILM: Color = [0.085, 0.08, 0.078, 1];
+const NOTHING: Color = [0, 0, 0, 0];
+
+/** Film, a stamp and the like have sharp corners themselves. In them, the corner radius rounds the photo. */
+const hasSharpCorners = (frame: PhotoFrame | undefined) => frame !== undefined && ["film", "stamp", "tape", "torn"].includes(frame.kind);
+
+/** The corner radius of the tiles with their frames, where `cornerRadiusOf` is what the person chose. */
+export function tileCornerRadiusOf(collage: Collage): number {
+  return outlineOf(collage) === "rectangle" && hasSharpCorners(visiblePhotoStyle(collage.photoStyle).frame) ? 0 : cornerRadiusOf(collage);
+}
+
+/** How wide a frame is drawn at the sides without holes, tape or a wider lower edge. */
+function edgeOf(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined, outline: Outline): number {
+  if (!frame) return 0;
+  // Without its holes, all of it would look heavy.
+  return shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) * (frame.kind === "film" && outline !== "rectangle" ? FILM_WITHOUT_HOLES : 1);
+}
 
 function shareOf(width: number, height: number, length: number, most: number): number {
   return length > 0 ? Math.min(length, Math.max(0, Math.min(width, height)) * most) : 0;
@@ -96,15 +132,30 @@ export function photoArea(
   tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, strip = 0,
 ): PhotoArea {
   const radius = Math.max(0, Math.min(tileCornerRadius, tileWidth / 2, tileHeight / 2)) || 0;
-  const edge = frame ? shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) : 0;
+  const edge = edgeOf(tileWidth, tileHeight, frame, outline);
   if (outline === "hexagon") {
     // Straight across a slanted side the frame is as wide as at the upright ones, so it takes more of the height.
     const upperEdge = edge > 0 ? (edge * Math.hypot(tileWidth, tileHeight / 2)) / tileWidth : 0;
     return { x: edge, y: upperEdge, width: tileWidth - edge * 2, height: tileHeight - upperEdge * 2, cornerRadius: 0 };
   }
-  const lowerEdge = outline === "rectangle" ? Math.max(strip, frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : edge) : edge;
-  const width = tileWidth - edge * 2, height = tileHeight - edge - lowerEdge;
-  return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
+  if (outline === "circle") {
+    const width = tileWidth - edge * 2, height = tileHeight - edge * 2;
+    return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
+  }
+  const isFilm = frame?.kind === "film";
+  const isUpright = tileHeight > tileWidth;
+  const side = isFilm && !isUpright ? edge * FILM_BETWEEN : edge;
+  const upperEdge = isFilm && isUpright ? edge * FILM_BETWEEN : frame?.kind === "tape" ? edge * 2 : edge;
+  const lowerEdge = Math.max(strip, frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : isFilm ? upperEdge : edge);
+  const width = tileWidth - side * 2, height = tileHeight - upperEdge - lowerEdge;
+  return { x: side, y: upperEdge, width, height, cornerRadius: Math.max(0, Math.min(hasSharpCorners(frame) ? radius : radius - edge, width / 2, height / 2)) };
+}
+
+/** What casts the shadow of a tile, from its top left corner, and how deep the frame's edge can be cut into. */
+export function paperArea(tileWidth: number, tileHeight: number, frame: PhotoFrame | undefined, outline: Outline): Omit<PhotoArea, "cornerRadius"> & { readonly cutInto: number } {
+  const edge = edgeOf(tileWidth, tileHeight, frame, outline);
+  const above = frame?.kind === "tape" && outline === "rectangle" ? edge : 0;
+  return { x: 0, y: above, width: tileWidth, height: tileHeight - above, cutInto: frame?.kind === "stamp" || frame?.kind === "torn" ? edge : 0 };
 }
 
 /** The placement of the photo in a tile, from the placement of the tile. Like that one, it is given as it lies before turning around its own middle. */
@@ -125,11 +176,26 @@ export function photoShadow(tileWidth: number, tileHeight: number, shadow: Photo
   };
 }
 
-/** The frame's color, and whether it also lies under the photo, where that is see-through. */
-export function frameMaterial(frame: PhotoFrame): { readonly color: Color; readonly isPaper: boolean } {
+/** What a frame is made of. */
+export interface FrameMaterial {
+  readonly color: Color;
+  /** It also lies under the photo, where that is see-through. */
+  readonly isPaper: boolean;
+  /** Of the lines, the outer frame or the tape. */
+  readonly secondColor: Color;
+}
+
+/** `behind` is the color between two lines when captions are there. Without captions the background is. */
+export function frameMaterial(frame: PhotoFrame, behind: Color = NOTHING): FrameMaterial {
   switch (frame.kind) {
-    case "border": return { color: frame.color, isPaper: false };
-    case "print": return { color: WHITE_PAPER, isPaper: true };
-    case "paper": return { color: WARM_PAPER, isPaper: true };
+    case "border": return { color: frame.color, isPaper: false, secondColor: NOTHING };
+    case "double": return { color: behind, isPaper: false, secondColor: frame.color };
+    case "framed":
+    case "tape": return { color: WHITE_PAPER, isPaper: true, secondColor: frame.color };
+    case "print":
+    case "stamp": return { color: WHITE_PAPER, isPaper: true, secondColor: NOTHING };
+    case "film": return { color: BLACK_FILM, isPaper: true, secondColor: NOTHING };
+    case "paper":
+    case "torn": return { color: WARM_PAPER, isPaper: true, secondColor: NOTHING };
   }
 }

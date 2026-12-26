@@ -1552,6 +1552,27 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   animation: appear 0.2s 0.3s backwards;
 }
 
+/* At the top, because it stays, and other messages and the buttons of a picked photo are at the bottom. */
+#mosaic-failed {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  translate: -50%;
+  padding: 4px 6px 4px 16px;
+  border-radius: 14px;
+  background: var(--floating);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+
+  & button {
+    flex: none;
+  }
+}
+
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
 .message,
 #zoom {
@@ -1596,9 +1617,15 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+/* What was just asked for and failed is said in the place of saving, above any other. */
+#stage:has(:is(#saving, #saving-result):not([hidden])) #new-version[data-is-new],
+#stage:has(#new-version[data-is-new]:not([hidden])) #mosaic-failed {
+  display: none;
+}
+
 /* The other messages are about something that just happened. */
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room,
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version:not([data-is-new]) {
   display: none;
 }
 
@@ -1661,7 +1688,7 @@ ui-progress-indicator {
 }
 
 /* Above any other message, so it can always be canceled and read. */
-#stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
+#stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
   bottom: var(--room-for-messages);
 }
 
@@ -1670,7 +1697,7 @@ ui-progress-indicator {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped-summary {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
@@ -1705,14 +1732,19 @@ ui-progress-indicator {
 #added-twice,
 #removed,
 #kept-note,
+#new-version,
 #everybody-note {
   padding: 4px 4px 4px 16px;
 }
 
-#skipped-summary {
+#skipped:not([data-has-reason]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#skipped[data-has-reason] #skipped-summary {
+  padding-block: 6px;
 }
 
 #added-twice-text {
@@ -2383,7 +2415,7 @@ ui-checkbox svg {
 }
 
 /* 0 is in the middle here, where a bar from the left would look half full. */
-#photo-colors-section ui-slider:not(#fade, #filter-strength) {
+#photo-colors-section ui-slider:not(#fade, #vignette, #photo-grain, #filter-strength) {
   & ui-slider-indicator {
     background: none;
   }
@@ -2395,8 +2427,11 @@ ui-checkbox svg {
   }
 }
 
-#photo-looks {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+#see-original {
+  justify-self: start;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #photo-looks ui-segmented-control-item {
@@ -2425,6 +2460,58 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+/* What is around the picture of each frame. */
+#frame [value="double"] i {
+  border: 1.5px solid #1b1b1c;
+  outline: 1.5px solid #1b1b1c;
+  outline-offset: 1.5px;
+}
+
+#frame [value="framed"] i {
+  padding: 4px;
+  border: 2.5px solid #1b1b1c;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff;
+}
+
+#frame [value="film"] i {
+  position: relative;
+  border: solid #1b1b1c;
+  border-width: 7px 2px;
+}
+
+#frame [value="film"] i::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+  border: dashed #cfcac1;
+  border-width: 3px 0;
+}
+
+#frame [value="stamp"] i {
+  padding: 3px;
+  border: 2px dotted #cfcac1;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff border-box;
+}
+
+#frame [value="tape"] i {
+  position: relative;
+  border: 3px solid #fff;
+}
+
+#frame [value="tape"] i::before {
+  content: "";
+  position: absolute;
+  inset: -7px 9px auto;
+  height: 6px;
+  background: #d9c078;
+  rotate: -3deg;
+}
+
+#frame [value="torn"] i {
+  border: 3px solid #fbf9f2;
+  clip-path: polygon(0 6%, 12% 0, 27% 5%, 45% 1%, 60% 6%, 78% 0, 100% 5%, 97% 30%, 100% 52%, 96% 74%, 100% 97%, 80% 94%, 62% 100%, 44% 95%, 25% 100%, 8% 95%, 0 100%, 3% 70%, 0 48%, 4% 26%);
 }
 
 .styles ui-segmented-control-item {
@@ -2810,22 +2897,6 @@ ui-color-picker-input input {
   gap: 10px;
   min-height: 44px;
   cursor: pointer;
-}
-
-/* The five names fit beside each other on the narrowest phones. */
-#sticker-group {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-}
-
-#sticker-group ui-segmented-control-item {
-  padding-inline: 5px;
-}
-
-@media (width >= 360px) and (width < 600px) {
-  #sticker-group ui-segmented-control-item {
-    padding-inline: 10px;
-  }
 }
 
 #sticker-drawings,
@@ -3374,7 +3445,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3448,7 +3519,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups) {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3459,12 +3530,32 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
+  }
+
+  #photo-looks,
+  #frame {
+    display: flex;
+  }
+
+  #frame ui-segmented-control-item {
+    box-sizing: border-box;
+    min-width: 76px;
+  }
+
+  #photo-looks ui-segmented-control-item {
+    box-sizing: border-box;
+    min-width: 82px;
+    padding-inline: 5px;
+  }
+
+  #photo-looks canvas {
+    width: 68px;
   }
 
   #background-adjustments {
@@ -3486,8 +3577,13 @@ body[data-keyboard] {
     gap: 10px;
   }
 
+  #photo-looks ui-segmented-control-item {
+    gap: 4px;
+    padding-block: 5px;
+  }
+
   #photo-looks canvas {
-    height: 30px;
+    height: 38px;
   }
 
   .swatch-group:has(#suggested-backgrounds) h2 {
@@ -3712,13 +3808,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
