@@ -3,7 +3,7 @@ import type { Collage } from "@quilto/engine";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
 import { shadeCanvas } from "./light-and-shadow.ts";
-import type { DrawnLight } from "./light-and-shadow.ts";
+import type { DrawnLight, Swayed } from "./light-and-shadow.ts";
 import type { Picture, PictureSize } from "./picture.ts";
 import { drawnScale } from "./picture-background.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -18,6 +18,7 @@ const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length >
 
 export const movingCollage = (picture: Picture, seconds: number): MovingCollage => ({
   canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: hasTextsAbove(picture),
+  ...(picture.light && { light: picture.light.kind }),
   focus: picture.focus ?? { left: 0, top: 0, right: picture.collage.canvas.width, bottom: picture.collage.canvas.height },
 });
 
@@ -30,6 +31,9 @@ export function viewFor(collage: Collage, size: PictureSize, { zoom, fixed }: Pi
     offsetY: (size.height - whole.height * scale) / 2 + ((collage.within?.y ?? 0) + fixed.y * (1 - zoom)) * scale,
   };
 }
+
+/** Of its pixels across, for a shadow that moves. It has about as many pixels itself, and is drawn again each time. */
+const MOVING_SHARE = 0.5;
 
 /** With the strips for captions as large as their photos are now. */
 export function collageAt(collage: Collage, { sizes }: Pick<VideoStill, "sizes">): Collage {
@@ -53,8 +57,8 @@ export async function createVideoPictures(
   const { collage } = picture;
   const { width, height } = context.canvas;
   const view = viewIn(collage, { width, height });
-  const layer = (paint: (context: OffscreenCanvasRenderingContext2D) => void) => {
-    const onto = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+  const layer = (paint: (context: OffscreenCanvasRenderingContext2D) => void, share = 1) => {
+    const onto = new OffscreenCanvas(Math.ceil(width * share), Math.ceil(height * share)).getContext("2d", { willReadFrequently: true });
     if (!onto) throw new RangeError("No memory for the canvas");
     paint(onto);
     return onto.canvas;
@@ -67,13 +71,20 @@ export async function createVideoPictures(
     drawTexts(onto, picture.texts, collage.canvas, view);
   }) : undefined;
   /** Half gray changes nothing, darker multiplies and lighter adds light. */
-  const light = shade && layer((onto) => {
+  const drawLight = (onto: OffscreenCanvasRenderingContext2D, moved?: Swayed) => {
     onto.fillStyle = "rgb(128 128 128)";
-    onto.fillRect(0, 0, width, height);
-    shadeCanvas(onto, shade);
-  });
+    onto.fillRect(0, 0, onto.canvas.width, onto.canvas.height);
+    shadeCanvas(onto, shade!, moved);
+  };
+  const light = shade && layer(drawLight);
+  let [movedLight, unlit]: (OffscreenCanvas | undefined)[] = [];
+  const layLight = (light: OffscreenCanvas) => {
+    context.globalCompositeOperation = "hard-light";
+    context.drawImage(light, 0, 0, width, height);
+    context.globalCompositeOperation = "source-over";
+  };
 
-  async function drawMoving(still: VideoStill): Promise<void> {
+  async function drawUnlit(still: VideoStill): Promise<void> {
     const putPhotos = await drawPhotos(still);
     context.globalAlpha = 1;
     context.fillStyle = "white"; // Below a see-through background, as in a JPEG.
@@ -86,10 +97,23 @@ export async function createVideoPictures(
     context.globalAlpha = 1;
     closeCollage();
     if (frame) context.drawImage(frame, 0, 0);
-    if (!light) return;
-    context.globalCompositeOperation = "hard-light";
-    context.drawImage(light, 0, 0);
-    context.globalCompositeOperation = "source-over";
+  }
+
+  async function drawMoving(still: VideoStill): Promise<void> {
+    if (!still.light || !shade) {
+      await drawUnlit(still);
+      if (light) layLight(light);
+      return;
+    }
+    // Nothing else moves, so the rest is drawn only once.
+    if (unlit) context.drawImage(unlit, 0, 0);
+    else {
+      await drawUnlit(still);
+      unlit = layer((onto) => onto.drawImage(context.canvas, 0, 0));
+    }
+    movedLight ??= layer(() => {}, MOVING_SHARE);
+    drawLight(movedLight.getContext("2d")!, still.light);
+    layLight(movedLight);
   }
 
   const { placements, angles = new Float32Array(placements.length / 4) } = picture;
