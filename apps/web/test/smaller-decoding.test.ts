@@ -1,7 +1,26 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { decodeSmaller, smallerBy } from "../src/smaller-decoding.ts";
 
-beforeEach(() => vi.stubGlobal("ImageDecoder", class {}));
+/** `honors` as Chromium, else as Safari, which gives the photo in full. */
+async function decoding(honors: boolean): Promise<typeof import("../src/smaller-decoding.ts")> {
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext = () => {};
+    convertToBlob = async () => new Blob();
+  });
+  vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
+  vi.stubGlobal("ImageDecoder", class {
+    readonly wanted: { readonly desiredWidth: number; readonly desiredHeight: number };
+    constructor(wanted: { desiredWidth: number; desiredHeight: number }) { this.wanted = wanted; }
+    close() {}
+    decode = async () => ({ image: { displayWidth: honors ? this.wanted.desiredWidth : 16, displayHeight: honors ? this.wanted.desiredHeight : 16, close() {} } });
+  });
+  vi.resetModules();
+  const module = await import("../src/smaller-decoding.ts");
+  expect(await module.tryReadingSmaller()).toBe(honors);
+  return module;
+}
+
+let smallerBy: typeof import("../src/smaller-decoding.ts").smallerBy;
+beforeEach(async () => ({ smallerBy } = await decoding(true)));
 afterEach(() => vi.unstubAllGlobals());
 
 const photo = (width: number, height: number, type = "image/jpeg") => ({ file: new File([], "a", { type }), width, height });
@@ -18,17 +37,7 @@ it("reads one that is hardly larger than its place at the next larger size, when
   expect([2, 4].map((times) => smallerBy(photo(8000, 6000), times, most))).toEqual([2, 2]); // 48 megapixels are too many, 12 aren't.
 });
 
-it("doesn't ask a browser again that takes no notice of the size", async () => {
-  const close = vi.fn();
-  let asked = 0;
-  vi.stubGlobal("ImageDecoder", class {
-    close = close;
-    decode = async () => ({ image: { displayWidth: [500, 4000][asked++], displayHeight: 3000, close } });
-  });
-  const large = photo(4000, 3000);
-  expect(await decodeSmaller(large, 4)).toBeUndefined(); // Only another size than wanted: it could be this photo.
-  expect(smallerBy(large, 4)).toBe(4);
-  expect(await decodeSmaller(large, 4)).toBeUndefined();
-  expect(smallerBy(large, 4)).toBe(1);
-  expect(close).toHaveBeenCalledTimes(4);
+it("reads every photo in full where the browser takes no notice of the size", async () => {
+  const { smallerBy: inSafari } = await decoding(false);
+  expect(inSafari(photo(4000, 3000), 8)).toBe(1);
 });
