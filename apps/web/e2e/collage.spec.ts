@@ -2450,6 +2450,37 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
+for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const)
+  test(`the chosen preset stays in sight when another size makes the previews wider or narrower, on ${on}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+    await importFinished(page, "4 photos");
+    const showPanel = async (name: string) => {
+      const panel = page.locator("#panel-choice");
+      if (await panel.isVisible()) await panel.getByText(name, { exact: true }).click();
+    };
+    const chosen = preset(page, "Birthday");
+    await chosen.click();
+    for (const size of ["A3", "Banner 2:1", "Story 9:16"]) {
+      await showPanel("Settings");
+      const tile = page.getByRole("radio", { name: size, exact: true });
+      if (!(await tile.isVisible())) await page.locator("#size-section > summary").click();
+      await tile.click();
+      await showPanel("Presets");
+      await expect(chosen, size).toBeInViewport({ ratio: 0.9 });
+    }
+    // In sight already, so nothing moves.
+    const strip = page.locator("#preset-strip");
+    await preset(page, "Spotlight").click();
+    await strip.evaluate((row) => (row.scrollLeft = 40));
+    await showPanel("Settings");
+    await page.waitForTimeout(600); // It no longer counts as scrolling.
+    await page.getByRole("radio", { name: "A3", exact: true }).click();
+    await showPanel("Presets");
+    await expect(preset(page, "Spotlight")).toBeInViewport({ ratio: 0.9 });
+    expect(await strip.evaluate(({ scrollLeft }) => scrollLeft)).toBe(40);
+  });
+
 test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
