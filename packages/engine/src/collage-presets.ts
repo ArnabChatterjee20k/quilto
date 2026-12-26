@@ -158,7 +158,7 @@ export const collagePresets: readonly CollagePreset[] = [
  * background, also when only one group shows, where the best come first as well. A new preset gets its place here on purpose.
  */
 const order = [
-  "gallery", "living-room", "spotlight", "our-day", "postage", "sweetheart", "snapshots", "afterglow", "year-in-review", "taped-up", "daydream", "big-number",
+  "gallery", "living-room", "spotlight", "our-day", "afterglow", "sweetheart", "snapshots", "postage", "year-in-review", "taped-up", "daydream", "big-number",
   "blush", "beehive", "classic", "centerpiece", "photo-pile", "seaside", "edge-to-edge", "quiet", "theatre", "wedding", "sunday-lunch", "starry-night",
   "magazine", "love-notes", "prints", "garden", "holidays", "love", "aurora", "travel", "scrapbook", "neon", "exhibition", "pebbles",
   "notebook", "sunshine", "baby", "chalkboard", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet", "citrus", "picnic", "party",
