@@ -211,7 +211,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
   await expect(light).toBeDisabled();

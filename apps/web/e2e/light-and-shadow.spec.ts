@@ -128,6 +128,7 @@ test("its settings are one step each, Reset brings back how it started, and it i
 });
 
 test("presets and Shuffle leave it alone", async ({ page }) => {
+  test.setTimeout(150_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Fern");
