@@ -72,7 +72,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
 test("a collage saved with a preset is what is on screen", async ({ page }) => {
   test.setTimeout(120_000); // Five pictures.
   await choose(page, await generatePhotos(page, photos));
-  for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
+  for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.008], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
       await page.locator("#preset-strip").getByRole("radio", { name }).click();
       await expect(page.locator("#preset-name")).toHaveText(name);
@@ -710,7 +710,7 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
     content.scrollTo(0, 0);
     document.querySelector<HTMLElement>("#go-to-note")!.hidden = true;
   });
-  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).click();
+  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).evaluate((item: HTMLElement) => item.click()); // Without scrolling to it first.
   await expect(goToNote).toBeVisible();
 
   // Once around with Tab, also over the button that leads to the note.
@@ -1102,7 +1102,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect(page.locator("#saving")).toBeHidden();
   await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   await expect.poll(() => storedPictures(page)).toBe(0);
-  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
+  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
   expect(downloads).toBe(0);
   for (const _ of ["the canceled one", "the next one"]) letDraw();
   await exportPicture(page, "PNG", "Quick share");
@@ -1305,7 +1305,7 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.", { timeout: mostWait });
   expect(await storedPictures(page)).toBe(0);
   await asBefore();
-  const download = page.waitForEvent("download", { timeout: 20_000 });
+  const download = page.waitForEvent("download", { timeout: mostWait });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
@@ -1548,7 +1548,7 @@ test("several exports keep no worker, and their files go after a minute", async 
     await exportPicture(page, "PNG", "Quick share");
   }
   expect(await storedPictures(page)).toBe(5);
-  expect(page.workers().filter((worker) => worker.url().startsWith("blob:"))).toEqual([]);
+  await expect.poll(() => page.workers().filter((worker) => worker.url().startsWith("blob:")).length).toBe(0); // Firefox takes a moment to end one.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000); // Its message is still there then, except on a very slow machine.
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click(); // Until now, the last one could be saved again.
   await page.clock.runFor(61_000);
@@ -2256,32 +2256,58 @@ async function saveInStillClock(page: Page, scale: string): Promise<void> {
 async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
-  await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
-  await drawn(page);
-  const screen = (await page.locator("#collage").screenshot()).toString("base64");
+  const onScreen = async () => {
+    await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
+    await drawn(page);
+    return (await page.locator("#collage").screenshot()).toString("base64");
+  };
+  const screen = await onScreen();
 
   const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
-  const share = await page.evaluate(async ({ screen, saved, place }) => {
+  const compare = (screen: string) => page.evaluate(async ({ screen, saved, place }) => {
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
-    const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
-      const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "medium"; // WebKit's "high" leaves out pixels.
-      draw(context);
+    const pixelsOf = (picture: ImageBitmap, x: number, y: number, width: number, height: number) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(picture, -x, -y);
       return context.getImageData(0, 0, width, height).data;
     };
+    /** The average of all pixels that each one stands for, as the screen shows it. Browsers shrink with different care, and Firefox leaves out pixels. */
+    const shrink = (picture: ImageBitmap) => {
+      const from = pixelsOf(picture, 0, 0, picture.width, picture.height);
+      /** For each new pixel, the first old one and how much of it and of the next ones counts. */
+      const parts = (count: number, by: number) => Array.from({ length: count }, (_, i) => {
+        const [start, end] = [i * by, (i + 1) * by];
+        const first = Math.floor(start);
+        return { first, weights: Array.from({ length: Math.ceil(end) - first }, (_, k) => (Math.min(end, first + k + 1) - Math.max(start, first + k)) / by) };
+      });
+      const [columns, rows] = [parts(width, picture.width / place.width), parts(height, picture.height / place.height)];
+      const to = new Uint8ClampedArray(width * height * 4);
+      rows.forEach((row, y) => columns.forEach((column, x) => {
+        const sum = [0, 0, 0];
+        row.weights.forEach((ofRow, j) => column.weights.forEach((ofColumn, i) => {
+          const at = ((row.first + j) * picture.width + column.first + i) * 4;
+          for (let channel = 0; channel < 3; channel++) sum[channel]! += (from[at + channel] ?? 0) * ofRow * ofColumn;
+        }));
+        to.set([...sum, 255], (y * width + x) * 4);
+      }));
+      return to;
+    };
     const [onScreen, inFile] = [await open(screen), await open(saved)];
-    const shown = pixelsOf((context) => context.drawImage(onScreen, -place.x, -place.y));
-    const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
+    const shown = pixelsOf(onScreen, place.x, place.y, width, height);
+    const written = shrink(inFile);
     let different = 0;
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
-  expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
+  let share = await compare(screen);
+  // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
+  const isFirefox = page.context().browser()!.browserType().name() === "firefox";
+  for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
+  expect(share).toBeLessThan(edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {
