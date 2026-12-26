@@ -6,7 +6,7 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { hidesShadows, lightness, shadowStrength, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
+import { hidesShadows, lightness, shadowStrength, widestUsefulFrame, widened, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
@@ -136,7 +136,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     if (width === 0) return withoutFrame(photoStyle);
     const from = photoStyle.frame ? photoStyle : editing.history.gesture?.state.photoStyle;
     const style = from?.frame ? from : withFrame(photoStyle, "border", background, lastBorder);
-    return { ...style, frame: { ...style.frame!, width } };
+    return { ...style, frame: widened(style.frame!, width) };
   }
 
   return {

@@ -3,7 +3,7 @@ import { collagePresets, frameKinds as kinds, lookOf, parsePhotoStyle, photoArea
 import type { Background, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { colorOf, solid } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, startingChoices } from "../src/collage-choices.ts";
-import { hidesShadows, isLostOn, shadowStrength, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "../src/photo-style-choices.ts";
+import { hidesShadows, isLostOn, shadowStrength, widened, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "../src/photo-style-choices.ts";
 
 // What Soft and Strong were before the shadow had a slider.
 const soft = { strength: 0.35, softness: 26, distance: 7 }, strong = { strength: 0.6, softness: 34, distance: 12 };
@@ -118,4 +118,17 @@ it("the width slider ends where a wider frame changes nothing", () => {
     expect(areaWith(most - 1)).not.toEqual(areaWith(1000));
     expect(widestUsefulFrame(kind, new Float32Array(), 1000)).toBe(1);
   }
+});
+
+it("widens the edge along a shape together with the frame, and gets back to the same", () => {
+  const color = [1, 0, 0, 1] as const;
+  const edgeAt = (edge: number, from: number, ...widths: number[]) => {
+    const frame = widths.reduce(widened, { kind: "border", width: from, edge, color } as PhotoFrame);
+    return frame.kind === "border" ? frame.edge : undefined;
+  };
+  expect(edgeAt(12, 2, 0.5)).toBe(3);
+  expect(edgeAt(12, 2, 40)).toBe(240);
+  expect(edgeAt(900, 1, 40)).toBe(1000);
+  expect(edgeAt(10, 3, 2, 3.5, 7, 0.5, 3)).toBe(10);
+  expect(widened({ kind: "border", width: 2, color }, 9)).toEqual({ kind: "border", width: 9, color });
 });

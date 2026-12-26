@@ -121,7 +121,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
 
   function startWorker(): Worker {
     runningCount++;
-    const worker = noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+    const worker = noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module", name: "photo-worker" }));
     // A worker that crashed or failed to load never answers again, so it isn't reused.
     worker.addEventListener("error", () => {
       runningCount--;
