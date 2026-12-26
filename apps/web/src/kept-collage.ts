@@ -26,10 +26,17 @@ export const NEW_PATTERNS_FORMAT = 7;
 export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
-/** Brings photos closer together, which older versions would leave out without a word. The numbers before it are taken by other new things. */
+/** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
+export const MORE_PRESETS_FORMAT = 14;
+/** Brings photos closer together, which older versions would leave out without a word. */
 export const MATCHING_FORMAT = 17;
 export const NEWEST_FORMAT = MATCHING_FORMAT;
+/** Lower ones for things that this version doesn't know. */
+const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13, 15, 16];
+/** This version would leave something out, and keep the collage without it. */
+export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
+const LATEST_PATTERNS: readonly unknown[] = ["lights", "paws"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /**
@@ -48,6 +55,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "matching">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, matching } = choices ?? {};
   if ((matching?.strength ?? 0) > 0) return MATCHING_FORMAT;
+  if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
@@ -235,7 +243,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && isTooNew(format)) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;
@@ -471,11 +479,11 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid":
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }) };
     case "masonry": return { kind, columns: count(columns) };
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
@@ -510,6 +518,17 @@ function tilesFrom(value: unknown): Tile[] {
   return read;
 }
 
+/** Only for another size, so the collage opens without one that is broken. */
+function startedInFrom(value: unknown): Arrangement["startedIn"] {
+  if (value === undefined) return undefined;
+  try {
+    const { layout: chosen, gap, margin, photoIds: ids } = fieldsOf(value) ?? {};
+    return { layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}), photoIds: photoIds(ids) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Only for the way back to another size, so the collage opens without one that is broken. */
 function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
   if (value === undefined || most <= 0) return undefined;
@@ -522,13 +541,13 @@ function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
 }
 
 function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
-  const { width, height, tiles, outline, madeFrom } = fieldsOf(value) ?? {};
+  const { width, height, tiles, outline, startedIn, madeFrom } = fieldsOf(value) ?? {};
   // Names every field, so that the type check notices the next optional one without a reader.
   const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
-    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), madeFrom: madeFromIn(madeFrom, mostFirsts),
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), startedIn: startedInFrom(startedIn), madeFrom: madeFromIn(madeFrom, mostFirsts),
   };
-  const { outline: cut, madeFrom: from, ...rest } = all;
-  return { ...rest, ...(cut && { outline: cut }), ...(from && { madeFrom: from }) } as Arrangement;
+  const { outline: cut, startedIn: start, madeFrom: from, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }), ...(start && { startedIn: start }), ...(from && { madeFrom: from }) } as Arrangement;
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
