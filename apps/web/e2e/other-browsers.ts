@@ -59,7 +59,7 @@ function withoutCanceledRequests(page: Page): void {
 /** WebKit keeps fonts for the next tests too, and then doesn't ask for them again when a test holds them back. */
 async function withoutCache(route: Route): Promise<void> {
   try {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" } });
   } catch {} // The test ended meanwhile. In one that goes on, the font is missing.
 }
