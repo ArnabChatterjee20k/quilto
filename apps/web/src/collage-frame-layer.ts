@@ -16,7 +16,7 @@ export interface CollageFrameLayer {
 export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => { readonly width: number; readonly height: number }): CollageFrameLayer {
   let shown: DrawnFrame | undefined;
   let drawnFor = "";
-  let words: DrawnFrame["words"] | undefined;
+  let letters: ReturnType<typeof frameAsText> | undefined;
 
   function loadFont(retries = false): void {
     void loadTextFonts(frameAsText(shown), retries).catch(() => undefined);
@@ -28,19 +28,20 @@ export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => {
       shown = frame;
       canvas.hidden = !frame;
       if (!frame) {
-        [drawnFor, words] = ["", undefined];
+        [drawnFor, letters] = ["", undefined];
         canvas.width = canvas.height = 0; // Frees its memory.
         return;
       }
       if (!isFrameDrawable(frame)) void loadFrame(frame).catch(() => undefined); // Asks once at a time, and again in the next frame of the page.
-      if (!isSame(words, frame.words)) {
-        words = frame.words;
+      const next = frameAsText(frame); // The same words have another font in another frame.
+      if (!isSame(letters, next)) {
+        letters = next;
         loadFont();
       }
       const { width, height } = size();
-      const next = JSON.stringify([frame, collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio, isFrameDrawable(frame), frameAsText(frame).length > 0 && loadedFileCount()]);
-      if (next === drawnFor) return;
-      drawnFor = next;
+      const nextFor = JSON.stringify([frame, collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio, isFrameDrawable(frame), next.length > 0 && loadedFileCount()]);
+      if (nextFor === drawnFor) return;
+      drawnFor = nextFor;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       const context = canvas.getContext("2d")!;

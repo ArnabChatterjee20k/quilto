@@ -180,7 +180,6 @@ export interface CaptionStrips {
   readonly color: Color;
 }
 
-/** Every length is in canvas pixels. */
 /** The whole picture around a collage that has a frame. The background goes on to its edges, and nothing else of the collage is outside of its own canvas. */
 export interface PlaceWithin {
   readonly canvas: CanvasSize;
@@ -194,6 +193,7 @@ export interface PlaceWithin {
 /** The canvas with the frame around it, if there is one. */
 export const wholeCanvas = ({ canvas, within }: Pick<Collage, "canvas" | "within">): CanvasSize => within?.canvas ?? canvas;
 
+/** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
   /** A frame goes around this canvas. */

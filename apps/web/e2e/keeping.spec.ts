@@ -2888,6 +2888,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a border has a color.
       await expect(page.locator("#show-frame-color")).toBeVisible();
     }
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
     await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
     await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });

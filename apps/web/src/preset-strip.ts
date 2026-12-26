@@ -435,7 +435,7 @@ export function createPresetStrip(
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
         if (!frame && stickers.length === 0 && texts.length === 0) return;
-        const view = viewIn(collage, image.width), context = preview.picture.getContext("2d")!;
+        const view = viewIn(collage, image), context = preview.picture.getContext("2d")!;
         context.save();
         clipToCollage(context, collage, view);
         drawStickers(context, stickers, collage.canvas, view);
