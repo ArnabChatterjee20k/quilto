@@ -186,7 +186,13 @@ async function watchMessages(page: Page): Promise<() => Promise<string[][]>> {
       requestAnimationFrame(look);
     };
     look();
-    Object.assign(window, { seenMessages: seen });
+    const moments: string[] = [];
+    // After each piece of the app's work that changes a message, before it is drawn.
+    new MutationObserver(() => {
+      const now = [...document.querySelectorAll<HTMLElement>("#stage > :is(.message:not([role=toolbar]), #mosaic-failed)")].filter((message) => message.checkVisibility()).map((message) => message.id).join("+") || "none";
+      if (now !== moments.at(-1)) moments.push(now);
+    }).observe(document.querySelector("#stage")!, { subtree: true, attributes: true, childList: true });
+    Object.assign(window, { seenMessages: seen, moments });
   });
   return () => page.evaluate(() => (window as unknown as { seenMessages: string[][] }).seenMessages);
 }
@@ -214,6 +220,10 @@ for (const fails of ["once", "each time"] as const) test(`while another version 
     await expect(page.locator("#saving-result")).toBeHidden();
   }
   expect(started).toBeGreaterThan(1);
+  const [now, isInPage, moments] = await page.evaluate(() => { const { seenMessages, moments } = window as unknown as { seenMessages: string[][]; moments: string[] }; return [JSON.stringify(seenMessages), document.querySelector<HTMLElement>("#new-version")!.checkVisibility(), moments.join(" > ")] as const; });
+  await page.waitForTimeout(500);
+  const later = JSON.stringify(await seenMessages());
+  console.log("SHOWN", now === later ? "same" : `EARLY ${now} later ${later}`, "in the page:", isInPage, "changes:", moments);
   expect(await seenMessages()).toEqual([[], ["saving"], ...(fails === "once" ? [["saving-result"]] : [[], ["new-version"]])].filter((shown, i) => i < 2 || shown.length > 0));
 });
 
