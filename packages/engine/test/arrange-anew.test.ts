@@ -116,6 +116,33 @@ it("leaves a photo at its height on the way back when it was only moved sideways
       }
 });
 
+it("never moves another photo on the way back, or changes what covers what among them, whatever was done to one", () => {
+  const toFront = (arrangement: Arrangement, id: string) => ({ ...arrangement, tiles: [...arrangement.tiles.filter(({ photoId }) => photoId !== id), tileOf(arrangement, id)] });
+  const larger = (times: number) => ({ width, height }: Tile) => ({ width: width * times, height: height * times });
+  const changes: Record<string, (arrangement: Arrangement, id: string) => Arrangement> = {
+    "three times as large": (arrangement, id) => changed(arrangement, id, larger(3)),
+    "three times as large, in front": (arrangement, id) => toFront(changed(arrangement, id, larger(3)), id),
+    "twice as large, in front": (arrangement, id) => toFront(changed(arrangement, id, larger(2)), id),
+    "over the edge": (arrangement, id) => changed(arrangement, id, () => ({ x: arrangement.width / 2 })),
+    "in a corner, in front": (arrangement, id) => toFront(changed(arrangement, id, () => ({ x: -arrangement.width / 2, y: arrangement.height / 2 })), id),
+  };
+  for (const [name, change] of Object.entries(changes))
+    for (const layout of [undefined, { kind: "scatter" }] as const)
+      for (const [one, other] of [[story, banner], [banner, story]] as const)
+        for (const id of ["0", "4", "8"]) {
+          const byHand = changed(laidOut(9, one, layout), "2", ({ x, y }) => ({ x: x + 15, y: y + 10, angle: 5 }));
+          const there = arrangedAnew(byHand, laidOut(9, one, layout), laidOut(9, other, layout))!;
+          const label = `photo ${id} ${name}, ${layout?.kind ?? "rows"}, back to ${one.width}x${one.height}`;
+          const back = arrangedAnew(change(there, id), there, byHand, true);
+          expect(back, label).not.toBeNull();
+          const others = ({ tiles }: Arrangement) => tiles.filter(({ photoId }) => photoId !== id);
+          expect(others(back!), label).toEqual(others(byHand));
+          const [seenAtFirst, seenThere, seen] = [partsSeen(byHand, one), partsSeen(change(there, id), other), partsSeen(back!, one)];
+          for (const [photo, part] of seen) expect(part, `photo ${photo}: ${label}`).toBeGreaterThanOrEqual(Math.min(seenAtFirst.get(photo)!, seenThere.get(photo)!) * 0.5 - 0.01);
+          if (name.startsWith("three")) expect(tileOf(back!, id).width, label).toBeGreaterThan(tileOf(byHand, id).width * 1.1);
+        }
+});
+
 it("gives nothing when most photos were moved, or the layout has others", () => {
   const [before, after] = [laidOut(6, square), laidOut(6, story)];
   const moved = (ids: readonly string[]) => ids.reduce((arrangement, id) => changed(arrangement, id, ({ x }) => ({ x: x + 40 })), before);

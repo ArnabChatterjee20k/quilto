@@ -4,6 +4,7 @@ import type { Arrangement, Photo, View } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
+import { withPhoto } from "../src/first-arrangements.ts";
 import { createFreeform } from "../src/freeform.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
 import { createOtherCanvas } from "../src/other-canvas.ts";
@@ -444,6 +445,36 @@ describe("freeform", () => {
     fifth.resize(3000, 2000);
     const others = (tiles: Arrangement["tiles"]) => tiles.filter(({ photoId }) => !["a", "d", "new"].includes(photoId));
     expect(others(fifth.editing.choices.arrangement!.tiles)).toEqual(others(handMade.tiles));
+  });
+
+  it("gives the first size back when a photo was put over the edge in another one, and a new photo the place of an old one", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    const { editing, freeform, drag } = startWith(ids);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    const resize = (width: number, height: number) => editing.change("Size", { size: { width, height, unit: "px" }, ...canvas.move(editing.choices, { width, height, unit: "px" }) });
+    const tiles = () => editing.choices.arrangement!.tiles;
+    editing.change("Layout", { layout: { kind: "grid", columns: "auto" } });
+    resize(1080, 1920);
+    freeform.start();
+    freeform.nudge("a", { x: 1, y: 0 }, false);
+    const story = tiles();
+    resize(3000, 2000);
+    const wide = editing.choices;
+    const others = (all: Arrangement["tiles"], id: string) => all.filter(({ photoId }) => photoId !== id);
+    for (const id of ids.slice(1)) {
+      const { x, width } = tiles().find(({ photoId }) => photoId === id)!;
+      drag(id, (1500 - x) / 2, 0); // The view is half as large.
+      freeform.drop();
+      expect(tiles().find(({ photoId }) => photoId === id)!.x + width / 2, id).toBeGreaterThan(1500);
+      resize(1080, 1920);
+      expect(others(tiles(), id), id).toEqual(others(story, id));
+      editing.change("Before", { size: wide.size, arrangement: wide.arrangement });
+    }
+
+    editing.change("Replace photo", { photoIds: ids.map((id) => (id === "b" ? "new" : id)), arrangement: withPhoto(editing.choices.arrangement!, "b", "new") });
+    freeform.nudge("c", { x: 1, y: 0 }, false);
+    resize(1080, 1920);
+    expect(others(tiles(), "c")).toEqual(others(story, "c").map((tile) => (tile.photoId === "b" ? { ...tile, photoId: "new" } : tile)));
   });
 
   it("arranges up to 200 photos anew, and keeps more together, which would take too long", () => {
