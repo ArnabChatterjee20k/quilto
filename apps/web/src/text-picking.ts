@@ -52,7 +52,7 @@ const startingText: Omit<CollageText, "id"> = {
 };
 
 /** On the background instead of photos, so it needs no box. */
-const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, pastSmallDots: true, clearOfApps: true };
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: "with a shadow", clearOfApps: true };
 
 /** A title in Freeform when there are other texts. */
 const NEXT_TITLE_SIZE = 0.06;
@@ -350,7 +350,7 @@ export function createTextPicking(
 
   /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, pastSmallDots: undefined, clearOfApps: undefined };
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
   }
 
   /** Undo can take it away, and only the next frame lets go of it. */
@@ -478,7 +478,7 @@ export function createTextPicking(
       if (kind === "text") noteUnmoved(draft, last);
     }
     pickedId = id;
-    if (offered) change("Add title", { ...offered, ...(offered.color && { followsBackground: undefined, pastSmallDots: undefined }) });
+    if (offered) change("Add title", { words: offered.words });
     requestFrame();
   }
 
@@ -491,9 +491,9 @@ export function createTextPicking(
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
-    const { font, color, backing, followsBackground, pastSmallDots } = title;
-    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, backing, followsBackground, pastSmallDots };
-    for (const name of ["followsBackground", "pastSmallDots"] as const) if (!title[name]) delete (details as { -readonly [Name in keyof CollageText]: CollageText[Name] })[name];
+    const { font, color, backing, followsBackground } = title;
+    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, backing, followsBackground };
+    if (!followsBackground) delete (details as { followsBackground?: unknown }).followsBackground;
     return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
 

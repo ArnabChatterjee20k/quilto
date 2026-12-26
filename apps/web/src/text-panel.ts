@@ -248,7 +248,7 @@ export function createTextPanel(
     return [...awaitedFonts].findLast(([id, chosen]) => isLastStep(chosen) && textWith(id))?.[0];
   }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
-  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
+  backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { ...keptColor(texts.picked!), backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
   colorPart.addEventListener("valuechange", () => queueMicrotask(showColors));
   joinSlider(size, "Text size", (text, value) => withSize(text, value / 100, canvasSize()));
   joinSlider(angle, "Turn text", (text, value) => ({ ...text, angle: value }));
@@ -275,7 +275,7 @@ export function createTextPanel(
     } else {
       const { kind } = text.backing;
       const behind = { kind, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
-      texts.change("Color behind the text", { backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
+      texts.change("Color behind the text", { ...keptColor(text), backing: behind, ...(contrast(color, text.color) < READABLE_CONTRAST && { color: clearFrom(color, "box") }) });
     }
   }
 
@@ -417,6 +417,11 @@ const hasGone = (from: CollageText, to: CollageText) => from.x !== to.x || from.
 
 function changesOf({ id: _, ...changes }: CollageText): Omit<CollageText, "id"> {
   return changes;
+}
+
+/** What a title stays with when the person chooses what is behind it, where the background chose both until now. */
+function keptColor({ color, followsBackground }: CollageText): Partial<CollageText> {
+  return followsBackground === "with a shadow" ? { color, followsBackground: undefined } : {};
 }
 
 function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {

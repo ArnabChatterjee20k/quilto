@@ -198,13 +198,9 @@ export const WHITE: Color = [1, 1, 1, 1];
 /** As in a new text. */
 export const INK: Color = [0.106, 0.106, 0.11, 1];
 
-/** Dots that cover less of the background than this take little from letters. */
-const FEW_DOTS = 0.15;
-
 /** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
-export function clearestOn(background: Background, isPastSmallDots = false): Color {
-  const hasFewDots = background.kind === "pattern" && background.shape === "dots" && (Math.PI / 4) * background.size ** 2 < FEW_DOTS;
-  const behind = isPastSmallDots && hasFewDots ? [background.color] : colorsOf(background);
+export function clearestOn(background: Background): Color {
+  const behind = colorsOf(background);
   const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
   return least(WHITE) > least(INK) ? WHITE : INK;
 }

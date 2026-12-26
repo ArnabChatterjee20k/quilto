@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
 const offer = (page: Page) => page.locator("#offered-title");
@@ -45,21 +45,59 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
   await expect(preset(page, "Year in review")).toBeChecked();
   await expect(offer(page)).toBeVisible();
 
-  // The person's own words stay, and nothing is offered on top of them.
+  // The offered title only changes with another tap, which is one undo step, too.
   await offer(page).click();
+  await preset(page, "Love").click();
+  await expect(offer(page)).toHaveAccessibleName("Change title to “With love”");
+  await expect(texts(page)).toContainText("2024");
+  await offer(page).click();
+  await expect(texts(page)).toContainText("With love");
+  await expect(offer(page)).toBeHidden();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Caveat", includeHidden: true })).toBeChecked();
+  await page.keyboard.press("Control+z");
+  await expect(texts(page)).toContainText("2024");
+  await expect(preset(page, "Love")).toBeChecked();
+  await expect(offer(page)).toBeVisible();
+
+  // The person's own words stay, and nothing is offered instead of them.
+  await offer(page).click();
+  await page.keyboard.type(", Mia");
+  await expect(texts(page)).toContainText("With love, Mia");
   await preset(page, "Birthday").click();
   await expect(offer(page)).toBeHidden();
-  await expect(texts(page)).toContainText("2024");
+  await expect(texts(page)).toContainText("With love, Mia");
 });
 
-test("on the large dots of Birthday, the title is white with a shadow", async ({ page }) => {
+test("an offered title looks readable on every preset, until its color is chosen by hand", async ({ page }) => {
   await addPhotos(page, [2024, 2024]);
   await preset(page, "Birthday").click();
   await offer(page).click();
-  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
-  await expect(page.locator("#text-section").getByRole("radio", { name: "Shadow" })).toBeChecked();
-  await page.keyboard.press("Control+z");
-  await expect(texts(page)).toContainText("None");
+  const text = page.locator("#text-section");
+  await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
+  const [white, ink, shadow, nothing] = ["White", "Ink", "Shadow", "Nothing"].map((name) => text.getByRole("radio", { name, exact: true })) as [Locator, Locator, Locator, Locator];
+  const pickTitle = () => text.getByRole("button", { name: "Happy birthday" }).click();
+  /** Choosing a preset puts the title down. */
+  const choosePreset = async (name: string) => {
+    await preset(page, name).click();
+    if (await text.getByRole("button", { name: "Happy birthday" }).isVisible()) await pickTitle();
+  };
+  for (const [name, color, behind] of [["Wedding", ink, nothing], ["Holidays", white, shadow], ["Picnic", ink, nothing], ["Birthday", white, shadow]] as const) {
+    await choosePreset(name);
+    await expect(color, name).toBeChecked();
+    await expect(behind, name).toBeChecked();
+  }
+
+  // What is behind it, chosen by hand, stays with the color that it was chosen for.
+  await nothing.click();
+  await choosePreset("Wedding");
+  await expect(nothing).toBeChecked();
+  await expect(white).toBeChecked();
+
+  const red = text.getByRole("radio", { name: "Red", exact: true });
+  await red.click();
+  await choosePreset("Holidays");
+  await expect(red).toBeChecked();
+  await expect(nothing).toBeChecked();
 });
 
 test("a year is only offered when photos say when they were taken", async ({ page }) => {
@@ -104,4 +142,12 @@ for (const [width, height] of [[320, 568], [390, 844], [480, 320], [667, 375], [
     await page.mouse.click(button!.x + button!.width / 2, button!.y + button!.height / 2);
     await expect(offer(page)).toBeHidden();
     expect((await preset(page, "Birthday").boundingBox())!.x).toBeCloseTo(chosen!.x, 0);
+
+    // It has room for its longest words as well.
+    await preset(page, "Holidays").click();
+    await expect(offer(page)).toHaveAccessibleName("Change title to “Happy holidays”");
+    await expect(offer(page)).toBeInViewport({ ratio: 1 });
+    expect(await offer(page).evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight)).toBe(true);
+    expect((await collage(page)).height).toEqual(before.height);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/change-${width}.png` });
   });
