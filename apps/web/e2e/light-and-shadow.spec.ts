@@ -99,6 +99,41 @@ test("the saved picture has the same shadow as the screen, also over a frame", a
   expect(differences.filter((one) => one > 20).length).toBeLessThan(differences.length * 0.01);
 });
 
+test("while the view moves it has fewer pixels and looks the same, and it is sharp again at rest", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 6);
+  await openSection(page);
+  await choose(page, "Blinds");
+  await strength(page).press("End");
+  const layer = page.locator("#light-and-shadow");
+  await expect(layer).not.toHaveAttribute("data-coarse", { timeout: 40_000 });
+  const pixelsAcross = () => page.evaluate(() => ["#light-and-shadow", "#collage"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.width));
+  const move = () => page.locator("#collage").evaluate(async (canvas) => {
+    for (let i = 0; i < 8; i++) {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: 3, deltaY: 2, bubbles: true, cancelable: true }));
+      await new Promise(requestAnimationFrame);
+    }
+    await new Promise(requestAnimationFrame);
+  });
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    const atRest: TimerHandler[] = [];
+    window.setTimeout = ((act: TimerHandler, ms?: number, ...values: unknown[]) => (ms === 250 ? atRest.push(act) * 0 : setTimeout(act, ms, ...values))) as typeof window.setTimeout;
+    addEventListener("rest", () => (atRest.at(-1) as () => void)());
+  });
+  await move();
+  const [inMotion, whole] = await pixelsAcross();
+  expect(inMotion).toBe(Math.ceil(whole! / 2));
+  const moving = await seen(page);
+  await page.evaluate(() => dispatchEvent(new Event("rest")));
+  await expect(layer).not.toHaveAttribute("data-coarse");
+  expect(await pixelsAcross()).toEqual([whole, whole]);
+  const resting = await seen(page);
+  const differences = resting.map((value, i) => Math.abs(value - moving[i]!));
+  expect(Math.max(...resting) - Math.min(...resting)).toBeGreaterThan(100);
+  expect(differences.reduce((sum, one) => sum + one, 0) / differences.length).toBeLessThan(2);
+});
+
 test("on a clear background it lies only on the photos", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 6);

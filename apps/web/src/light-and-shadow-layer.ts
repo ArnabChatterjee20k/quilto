@@ -5,6 +5,11 @@ import { GAMMA, levelsAt, onSheet, repeats, shadeColors } from "./light-and-shad
 import type { LightAndShadow, ShadeSheet } from "./light-and-shadow.ts";
 import { isFinal, loadShade, loadSmallShade, shadeSheet } from "./later-shades.ts";
 
+/** Changes closer together than this are one movement. */
+const REST_MS = 250;
+/** While something moves, it is drawn with so many of the pixels across, and as many down. Laying it over the page takes its own time. */
+const PART_IN_MOTION = 0.5;
+
 /** Light and shadow on screen, over everything of the collage. */
 export interface LightAndShadowLayer {
   /** Call it in every frame. It draws only what has changed. `isClear` is for a clear background: then the photos have to be drawn in the same frame. */
@@ -48,6 +53,22 @@ void main() {
 export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: readonly [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement], requestFrame: () => void): LightAndShadowLayer {
   let drawing: ReturnType<typeof startDrawing> | undefined;
   let drawnFor = "";
+  let drawnPart = 1;
+  let changedAt = -Infinity;
+  let isMoving = false;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Sharp again once nothing has changed for a while. The first change of a movement is drawn sharply, too. */
+  function noteChange(): void {
+    const now = performance.now();
+    isMoving = now - changedAt < REST_MS;
+    changedAt = now;
+    clearTimeout(restTimer);
+    if (isMoving) restTimer = setTimeout(() => {
+      isMoving = false;
+      requestFrame();
+    }, REST_MS);
+  }
 
   function startDrawing(gl: WebGL2RenderingContext) {
     const { program, check } = startProgram(gl, VERTEX, FRAGMENT);
@@ -59,7 +80,7 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
     const places = { softness: uniform("softness"), height: uniform("height"), seesThrough: uniform("seesThrough"), area: uniform("area"), turned: uniform("turned"), start: uniform("start"), shade: uniform("shade"), sun: uniform("sun") };
     let held: readonly [ShadeSheet, number, number] | undefined;
     return {
-      draw(light: LightAndShadow, sheet: ShadeSheet, collage: Collage, view: View, seesThrough: boolean) {
+      draw(light: LightAndShadow, sheet: ShadeSheet, collage: Collage, view: View, pixels: number, seesThrough: boolean) {
         const [first, second, softness] = levelsAt(light.softness);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         if (held?.[0] !== sheet || held[1] !== first || held[2] !== second) {
@@ -77,14 +98,14 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
           if (layer.hidden || layer.width === 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
           else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer);
         });
-        const whole = wholeCanvas(collage), scale = view.scale * devicePixelRatio, colors = shadeColors(light.strength);
+        const whole = wholeCanvas(collage), scale = view.scale * pixels, colors = shadeColors(light.strength);
         const [a, b, c, d, e, f] = onSheet(light, whole);
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform1f(places.softness, softness);
         gl.uniform1f(places.height, canvas.height);
         gl.uniform1i(places.seesThrough, Number(seesThrough));
         // The view is that of the collage inside of a frame.
-        gl.uniform4f(places.area, (view.offsetX - (collage.within?.x ?? 0) * view.scale) * devicePixelRatio, (view.offsetY - (collage.within?.y ?? 0) * view.scale) * devicePixelRatio, whole.width * scale, whole.height * scale);
+        gl.uniform4f(places.area, (view.offsetX - (collage.within?.x ?? 0) * view.scale) * pixels, (view.offsetY - (collage.within?.y ?? 0) * view.scale) * pixels, whole.width * scale, whole.height * scale);
         gl.uniform4f(places.turned, a, b, c, d);
         gl.uniform2f(places.start, e, f);
         gl.uniform3fv(places.shade, colors.shade);
@@ -120,15 +141,19 @@ export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: read
       }
       const [{ width, height }] = below;
       const next = JSON.stringify([light, sheet.side, wholeCanvas(collage), collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio]);
-      if (next === drawnFor && !isClear) return;
+      if (next !== drawnFor) noteChange();
+      const part = isMoving && !isClear ? PART_IN_MOTION : 1; // On a clear background it is cut along the pixels of the photos.
+      if (next === drawnFor && part === drawnPart && !isClear) return;
       const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
       if (!gl || gl.isContextLost()) return void (canvas.hidden = true);
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
+      const [across, down] = [Math.ceil(width * part), Math.ceil(height * part)];
+      if (canvas.width !== across) canvas.width = across;
+      if (canvas.height !== down) canvas.height = down;
       drawing ??= startDrawing(gl);
-      drawing.draw(light, sheet, collage, view, isClear);
+      drawing.draw(light, sheet, collage, view, devicePixelRatio * part, isClear);
       drawnFor = next;
-      canvas.toggleAttribute("data-coarse", !isFinal(sheet)); // The fine drawing is still to come.
+      drawnPart = part;
+      canvas.toggleAttribute("data-coarse", !isFinal(sheet) || part < 1); // The fine drawing is still to come.
     },
   };
 }
