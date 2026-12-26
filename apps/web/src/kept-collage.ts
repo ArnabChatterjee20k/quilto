@@ -468,6 +468,17 @@ function tilesFrom(value: unknown): Tile[] {
   return read;
 }
 
+/** Only for another size, so the collage opens without one that is broken. */
+function startedInFrom(value: unknown): Arrangement["startedIn"] {
+  if (value === undefined) return undefined;
+  try {
+    const { layout: chosen, gap, margin, photoIds: ids } = fieldsOf(value) ?? {};
+    return { layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}), photoIds: photoIds(ids) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Only for the way back to another size, so the collage opens without one that is broken. */
 function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
   if (value === undefined || most <= 0) return undefined;
@@ -480,13 +491,13 @@ function madeFromIn(value: unknown, most: number): Arrangement["madeFrom"] {
 }
 
 function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
-  const { width, height, tiles, outline, madeFrom } = fieldsOf(value) ?? {};
+  const { width, height, tiles, outline, startedIn, madeFrom } = fieldsOf(value) ?? {};
   // Names every field, so that the type check notices the next optional one without a reader.
   const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
-    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), madeFrom: madeFromIn(madeFrom, mostFirsts),
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: tilesFrom(tiles), outline: outlineFrom(outline), startedIn: startedInFrom(startedIn), madeFrom: madeFromIn(madeFrom, mostFirsts),
   };
-  const { outline: cut, madeFrom: from, ...rest } = all;
-  return { ...rest, ...(cut && { outline: cut }), ...(from && { madeFrom: from }) } as Arrangement;
+  const { outline: cut, startedIn: start, madeFrom: from, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }), ...(start && { startedIn: start }), ...(from && { madeFrom: from }) } as Arrangement;
 }
 
 function keptPlaces(value: unknown): KeptPlaces {

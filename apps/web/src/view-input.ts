@@ -34,7 +34,7 @@ const KEY_ZOOM = 1.25;
 const KEY_PAN = 80;
 /** Movement, in CSS pixels, that turns a press into a drag. */
 const DRAG_DISTANCE = 5;
-/** A finger that rests this long on a photo picks it up. One that moves first moves the view, but a sticker or a text comes along at once. */
+/** A finger that rests this long on a photo picks it up. One that moves first moves the view, but a sticker or a text comes along at once, and so does a photo in Freeform while the whole collage is in sight. */
 const HOLD_MS = 350;
 /** CSS pixels per wheel step, for mice that report lines or pages instead of pixels. */
 const WHEEL_UNIT = [1, 16, 400];

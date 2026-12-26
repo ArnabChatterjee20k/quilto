@@ -208,6 +208,41 @@ it("hardly ever gives nothing with two large photos over an edge, because they g
   expect(nothing / total).toBeLessThan(0.06);
 });
 
+it("puts a moved photo where it covers no face, if there is such a place near its own, and hides no photo for that", () => {
+  /** Everybody has a face in the middle of the photo and one at each side. */
+  const missingIn = ({ tiles }: Arrangement) => tiles.filter((tile, i) => [-0.25, 0, 0.25].some((across) => {
+    const turn = (tile.angle * Math.PI) / 180;
+    const [x, y] = [tile.x + across * tile.width * Math.cos(turn), tile.y + across * tile.width * Math.sin(turn)];
+    return tiles.slice(i + 1).some((other) => {
+      const [dx, dy, back] = [x - other.x, y - other.y, (-other.angle * Math.PI) / 180];
+      return Math.abs(dx * Math.cos(back) - dy * Math.sin(back)) < other.width / 2 && Math.abs(dx * Math.sin(back) + dy * Math.cos(back)) < other.height / 2;
+    });
+  })).map(({ photoId }) => photoId);
+  let seed = 11;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let [hadMissing, stillMissing] = [0, 0];
+  for (let i = 0; i < 140; i++) {
+    const canvas = [story, banner, { width: 1080, height: 1350 }][i % 3]!;
+    const wide = { width: 1500, height: 1000 };
+    const [before, after] = [laidOut(12, wide), laidOut(12, canvas)];
+    let byHand = before;
+    for (const id of ["0", "6", "7"]) byHand = changed(byHand, id, ({ x, y, width, height }) => ({ x: x + (random() - 0.5) * width * 1.2, y: y + (random() - 0.5) * height, width: width * 0.7, height: height * 0.7 }));
+    const [usual, anew] = [arrangedAnew(byHand, before, after), arrangedAnew(byHand, before, after, false, missingIn)];
+    expect(anew === null, `${i}`).toBe(usual === null);
+    if (!usual || !anew) continue;
+    const known = missingIn(byHand);
+    const [without, withFaces] = [usual, anew].map((one) => missingIn(one).filter((id) => !known.includes(id)).length) as [number, number];
+    if (without === 0) expect(anew).toEqual(usual);
+    expect(withFaces, `${i}`).toBeLessThanOrEqual(without);
+    [hadMissing, stillMissing] = [hadMissing + (without > 0 ? 1 : 0), stillMissing + (withFaces > 0 ? 1 : 0)];
+    const [seenBefore, seen] = [partsSeen(byHand, wide), partsSeen(anew, canvas)];
+    for (const [id, part] of seen) expect(part, `photo ${id} of ${i}`).toBeGreaterThanOrEqual(seenBefore.get(id)! * 0.5 - 0.01);
+    for (const tile of after.tiles) if (!["0", "6", "7"].includes(tile.photoId)) expect(tileOf(anew, tile.photoId)).toEqual(tile);
+  }
+  expect(hadMissing).toBeGreaterThan(8);
+  expect(stillMissing).toBeLessThan(hadMissing / 5);
+});
+
 it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
   for (const layout of [undefined, { kind: "scatter" }, { kind: "mosaic", seed: 3 }] as const)
     for (const count of [4, 8, 20])

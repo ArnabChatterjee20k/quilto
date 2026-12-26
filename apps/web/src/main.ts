@@ -407,6 +407,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
     return photosNow();
   },
   photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
+  missingIn: (choices, arrangement) => missingIn(choices, arrangement),
   get collage() {
     return collageNow();
   },
@@ -451,7 +452,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
-const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const { showEverybody, layoutForEverybody, missingIn } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -518,7 +519,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return (at: Point) => outside(at) <= 0;
   },
   get isZoomedIn() {
-    return view.scale > fittedView(0).scale * 1.001; // Those messages don't zoom in.
+    return isZoomedIn();
   },
   reveal,
   revealWhole,
@@ -1559,6 +1560,10 @@ function collageNow() {
   return { ...collageFrom(shownChoices(), drawn.photoCount), outline: drawn.outline, ...(captionStrips && { captionStrips }) };
 }
 
+function isZoomedIn(): boolean {
+  return view.scale > fittedView(0).scale * 1.001; // Messages that take room don't zoom in.
+}
+
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
 function idAt(point: Point): string | undefined {
   const index = indexAt(point);
@@ -1847,7 +1852,7 @@ function showPicked(): void {
   keepFocus(() => {
     element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
     picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
-    freeformSettings.show(picking.pickedId);
+    freeformSettings.show(picking.pickedId, isZoomedIn());
     photoColorsPanel.show(picking.pickedId);
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
