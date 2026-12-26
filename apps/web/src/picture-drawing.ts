@@ -417,7 +417,7 @@ async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undef
   for (const file of silent.size < FEW ? [photo.file, photo.kept] : [photo.kept, photo.file]) {
     if (!file || silent.has(file)) continue;
     const decoding = decodeFile({ photo: { ...photo, file }, by });
-    const bitmap = await unlessSilent(file, decoding, photo.kept !== undefined);
+    const bitmap = await unlessSilent(file, decoding, file === photo.file && photo.kept !== undefined);
     if (bitmap === "silent") {
       if (!silent.has(file)) onSilent(file);
       silent.add(file);

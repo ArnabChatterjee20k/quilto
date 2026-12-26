@@ -1238,16 +1238,19 @@ for (const isKept of [true, false]) {
     if (!isKept) await leaveNoRoomForOriginals(page);
     await beforePictureWorker(page, `{
       const { slice, stream } = Blob.prototype;
-      let silent;
-      addEventListener("message", ({ data }) => (silent = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && ${isKept ? "kept" : "!kept"})?.file));
+      let silent, slow;
+      addEventListener("message", ({ data }) => ({ file: silent, kept: slow } = data.picture.photos.find(({ file, kept }) => file.name === "b.jpg" && ${isKept ? "kept" : "!kept"}) ?? {}));
+      // There is nothing else to read instead of the kept copy, so it may take longer.
+      const later = async (read) => (await new Promise((resolve) => setTimeout(resolve, 8000)), read());
       const never = () => (console.log("Asked b.jpg"), new Promise(() => {}));
       Blob.prototype.slice = function (start, end) {
         const part = slice.call(this, start, end);
         if (this === silent) part.arrayBuffer = never;
+        if (this === slow) part.arrayBuffer = () => later(() => Blob.prototype.arrayBuffer.call(part));
         return part;
       };
       const create = createImageBitmap;
-      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? never() : create(file, ...rest));
+      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? never() : file === slow ? later(() => create(file, ...rest)) : create(file, ...rest));
       Blob.prototype.stream = function () {
         return this === silent ? new ReadableStream({ pull: never }) : stream.call(this);
       };

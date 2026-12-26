@@ -206,3 +206,14 @@ test("a file that answers no more is silent, soon when there is another one", as
 test("a file that can be read, but of which nothing comes, is given up too", async () => {
   expect(await read(largeFile(3, 1), 1000, true)).toEqual(["silent", 36]);
 });
+
+test("the time in which a worker is too busy to hear an answer hardly counts", async () => {
+  let answer = (_what: string) => {};
+  let outcome: unknown;
+  void unlessSilent(largeFile(0, 0), new Promise<string>((resolve) => (answer = resolve)), true).then((what) => (outcome = what));
+  // After each time that it was busy, what is due runs before any answer.
+  for (let i = 0; i < 4; i++) await vi.advanceTimersToNextTimerAsync();
+  answer("read");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(outcome).toBe("read");
+});

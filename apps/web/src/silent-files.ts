@@ -195,20 +195,25 @@ export async function readableOnes<File extends Blob>(files: readonly File[], op
 export const canReadSoon = async (file: Blob): Promise<boolean> => (await readableOnes([file], { hurries: true })).readable.has(file);
 
 const PIECE_BYTES = 1_000_000;
+const STEPS = 10;
 
 /**
  * What comes of `reading` the file, or "silent" when the file answers no more. A large photo can take long on a slow phone. So after a
  * while the file is read here too, piece by piece, and only one that gives no next piece is silent, or one of which
- * nothing comes long after all was read. With `hurries`, a piece gets less time.
+ * nothing comes long after all was read. With `hurries`, a piece gets less time. It ends in any case.
  */
 export async function unlessSilent<Value>(file: Blob, reading: Promise<Value>, hurries: boolean): Promise<Value | "silent"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isDone = false;
   const done = reading.then(() => (isDone = true), () => (isDone = true));
-  const within = (answer: Promise<unknown>, time: number) => {
+  // In steps, because no answer arrives while this worker is busy, for however many seconds that is. It counts as one step then.
+  const within = (answer: Promise<unknown>, time: number) => new Promise<boolean>((resolve) => {
     clearTimeout(timer);
-    return Promise.race([answer.then(() => true, () => true), new Promise<boolean>((resolve) => (timer = setTimeout(resolve, time, false)))]);
-  };
+    const answered = () => resolve(true);
+    answer.then(answered, answered);
+    const wait = (stepsLeft: number) => (timer = setTimeout(() => (stepsLeft > 1 ? wait(stepsLeft - 1) : resolve(false)), time / STEPS));
+    wait(STEPS);
+  });
   const untilSilent = async () => {
     if (await within(done, SHORT_MS)) return reading;
     for (let start = 0; start < file.size && !isDone; start += PIECE_BYTES)
