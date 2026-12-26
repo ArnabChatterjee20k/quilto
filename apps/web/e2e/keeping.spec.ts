@@ -5013,6 +5013,7 @@ test("a copy of a collage has all its pages, and two tabs with one collage don't
   await expect(second.locator("#page-strip")).toBeHidden();
   await choose(second, await photos(second, 2, "second"));
   await expectPhotos(second, 2);
+  await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 }); // Two tabs that draw are slow without a graphics card.
   await kept(second);
   await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos");
   await second.close();
