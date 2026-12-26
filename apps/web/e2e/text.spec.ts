@@ -115,6 +115,24 @@ test("a text beside the photos gets something behind it when a preset puts photo
   await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
   await expect(look(page, "Magazine")).toBeChecked();
   await expect(behind("Nothing")).toBeChecked();
+  // Beside photos again, it looks as its look does on the background of now, and not as before.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  const letters = async () => {
+    await nextFrame(page);
+    return (await ink(page))!.colors;
+  };
+  expect(await letters()).toEqual(["#1b1b1c"]);
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset("Spotlight");
+  await page.locator("#text-list button").click();
+  await expect(behind("Box")).toBeChecked();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  await preset("Darkroom");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(behind("Nothing")).toBeChecked();
+  expect(await letters()).toEqual(["#ffffff"]);
 });
 
 test("Nothing takes away what a look has behind it on photos, until somebody chooses the look again", async ({ page }) => {
@@ -135,6 +153,24 @@ test("Nothing takes away what a look has behind it on photos, until somebody cho
     await look(page, name).click();
     await expect(behind("Nothing"), name).not.toBeChecked();
   }
+});
+
+test("Nothing behind a text on the photos stays, and its color too, when the background becomes a picture or a dark color", async ({ page }) => {
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await addText(page, "Summer");
+  await look(page, "Magazine").click();
+  await behind("Nothing").click();
+  await nextFrame(page);
+  const { colors } = (await ink(page))!;
+  await page.locator("details:has(#background-tab) > summary").click();
+  for (const kind of ["photo", "gradient"]) {
+    await page.locator(`#background-tab [value=${kind}]`).click();
+    await page.locator("#background-choices input").first().check();
+    await nextFrame(page);
+    expect((await ink(page))!.colors).toEqual(colors);
+  }
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await expect(behind("Nothing")).toBeChecked();
 });
 
 test("Nothing takes away what a look has behind a title, also after a reload and on other backgrounds", async ({ page }) => {
