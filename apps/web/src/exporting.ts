@@ -2,6 +2,7 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import type { CanvasSize } from "@quilto/engine";
+import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
@@ -231,7 +232,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
-    showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
+    writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
     showNoteButton(); // The new text can take the same room.
   };
   const showTextNote = () => {
@@ -244,7 +245,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     [firstTextToMend] = found;
     element("text-note").textContent = textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words));
     showTextButton.hidden = found.size === 0;
-    showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
+    writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
   };
   const showFacesNote = () => {
     const count = collage.countCutPhotos();
@@ -593,7 +594,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const sharing = "sharing" in outcome ? outcome.sharing : undefined;
     const file = shareableOf(outcome)?.file;
     shareButton.hidden = !sharing || sharing === "failed" || !file || !canShare(file);
-    shareButton.textContent = sharing === "unanswered" ? "Share again" : "Share";
+    writeOnButton(shareButton, sharing === "unanswered" ? "Share again" : "Share");
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
@@ -719,7 +720,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 }
 
 /** Asks the website, so only after a problem that can come from a missing file. */
-const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
+const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font" || kind === "no sticker") && await hasNewVersion();
 
 function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
@@ -734,6 +735,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
     case "no room": return `There isn’t enough free space on this device${isCollageFile ? `: the file needs ${sizeText(fileSize)}` : ""}. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
     case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }

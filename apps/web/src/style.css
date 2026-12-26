@@ -2463,6 +2463,58 @@ ui-checkbox svg {
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
 }
 
+/* What is around the picture of each frame. */
+#frame [value="double"] i {
+  border: 1.5px solid #1b1b1c;
+  outline: 1.5px solid #1b1b1c;
+  outline-offset: 1.5px;
+}
+
+#frame [value="framed"] i {
+  padding: 4px;
+  border: 2.5px solid #1b1b1c;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff;
+}
+
+#frame [value="film"] i {
+  position: relative;
+  border: solid #1b1b1c;
+  border-width: 7px 2px;
+}
+
+#frame [value="film"] i::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+  border: dashed #cfcac1;
+  border-width: 3px 0;
+}
+
+#frame [value="stamp"] i {
+  padding: 3px;
+  border: 2px dotted #cfcac1;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff border-box;
+}
+
+#frame [value="tape"] i {
+  position: relative;
+  border: 3px solid #fff;
+}
+
+#frame [value="tape"] i::before {
+  content: "";
+  position: absolute;
+  inset: -7px 9px auto;
+  height: 6px;
+  background: #d9c078;
+  rotate: -3deg;
+}
+
+#frame [value="torn"] i {
+  border: 3px solid #fbf9f2;
+  clip-path: polygon(0 6%, 12% 0, 27% 5%, 45% 1%, 60% 6%, 78% 0, 100% 5%, 97% 30%, 100% 52%, 96% 74%, 100% 97%, 80% 94%, 62% 100%, 44% 95%, 25% 100%, 8% 95%, 0 100%, 3% 70%, 0 48%, 4% 26%);
+}
+
 .styles ui-segmented-control-item {
   position: relative;
   isolation: isolate;
@@ -2846,22 +2898,6 @@ ui-color-picker-input input {
   gap: 10px;
   min-height: 44px;
   cursor: pointer;
-}
-
-/* The five names fit beside each other on the narrowest phones. */
-#sticker-group {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-}
-
-#sticker-group ui-segmented-control-item {
-  padding-inline: 5px;
-}
-
-@media (width >= 360px) and (width < 600px) {
-  #sticker-group ui-segmented-control-item {
-    padding-inline: 10px;
-  }
 }
 
 #sticker-drawings,
@@ -3457,7 +3493,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks) {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3468,16 +3504,22 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
-  #photo-looks {
+  #photo-looks,
+  #frame {
     display: flex;
+  }
+
+  #frame ui-segmented-control-item {
+    box-sizing: border-box;
+    min-width: 76px;
   }
 
   #photo-looks ui-segmented-control-item {

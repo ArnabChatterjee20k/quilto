@@ -213,3 +213,26 @@ async function expectColor(page: Page, name: string): Promise<void> {
   await expect(page.locator(`#frame-${name} button`)).toHaveCSS("outline-style", "solid");
   await expect(page.locator("#frame-color").getByRole("option", { selected: true })).toHaveCount(1);
 }
+
+test("every new frame can be chosen, comes back in the next visit, and says what it leaves out around circles", async ({ page }) => {
+  await start(page, 5);
+  const summary = page.locator("#photo-style-summary");
+  for (const [name, hasColor] of [["Double", true], ["Framed", true], ["Film", false], ["Stamp", false], ["Tape", true], ["Torn", false]] as const) {
+    await choice(page, "Frame", name).click();
+    await expect(summary).toContainText(new RegExp(name, "i"));
+    await expect(page.locator("#frame-note")).toBeHidden();
+    await expect(page.locator("#frame-color")).toBeVisible({ visible: hasColor });
+  }
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(summary).toContainText(/torn/i, { timeout: 20_000 });
+  const [circles, tape] = [page.getByRole("radio", { name: "Circles", exact: true }), choice(page, "Frame", "Tape")];
+  if (!(await circles.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await circles.click();
+  if (!(await tape.isVisible())) await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await tape.click();
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without tape. Photos with straight sides have it.");
+  await choice(page, "Frame", "Film").click();
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without holes. Photos with straight sides have them.");
+});

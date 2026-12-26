@@ -1,3 +1,4 @@
+import { writeOnButton } from "./button-words.ts";
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** After the last change, so that nothing is looked at while something moves. */
@@ -90,10 +91,10 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     const isShown = photoIds.some((id) => !dismissedIds.has(id));
     if (isShown && !isLooking && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
-    lookButton.textContent = photoIds.length === 1 ? "Look at it" : "Look at them";
+    writeOnButton(lookButton, photoIds.length === 1 ? "Look at it" : "Look at them");
     keepFocus(() => {
       showButton.hidden = left !== undefined && !layout && !isLooking; // It keeps the focus while it is looking.
-      showButton.textContent = layout ? `Use ${layout.name}` : "Show everybody";
+      writeOnButton(showButton, layout ? `Use ${layout.name}` : "Show everybody");
       note.hidden = !isShown;
       // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
       note.toggleAttribute("data-beside-presets", presets.querySelector(":focus-visible") !== null);
