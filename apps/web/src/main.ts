@@ -656,12 +656,15 @@ const exporting = createExporting({
   get fileSize() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
-    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
+    return photoIds.reduce((sum, id) => sum + (library.isAbsent(id) ? 0 : library.fileOf(id).size + USUAL_PICTURE_BYTES), behind ?? 0);
+  },
+  get absentCount() {
+    return editing.choices.photoIds.filter(library.isAbsent).length;
   },
   get smallCopyCount() {
     const { background, photoIds } = editing.choices;
     const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
-    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
+    return photosKeptSmall().length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -894,6 +897,13 @@ const makeRoomForMessages = () => {
   otherMessagesTop = Math.max(0, ...others.map((message) => stage.clientHeight - message.offsetTop));
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
+};
+/** The one message at the top. It waits while those from the bottom reach it, as on a small phone with large text. */
+const mosaicFailed = element("mosaic-failed");
+const letMosaicMessageWait = () => {
+  if (!isShown(mosaicFailed)) return;
+  const bottom = mosaicFailed.offsetTop + mosaicFailed.offsetHeight;
+  mosaicFailed.toggleAttribute("data-waits", [...savingMessages, ...otherMessages].some((message) => isShown(message) && message.offsetTop < bottom));
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
@@ -1176,6 +1186,8 @@ function finishReplacing(): void {
   }
 }
 
+const photosKeptSmall = () => editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id)) && !library.isAbsent(id));
+
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
@@ -1185,7 +1197,8 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
+  const namesOf = (photoIds: readonly string[]) => photoIds.map((id) => library.fileOf(id).name);
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(editing.choices.photoIds.filter(library.isAbsent)), namesOf(photosKeptSmall())));
 }
 
 /** Nobody knows whether a silent one ever comes. */
@@ -1718,6 +1731,7 @@ function drawCollageFrame(): void {
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
+  letMosaicMessageWait();
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();

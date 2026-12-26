@@ -15,6 +15,9 @@ export const partsOfSticker = (drawing: StickerDrawingId): readonly StickerPart[
 /** Whether the later drawings can be drawn. What was drawn before that has to be drawn again after it. */
 export const hasLaterStickers = () => parts !== undefined;
 
+/** False for a later drawing whose file is not there yet. */
+export const isDrawable = (drawing: StickerDrawingId) => !stickerDrawings[drawing].isLater || hasLaterStickers();
+
 /** `run` is called once the later drawings are there. `find` gives the address of their file. */
 export function listenForStickers(run: () => void, find: () => Promise<string>): void {
   onLoaded = run;

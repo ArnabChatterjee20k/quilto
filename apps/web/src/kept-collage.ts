@@ -19,12 +19,16 @@ export const VIGNETTE_FORMAT = 4;
 export const NEW_FRAMES_FORMAT = 5;
 /** Has a sticker that older versions don't know. They would leave it out, and keep the collage without it. */
 export const NEW_STICKERS_FORMAT = 6;
-export const NEWEST_FORMAT = NEW_STICKERS_FORMAT;
+/** Has a pattern that older versions don't know. They would show and keep a white background instead. */
+export const NEW_PATTERNS_FORMAT = 7;
+export const NEWEST_FORMAT = NEW_PATTERNS_FORMAT;
+const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background } = choices ?? {};
+  if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
