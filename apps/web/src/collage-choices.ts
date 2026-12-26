@@ -9,6 +9,7 @@ import type { OwnSize } from "./own-size.ts";
 import { withWordsWhole } from "./text-fitting.ts";
 import { drawnFrame, placeOf, placeWithin } from "./collage-frame.ts";
 import type { CollageFrame, DrawnFrame, WordsOnFrame } from "./collage-frame.ts";
+import type { LightAndShadow } from "./light-and-shadow.ts";
 import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
 import type { PlacedTitles } from "./title-strip.ts";
 
@@ -75,6 +76,8 @@ export interface CollageChoices {
   readonly collageFrame: CollageFrame | null;
   /** For the frames that have room for them. They stay when the frame goes. */
   readonly frameWords: WordsOnFrame;
+  /** Over everything, as if the collage lay in the sun. Presets and Shuffle leave it alone. */
+  readonly lightAndShadow: LightAndShadow | null;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
   readonly adjustments: PhotoAdjustments;
   /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
@@ -209,6 +212,7 @@ export const startingChoices: CollageChoices = {
   photoStyle: {},
   collageFrame: null,
   frameWords: {},
+  lightAndShadow: null,
   adjustments: noAdjustments,
   ownAdjustments: {},
   captions: {},

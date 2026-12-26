@@ -839,6 +839,7 @@ button.kept-collage:hover {
 
 #stage {
   position: relative;
+  isolation: isolate; /* The shadow only darkens what is in here. */
   container-type: size;
   overflow: clip;
 }
@@ -1425,6 +1426,7 @@ button.kept-collage:hover {
 #captions,
 #upper-captions,
 #texts,
+#light-and-shadow,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -2676,6 +2678,38 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+#light-and-shadow {
+  mix-blend-mode: hard-light;
+}
+
+#light-controls {
+  display: grid;
+  gap: inherit;
+}
+
+#light-controls[hidden] {
+  display: none;
+}
+
+#light-kind canvas {
+  max-width: 66px;
+  height: 50px;
+  border-radius: 3px;
+}
+
+/* A name in two lines leaves the pictures in line. */
+#light-kind ui-segmented-control-item {
+  justify-content: flex-start;
+}
+
+#light-from-row {
+  align-items: center;
+}
+
+#light-reset {
+  justify-self: end;
 }
 
 #collage-frame[data-faded] {

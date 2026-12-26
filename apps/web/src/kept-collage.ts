@@ -8,6 +8,8 @@ import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
 import type { CollageFrame } from "./collage-frame.ts";
+import { isCorner, isShadeKind, lightLimits } from "./light-and-shadow.ts";
+import type { LightAndShadow } from "./light-and-shadow.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
@@ -32,8 +34,10 @@ export const SHAPE_FORMAT = 8;
 export const CIRCLE_FORMAT = 9;
 /** Has a frame around the whole collage. Older versions would leave it out, and keep the collage without it. */
 export const COLLAGE_FRAME_FORMAT = 13;
-export const NEWEST_FORMAT = COLLAGE_FRAME_FORMAT;
-/** Given to what isn't in this version: more presets, a pattern on top and soft shadows. Whoever brings one takes it out. */
+/** Has soft shadows over the whole collage. Older versions would leave them out, and keep the collage without them. */
+export const LIGHT_AND_SHADOW_FORMAT = 14;
+export const NEWEST_FORMAT = LIGHT_AND_SHADOW_FORMAT;
+/** Given to what isn't in this version: more presets, a pattern on top, and one that was never used. Whoever brings one takes it out. */
 const OTHERS_FORMATS: readonly number[] = [10, 11, 12];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
@@ -53,8 +57,9 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 }
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "collageFrame">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, collageFrame } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout" | "collageFrame" | "lightAndShadow">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers, background, layout, collageFrame, lightAndShadow } = choices ?? {};
+  if (lightAndShadow) return LIGHT_AND_SHADOW_FORMAT;
   if (collageFrame) return COLLAGE_FRAME_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
@@ -208,6 +213,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (usable.length < Object.keys(value as object).length) noteRepair();
     return Object.fromEntries(usable);
   },
+  lightAndShadow: (value) => (value === null ? null : lightAndShadow(value)),
   adjustments: photoAdjustments,
   background: (value): Background => {
     const parsed = parseBackground(value);
@@ -350,6 +356,13 @@ function collageFrame(value: unknown): CollageFrame {
     kind: kind as CollageFrame["kind"], width: within(width, "width"), corners: within(corners, "corners"), shadow: within(shadow, "shadow"), space: within(space, "space"), ...(isDark === true && { isDark }),
     ...(color !== undefined && { color: color.map((part: unknown) => number(part, 0, 1)) as unknown as Color }),
   };
+}
+
+function lightAndShadow(value: unknown): LightAndShadow {
+  const { kind, strength, softness, size, from, turn } = fieldsOf(value) ?? {};
+  if (!isShadeKind(kind) || !isCorner(from)) throw new Unreadable();
+  const within = (part: unknown, name: keyof typeof lightLimits) => number(part, lightLimits[name].min, lightLimits[name].max);
+  return { kind, strength: within(strength, "strength"), softness: within(softness, "softness"), size: within(size, "size"), from, turn: within(turn, "turn") };
 }
 
 /** Another version can have other fonts and places. */

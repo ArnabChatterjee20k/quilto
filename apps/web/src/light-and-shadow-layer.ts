@@ -1,0 +1,130 @@
+import { wholeCanvas } from "@quilto/engine";
+import type { Collage, View } from "@quilto/engine";
+import { createTexture, startProgram } from "@quilto/renderer";
+import { GAMMA, levelsAt, onSheet, repeats, shadeColors } from "./light-and-shadow.ts";
+import type { LightAndShadow, ShadeSheet } from "./light-and-shadow.ts";
+import { isFinal, loadShade, shadeSheet } from "./later-shades.ts";
+
+/** Light and shadow on screen, over everything of the collage. */
+export interface LightAndShadowLayer {
+  /** Call it in every frame. It draws only what has changed. On a clear background it needs the photos to be drawn in the same frame. */
+  show(light: LightAndShadow | undefined, collage: Collage, view: View): void;
+}
+
+const VERTEX = `#version 300 es
+void main() {
+  gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+/** The page lays it over the collage with "hard-light": half gray changes nothing, darker multiplies and lighter adds light. */
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D sharper, softer, below0, below1, below2;
+uniform float softness, height;
+uniform bool seesThrough;
+uniform vec4 area; // left, top, width and height of the collage
+uniform vec4 turned;
+uniform vec2 start;
+uniform vec3 shade, sun;
+out vec4 color;
+void main() {
+  vec2 pixel = vec2(gl_FragCoord.x, height - gl_FragCoord.y);
+  vec2 at = (pixel - area.xy) / area.zw;
+  color = vec4(0.0);
+  if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return;
+  vec2 place = turned.xy * at.x + turned.zw * at.y + start;
+  float covered = mix(texture(sharper, place).r, texture(softer, place).r, softness);
+  vec3 bright = pow(1.0 - covered + covered * shade, vec3(${GAMMA})) + sun * (1.0 - covered);
+  float grain = fract(52.9829189 * fract(dot(floor(pixel) + 0.5, vec2(0.06711056, 0.00583715)))) - 0.5;
+  float seen = 1.0;
+  if (seesThrough) {
+    ivec2 point = ivec2(pixel);
+    seen = 1.0 - (1.0 - texelFetch(below0, point, 0).a) * (1.0 - texelFetch(below1, point, 0).a) * (1.0 - texelFetch(below2, point, 0).a);
+  }
+  color = vec4(clamp(bright * 0.5 + grain / 255.0, 0.0, 1.0) * seen, seen);
+}`;
+
+/** `below` are the canvases under it, and `size` gives the pixels of the one with the photos. */
+export function createLightAndShadowLayer(canvas: HTMLCanvasElement, below: readonly [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement], requestFrame: () => void): LightAndShadowLayer {
+  let drawing: ReturnType<typeof startDrawing> | undefined;
+  let drawnFor = "";
+
+  function startDrawing(gl: WebGL2RenderingContext) {
+    const { program, check } = startProgram(gl, VERTEX, FRAGMENT);
+    check();
+    const levels = [0, 1].map((unit) => createTexture(gl, unit, gl.LINEAR)), layers = [2, 3, 4].map((unit) => createTexture(gl, unit, gl.NEAREST));
+    const uniform = (name: string) => gl.getUniformLocation(program, name);
+    gl.useProgram(program);
+    ["sharper", "softer", "below0", "below1", "below2"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
+    const places = { softness: uniform("softness"), height: uniform("height"), seesThrough: uniform("seesThrough"), area: uniform("area"), turned: uniform("turned"), start: uniform("start"), shade: uniform("shade"), sun: uniform("sun") };
+    let held: readonly [ShadeSheet, number, number] | undefined;
+    return {
+      draw(light: LightAndShadow, sheet: ShadeSheet, collage: Collage, view: View, seesThrough: boolean) {
+        const [first, second, softness] = levelsAt(light.softness);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        if (held?.[0] !== sheet || held[1] !== first || held[2] !== second) {
+          [first, second].forEach((level, unit) => {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, levels[unit]!);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sheet.side, sheet.side, 0, gl.RED, gl.UNSIGNED_BYTE, sheet.levels[level]!);
+            for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, repeats(light.kind) ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
+          });
+          held = [sheet, first, second];
+        }
+        if (seesThrough) below.forEach((layer, i) => {
+          gl.activeTexture(gl.TEXTURE2 + i);
+          gl.bindTexture(gl.TEXTURE_2D, layers[i]!);
+          if (layer.hidden || layer.width === 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layer);
+        });
+        const whole = wholeCanvas(collage), scale = view.scale * devicePixelRatio, colors = shadeColors(light.strength);
+        const [a, b, c, d, e, f] = onSheet(light, whole);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform1f(places.softness, softness);
+        gl.uniform1f(places.height, canvas.height);
+        gl.uniform1i(places.seesThrough, Number(seesThrough));
+        // The view is that of the collage inside of a frame.
+        gl.uniform4f(places.area, (view.offsetX - (collage.within?.x ?? 0) * view.scale) * devicePixelRatio, (view.offsetY - (collage.within?.y ?? 0) * view.scale) * devicePixelRatio, whole.width * scale, whole.height * scale);
+        gl.uniform4f(places.turned, a, b, c, d);
+        gl.uniform2f(places.start, e, f);
+        gl.uniform3fv(places.shade, colors.shade);
+        gl.uniform3fv(places.sun, colors.sun);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+    };
+  }
+
+  function forget(): void {
+    drawing = undefined;
+    drawnFor = "";
+  }
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault(); // Else it never comes back.
+    forget();
+  });
+  canvas.addEventListener("webglcontextrestored", requestFrame);
+
+  return {
+    show(light, collage, view) {
+      const sheet = light && shadeSheet(light.kind);
+      if (light && !(sheet && isFinal(sheet))) void loadShade(light.kind).catch(() => undefined); // Asks once at a time, and again in the next frame of the page.
+      canvas.hidden = !sheet;
+      if (!light || !sheet) {
+        if (!light && canvas.width > 0) canvas.width = canvas.height = 0; // Frees its memory.
+        drawnFor = "";
+        return;
+      }
+      const seesThrough = collage.background !== undefined && "kind" in collage.background && collage.background.kind === "transparent";
+      const [{ width, height }] = below;
+      const next = JSON.stringify([light, sheet.side, wholeCanvas(collage), collage.within, view.scale, view.offsetX, view.offsetY, width, height, devicePixelRatio]);
+      if (next === drawnFor && !seesThrough) return;
+      const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+      if (!gl || gl.isContextLost()) return void (canvas.hidden = true);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      drawing ??= startDrawing(gl);
+      drawing.draw(light, sheet, collage, view, seesThrough);
+      drawnFor = next;
+    },
+  };
+}

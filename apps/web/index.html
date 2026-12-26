@@ -97,6 +97,7 @@
       <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
       <div id="covered-by-apps" aria-hidden="true"><span>Apps cover this</span><span>Apps cover this</span></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
+      <canvas id="light-and-shadow" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
       <section id="all-photos" aria-labelledby="all-photos-title" hidden>
@@ -937,6 +938,60 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="light-section">
+        <summary><span>Light and shadow</span><span class="summary"><span id="light-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="light-kind" class="tiles" aria-label="Shadow over the collage" default-value="none"></ui-segmented-control>
+          <p id="light-problem" role="status" hidden>This shadow couldn’t be loaded. Check your connection and choose it again.</p>
+          <div id="light-controls" hidden>
+            <ui-slider id="light-strength" min="0" max="100" default-value="0">
+              <div class="row"><span>Strength</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Strength of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-softness" min="0" max="100" default-value="0">
+              <div class="row"><span>Softness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Softness of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="light-size" min="0" max="100" default-value="0">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <div class="row" id="light-from-row"><span id="light-from-name">From</span>
+            <ui-segmented-control id="light-from" class="tabs" aria-labelledby="light-from-name" default-value="top-right">
+              <ui-segmented-control-item value="top-left" aria-label="Top left" title="Top left">↖</ui-segmented-control-item>
+              <ui-segmented-control-item value="top-right" aria-label="Top right" title="Top right">↗</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-left" aria-label="Bottom left" title="Bottom left">↙</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom-right" aria-label="Bottom right" title="Bottom right">↘</ui-segmented-control-item>
+            </ui-segmented-control></div>
+            <ui-slider id="light-turn" min="0" max="100" default-value="0">
+              <div class="row"><span>Turn</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Turn the shadow"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <button type="button" class="quiet accent" id="light-reset" hidden>Reset</button>
           </div>
         </div>
       </details>

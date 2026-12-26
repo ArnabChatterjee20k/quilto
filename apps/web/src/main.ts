@@ -84,6 +84,10 @@ import { createCaptionLookPanel } from "./caption-look-panel.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { createCollageFrameLayer } from "./collage-frame-layer.ts";
+import { listenForShades } from "./later-shades.ts";
+import { createLightAndShadowLayer } from "./light-and-shadow-layer.ts";
+import { tonesOf } from "./shade-place.ts";
+import type { FaceInLight } from "./shade-place.ts";
 import { frameAsText, frameInWords, listenForFrames } from "./collage-frame.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
 import { stripsInDrag } from "./caption-strips.ts";
@@ -460,7 +464,18 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
-}, changesInDrags)), () => textPicking.letStickersFollow());
+}, changesInDrags)), () => textPicking.letStickersFollow(), {
+  get canvas() {
+    return wholeCanvas(collageNow());
+  },
+  get faces() {
+    return facesInLight();
+  },
+  async drawSmall(width, height) {
+    const { ids, placements, angles, tints } = drawn;
+    return ids.length === 0 ? undefined : renderer.drawApart(width, height, collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints);
+  },
+});
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
 const filterParts = createFilterParts();
@@ -579,6 +594,8 @@ const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () =
 const stickerPanel = createStickerPanel(editing, textPicking, settings.joinDrags, () => presetStrip.photoColors, textPanel.stopTyping, showPanel);
 
 const collageFrameLayer = createCollageFrameLayer(element("collage-frame"), () => canvas);
+const lightAndShadowLayer = createLightAndShadowLayer(element("light-and-shadow"), [canvas, element("collage-frame"), element("texts")], requestFrame);
+listenForShades(requestFrame);
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame);
 
 listenForFontFiles((hasLettersIn) => {
@@ -676,7 +693,7 @@ const exporting = createExporting({
     if (isMosaicDue) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), frame: frameIn(editing.choices), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
+      collage: collageNow(), frame: frameIn(editing.choices), light: editing.choices.lightAndShadow, photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
       effects: drawn.ids.map((id) => {
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
@@ -1317,7 +1334,7 @@ function keepPictureOfCollage(): Promise<void> {
     if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue) return undefined;
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
-    return collagePicture({ ...captionsNow(), collage, placements, angles }, frameIn(editing.choices), editing.choices.stickers, textsOf(editing.choices), (width, height) =>
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, frameIn(editing.choices), editing.choices.lightAndShadow, editing.choices.stickers, textsOf(editing.choices), (width, height) =>
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints));
   });
 }
@@ -1715,9 +1732,8 @@ const facesOnCollage = (): Area[] => photomosaicIn(editing.choices) ? [] : drawn
 const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: -0.15, y: -0.3, width: 1.3, height: 1.3 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
 
 /** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
-function facesAt(index: number, part = WHOLE_FACE): Area[] {
+function facesAt(index: number, part = WHOLE_FACE, faces = library.facesOf(drawn.ids[index]!)): Area[] {
   const id = drawn.ids[index]!;
-  const faces = library.facesOf(id);
   const whole = faces?.length ? wholePlacementOf(id) : undefined;
   if (!faces || !whole) return [];
   const tile = tileArea(index);
@@ -1730,6 +1746,17 @@ function facesAt(index: number, part = WHOLE_FACE): Area[] {
     if (!isSeen) return [];
     const [right, below] = [(part.x + part.width / 2 - 0.5) * face.width * width, (part.y + part.height / 2 - 0.5) * face.height * height];
     return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, drawn.angles[index]!);
+  });
+}
+
+/** As `facesOnCollage`, with how bright each is. */
+function facesInLight(): FaceInLight[] {
+  const { x, y } = collageNow().within ?? { x: 0, y: 0 };
+  return photomosaicIn(editing.choices) ? [] : drawn.ids.flatMap((id, index) => {
+    const sample = library.pictureOf(id)?.sample;
+    return (library.facesOf(id) ?? []).flatMap((face) => facesAt(index, WHOLE_FACE, [face]).map((area) => ({
+      area: { left: area.left + x, right: area.right + x, top: area.top + y, bottom: area.bottom + y }, ...tonesOf(sample, face),
+    })));
   });
 }
 
@@ -1927,11 +1954,20 @@ function showPicked(): void {
     textPicking.show(view);
     textPanel.show();
     stickerPanel.show();
+    showLightAndShadow();
     captionField.show();
     captionLookPanel.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
   photomosaicPanel.showPicked(picking.pickedId);
+}
+
+/** Not while a photo is cropped: then it is only about that photo. */
+function showLightAndShadow(): void {
+  const light = cropping.photoId === undefined ? shownChoices().lightAndShadow : null;
+  const { background } = collageNow();
+  if (light && "kind" in background && background.kind === "transparent") renderer.draw(); // It only lies on what is there, and that can be read just after it was drawn.
+  lightAndShadowLayer.show(light ?? undefined, collageNow(), view);
 }
 
 function drawAllPhotos(isPlacedAnew: boolean): void {
