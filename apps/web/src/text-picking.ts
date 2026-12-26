@@ -98,6 +98,8 @@ export interface TextPicking extends PhotoCommands {
   /** A new title or text beside the photos without words, as it is shown. The photos make room for it already. */
   readonly waitingTitle: CollageText | undefined;
   readonly isCarrying: boolean;
+  /** Where the picked text or sticker would be in this view. */
+  boxIn(view: View): ScreenBox | undefined;
   /** Picks a new text without words. Without any, it is gone when something else is picked. The first one after a title goes to the strip at the bottom, if photos keep enough room. */
   add(): void;
   /** The same for the title, in a strip at the top. In Freeform photos make no room, so there it is a text at the top. */
@@ -198,9 +200,8 @@ export function createTextPicking(
 
   const frameOf = (thing: Thing) => (isSticker(thing) ? stickerFrame(thing, shown.canvas) : textFrame(seen(thing), shown.canvas));
 
-  function boxOf(thing: Thing): ScreenBox {
+  function boxOf(thing: Thing, { scale, offsetX, offsetY } = shown.view): ScreenBox {
     const { x, y, width, height, angle } = frameOf(thing);
-    const { scale, offsetX, offsetY } = shown.view;
     return { x: (x - width / 2) * scale + offsetX, y: (y - height / 2) * scale + offsetY, width: width * scale, height: height * scale, angle };
   }
 
@@ -741,6 +742,10 @@ export function createTextPicking(
     },
     get isCropping() {
       return photos.isCropping;
+    },
+    boxIn(view) {
+      const thing = picked();
+      return thing && boxOf(thing, view);
     },
     add: () => startWith("text"),
     addTitle: () => startWith(editing.choices.isFreeform ? "text at the top" : "title"),
