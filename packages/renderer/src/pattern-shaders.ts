@@ -130,7 +130,6 @@ float specks(vec2 at, float perUnit, float thick, uint salt, float pixel) {
 /** What was measured at this place in a drawing, which is 1 wide around its middle. */
 vec4 drawingAt(vec2 at, float index) {
   vec2 inPicture = at / 1.6 + 0.5;
-  if (min(inPicture.x, inPicture.y) < 0.004 || max(inPicture.x, inPicture.y) > 0.996) return vec4(9, 0, 9, 0);
   vec4 kept = textureLod(drawings, vec3(inPicture, index), 0.0);
   return vec4((kept.x - howKept.y) / howKept.x, kept.y * 10.0, kept.z * 4.0 - 2.0, kept.w);
 }
@@ -224,6 +223,7 @@ vec4 scattered(Layer layer, vec2 at, float pixel) {
     if (more.x > layer.isThere) continue;
     float scale = mix(layer.smallest, layer.size, look.y);
     vec2 inDrawing = turned((look.z - 0.5) * layer.turn) * (at - cell - 0.5 - (place.xy - 0.5) * layer.shifted) / scale;
+    if (max(abs(inDrawing.x), abs(inDrawing.y)) > 0.79) continue; // Nothing was measured there.
 #if KIND != ${KINDS.graffiti} && KIND != ${KINDS.doodles}
     if (more.z < 0.5) inDrawing.x = -inDrawing.x;
 #endif
