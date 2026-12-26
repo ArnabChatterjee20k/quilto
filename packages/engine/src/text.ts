@@ -49,6 +49,8 @@ export interface CollageText {
   readonly titleAt?: TitleRoom["side"];
   /** Its color is chosen to be readable on the background, until the person chooses one. */
   readonly followsBackground?: true;
+  /** Small dots don't count for that color, such as snow on dark green. Titles from before this was possible keep the color they had. */
+  readonly pastSmallDots?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
 }
@@ -120,10 +122,10 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, pastSmallDots, clearOfApps, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
-    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
+    ...(pastSmallDots && !("pastSmallDots" in changes) && { pastSmallDots }), ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   return isSame(text, changed) ? texts : texts.with(index, changed);

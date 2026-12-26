@@ -221,7 +221,7 @@ const colored = new WeakMap<CollageText, CollageText>();
 /** A text in a strip, in a color that is readable on the background, unless the person chose one. The same text while neither changes. */
 export function coloredTitle(title: CollageText, background: Background): CollageText {
   if (!title.followsBackground) return title;
-  const color = clearestOn(background);
+  const color = clearestOn(background, title.pastSmallDots);
   const last = colored.get(title);
   if (last && isSame(last.color, color)) return last;
   const text = { ...title, color };
@@ -234,13 +234,13 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
   const { color, backing } = text;
   const place = { titleAt: side, clearOfApps: true } as const;
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
-  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, backing: { kind: "none" } };
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, pastSmallDots: true, backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
-  return { ...place, ...(!isReadable && { followsBackground: true }) };
+  return { ...place, ...(!isReadable && { followsBackground: true, pastSmallDots: true }) };
 }
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
-export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...placed }: CollageText): CollageText {
+export function withoutStrip({ titleAt: _, clearOfApps: __, pastSmallDots: ___, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }

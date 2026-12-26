@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { textLimits } from "@quilto/engine";
+import { collagePresets, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText } from "@quilto/engine";
-import { solid } from "../src/background-choices.ts";
+import { INK, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coloredTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -85,6 +85,16 @@ it("keeps letters that are higher than their line below what apps cover, and off
 it("counts as new when a text becomes the title, until it is a text again", () => {
   expect(asTitle(older, "bottom", solid("#ffffff"))).toEqual({ titleAt: "bottom", clearOfApps: true });
   expect(withoutStrip(title)).not.toHaveProperty("clearOfApps");
+});
+
+it("is white on dark green with snow, but keeps the color that it had when it is older", () => {
+  const { background } = collagePresets.find(({ id }) => id === "holidays")!;
+  if (typeof background === "string" || background.kind !== "pattern") throw new Error("Holidays has no snow any more");
+  const colorOn = (text: CollageText, size = background.size) => coloredTitle({ ...text, followsBackground: true }, { ...background, size }).color;
+  expect(colorOn(older)).toEqual(INK);
+  expect(colorOn({ ...title, pastSmallDots: true })).toEqual(WHITE);
+  expect(colorOn({ ...title, pastSmallDots: true }, 0.9)).toEqual(INK); // Large dots are behind most letters.
+  expect(withoutStrip({ ...title, pastSmallDots: true })).not.toHaveProperty("pastSmallDots");
 });
 
 it("keeps the room that a kept title had, in whatever font it is drawn now", () => {

@@ -22,7 +22,7 @@ const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
 /** Below this contrast ratio, letters and what is behind them are too alike to read. */
-const SHADOW_OPACITY = 0.8;
+export const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
