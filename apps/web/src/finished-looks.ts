@@ -20,14 +20,14 @@ const frame = (frame: CollageFrame["kind"], words: string): Finish => ({ kind: "
 
 /** What goes with the presets of a group. */
 const finishes: Readonly<Record<PresetGroup, Readonly<Record<Finish["kind"], readonly Finish[]>>>> = {
-  Calm: { filter: [filter("black-and-white", "All in black and white"), filter("soft", "Soft filter")], light: [light("palm", "Palm shadow, warm light"), light("window", "Light from a window")], frame: [frame("wood", "In a wooden frame"), frame("line", "With a thin line around")] },
-  Colorful: { filter: [filter("vivid", "Vivid filter"), filter("postcard", "Postcard filter")], light: [light("monstera", "Leaf shadow, warm light"), light("palm", "Palm shadow, warm light")], frame: [frame("mac", "In a Mac window"), frame("border", "With a white border")] },
+  Calm: { filter: [filter("black-and-white", "All in black and white"), filter("soft", "Soft filter")], light: [light("palm", "Palm shadow, warm light"), light("window", "Light from a window"), light("branch", "Shadow of a branch")], frame: [frame("wood", "In a wooden frame"), frame("line", "With a thin line around"), frame("print", "Like one large print")] },
+  Colorful: { filter: [filter("vivid", "Vivid filter"), filter("postcard", "Postcard filter")], light: [light("monstera", "Leaf shadow, warm light"), light("palm", "Palm shadow, warm light")], frame: [frame("mac", "In a Mac window"), frame("border", "With a white border"), frame("print", "Like one large print")] },
   Dark: { filter: [filter("matinee", "Matinee film filter"), filter("ink", "Black and white, like ink")], light: [light("blinds", "Light through blinds"), light("window", "Light from a window")], frame: [frame("double", "With a double line around"), frame("border", "With a white border")] },
   Handmade: { filter: [filter("album", "Like an old album"), filter("postcard", "Postcard filter")], light: [light("branch", "Shadow of a branch"), light("window", "Light from a window")], frame: [frame("wood", "In a wooden frame"), frame("print", "Like one large print")] },
   Occasions: { filter: [filter("warm", "Warm filter"), filter("honey", "Honey filter")], light: [light("curtain", "Light through a curtain"), light("palm", "Palm shadow, warm light")], frame: [frame("border", "With a white border"), frame("wood", "In a wooden frame")] },
 };
 const presets = new Map(collagePresets.map((preset) => [preset.id, preset]));
-/** So other photos, which get other presets, don't all get the same few looks. */
+/** So that not all photos get the same few looks. */
 const placeOf = new Map(collagePresets.map(({ id }, place) => [id, place]));
 /** Which groups each looks best with, the best first. */
 const groupsFor: Readonly<Record<Finish["kind"], readonly PresetGroup[]>> = {
@@ -37,6 +37,7 @@ const groupsFor: Readonly<Record<Finish["kind"], readonly PresetGroup[]>> = {
 /** After the first six, three of each six bring more: a light, a frame around the collage and a filter. By preset. */
 export function finishesFor(suggested: readonly SuggestedPreset[]): ReadonlyMap<string, Finish> {
   const found = new Map<string, Finish>();
+  const own = suggested[0] ? placeOf.get(suggested[0].presetId)! : 0;
   for (let from = SUGGESTED_AT_ONCE; from < suggested.length; from += SUGGESTED_AT_ONCE) {
     const round = from / SUGGESTED_AT_ONCE - 1;
     const free = suggested.slice(from, from + SUGGESTED_AT_ONCE).map(({ presetId }) => presets.get(presetId)!);
@@ -47,7 +48,7 @@ export function finishesFor(suggested: readonly SuggestedPreset[]): ReadonlyMap<
       if (!best) break;
       free.splice(free.indexOf(best), 1);
       const all = finishes[best.group][kind];
-      found.set(best.id, all[(round + placeOf.get(best.id)!) % all.length]!);
+      found.set(best.id, all[(own + round + placeOf.get(best.id)!) % all.length]!);
     }
   }
   return found;
