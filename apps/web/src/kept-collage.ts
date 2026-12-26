@@ -26,7 +26,13 @@ export const NEW_PATTERNS_FORMAT = 7;
 export const SHAPE_FORMAT = 8;
 /** The shape is a circle, which the first versions with shapes don't know. */
 export const CIRCLE_FORMAT = 9;
-export const NEWEST_FORMAT = CIRCLE_FORMAT;
+/** An effect has a chosen color. Older versions would show its own instead, and keep the collage without the chosen one. */
+export const EFFECT_COLORS_FORMAT = 23;
+export const NEWEST_FORMAT = EFFECT_COLORS_FORMAT;
+/** Given to what isn't in this version. Whoever brings one takes it out. */
+const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+/** This version would leave something out, and keep the collage without it. */
+export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
@@ -45,11 +51,12 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
+  if (all.some(({ effectColors }) => effectColors)) return EFFECT_COLORS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;
   if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
-  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
   // An older Quilto shows the photos without an effect, so that needs no higher one.
   const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, effect: _, effectStrength: _strength, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
@@ -228,7 +235,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && isTooNew(format)) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;

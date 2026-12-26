@@ -1,5 +1,5 @@
 import adjustingWorkerUrl from "../../src/adjusting-worker.ts?worker&url";
-import { adjustmentAmounts, cellTint, effectOf, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoEffects, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, effectColorCounts, effectOf, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoEffects, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
@@ -800,8 +800,9 @@ for (const layout of ["Grid", "Freeform"])
       expect(around.count <= (scale === 2 ? 0.8 : 0.3) * width && around.most <= 60, where(around));
     }
   };
+const blueAndGold = [[0.18, 0.48, 1, 1], [1, 0.71, 0.18, 1]] as const;
 checks["looks like the preview: effects on turned, cropped and framed photos"] = async () => {
-  for (const { id: effect } of photoEffects) for (const [scale, photoStyle] of [[1, undefined], [2, styles["a print"]]] as const) {
+  for (const { id: effect } of photoEffects) for (const effectColors of effectColorCounts[effect] ? [undefined, blueAndGold.slice(0, effectColorCounts[effect])] : [undefined]) for (const [scale, photoStyle] of [[1, undefined], [2, styles["a print"]]] as const) {
     const adjustments = { ...noAdjustments, warmth: 20, effect };
     const picture = { ...(await freeformPicture({ cornerRadius: 0, adjustments, ...(photoStyle ? { photoStyle } : {}) })), crops: chosenCrops };
     const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));

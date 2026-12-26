@@ -193,7 +193,7 @@ const FLOATS_PER_STYLING = 7;
 /** Those of `AdjustmentAmounts`. */
 const FLOATS_PER_ADJUSTMENT = 16;
 /** Packed: see `packedEffect`. */
-const FLOATS_PER_EFFECT = 3;
+const FLOATS_PER_EFFECT = 4;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -517,11 +517,12 @@ export function createRenderer(
   }
 
   /** What the shader's `readEffect` takes apart again. Each fits in a 32-bit float without loss. */
-  function packedEffect({ kind, strength, seed }: PhotoEffect, photoId: string): readonly [number, number, number] {
+  function packedEffect({ kind, strength, seed, tones }: PhotoEffect, photoId: string): readonly [number, number, number, number] {
     const what = (EFFECT_KINDS.indexOf(kind) + 1) | (seed << 4) | (Math.round(strength * 255) << 16), placed = kind === "glow" ? softCopyFor(photoId) : undefined;
-    if (!placed) return [what, 0, -1];
+    const [deep, middle, soft] = tones?.map(([red, green, blue]) => (Math.round(red * 255) << 16) | (Math.round(green * 255) << 8) | Math.round(blue * 255)) ?? [];
+    if (!placed) return [what, (kind !== "glow" && deep) || 0, kind === "glow" ? -1 : soft ?? -1, middle ?? -1];
     const { width, height } = thumbnails.get(photoId)!, { slot } = placed.shared;
-    return [what, (width - 1) | ((height - 1) << 7) | (placed.index << 14), (slot.x / SLOT_SIZE) | ((slot.y / SLOT_SIZE) << 3) | (slot.layer << 6) | (slot.chunk << 18)];
+    return [what, (width - 1) | ((height - 1) << 7) | (placed.index << 14), (slot.x / SLOT_SIZE) | ((slot.y / SLOT_SIZE) << 3) | (slot.layer << 6) | (slot.chunk << 18), middle ?? -1];
   }
 
   /** Returns whether it is see-through somewhere. */
@@ -1461,7 +1462,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   let effectBuffer: WebGLBuffer | undefined;
   if (partsOf[kind].hasEffects) {
     effectBuffer = gl.createBuffer();
-    perPhotoAttribute(effectBuffer, 14, 3, FLOATS_PER_EFFECT, 0);
+    perPhotoAttribute(effectBuffer, 14, 4, FLOATS_PER_EFFECT, 0);
   }
   attributes.forEach((pointToBuffer) => pointToBuffer());
 

@@ -7,9 +7,9 @@ const GLOW = EFFECT_KINDS.indexOf("glow") + 1;
 /** How many soft copies of photos lie side by side in one slot of the thumbnails. */
 export const SOFT_COLUMNS = 5;
 
-/** Reads the effect of a photo from its three packed numbers: see `packedEffect`. */
+/** Reads the effect of a photo from its four packed numbers: see `packedEffect`. */
 export const EFFECT_OF_PHOTO = `
-flat in vec3 packedEffect;
+flat in vec4 packedEffect;
 int effectKind;
 int effectSeed;
 float effectStrength;
@@ -18,6 +18,12 @@ void readEffect() {
   effectKind = packed & 15;
   effectSeed = packed >> 4 & 4095;
   effectStrength = float(packed >> 16) / 255.0;
+}
+/** Of the three tones of a chosen color, or the effect's own. A glow has only the one in the middle, because the others' places say where its soft copy is. */
+vec3 toneOr(vec3 own, int i) {
+  if (packedEffect.w < 0.0) return own;
+  int tone = int(i == 0 ? packedEffect.y : i == 1 ? packedEffect.w : packedEffect.z);
+  return vec3(tone >> 16, tone >> 8 & 255, tone & 255) / 255.0;
 }
 bool hasGlow() { return effectKind == ${GLOW} && packedEffect.z >= 0.0; }
 `;
@@ -92,16 +98,16 @@ void warmLight(vec2 at, vec2 halfSize, int seed) {
   float along = at.y / halfSize.y, inside = (at.x + halfSize.x) / (2.0 * halfSize.x);
   float reach = 0.3 + 0.2 * hills(along * 1.1 + 3.0, 0.0, seed) + 0.1 * along;
   float streak = bell((inside - reach * 1.5) / 0.05) * 0.22 * hills(along * 1.6, 9.0, seed);
-  leak(vec3(1, 0.33, 0.12), min(1.0, bell(inside / reach * 1.265) * 0.95 + streak));
-  leak(vec3(1, 0.72, 0.3), bell(inside / (reach * 0.45) * 1.265) * 0.8);
+  leak(toneOr(vec3(1, 0.33, 0.12), 1), min(1.0, bell(inside / reach * 1.265) * 0.95 + streak));
+  leak(toneOr(vec3(1, 0.72, 0.3), 2), bell(inside / (reach * 0.45) * 1.265) * 0.8);
 }
 
 void pinkLight(vec2 at, vec2 halfSize, int seed) {
   vec2 from = (at + halfSize) * 0.5;
   float away = length(from * vec2(0.9, 1.15)) * (0.86 + 0.28 * hills(atan(from.y, from.x + 0.001) * 2.4, 4.0, seed));
-  leak(vec3(0.62, 0.2, 0.78), bell(away / 0.702) * 0.7);
-  leak(vec3(1, 0.3, 0.36), bell(away / 0.474) * 0.8);
-  leak(vec3(1, 0.78, 0.5), bell(away / 0.245) * 0.95);
+  leak(toneOr(vec3(0.62, 0.2, 0.78), 0), bell(away / 0.702) * 0.7);
+  leak(toneOr(vec3(1, 0.3, 0.36), 1), bell(away / 0.474) * 0.8);
+  leak(toneOr(vec3(1, 0.78, 0.5), 2), bell(away / 0.245) * 0.95);
 }
 
 void leaves(vec2 mirrored, vec2 spot, vec2 halfSize, int seed) {
@@ -134,7 +140,7 @@ void softLights(vec2 spot, vec2 halfSize, float pixel, int seed) {
     float outward = smoothstep(0.35, 1.05, length(middle / halfSize));
     float radius = size * (0.22 + 0.24 * numberAt(cell, here + 3)), away = distance(spot, middle);
     float disc = (1.0 - smoothstep(radius - 0.025 - pixel, radius + 0.01 + pixel, away)) * (0.7 + 0.45 * smoothstep(radius * 0.6, radius, away));
-    leak(mix(vec3(1, 0.62, 0.22), vec3(1, 0.84, 0.6), numberAt(cell, here + 4)), disc * (i < 9 ? 0.5 : 0.44) * outward * (0.5 + numberAt(cell, here + 5)));
+    leak(mix(toneOr(vec3(1, 0.62, 0.22), 1), toneOr(vec3(1, 0.84, 0.6), 2), numberAt(cell, here + 4)), disc * (packedEffect.w < 0.0 ? 1.0 : 1.45) * (i < 9 ? 0.5 : 0.44) * outward * (0.5 + numberAt(cell, here + 5)));
   }
 }
 
@@ -191,8 +197,12 @@ vec3 dotted(vec3 color, vec2 spot, float pixel, float speck) {
   float pitch = max(0.034, speck * 5.0), soft = min(1.0, 1.1 * pixel / pitch) + 0.05, lightness = dot(color, vec3(0.299, 0.587, 0.114));
   vec2 from = 2.0 * abs(fract(vec2(spot.x + spot.y, spot.y - spot.x) * 0.70711 / pitch) - 0.5);
   from *= from * (3.0 - 2.0 * from);
-  float ink = 1.0 - clamp(0.05 + lightness * 1.02, 0.0, 1.0);
-  float inked = (1.0 - smoothstep(ink - soft, ink + soft, 0.5 * (from.x + from.y))) * smoothstep(0.0, 0.08, ink);
+  float share = 1.0 - clamp(0.05 + lightness * 1.02, 0.0, 1.0);
+  float inked = (1.0 - smoothstep(share - soft, share + soft, 0.5 * (from.x + from.y))) * smoothstep(0.0, 0.08, share);
+  if (packedEffect.w >= 0.0) {
+    vec3 ink = toneOr(vec3(0), 1);
+    return mix(mix(vec3(0.99, 0.97, 0.91), ink, 0.12), ink, inked);
+  }
   float strongest = max(max(color.r, color.g), max(color.b, 0.001));
   vec3 pure = mix(vec3(0.42, 0.4, 0.44), color / strongest * (0.3 + 0.7 * color / strongest), smoothstep(0.03, 0.2, strongest));
   return mix(mix(mix(vec3(0.99, 0.97, 0.91), pure, 0.42), pure * vec3(0.5, 0.42, 0.5), inked), color, 0.45 * smoothstep(0.034, 0.07, pitch));
@@ -200,20 +210,21 @@ vec3 dotted(vec3 color, vec2 spot, float pixel, float speck) {
 
 vec3 inTwoColors(vec3 color) {
   float lightness = dot(color, vec3(0.299, 0.587, 0.114)), curved = lightness + 0.5 * lightness * (1.0 - lightness) * (1.0 - lightness);
-  const vec3 middle = vec3(0.86, 0.29, 0.46);
-  return curved < 0.5 ? mix(vec3(0.13, 0.08, 0.36), middle, curved * 2.0) : mix(middle, vec3(1, 0.9, 0.74), curved * 2.0 - 1.0);
+  vec3 middle = toneOr(vec3(0.86, 0.29, 0.46), 1);
+  return curved < 0.5 ? mix(toneOr(vec3(0.13, 0.08, 0.36), 0), middle, curved * 2.0) : mix(middle, toneOr(vec3(1, 0.9, 0.74), 2), curved * 2.0 - 1.0);
 }
 
 vec3 veiled(vec3 color) { return color * mix(vec3(1), keeps, effectStrength) + adds * effectStrength; }
 
 /** Comes before all changes of the colors, as in a lens. Takes and gives a premultiplied color. */
-vec4 glowing(vec4 photo, vec3 near) {
+vec4 glowing(vec4 photo, vec3 own) {
   if (photo.a == 0.0) return photo;
   keeps = vec3(1);
   adds = vec3(0);
   shade(vec3(0.88, 0.87, 0.86));
+  vec3 near = packedEffect.w < 0.0 ? own : mix(own, max(max(own.r, own.g), own.b) * toneOr(own, 1), 0.75);
   cover(near, 0.16);
-  light(near, 0.15 + 0.6 * smoothstep(0.12, 0.8, dot(near, vec3(0.299, 0.587, 0.114))));
+  light(near, 0.15 + 0.6 * smoothstep(0.12, 0.8, dot(own, vec3(0.299, 0.587, 0.114))));
   return vec4(clamp(veiled(photo.rgb / photo.a) + roundingAt(ivec2(gl_FragCoord.x, elementPx.y - gl_FragCoord.y) - ivec2(floor(viewPx.yz))), 0.0, 1.0) * photo.a, photo.a);
 }
 

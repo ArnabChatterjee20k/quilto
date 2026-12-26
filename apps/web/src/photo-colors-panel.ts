@@ -4,6 +4,7 @@ import type { FilterGroup, PhotoAdjustments, PhotoCrop, Surroundings, Thumbnail 
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import { createEffectColorsRow, effectName } from "./effect-colors.ts";
 import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
@@ -107,10 +108,17 @@ export function createPhotoColorsPanel(
   });
   joinDrags(looks, "Photo colors");
   /** A filter or slider leaves the effect as it is. */
-  const withEffectNow = (adjustments: PhotoAdjustments) => ({ ...adjustments, effect: shownNow().effect, effectStrength: shownNow().effectStrength });
+  const withEffectNow = (adjustments: PhotoAdjustments) => {
+    const { effect, effectStrength, effectColors } = shownNow();
+    return { ...adjustments, effect, effectStrength, ...(effectColors && { effectColors }) };
+  };
   looks.addEventListener("valuechange", (event) => editing.change("Photo colors", changedTo(withEffectNow(tiles.find(({ item }) => item.value === event.detail.value)!.look.adjustments))));
   joinDrags(effects, "Photo effect");
-  effects.addEventListener("valuechange", (event) => editing.change("Photo effect", changedTo({ ...shownNow(), effect: effectTiles.find(({ id }) => id === event.detail.value)!.id })));
+  effects.addEventListener("valuechange", (event) => {
+    const { effectColors: _, ...others } = shownNow(); // They were chosen for the other effect.
+    editing.change("Photo effect", changedTo({ ...others, effect: effectTiles.find(({ id }) => id === event.detail.value)!.id }));
+  });
+  const effectColorsRow = createEffectColorsRow(editing, shownNow, (label, adjustments) => editing.change(label, changedTo(adjustments)));
   const effectStrength = slider("effect-strength");
   changesInDrags(effectStrength, "Effect strength", (value) => changedTo({ ...shownNow(), effectStrength: value }));
   const strength = slider("filter-strength");
@@ -160,7 +168,7 @@ export function createPhotoColorsPanel(
     note.textContent = ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`;
 
     const shown = shownNow();
-    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100, effect: "none", effectStrength: noAdjustments.effectStrength }))?.look;
+    const nameOf = ({ effectColors: _, ...colors }: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, { ...colors, strength: 100, effect: "none", effectStrength: noAdjustments.effectStrength }))?.look;
     const current = nameOf(shown);
     // The group follows the filter, but not while somebody looks through the others.
     if (current?.id !== marked && current?.group) group = current.group;
@@ -196,10 +204,11 @@ export function createPhotoColorsPanel(
     markedEffect = shown.effect;
     effectStrength.hidden = shown.effect === "none";
     showWithin(effectStrength, shown.effectStrength, 100);
-    const [filterName, effectName] = [nameOf(adjustments)?.name ?? "Your own", photoEffects.find(({ id }) => id === adjustments.effect)?.name];
-    summarize("photo-colors", !effectName ? filterName : filterName === original.name ? effectName : `${filterName}, ${effectName}`);
+    effectColorsRow.show(shown);
+    const [filterName, nameOfEffect] = [nameOf(adjustments)?.name ?? "Your own", effectName(adjustments)];
+    summarize("photo-colors", !nameOfEffect ? filterName : filterName === original.name ? nameOfEffect : `${filterName}, ${nameOfEffect}`);
     const { sample, crop, photoId = "" } = sampleNow();
-    if (sample) drawLooks(sample, showPart(sample, crop), photoId);
+    if (sample) drawLooks(sample, showPart(sample, crop), photoId, shown);
     last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
   }
 
@@ -232,7 +241,7 @@ export function createPhotoColorsPanel(
     return [x + partWidth / 2, y + partHeight / 2, partWidth / 2, partHeight / 2];
   }
 
-  function drawLooks(sample: Thumbnail, [middleX, middleY, halfWidth, halfHeight]: readonly [number, number, number, number], photoId: string): void {
+  function drawLooks(sample: Thumbnail, [middleX, middleY, halfWidth, halfHeight]: readonly [number, number, number, number], photoId: string, { effect: chosen, effectColors }: PhotoAdjustments): void {
     const place = { middleX, middleY, halfWidth, halfHeight, turn: [1, 0] as const, speckPx: speckSize(sample) };
     const { width, height, pixels } = sample;
     const put = (picture: HTMLCanvasElement, colors: Uint8ClampedArray<ArrayBuffer>) => {
@@ -249,12 +258,13 @@ export function createPhotoColorsPanel(
       if (amounts) adjustPixels(colors, width, 0, 0, amounts, place);
       put(picture, colors);
     }
-    const from = [sample, `${middleX} ${middleY} ${halfWidth} ${photoId}`], half = Math.min(halfWidth, halfHeight);
+    const half = Math.min(halfWidth, halfHeight);
     let around: Surroundings | undefined;
     for (const { id, picture } of effectTiles) {
+      const colorsOfTile = id === chosen ? effectColors : undefined, from = [sample, `${middleX} ${middleY} ${halfWidth} ${photoId} ${colorsOfTile?.join() ?? ""}`];
       if (drawnFrom.get(picture)?.every((value, i) => value === from[i])) continue;
       drawnFrom.set(picture, from);
-      const colors = new Uint8ClampedArray(pixels), effect = effectOf({ ...noAdjustments, effect: id }, undefined, photoId);
+      const colors = new Uint8ClampedArray(pixels), effect = effectOf({ ...noAdjustments, effect: id, ...(colorsOfTile && { effectColors: colorsOfTile }) }, undefined, photoId);
       if (id === "glow") around = { soft: softCopyOf(sample), part: [(middleX - halfWidth) / width, (middleY - halfHeight) / height, (2 * halfWidth) / width, (2 * halfHeight) / height] };
       // Dots as large as on a small photo, or nobody would see them in a tile.
       if (effect) addEffect(colors, width, 0, 0, effect, id === "dots" ? { ...place, speckPx: half / 100 } : place, around);

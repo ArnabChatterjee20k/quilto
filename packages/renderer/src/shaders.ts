@@ -75,8 +75,8 @@ flat out vec3 multiplyBy;
 flat out vec3 screenWith;
 #endif
 #ifdef EFFECTS
-layout(location = 14) in vec3 effectOfPhoto;
-flat out vec3 packedEffect;
+layout(location = 14) in vec4 effectOfPhoto;
+flat out vec4 packedEffect;
 #endif
 out vec2 fromCenterPx;
 out vec2 atlasPoint;

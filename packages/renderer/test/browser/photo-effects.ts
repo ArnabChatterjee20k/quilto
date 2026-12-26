@@ -1,4 +1,4 @@
-import { addEffect, coverCrop, effectOf, noAdjustments, photoArea, photoEffects, softCopyOf, speckSize, type Collage, type PhotoAdjustments, type PhotoEffectKind } from "@quilto/engine";
+import { addEffect, coverCrop, effectColorCounts, effectOf, noAdjustments, photoArea, photoEffects, softCopyOf, speckSize, type Collage, type PhotoAdjustments, type PhotoEffectKind } from "@quilto/engine";
 import { collageOf, expectEqual, expectSame, ids, loseAndRestore, openStage, photo, type Color } from "./stage.ts";
 
 const withEffect = (effect: PhotoEffectKind | "none", effectStrength = 70): PhotoAdjustments => ({ ...noAdjustments, effect, effectStrength });
@@ -14,13 +14,16 @@ function partOf({ width, height }: { width: number; height: number }) {
 const canvas = { width: 2600, height: 2000 };
 
 export const photoEffectChecks: Record<string, () => Promise<void>> = {
-  async "effects are on screen as in a saved picture, also of turned, framed and cropped photos and at other sizes"() {
+  async "effects are on screen as in a saved picture, also with chosen colors, of turned, framed and cropped photos and at other sizes"() {
     const stage = openStage(260, 200);
     const sample = sampleOf();
     await stage.set("photo-0", photo(128, 96, hills), undefined, sample);
     const [x, y, width, height] = [500, 300, 1500, 1200];
     const problems: string[] = [];
-    for (const { id: effect } of photoEffects) {
+    const colorful = photoEffects.flatMap(({ id }) => (effectColorCounts[id] ? [{ id, effectColors: ([[0.18, 0.48, 1, 1], [1, 0.71, 0.18, 1]] as const).slice(0, effectColorCounts[id]) }] : []));
+    if (colorful.length !== 6) problems.push(`${colorful.length} effects with colors`);
+    for (const { id: effect, effectColors } of [...photoEffects.map(({ id }) => ({ id, effectColors: undefined })), ...colorful]) {
+      const adjustments = { ...withEffect(effect, 100), ...(effectColors && { effectColors }) }, name = effectColors ? `${effect} in color` : effect;
       let worst = 0, sum = 0, count = 0, off = 0;
       for (const [angle, scale, offsetX, offsetY] of [[0, 0.1, 0, 0], [30, 0.1, 0, 0], [90, 0.1, 3, 5], [-75, 0.073, 20, 11], [12, 0.6, -500, -300]] as const)
         for (const photoStyle of [undefined, { frame: { kind: "print", width: 90 } }] as Collage["photoStyle"][]) {
@@ -29,14 +32,14 @@ export const photoEffectChecks: Record<string, () => Promise<void>> = {
             stage.renderer.setView({ scale, offsetX, offsetY });
             return stage.pixels();
           };
-          const [before, drawn] = [show(noAdjustments), show(withEffect(effect, 100))];
+          const [before, drawn] = [show(noAdjustments), show(adjustments)];
           const area = photoArea(width, height, 0, photoStyle?.frame, "rectangle");
           const turn = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)] as const;
           const [right, down] = [area.x + area.width / 2 - width / 2, area.y + area.height / 2 - height / 2];
           const middleX = (x + width / 2 + right * turn[0] - down * turn[1]) * scale, middleY = (y + height / 2 + right * turn[1] + down * turn[0]) * scale;
           const [halfWidth, halfHeight] = [(area.width / 2) * scale, (area.height / 2) * scale];
           const expected = Uint8ClampedArray.from(before);
-          addEffect(expected, 260, -offsetX, -offsetY, effectOf(withEffect(effect, 100), undefined, "photo-0")!, { middleX, middleY, halfWidth, halfHeight, turn, speckPx: speckSize(canvas) * scale },
+          addEffect(expected, 260, -offsetX, -offsetY, effectOf(adjustments, undefined, "photo-0")!, { middleX, middleY, halfWidth, halfHeight, turn, speckPx: speckSize(canvas) * scale },
             { soft: softCopyOf(sample), part: partOf(area) });
           for (let i = 0; i < drawn.length; i += 4) {
             const fromX = ((i >> 2) % 260) + 0.5 - offsetX - middleX, fromY = Math.floor(i / 1040) + 0.5 - offsetY - middleY;
@@ -48,8 +51,8 @@ export const photoEffectChecks: Record<string, () => Promise<void>> = {
             if (by > 4) off++;
           }
         }
-      if (count < 40_000) problems.push(`${effect}: only ${count} pixels compared`);
-      if (off > count * 0.002 || sum > count * 1.2) problems.push(`${effect}: ${off} of ${count} are off, ${(sum / count).toFixed(2)} on average, ${worst} at most`);
+      if (count < 40_000) problems.push(`${name}: only ${count} pixels compared`);
+      if (off > count * 0.002 || sum > count * 1.2) problems.push(`${name}: ${off} of ${count} are off, ${(sum / count).toFixed(2)} on average, ${worst} at most`);
     }
     if (problems.length > 0) throw new Error(problems.join("; "));
   },
