@@ -67,7 +67,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
     if (wasAwaited && note.hidden) onShown(); // Nothing goes first any more.
   }
 
-  function show(found = groupsToShow()): void {
+  function show(found: readonly SortGroup[] = groupsToShow()): void {
     shownFor = photos.photoIds;
     shown = found;
     if (shown.length > 0) text.textContent = sortText(shown);

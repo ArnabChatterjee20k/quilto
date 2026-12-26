@@ -53,7 +53,7 @@ export { drawingFrom, mapOf, MOST_CELLS, MOST_LINES, needsDrawing, parseWordDraw
 export type { DistanceMap, Script } from "./word-drawing.ts";
 export { canStandInRows, charactersIn, exampleOf, figuresIn, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures, rowsOf } from "./shape-outline.ts";
 export type { Figure, FigurePart } from "./shape-outline.ts";
-export { orderInShape, orderInShapeInSteps, shapePlaces, shapePlacesInSteps, usableOrder, widestGapIn } from "./photo-shape.ts";
+export { orderInShape, orderInShapeInSteps, shapePlaces, shapePlacesInSteps, usableOrder, widestGapIn, widestGapInSteps } from "./photo-shape.ts";
 export type { ShapePlace } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
