@@ -1311,7 +1311,7 @@ for (const isKept of [true, false]) {
   });
 }
 
-test("photos whose files are gone or changed are named, and nothing is saved", async ({ page, browserName }) => {
+test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   await leaveNoRoomForOriginals(page);
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
@@ -1327,8 +1327,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file a.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.");
     await expect(page.getByText("Show file names")).toBeHidden();
-    // Firefox still reads a file that was changed. That it isn't the same photo is only noticed later, when nobody looks for others anymore.
-    await (browserName === "firefox" ? rm(paths[1]!) : writeFile(paths[1]!, files[3]!.buffer));
+    await writeFile(paths[1]!, files[3]!.buffer);
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toContainText("The files of 2 photos");
     await page.getByText("Show file names").click();
@@ -1555,9 +1554,8 @@ async function expectReadable(page: Page): Promise<void> {
     return text.scrollHeight <= text.clientHeight + 1 && top >= 0 && left >= 0 && right <= innerWidth && bottom <= innerHeight;
   })).toBe(true);
   if (page.viewportSize()!.width > 400) return;
-  const text = (await page.locator("#saving-result-text").boundingBox())!;
-  const dismiss = (await page.locator("#dismiss-saving-result").boundingBox())!;
-  expect(dismiss.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+  await expect.poll(() => page.locator("#dismiss-saving-result").evaluate((button) =>
+    button.getBoundingClientRect().top >= document.querySelector("#saving-result-text")!.getBoundingClientRect().bottom - 1)).toBe(true);
 }
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
