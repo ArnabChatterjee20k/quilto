@@ -22,7 +22,7 @@ const unitNames = { cm: "cm", in: "inches", "%": "percent" } as const;
 
 export interface FreeformSettings {
   /** Shows the picked photo's size and angle, or how to pick one. */
-  show(pickedId: string | undefined): void;
+  show(pickedId: string | undefined, isZoomedIn: boolean): void;
 }
 
 /** What the Layout section has in Freeform instead of rows, columns and spaces. */
@@ -35,6 +35,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   const snapping = section.querySelector("ui-checkbox")!;
   const again = section.querySelector<HTMLButtonElement>("#start-again")!;
   let shownPicked: string | undefined;
+  let shownZoomedIn: boolean | undefined;
   let shownChoices: unknown;
 
   /** Chosen with a tap. Without one, it is the collage's own. */
@@ -121,9 +122,10 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   }
 
   return {
-    show(pickedId) {
+    show(pickedId, isZoomedIn) {
       const { choices } = editing;
-      if (pickedId === shownPicked && choices === shownChoices) return;
+      if (pickedId === shownPicked && choices === shownChoices && isZoomedIn === shownZoomedIn) return;
+      shownZoomedIn = isZoomedIn;
       shownPicked = pickedId;
       shownChoices = choices;
       section.hidden = !choices.isFreeform;
@@ -133,6 +135,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       const shape = pickedId === undefined || isLocked ? undefined : freeform.placeOf(pickedId);
       hint.textContent = isLocked ? "This photo is locked. Unlock it to move it."
         : shape ? "Corners resize. Sides change the shape. The top handle turns it."
+        : isZoomedIn ? "Pick a photo first, then drag it to move it. Its corners resize it."
         : "Drag a photo to move it. Pick one to resize or turn it.";
       again.textContent = `Start again from ${layoutNames[drawnLayout(choices).kind]}`;
       pickedSliders.hidden = shape === undefined;
