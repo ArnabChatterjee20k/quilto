@@ -7,7 +7,7 @@ export { backgroundLimits, patternShapes } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
-export { drawnPhotoStyle, edgeAlongShape, frameKinds, frameMaterial, frameRims, MOST_ALONG_SHAPE, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestFrame } from "./photo-style.ts";
+export { drawnPhotoStyle, edgeAlongShape, frameKinds, frameMaterial, frameRims, MOST_ALONG_SHAPE, paperArea, photoArea, photoInTile, photoShadow, photoStyleLimits, rimsOfStrip, stripUnder, tileCornerRadiusOf, visiblePhotoStyle, widestBorder, widestFrame } from "./photo-style.ts";
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";

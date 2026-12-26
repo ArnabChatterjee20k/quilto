@@ -86,7 +86,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter"); // Opens Adjust.
+  await page.keyboard.press("Enter"); // Opens Fine-tune.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -507,13 +507,13 @@ test("Film grain takes the whole row when no other slider is beside it", async (
   expect((await shareOfRow()) > 0.9).toBe(sliders % 2 === 1);
 });
 
-test("a closed Adjust says what was changed, and Undo leaves it closed", async ({ page }) => {
+test("a closed Fine-tune says what was changed, and Undo leaves it closed", async ({ page }) => {
   await start(page, ["#d02020"]);
   const adjust = page.locator("#background-adjustments > summary");
-  await expect(adjust).toHaveText("Adjust");
+  await expect(adjust).toHaveText("Fine-tune");
   await openTab(page, "Gradient");
   await choose(page, "Lagoon");
-  await expect(adjust).toHaveText("Adjust"); // It has an angle of its own.
+  await expect(adjust).toHaveText("Fine-tune"); // It has an angle of its own.
   await adjust.press("Enter");
   await page.getByRole("slider", { name: "Angle" }).press("End");
   await page.getByRole("slider", { name: "Film grain" }).press("ArrowRight");
@@ -521,7 +521,7 @@ test("a closed Adjust says what was changed, and Undo leaves it closed", async (
   await expect(page.getByRole("slider", { name: "Film grain" })).toBeHidden();
   await expect(adjust.locator("span")).toHaveText("Angle 360°, Film grain 1%");
   await expect(adjust.locator("span")).toBeVisible();
-  for (const text of ["AdjustAngle 360°", "Adjust"]) {
+  for (const text of ["Fine-tuneAngle 360°", "Fine-tune"]) {
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(adjust).toHaveText(text);
     await expect(page.locator("#background-adjustments")).not.toHaveAttribute("open");

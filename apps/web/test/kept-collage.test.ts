@@ -11,7 +11,7 @@ import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -181,6 +181,15 @@ describe("readCollage", () => {
     }
   });
 
+  it("tells an older Quilto that it is too old for a border it would draw and keep thinner", async () => {
+    for (const isWebKit of [false, true]) {
+      const wide: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle" }, photoStyle: { frame: { kind: "border", width: 24, color: [1, 0, 0, 1], most: 0.5 } } };
+      const packed = packCollage({ ...stored, choices: wide }, isWebKit);
+      expect(packed.format).toBe(WIDE_BORDER_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { photoStyle: wide.photoStyle } });
+    }
+  });
+
   it("tells an older Quilto that it is too old for a new sticker, which it would leave out for good", async () => {
     for (const isWebKit of [false, true]) {
       const packed = packCollage({ ...stored, choices: { ...choices, stickers: [sticker, { ...sticker, id: "s2", drawing: "candle" }] } }, isWebKit);
@@ -248,6 +257,8 @@ describe("readCollage", () => {
     }
     // Together with what has a number of its own, the frame's is written: every version that knows the frame knows the others.
     expect(formatFor({ ...choices, layout: { kind: "shape", form: "arrow", order: [2, 0, 1] }, collageFrame: startingFrame("mac", photoBackground) })).toBe(COLLAGE_FRAME_FORMAT);
+    const wide = { frame: { kind: "border", width: 20, color: [1, 0, 0, 1], edge: 40, most: 0.5 } } as const;
+    expect(formatFor({ ...choices, photoStyle: wide, collageFrame: startingFrame("mac", photoBackground) })).toBe(WIDE_BORDER_FORMAT);
     const { collageFrame: _, frameWords: _words, ...before } = choices;
     expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { collageFrame: null, frameWords: {} } });
   });
@@ -308,7 +319,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [11]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [11, 15, 16, 17, 18, 19, 20, 21]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
