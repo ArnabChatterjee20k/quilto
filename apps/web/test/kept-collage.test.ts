@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, glowPresets, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout } from "@quilto/engine";
 import type { Background, ChosenPattern, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -11,7 +11,7 @@ import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
-import { ARROW_FORMAT, CALM_ROWS_FORMAT, MAGNET_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, formatFor, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
@@ -30,6 +30,7 @@ const choices: CollageChoices = {
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
+  matching: { strength: 0, photoId: null },
   captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
   collageFrame: null, frameWords: { title: "Lisbon שלום", address: "our-days" },
   lightAndShadow: null,
@@ -149,6 +150,24 @@ describe("readCollage", () => {
     expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
   });
 
+  it("keeps how much the photos match and to which one, and tells an older Quilto only while they do", async () => {
+    const [first] = choices.photoIds;
+    for (const matching of [{ strength: 60, photoId: null }, { strength: 100, photoId: first! }]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, matching } }, false);
+      expect(packed.format).toBe(17);
+      // Whoever knows what came before, but not this, has to say so.
+      const all = { patternOnTop: { shape: "stars" }, lightAndShadow: { kind: "leaves" }, collageFrame: { kind: "wood" }, photoStyle: { frame: { kind: "border", width: 90, color: [1, 1, 1, 1], most: 120 } } };
+      expect(formatFor({ ...choices, ...all, matching } as unknown as CollageChoices)).toBe(17);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { matching } });
+    }
+    expect(formatFor({ ...choices, matching: { strength: 0, photoId: null } })).toBe(KEPT_FORMAT);
+    expect(read({ ...stored, choices: { ...choices, matching: { strength: 60, photoId: "photo-99999" } } }).choices.matching).toEqual({ strength: 60, photoId: null });
+    for (const matching of [null, 5, {}, { strength: 101, photoId: null }, { strength: 60, photoId: 7 }])
+      expect(read({ ...stored, choices: { ...choices, matching } })).toMatchObject({ isRepaired: true, choices: { matching: { strength: 0, photoId: null } } });
+    const { matching: _, ...before } = choices;
+    expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { matching: { strength: 0, photoId: null } } });
+  });
+
   it("tells an older Quilto that it is too old only where that would show other colors", async () => {
     const withColors = (id: string) => ({ ...choices, adjustments: photoFilters.find((filter) => filter.id === id)!.adjustments });
     for (const usable of [choices, withColors("vivid"), withColors("black-and-white")]) {
@@ -236,6 +255,25 @@ describe("readCollage", () => {
       expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : ["lattice", "blossoms", "postmarks", "mirrors"].includes(shape) ? MAGNET_FORMAT : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
     }
+  });
+
+  it("keeps a glow, and tells an older Quilto that it is too old for one, which it would replace with white for good", async () => {
+    for (const isWebKit of [false, true]) for (const { background } of glowPresets) {
+      const glowing: CollageChoices = { ...choices, background: { ...background, angle: 40, second: [0, 1, 0, 1] } };
+      const packed = packCollage({ ...stored, choices: glowing }, isWebKit);
+      expect(packed.format).toBe(GLOW_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { background: glowing.background } });
+    }
+    // Together with a circle, the higher one counts.
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "circle" }, background: glowPresets[0]!.background })).toBe(GLOW_FORMAT);
+    // An older Quilto can know what came before it, but not the glow.
+    const glowing = { ...choices, background: glowPresets[0]!.background };
+    expect(formatFor({ ...glowing, collageFrame: startingFrame("mac", photoBackground) })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, lightAndShadow: startingLight("palm") })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, patternOnTop })).toBe(GLOW_FORMAT);
+    expect(formatFor({ ...glowing, photoStyle: { frame: { kind: "border", width: 30, color: [1, 1, 1, 1], most: 80 } } as never })).toBe(GLOW_FORMAT);
+    // Lower numbers can also be from a newer version.
+    for (const format of [16, 23]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("keeps a grid in strips, and tells an older Quilto that it is too old for one, which it would replace with a usual grid for good", async () => {
@@ -360,7 +398,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [16, 17, 18, 19, 20, 21, 23, 24, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [16, 18, 19, 20, 21, 23, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -557,6 +595,7 @@ describe("readCollage", () => {
       frameWords: [null, 4, ["a"], { title: 4 }, { title: "Lisbon", other: "x" }, { title: "  " }],
       adjustments: [null, 4, "vivid", []],
       ownAdjustments: [null, 4, []],
+      matching: [null, 4, "60", { strength: -1, photoId: null }, { strength: 101, photoId: null }, { strength: 60, photoId: 3 }],
       captions: [null, 4, [], "Grandma"],
       captionLook: [4, [], "under"],
       texts: [null, "Hi", {}, { length: 1 }],

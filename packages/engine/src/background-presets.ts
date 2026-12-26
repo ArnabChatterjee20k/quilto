@@ -1,4 +1,4 @@
-import type { Background, Color, ColorStop } from "./background.ts";
+import type { Background, Color, ColorStop, GlowBackground, GlowForm } from "./background.ts";
 
 export type BackgroundGroup = "Neutral" | "Soft" | "Warm" | "Cool" | "Dark" | "Vivid";
 
@@ -88,6 +88,22 @@ export const meshPresets: readonly BackgroundPreset[] = [
   mesh("color-powder", "Color powder", "Vivid", [[-0.1, 0, "#ff3d8b"], [0.5, -0.1, "#ff8a3c"], [1.1, 0, "#ffd21f"], [1.1, 1.05, "#17c3a2"], [0.5, 1.1, "#2f8df0"], [-0.1, 1.05, "#8a3ff0"], [0.5, 0.5, "#ffd9ea"]]),
 ];
 
+/** One of each form. */
+export const glowPresets: readonly { readonly name: string; readonly background: GlowBackground }[] = [
+  glow("Tide", "tide", "#050b18", "#1c4dff", "#16e6cf"),
+  glow("Halo", "halo", "#08070f", "#ff3da5", "#5566ff"),
+  glow("Flare", "flare", "#0f0413", "#ff1a72", "#ff8a1f"),
+  glow("Ribbon", "ribbon", "#04100d", "#00c281", "#d2f51e"),
+  glow("Eclipse", "eclipse", "#0b0508", "#ffc23d", "#ff1c3a"),
+  glow("Lava", "lava", "#0d0509", "#e3143c", "#ffab5e"),
+  glow("Beam", "beam", "#0a0614", "#6a26ff", "#ff35b8"),
+  glow("Horizon", "horizon", "#06050f", "#ff7657", "#a01fff"),
+  glow("Fold", "fold", "#050a1c", "#1a3dff", "#86efff"),
+  glow("Stage light", "stage-light", "#060a16", "#59c8ff", "#3a3cf0"),
+  glow("Arch", "arch", "#ffffff", "#8d5bff", "#ff6fc0"),
+  glow("Two corners", "two-corners", "#ffffff", "#ff7a4d", "#ff5fa8"),
+];
+
 /** The first row to show, before the groups. */
 export const suggestedPresetIds: readonly string[] = ["linen", "fog", "first-light", "charcoal", "apricot", "reef"];
 
@@ -101,6 +117,10 @@ function radial(id: string, name: string, group: BackgroundGroup, x: number, y: 
 
 function mesh(id: string, name: string, group: BackgroundGroup, points: [x: number, y: number, hex: string][]): BackgroundPreset {
   return { id, name, group, background: { kind: "mesh", points: points.map(([x, y, hex]) => ({ x, y, color: colorFromHex(hex) })), grain: 0 } };
+}
+
+function glow(name: string, form: GlowForm, color: string, first: string, second: string): { name: string; background: GlowBackground } {
+  return { name, background: { kind: "glow", form, angle: 0, color: colorFromHex(color), first: colorFromHex(first), second: colorFromHex(second), grain: 0 } };
 }
 
 function evenStops(colors: string[]): ColorStop[] {

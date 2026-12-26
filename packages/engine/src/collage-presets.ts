@@ -248,8 +248,8 @@ const MANY_FOR_TWO_DIGITS = 24;
 
 export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
   const { id, photoStyle, background, patternOnTop } = preset, count = photos.count ?? photos.ids.length;
-  // Two digits would cut few photos into thin pieces.
-  const layout = id === "big-number" && count > 0 && count < MANY_FOR_TWO_DIGITS ? { ...preset.layout, example: "5" } as Layout : preset.layout;
+  // Two digits would cut few photos into thin pieces. In this one all stay nearly whole.
+  const layout = id === "big-number" && count > 0 && count < MANY_FOR_TWO_DIGITS ? { ...preset.layout, example: "7" } as Layout : preset.layout;
   return { layout, ...spacesOf(preset, count), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 

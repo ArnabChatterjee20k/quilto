@@ -109,6 +109,34 @@ export interface PatternBackground {
   readonly grain: number;
 }
 
+/** In the order they are offered. They are saved in collages, so none is renamed. */
+export const glowForms = ["tide", "halo", "flare", "ribbon", "eclipse", "lava", "beam", "horizon", "fold", "stage-light", "arch", "two-corners"] as const;
+export type GlowForm = (typeof glowForms)[number];
+
+/**
+ * Two colors that glow out of a large calm area. glowShare in the renderer's shader defines each form, with lengths in short
+ * sides of the canvas, so that it suits any canvas:
+ *
+ *     tide: a wave across the bottom       halo: a ring along the edges         flare: an arc around the lower right corner
+ *     ribbon: an S from top to bottom      eclipse: light behind a dark disk    lava: fills the upper left corner
+ *     beam: a slanted bar on the left      horizon: light behind a round edge   fold: fills the lower right side
+ *     stage-light: a cone from the top     arch: a round gate                   two-corners: one color in each
+ *
+ * The colors mix in OKLab. Turned, a form is laid out on the smallest box around the canvas that is turned as far: at 90
+ * degrees, that is the form on the canvas lying down.
+ */
+export interface GlowBackground {
+  readonly kind: "glow";
+  readonly form: GlowForm;
+  /** Degrees clockwise. */
+  readonly angle: number;
+  /** The calm area. */
+  readonly color: Color;
+  readonly first: Color;
+  readonly second: Color;
+  readonly grain: number;
+}
+
 export interface ImageBackground {
   readonly kind: "image";
   readonly imageId: string;
@@ -145,6 +173,7 @@ export type Background =
   | GradientBackground
   | MeshBackground
   | PatternBackground
+  | GlowBackground
   | ImageBackground
   | PhotoBackground
   | TransparentBackground;

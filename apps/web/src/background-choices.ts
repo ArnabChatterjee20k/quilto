@@ -1,9 +1,9 @@
-import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
-import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
+import { backgroundLimits, glowPresets, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, GlowForm, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
 import { colorName } from "./color-name.ts";
 
 /** The kinds of background to choose from, as the panel groups them. */
-export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
+export type BackgroundTab = "color" | "gradient" | "glow" | "photo-colors" | "pattern" | "photo" | "image" | "none";
 
 export interface BackgroundChoice {
   readonly name: string;
@@ -17,6 +17,9 @@ export const suggestedChoices: readonly BackgroundChoice[] = suggestedPresetIds.
 /** The gradients and meshes, group by group. */
 export const gradientChoices: readonly (readonly [BackgroundGroup, readonly BackgroundChoice[]])[] =
   [...new Set(presets.map(({ group }) => group))].map((name) => [name, presets.filter(({ group }) => group === name)]);
+
+export const glowChoices: readonly BackgroundChoice[] = glowPresets;
+const glowOf = (form: GlowForm) => glowPresets.find(({ background }) => background.form === form)!;
 
 /** The patterns, group by group. Like the other lengths the person chooses, `spacing` is in thousandths of the canvas width. */
 export const patternGroups: readonly (readonly [string, readonly BackgroundChoice[]])[] = [
@@ -127,6 +130,7 @@ function chosenPart(background: Background): string {
     case "linear-gradient": return JSON.stringify(["linear", background.stops]);
     case "radial-gradient": return JSON.stringify(["radial", background.x, background.y, background.stops]);
     case "mesh": return JSON.stringify(["mesh", background.points]);
+    case "glow": return JSON.stringify([background.form, background.color, background.first, background.second]);
     case "pattern": return JSON.stringify([background.shape, background.shapeColor, background.color]);
     case "image": return `image ${background.imageId}`;
     case "photo": return `photo ${background.photoId}`;
@@ -144,12 +148,13 @@ export function withAdjustmentsOf(current: Background, chosen: Background): Back
   return { ...chosen, grain };
 }
 
-/** The background as it is before anybody moves a slider. A pattern in colors of the person's own is compared with the first of its shape. */
+/** The background as it is before anybody moves a slider. A pattern or glow in colors of the person's own is compared with the first of its shape. */
 export function unadjusted(background: Background): Background {
   switch (background.kind) {
     case "transparent": return background;
     case "photo": return { ...background, blur: startingBlur, grain: 0 };
     case "image": return { ...background, blur: 0, grain: 0 };
+    case "glow": return glowOf(background.form).background;
     case "pattern": return (patternChoices.find((choice) => isSameChoice(choice.background, background)) ?? patternChoices.find(({ background: other }) => "shape" in other && other.shape === background.shape)!).background;
     default: return { ...(presets.find((preset) => isSameChoice(preset.background, background))?.background ?? background), grain: 0 } as Background;
   }
@@ -162,6 +167,7 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
     case "transparent": return "Transparent";
     case "image": return "Your image";
     case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";
+    case "glow": return glowOf(background.form).name;
     case "pattern":
       return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
         ?? shapeNames[background.shape];
@@ -194,7 +200,7 @@ export function blendsWithPage(background: Background, pixels: Thumbnail["pixels
   }
   const colors: readonly Color[] = "stops" in background ? background.stops.map(({ color }) => color)
     : "points" in background ? background.points.map(({ color }) => color)
-      : [background.color, ...("shapeColor" in background ? [background.shapeColor] : [])];
+      : colorsOf(background);
   return colors.some(isClose);
 }
 
@@ -247,6 +253,7 @@ export function colorsOf(background: Background): readonly Color[] {
     case "radial-gradient": return background.stops.map(({ color }) => color);
     case "mesh": return background.points.map(({ color }) => color);
     case "pattern": return [background.color, background.shapeColor];
+    case "glow": return [background.color, background.first, background.second];
     case "transparent": return [[1, 1, 1, 1]];
   }
 }
