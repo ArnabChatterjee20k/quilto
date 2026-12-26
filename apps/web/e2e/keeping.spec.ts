@@ -103,7 +103,7 @@ for (const unreadable of [0, 2]) {
       };
     }`);
     await page.route(/photo-worker/, async (route) => {
-      const answer = await route.fetch();
+      const answer = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: answer, body: `self.createImageBitmap = () => Promise.reject(new Error("no"));\n${await answer.text()}` });
     });
     await page.reload();
@@ -205,7 +205,7 @@ test("a background picture that can't be read in one visit stays kept, and is ba
 
   // Only its original.
   await page.route(/background-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: `self.createImageBitmap = async () => { throw new Error("no"); };\n${await answer.text()}` });
   });
   await reload(3);
@@ -2032,7 +2032,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
   test("photos that are still being opened as the storage answers don't get the pictures of the last collage", async ({ page }) => {
     const answer = await openSlowly(page);
     await page.route(/photo-worker/, async (route) => {
-      const worker = await route.fetch();
+      const worker = await route.fetch({ maxRetries: 3 });
       await route.fulfill({ response: worker, headers: { ...worker.headers(), "cache-control": "no-store" }, body: `{
         const { createImageBitmap } = self;
         const goes = new Promise((resolve) => (new BroadcastChannel("photos open").onmessage = resolve));
@@ -2547,7 +2547,7 @@ for (const [where, breakIt] of [
 
 test("a photo whose file never answers holds up nothing else, and is kept once it answers", async ({ page }) => {
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     const script = `{
       const { slice } = Blob.prototype;
       let isFirst = true;
@@ -2576,7 +2576,7 @@ test("a photo whose file never answers holds up nothing else, and is kept once i
 test("while the files of several photos don't answer, the others and new changes are kept, and a collage file names those that it doesn't have in full", async ({ page }) => {
   test.setTimeout(60_000); // The files get 15 seconds to answer.
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     const script = `{
       const { slice } = Blob.prototype;
       const silent = new Set();
@@ -2613,7 +2613,7 @@ test("while the files of several photos don't answer, the others and new changes
 test("photos that can be read are kept in full behind more silent files than can be asked, and none are called unreadable", async ({ page }) => {
   test.setTimeout(180_000);
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     const script = `{
       const { slice } = Blob.prototype;
       Blob.prototype.slice = function (start, end) {
@@ -2651,7 +2651,7 @@ test("photos added behind more silent files than can be asked all come, also whe
     };
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
   await page.reload();
@@ -2683,7 +2683,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
     };
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
   await page.reload();
@@ -2712,7 +2712,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
     };
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
   await page.reload();
@@ -2767,7 +2767,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
     };
   });
   await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
   const arrive = (name: string) => page.evaluate((name) => (window as unknown as { arrived: string[] }).arrived.push(name), name);
@@ -3551,7 +3551,7 @@ test("photos that can't be decoded in one visit stay kept, and are back in the n
   await kept(page);
   const everything = { collages: 1, pictures: 4, originals: 4 };
   const failing = (script: string) => page.route(/(keeping|photo)-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: `{ const { createImageBitmap: decode } = self; self.createImageBitmap = async (...args) => { ${script} return decode(...args); }; }\n${await answer.text()}` });
   });
 
@@ -4902,7 +4902,7 @@ function storedNames(page: Page): Promise<string[]> {
 /** What left the collage is deleted after 0.3 s instead of a minute. */
 async function withShortMinute(page: Page, script = ""): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replaceAll(/3e4|30000|30_000/g, "1000")}` });
   });
 }
@@ -4939,7 +4939,7 @@ const lateDatabase = (ms: number, fails = false) => `{
 
 async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
-    const answer = await route.fetch();
+    const answer = await route.fetch({ maxRetries: 3 });
     // WebKit would use this one again after `unroute`.
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${await answer.text()}` });
   });
