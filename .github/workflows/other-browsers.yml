@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [webkit, firefox]
+        part: [pictures, 1/12, 2/12, 3/12, 4/12, 5/12, 6/12, 7/12, 8/12, 9/12, 10/12, 11/12, 12/12] # Firefox needs half an hour for each.
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45

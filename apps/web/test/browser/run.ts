@@ -8,6 +8,7 @@ import { chromium, firefox, webkit } from "@playwright/test";
 import type { BrowserContext, BrowserType } from "@playwright/test";
 import { createServer } from "vite";
 import type { PictureChoices } from "../../src/picture.ts";
+import type { CheckResult } from "./page.ts";
 
 const server = await createServer({ root: `${import.meta.dirname}/../..`, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
 await server.listen();
@@ -24,7 +25,11 @@ try {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
+  // At once, so that the log of a run that is stopped tells how far it came.
+  const tell = ({ name, problem }: CheckResult) => console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
+  await page.exposeFunction("onChecked", tell);
   const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
+  const told = results.length;
   // Firefox takes no notice of the smoothing that is asked for, and skips pixels.
   const skipping = await browser.newPage();
   await skipping.addInitScript(() => Reflect.deleteProperty(OffscreenCanvasRenderingContext2D.prototype, "imageSmoothingQuality"));
@@ -84,7 +89,7 @@ try {
     results.push({ name: `says so when the graphics card stops while ${isStyled ? "shadows are" : "the background is"} drawn`, problem: said.includes("graphics card stopped") ? "" : said });
   }
   results.push({ name: "the page has no errors", problem: errors.join("\n") });
-  for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
+  results.slice(told).forEach(tell);
   if (results.some(({ problem }) => problem)) process.exitCode = 1;
 } finally {
   await ownWindow?.close();

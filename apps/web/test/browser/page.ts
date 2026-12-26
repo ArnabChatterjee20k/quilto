@@ -38,6 +38,8 @@ declare global {
   interface Window {
     /** Those with `only` in their name. */
     runChecks(only: string): Promise<CheckResult[]>;
+    /** Hears of each at once. From the runner, and not in every page. */
+    onChecked?(result: CheckResult): Promise<void>;
     /** Stops the browser's graphics process. From the runner. */
     stopGraphics(): Promise<void>;
     /** Draws a background while the graphics process stops, and returns what it says. */
@@ -1060,10 +1062,19 @@ window.drawWithoutGraphics = async (isStyled) => {
   }
 };
 
+/** In minutes. Firefox on a Mac of GitHub draws without a graphics card. */
+const LONGEST_CHECK = 5;
+
 window.runChecks = async (only) => {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only)))
-    results.push({ name, problem: await check().then(() => "", (error: unknown) => String(error)) });
+  for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only))) {
+    let timer = 0;
+    const tooLong = new Promise<string>((resolve) => (timer = window.setTimeout(() => resolve(`no end after ${LONGEST_CHECK} minutes`), LONGEST_CHECK * 60_000)));
+    const result = { name, problem: await Promise.race([check().then(() => "", (error: unknown) => String(error)), tooLong]) };
+    clearTimeout(timer);
+    results.push(result);
+    window.onChecked?.(result);
+  }
   return results;
 };
 /** On a plain color, which needs no graphics card by itself. */
