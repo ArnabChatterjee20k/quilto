@@ -17,7 +17,7 @@ export interface KeepingNotes {
   /** `inFile` is what the last collage file has. */
   showState(state: KeepingState, inFile: CollageKeeping["inFile"]): void;
   /** Returns what to announce. */
-  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean }): string;
+  showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean; readonly lostBackground?: string | undefined }): string;
   /** The storage answered, so the message that it hasn't yet goes. */
   hideWaiting(): void;
   /** What is made now goes into the second storage. Returns what to announce. */
@@ -105,7 +105,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }));
   openButton.addEventListener("click", () => openLast?.());
 
-  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
+  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening, lostBackground }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
     if (isStillOpening) return problem; // `showState` shows it.
     const partly = pictures.filter(({ id, file, isUnreadable, isAbsent }) => !file && !isUnreadable && !isAbsent && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
@@ -118,6 +118,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} not here, because ${absent.length === 1 ? "it" : "they"} hadn’t arrived when the collage was saved. Add the same ${absent.length === 1 ? "file" : "files"} again, and ${absent.length === 1 ? "it takes its place" : "they take their places"}.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
+    if (lostBackground !== undefined) sentences.push(`The background image “${lostBackground}” couldn’t be brought back. Choose it again.`);
     if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
     if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
     if (sentences.length === 0) return "";

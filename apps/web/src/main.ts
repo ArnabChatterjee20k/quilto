@@ -84,6 +84,7 @@ import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
+import { noteUnkeptBackground, takeLostBackground } from "./unkept-background.ts";
 import { partBesidePhotos } from "./unreadable-texts.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -990,13 +991,14 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
 }
 
 function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
+  const lostBackground = takeLostBackground(opened); // Before what is shown now is noted in its place.
   try {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
     return void setAside("Your collage couldn’t be opened.");
   }
-  const news = keepingNotes.showOpened(opened);
+  const news = keepingNotes.showOpened({ ...opened, lostBackground });
   void exporting.tellCutOff(opened.choices?.photoIds ?? []);
   if (!opened.choices) keeping.listOthers();
   if (!library.isImporting) {
@@ -1954,6 +1956,10 @@ function askBeforeLosing(): void {
   const isAdding = choicesBeingRead > 0 || replacements.size > 0 || library.silentIds.length > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
   wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && (keeping.isUnkept || backgroundPanel.isOpening)));
+  // Phones don't ask, and the device can close the page. Then the next visit says it.
+  const { photoIds, background } = editing.choices;
+  const nameBehind = backgroundPanel.openingName ?? (background.kind === "image" && keeping.isUnkept ? backgroundPictures.imageName(background.imageId) : undefined);
+  if (!isLeaving) noteUnkeptBackground(keeping.collageId, photoIds.length > 0 ? nameBehind : undefined);
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
