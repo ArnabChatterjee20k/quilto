@@ -29,6 +29,8 @@ const PART_MS = 12;
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
+  /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
+  missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
@@ -78,6 +80,10 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return {
+    missingIn(choices, arrangement) {
+      const placed = placedIn({ ...choices, captions: {} }, arrangement);
+      return photosCuttingFaces(placed).map((index) => placed.ids[index]!);
+    },
     showEverybody(choices, mostMs = USUAL_MS) {
       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
