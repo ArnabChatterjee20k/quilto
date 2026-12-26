@@ -2704,14 +2704,15 @@ ui-checkbox svg {
 }
 
 #light-kind canvas {
-  max-width: 66px;
-  height: 50px;
+  width: 100%;
+  aspect-ratio: 3 / 2;
   border-radius: 3px;
 }
 
 /* A name in two lines leaves the pictures in line. */
 #light-kind ui-segmented-control-item {
   justify-content: flex-start;
+  padding: 4px 4px 8px;
 }
 
 #light-from-row {

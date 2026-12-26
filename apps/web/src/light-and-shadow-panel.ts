@@ -3,6 +3,7 @@ import "@ui-sdk/web/slider";
 import { isSame } from "@quilto/engine";
 import type { CanvasSize } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
+import { differsOnlyOverPhotos } from "./editing.ts";
 import type { Editing } from "./editing.ts";
 import { loadSmallShade, shadeSheet } from "./later-shades.ts";
 import { drawnLight, lightLimits, shadeCanvas, shadeNames, startingLight } from "./light-and-shadow.ts";
@@ -26,9 +27,11 @@ export interface CollageInLight {
 
 const shadeKinds = Object.keys(shadeNames) as ShadeKind[];
 /** In CSS pixels. */
-const PREVIEW = { width: 66, height: 50 };
+const PREVIEW = { width: 102, height: 68 };
+/** Of the collage, from the corner that leaves hang from. All of it would be too small to tell the leaves apart. */
+const PREVIEW_PART = 0.72;
 /** The shadows have to be told from each other this small. */
-const PREVIEW_STRENGTH = 50;
+const PREVIEW_STRENGTH = 65;
 /** After the last change, so that a drag isn't held up. */
 const PREVIEWS_WAIT_MS = 700;
 
@@ -108,16 +111,19 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   kinds.replaceChildren(...previews.map(({ item }) => item));
 
   const section = element<HTMLDetailsElement>("section");
-  let previewsShow: object | undefined;
+  let previewsShow: CollageChoices | undefined;
+  /** What lies over the photos isn't in the previews. */
+  const areOutdated = () => !previewsShow || (previewsShow !== editing.choices && !differsOnlyOverPhotos(editing.choices, previewsShow));
   let timer: ReturnType<typeof setTimeout> | undefined;
   section.addEventListener("toggle", () => section.open && void drawPreviews());
 
   /** Each shadow over a small picture of this collage. */
   async function drawPreviews(): Promise<void> {
     const { choices } = editing;
-    if (previewsShow === choices) return;
+    if (!areOutdated()) return;
     previewsShow = choices;
-    const { canvas } = collage, scale = Math.min(PREVIEW.width / canvas.width, PREVIEW.height / canvas.height) * Math.max(2, devicePixelRatio);
+    const { canvas } = collage, sharpness = Math.max(2, devicePixelRatio);
+    const scale = (Math.max(PREVIEW.width / canvas.width, PREVIEW.height / canvas.height) * sharpness) / PREVIEW_PART;
     const image = await collage.drawSmall(Math.max(1, Math.round(canvas.width * scale)), Math.max(1, Math.round(canvas.height * scale)));
     if (previewsShow !== choices) return;
     if (!image) return void (previewsShow = undefined);
@@ -125,10 +131,11 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
       const sheet = kind === "none" ? undefined : await loadSmallShade(kind).catch(() => undefined);
       if (kind !== "none" && !sheet) previewsShow = undefined; // The next time it is opened, it tries again.
       if (previewsShow !== choices && previewsShow !== undefined) return;
-      [picture.width, picture.height] = [image.width, image.height];
-      const context = picture.getContext("2d", { willReadFrequently: true })!;
+      const { width, height } = image, whole = new OffscreenCanvas(width, height), context = whole.getContext("2d", { willReadFrequently: true })!;
       context.putImageData(image, 0, 0);
       if (kind !== "none" && sheet) shadeCanvas(context, drawnLight({ ...startingLight(kind), strength: PREVIEW_STRENGTH }, sheet));
+      [picture.width, picture.height] = [PREVIEW.width * sharpness, PREVIEW.height * sharpness].map(Math.round) as [number, number];
+      picture.getContext("2d")!.drawImage(whole, picture.width - width, 0);
     }));
   }
 
@@ -136,7 +143,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   return {
     show(choices) {
       const light = choices.lightAndShadow;
-      if (section.open && previewsShow !== editing.choices) {
+      if (section.open && areOutdated()) {
         clearTimeout(timer);
         timer = setTimeout(() => section.open && void drawPreviews(), PREVIEWS_WAIT_MS);
       }
