@@ -488,8 +488,8 @@ vec4 magnetAt(vec2 point, float edgePx) {
   if (shadowPx.y < -1.5) return vec4(0);
   const vec3 colors[${magnetColors.length}] = vec3[${magnetColors.length}](${magnetColors.map((color) => `vec3(${color.slice(0, 3).join(", ")})`).join(", ")});
   vec3 color = shadowPx.y < 0.0 ? secondColor.rgb : colors[int(shadowPx.y)];
-  float radius = edgePx * 1.2, away;
-  vec2 fromMiddle = point - vec2(0, edgePx * 1.5 - halfSizePx.y);
+  float radius = edgePx * 1.05, away; // With its shadow it ends above the photo.
+  vec2 fromMiddle = point - vec2(0, edgePx * 1.4 - halfSizePx.y);
   away = length(fromMiddle);
   float shade = 0.38 * (1.0 - smoothstep(radius * 0.8, radius * 1.25, length(fromMiddle - vec2(0.12, 0.25) * radius)));
   vec3 lit = color * (away > radius * 0.72 ? 0.84 : 1.0);

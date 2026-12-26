@@ -165,14 +165,21 @@ float outsideBlossom(vec2 at) {
   return max(petal, 0.13 - away);
 }
 
-/** How far outside the lines of a postmark, round or with four corners, that is 1 wide. */
-float outsidePostmark(vec2 at, bool isRound, float line) {
+/** How much of a pixel a line covers. away is how far its middle is. Also right for lines thinner than a pixel. */
+float lineCovered(float away, float wide, float pixel) {
+  return clamp((wide * 0.5 - away) / pixel + 0.5, 0.0, 1.0) - clamp((-wide * 0.5 - away) / pixel + 0.5, 0.0, 1.0);
+}
+
+/** How much of a pixel the lines of a postmark cover, round or with four corners, that is 1 wide. */
+float postmarkCovered(vec2 at, bool isRound, float pixel) {
+  const float line = 0.022;
   float away = isRound ? length(at) - 0.5 : max(abs(at.x) - 0.5, abs(at.y) - 0.3);
-  float past = min(abs(away + line), abs(away + line + 0.14));
-  if (away < -0.2) past = min(past, abs(abs(at.y) - 0.075));
+  float covered = max(lineCovered(abs(away + line), line, pixel), lineCovered(abs(away + line + 0.14), line, pixel));
+  covered = max(covered, lineCovered(abs(abs(at.y) - 0.075), line, pixel) * clamp((-0.2 - away) / pixel + 0.5, 0.0, 1.0));
+  if (!isRound) return covered;
   // Short strokes in place of letters between the two lines.
-  if (isRound && away > -0.12 && away < -0.05) past = min(past, abs(fract(atan(at.y, at.x) * 3.501408748) - 0.5) * 0.13);
-  return past - line * 0.5;
+  float stroke = abs(fract(atan(at.y, at.x) * 3.501408748) - 0.5) * 0.13;
+  return max(covered, lineCovered(stroke, line, pixel) * lineCovered(abs(away + 0.085), 0.07, pixel));
 }
 
 /** The shapes that came later, in tiles. */
@@ -247,8 +254,8 @@ float laterCoverage(vec2 at, float pixel) {
       // Stars with eight points that touch, each two squares over each other. Crosses are left between them.
       vec2 inTile = abs(fract(at + 0.5) - 0.5);
       float past = min(max(inTile.x, inTile.y), (inTile.x + inTile.y) * 0.707106781) - 0.353553391;
-      float lines = max(clamp((shapeSize * 0.5 - abs(past)) / pixel + 0.5, 0.0, 1.0), 0.6 * clamp((shapeSize * 0.3 - abs(past + 0.1)) / pixel + 0.5, 0.0, 1.0));
-      return mix(lines, min(1.0, 3.8 * shapeSize), isMerged);
+      float lines = max(lineCovered(abs(past), shapeSize, pixel), 0.6 * lineCovered(abs(past + 0.1), shapeSize * 0.6, pixel));
+      return mix(lines, min(0.95, (4.1 - 1.4 * shapeSize) * shapeSize), isMerged);
     }
     case ${SHAPE_KINDS.blossoms}: {
       float row = floor(at.y + 0.5), column = floor(at.x + 0.5 * mod(row, 2.0) + 0.5);
@@ -259,14 +266,16 @@ float laterCoverage(vec2 at, float pixel) {
     }
     case ${SHAPE_KINDS.postmarks}: {
       float covered = 0.0;
-      for (int i = 0; i < 4; i++) {
-        vec2 cell = floor(at - 0.5) + vec2(i % 2, i / 2);
+      for (int i = 0; i < 9; i++) {
+        vec2 cell = floor(at) + vec2(i % 3, i / 3) - 1.0;
+        vec2 fromCell = at - cell - 0.5;
+        if (dot(fromCell, fromCell) > 1.0) continue; // No mark reaches farther.
         vec3 place = randomIn(cell, 15u), look = randomIn(cell, 16u);
         float turn = (place.z - 0.5) * 1.2, wide = shapeSize * (0.7 + 0.3 * look.z);
-        vec2 inMark = (at - cell - 0.5 - (place.xy - 0.5) * (1.0 - shapeSize * 0.8)) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
-        covered = max(covered, (0.35 + 0.65 * look.y) * clamp(0.5 - outsidePostmark(inMark, look.x < 0.65, 0.022) * wide / pixel, 0.0, 1.0));
+        vec2 inMark = (fromCell - (place.xy - 0.5) * (1.0 - shapeSize * 0.8)) / max(wide, 1e-3) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+        covered = max(covered, (0.35 + 0.65 * look.y) * postmarkCovered(inMark, look.x < 0.65, pixel / max(wide, 1e-3)));
       }
-      return mix(covered, 0.12 * shapeSize * shapeSize, isMerged);
+      return mix(covered, 0.078 * shapeSize * shapeSize, isMerged);
     }
     case ${SHAPE_KINDS.mirrors}: {
       float bright = 0.12 + 0.88 * pow(randomIn(floor(at + 0.5), 17u).x, 4.0);
