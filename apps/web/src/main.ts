@@ -29,7 +29,8 @@ import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
-import { createEverybodyNote } from "./everybody-note.ts";
+import { createCoveringNote } from "./covering-note.ts";
+import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
@@ -457,9 +458,9 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
-}, changesInDrags)));
+}, changesInDrags)), () => textPicking.letStickersFollow());
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) });
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -566,6 +567,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
+  inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, (instead) => textPanel.startTyping(instead), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
@@ -752,6 +754,9 @@ const everybodyNote = createEverybodyNote({
   get choices() {
     return editing.choices;
   },
+  get steps() {
+    return editing.history.undoSteps;
+  },
   get isChanging() {
     return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
   },
@@ -759,8 +764,10 @@ const everybodyNote = createEverybodyNote({
     const { choices } = editing;
     const next = showEverybody(choices);
     if (next === choices) return;
-    editing.change("Show everybody", next);
+    editing.change(SHOW_EVERYBODY, next);
+    textPicking.letStickersFollow();
     placeAll();
+    finishStep(); // Already now, so that the note knows the choices as they stay.
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
     requestFrame();
   },
@@ -768,11 +775,21 @@ const everybodyNote = createEverybodyNote({
     const { choices } = editing;
     const layout = await layoutForEverybody(choices, () => editing.choices === choices);
     const name = layout && layoutNames[layout.layout.kind];
-    return layout && { name: name!, use: () => editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept }) };
+    return layout && { name: name!, use() {
+      editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept });
+      textPicking.letStickersFollow();
+    } };
   },
   isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => cutPhotos.start(),
 }, () => photoRounds.follow(), keepFocus, announce);
+const coveringNote = createCoveringNote({
+  find: () => textPicking.stickersOnFaces(),
+  get choices() {
+    return editing.choices;
+  },
+  moveAway: (ids) => textPicking.moveOffFaces(ids),
+}, keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
@@ -1187,6 +1204,7 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
+  textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -1375,8 +1393,14 @@ function fit(): void {
   requestFrame();
 }
 
+function onLook(): void {
+  showNewLook();
+  textPicking.letStickersFollow();
+}
+
 /** Photos are somewhere else then, so the part from before shows little of the new look. Whoever is at one photo stays there. */
 function showNewLook(): void {
+  everybodyNote.noteNewLook();
   if (!picking.pickedId) fit();
 }
 
@@ -1800,6 +1824,7 @@ function drawCollageFrame(): void {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
+    textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;
@@ -1808,6 +1833,7 @@ function drawCollageFrame(): void {
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  finishStep();
   if (withNewFaces.some(isMovedByFaces)) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
@@ -1853,6 +1879,15 @@ function drawCollageFrame(): void {
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** What goes by the new places of the photos belongs to the step that moved them. */
+function finishStep(): void {
+  if (textPicking.isStepUnfinished && !isMosaicDue && !library.isImporting) {
+    captionLayer.show(shownCaptions(), view, draggedPhoto()); // They are taken into account as well.
+    if (textPicking.finishStep() === "stickers") coveringNote.ask();
+  }
+  coveringNote.follow();
 }
 
 /** The photo toolbar can have gone since the last frame. */

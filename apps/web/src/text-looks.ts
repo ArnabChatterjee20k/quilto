@@ -67,22 +67,27 @@ export function lookNameOf(text: LookOfText): TextLookName | undefined {
 
 /** Letters with lines this thin sink into a color that thicker ones stand out from. */
 const THIN: readonly CollageText["font"][] = ["dancing-script"];
-const CONTRAST_FOR_THIN = 4;
+/** Below this, letters can be read, but another color can be better. */
+const COMFORTABLE_CONTRAST = 4;
 
 /** The look as it can be read on this background, or without one on photos. A background that can show anything counts as one. */
 export function lookOn(name: TextLookName, background: Background | undefined): LookOfText {
   const onPhotos = textLooks[name].on("photo");
   if (!background || ["photo", "image", "transparent"].includes(background.kind)) return onPhotos;
   const behindIt = colorsPastSmallShapes(background);
-  const look = textLooks[name].on(isSame(clearestOnColors(behindIt), WHITE_COLOR) ? "dark" : "light");
-  const { kind } = look.backing;
-  if (kind === "box" || kind === "outline") return look;
+  const isDark = isSame(clearestOnColors(behindIt), WHITE_COLOR);
+  const usual = textLooks[name].on(isDark ? "dark" : "light");
+  const { kind } = usual.backing;
+  if (kind === "box" || kind === "outline") return usual;
   const least = (color: LookOfText["color"]) => Math.min(...behindIt.map((behind) => contrast(color, behind)));
+  // Black can be the clearest on a strong color while the look's own dark color is not.
+  const other = textLooks[name].on(isDark ? "light" : "dark");
+  const look = other.backing.kind === "none" && least(usual.color) < COMFORTABLE_CONTRAST && least(other.color) > least(usual.color) ? other : usual;
   const own = least(look.color);
   // Between light and dark, letters can need the line or the box that they have on photos.
   if (own < READABLE_CONTRAST) return onPhotos;
   // Thin ones that can be read take it only if the color that comes with it is no harder to read.
-  return THIN.includes(look.font) && own < CONTRAST_FOR_THIN && least(onPhotos.color) >= own ? onPhotos : look;
+  return THIN.includes(look.font) && own < COMFORTABLE_CONTRAST && least(onPhotos.color) >= own ? onPhotos : look;
 }
 
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */

@@ -25,7 +25,7 @@ export const phone = matchMedia("(width < 480px), (width < 600px) and (height > 
 const SHAPE_PX = 40;
 
 /** The Size section. The two numbers are of the size in use, also one from the list. Changing them makes it the person's own. */
-export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas): SizeSettings {
+export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas, onResize: () => void): SizeSettings {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [tiles, unit] = ["size", "size-unit"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
@@ -33,12 +33,13 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const hint = element("size-hint");
   const sides = element("size-sides");
   const listed = [...tiles.querySelectorAll("ui-segmented-control-item")].filter(({ value }) => value !== "own");
-  // On a phone, people look for the shape of their collage first. It moves in the page itself, so that the Tab key follows what is seen.
+  // On a phone, people look for the shape of their collage first, and Adjust stays in sight below it. They move in the page itself, so that the Tab key follows what is seen.
   const section = element<HTMLDetailsElement>("size-section");
-  const usualNext = section.nextElementSibling!;
+  const [layoutSection, adjustSection] = [element("layout-section"), element("adjust-section")];
+  const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
-    section.parentElement!.insertBefore(section, phone.matches ? section.parentElement!.querySelector("details") : usualNext);
+    const focused = [section, adjustSection].some((one) => one.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : undefined;
+    for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
     focused?.focus();
   };
   putInPlace();
@@ -197,6 +198,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
 
   function resize(label: string, size: ChosenSize): void {
     editing.change(label, { size, ...otherCanvas.move(editing.choices, size) });
+    onResize();
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
