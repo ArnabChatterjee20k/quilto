@@ -6,6 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { readable } from "./kept-originals.ts";
 import { smallCopyOf } from "./photo-sample.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { sayAdjusted, scrollInRow, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
@@ -141,7 +142,7 @@ export function createPhotoColorsPanel(
     changesInDrags(control, sliders[name], (value) => changedTo({ ...goingOn(), [name]: value }));
     return { name, control };
   });
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     if (section.open) onOpen();
     isRowDue = true;
     show();

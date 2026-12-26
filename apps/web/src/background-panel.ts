@@ -9,6 +9,7 @@ import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { patternFrom, patternName } from "./pattern-choices.ts";
 import { createPatternPanel } from "./pattern-panel.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -387,7 +388,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
   });
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     tabInSight = undefined;
     showControls();
   });
