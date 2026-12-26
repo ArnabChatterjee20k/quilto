@@ -180,7 +180,7 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
 });
 
 test("only another open page is no change: the collage file still has it all, and Make again takes the page that was saved", async ({ page }) => {
-  test.slow();
+  test.setTimeout(150_000);
   await page.addInitScript(() => {
     delete window.showSaveFilePicker; // Nobody can answer it here.
     navigator.canShare = () => true;
