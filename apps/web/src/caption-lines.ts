@@ -77,6 +77,13 @@ export function shortened(words: string, font: TextFont, room: number): CaptionL
   return upTo(ends[fits]!);
 }
 
+/** As much of the words as fits in two lines of this width, with a sign that there is more. */
+export function shortenedInTwo(words: string, font: TextFont, room: number): readonly CaptionLine[] {
+  const [first] = breakLines(words, room, (part) => measuringContext(font).measureText(part).width);
+  const rest = words.slice(words.indexOf(first!.words) + first!.words.length).trim();
+  return [{ ...first!, reach: lineOf(first!.words, font).reach }, shortened(rest, font, room)];
+}
+
 function measuringContext(font: TextFont): OffscreenCanvasRenderingContext2D {
   const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
   prepareLetters(context, { font });

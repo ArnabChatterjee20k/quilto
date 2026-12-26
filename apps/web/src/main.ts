@@ -586,7 +586,7 @@ const captionField = createCaptionField(editing, {
     return shapeIn(editing.choices) !== undefined;
   },
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
-  isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
+  problemOf: (photoId) => captionLayer.problemOf(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
 }, createCaptionPhoto(renderer, createPhotoDecoder(undefined, undefined, hasLittleMemory()), (photoId) => {
   const [photo, index] = [photoOf(photoId), drawn.indexes.get(photoId)];

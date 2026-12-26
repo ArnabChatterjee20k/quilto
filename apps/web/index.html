@@ -1119,10 +1119,15 @@
             <p id="caption-hidden" class="note" hidden></p>
           </div>
           <details id="caption-look" hidden>
-            <summary>Font and place of all captions</summary>
+            <summary>Font, size and place of all captions</summary>
             <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
               <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
               <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-segmented-control id="caption-size" class="tabs" aria-label="Size of all captions" default-value="medium">
+              <ui-segmented-control-item value="small">Small</ui-segmented-control-item>
+              <ui-segmented-control-item value="medium">Medium</ui-segmented-control-item>
+              <ui-segmented-control-item value="large">Large</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="caption-sample" dir="auto" aria-hidden="true"></p>
             <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>

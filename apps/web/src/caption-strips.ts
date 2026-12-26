@@ -1,9 +1,10 @@
 import { captionPlaceOnPhoto, cornerRadiusOf, outlineOf, photoArea, rimsOfStrip } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Collage, Color, PlacedTile, TextFont } from "@quilto/engine";
 import { WHITE } from "./background-choices.ts";
-import { EM, halvesOf, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
+import { EM, halvesOf, lineOf, PADDING, shortened, shortenedInTwo, widthOf } from "./caption-lines.ts";
 import type { CaptionLine } from "./caption-lines.ts";
 import type { CaptionsOfPhotos } from "./captions.ts";
+import type { CaptionSize } from "./collage-choices.ts";
 import { fontShapes } from "./text-fonts.ts";
 
 /** Smaller letters can't be read in the saved picture. As a share of the canvas's side if it were a square. */
@@ -23,8 +24,77 @@ const AROUND_LINES = 0.6;
 /** Above or below letters that reach further than usual. */
 const LEAST_FREE = 0.08;
 
+/** Captions with a chosen size: how large they are, as a part of their photo's short side, and at most as a share of the canvas's side if it were a square. */
+const PARTS = { small: [0.075, 0.0225], medium: [0.1, 0.03], large: [0.14, 0.042] } as const;
+/** The least size of those, which can be read in the picture and in a small print. On tiny photos it is this part of their short side instead, or no word would fit. */
+const [READABLE, MOST_OF_PHOTO] = [0.0165, 0.16];
+/** The largest of the photos that share a size has no side longer than this many times that of the smallest. */
+const ABOUT_THE_SAME = 1.3;
+/** The part of its photo's height that a caption with a chosen size can take. */
+const MOST_OF_HEIGHT = 0.4;
+const SMALLER = 0.92;
+
+/** The font size that each caption should have, by the index of its photo, before anything is done to make its words fit. Undefined when each has its own. */
+export function sizesWanted(photos: CaptionsOfPhotos, isUnder?: boolean): (index: number) => number | undefined {
+  const { captionSize, captions } = photos;
+  if (!captionSize) {
+    const forAll = sizeForAll(photos, isUnder);
+    return () => forAll;
+  }
+  const sizes = new Map<number, number>();
+  const sides = Array.from(captions.keys()).filter((i) => captions[i]).map((i) => [i, shortSide(photos, i)] as const).sort((one, other) => other[1] - one[1]);
+  for (let first = 0, next = 0; first < sides.length; first = next) {
+    while (next < sides.length && sides[next]![1] * ABOUT_THE_SAME >= sides[first]![1]) next++;
+    const size = sizeOn(photos, captionSize, sides[next - 1]![1]);
+    for (const [i] of sides.slice(first, next)) sizes.set(i, size);
+  }
+  return (index) => sizes.get(index);
+}
+
+const shortSide = ({ placements }: CaptionsOfPhotos, index: number) => Math.min(placements[index * 4 + 2]!, placements[index * 4 + 3]!);
+
+function sizeOn({ collage: { canvas } }: CaptionsOfPhotos, size: CaptionSize, side: number): number {
+  const [ofPhoto, ofCanvas] = PARTS[size];
+  return Math.max(Math.min(READABLE * sideOf(canvas), MOST_OF_PHOTO * side), Math.min(ofPhoto * side, ofCanvas * sideOf(canvas)));
+}
+
+/** For a photo that is resized. It keeps what it has in common with others until it is let go. */
+export function sizeInDrag(photos: CaptionsOfPhotos, index: number, tile: PlacedTile): number | undefined {
+  const wanted = sizesWanted(photos)(index);
+  if (!photos.captionSize || !wanted) return wanted;
+  const now = sizeOn(photos, photos.captionSize, Math.min(tile.width, tile.height));
+  return Math.max(leastIn(alone(photos, index, tile), 0), (wanted / sizeOn(photos, photos.captionSize, shortSide(photos, index))) * now);
+}
+
+/** The least size of the letters on this photo. */
+const leastIn = (photos: CaptionsOfPhotos, index: number) =>
+  photos.captionSize ? Math.min(READABLE * sideOf(photos.collage.canvas), MOST_OF_PHOTO * shortSide(photos, index)) : leastSize(photos.collage.canvas);
+
+/** A caption with a chosen size: in one line, or else in two, or else in smaller letters, and only when the least ones are too large with its end left out. */
+export function lettersOf(photos: CaptionsOfPhotos, index: number, words: string, wanted: number, isUnder: boolean): { readonly lines: readonly CaptionLine[]; readonly size: number } {
+  const { placements, captionFont: font } = photos;
+  const least = Math.min(wanted, leastIn(photos, index));
+  const mostHigh = placements[index * 4 + 3]! * MOST_OF_HEIGHT - (isUnder ? bothRims(photos, index) : 0);
+  for (let size = wanted; ; size = Math.max(least, size * SMALLER)) {
+    const halves = halvesOf(words, font);
+    const canHaveTwo = halves.length > 1 && linesHeight(halves, size, font) <= mostHigh;
+    const roomFor = (lines: readonly CaptionLine[]) => (isUnder ? areaIn(photos, index).width : roomOnPhoto(photos, index, size, lines)) * (1 + 1e-6);
+    const inOne = [lineOf(words, font)];
+    if (widthOf(inOne, size) <= roomFor(inOne)) return { lines: inOne, size };
+    if (canHaveTwo && widthOf(halves, size) <= roomFor(halves)) return { lines: halves, size };
+    if (size > least) continue;
+    const letters = (roomFor(canHaveTwo ? halves : inOne) * EM) / size - PADDING * 2;
+    return { lines: canHaveTwo ? shortenedInTwo(words, font, letters) : [shortened(words, font, letters)], size };
+  }
+}
+
+function roomOnPhoto({ collage, placements, angles, captionFont }: CaptionsOfPhotos, index: number, size: number, lines: readonly CaptionLine[]): number {
+  const boxHeight = lines.length > 1 ? linesHeight(lines, 1, captionFont) : undefined;
+  return captionPlaceOnPhoto(0, placements.subarray(index * 4, index * 4 + 4), angles?.[index] || 0, cornerRadiusOf(collage), collage.photoStyle?.frame, outlineOf(collage), collage.canvas, size, boxHeight)?.width ?? 0;
+}
+
 /** The size that all captions share, so that nearly all of them fit. Undefined when each has its own. */
-export function sizeForAll(photos: CaptionsOfPhotos, isUnder = photos.collage.captionStrips !== undefined): number | undefined {
+function sizeForAll(photos: CaptionsOfPhotos, isUnder = photos.collage.captionStrips !== undefined): number | undefined {
   if (!photos.hasOneSize) return undefined;
   const largest = photos.captions.flatMap((words, i) => (words ? [largestSize(photos, i, words, isUnder)] : [])).sort((a, b) => a - b);
   return Math.max(leastSize(photos.collage.canvas), largest[0] ?? 0, (largest[largest.length >> 1] ?? 0) * LEAST_FOR_ALL);
@@ -32,6 +102,7 @@ export function sizeForAll(photos: CaptionsOfPhotos, isUnder = photos.collage.ca
 
 /** That one, or less for words or a photo that it is too large for. */
 export function sizeOf(photos: CaptionsOfPhotos, index: number, words: string, forAll: number, isUnder: boolean): number {
+  if (photos.captionSize) return lettersOf(photos, index, words, forAll, isUnder).size;
   return Math.max(leastSize(photos.collage.canvas), Math.min(forAll, largestSize(photos, index, words, isUnder)));
 }
 
@@ -71,8 +142,9 @@ export function linesHeight(lines: readonly CaptionLine[], size: number, font: T
   return ((lines.length - 1) * lineHeight + 2 * Math.max(reach, (lineHeight + AROUND_LINES) / 2)) * size;
 }
 
-/** A caption in its strip, in one line if it fits and two at most. */
+/** A caption in its strip with this font size, in one line if it fits and two at most. */
 export function linesInStrip(photos: CaptionsOfPhotos, index: number, words: string, size: number): readonly CaptionLine[] {
+  if (photos.captionSize) return lettersOf(photos, index, words, size, true).lines;
   const { placements, captionFont: font } = photos;
   const room = areaIn(photos, index).width;
   const fits = (lines: readonly CaptionLine[]) => widthOf(lines, size) <= room * (1 + 1e-6);
@@ -103,7 +175,7 @@ export function stripFor(photos: CaptionsOfPhotos, index: number, words: string,
   const { y, height: photoHeight } = areaIn(photos, index);
   const largest = sizeOf(photos, index, words, forAll, true);
   for (const part of SIZES_TRIED) {
-    const size = Math.max(largest * part, leastSize(photos.collage.canvas));
+    const size = Math.max(largest * part, Math.min(largest, leastIn(photos, index)));
     const lines = linesHeight(linesInStrip(photos, index, words, size), size, photos.captionFont) + bothRims(photos, index);
     if (lines > tileHeight * MOST_WITH_LEAST_SIZE) return undefined;
     const step = lines / 4;
@@ -150,7 +222,7 @@ export function stripColor(background: Collage["background"]): Color {
 export function stripsInDrag(photos: CaptionsOfPhotos, index: number, tile: PlacedTile): CaptionStrips {
   const { captionStrips } = photos.collage;
   const words = photos.captions[index];
-  const strip = words && captionStrips!.heights[index]! > 0 ? stripFor(alone(photos, index, tile), 0, words, sizeForAll(photos)!, () => true) : undefined;
+  const strip = words && captionStrips!.heights[index]! > 0 ? stripFor(alone(photos, index, tile), 0, words, sizeInDrag(photos, index, tile)!, () => true) : undefined;
   return { ...captionStrips!, heights: captionStrips!.heights.with(index, strip?.height ?? 0), sizes: captionStrips!.sizes.with(index, strip?.size ?? 0) };
 }
 

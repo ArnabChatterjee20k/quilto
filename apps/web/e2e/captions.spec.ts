@@ -281,7 +281,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   test.slow();
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   const [on, under, handwritten] = [page.getByRole("radio", { name: "On the photo", exact: true }), page.getByRole("radio", { name: "Under the photo" }), page.locator("#caption-font").getByRole("radio", { name: "Caveat" })];
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
   await expect(on).toBeChecked();
@@ -323,7 +323,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#panel-choice").getByText("Text").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   const [sample, fonts] = [page.locator("#caption-sample"), page.locator("#caption-font")];
   await expect(sample).toHaveText("Grandma");
   const width = () => sample.evaluate((element) => {
@@ -335,7 +335,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
   await expect(sample).toBeInViewport({ ratio: 1 });
   await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
-  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font and place of all captions").boundingBox())!.y; // The panel can be scrolled.
+  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font, size and place of all captions").boundingBox())!.y; // The panel can be scrolled.
   const place = await fontsBelow();
   const inCaveat = await width();
   await fonts.getByRole("radio", { name: "Pacifico" }).click();
@@ -440,7 +440,7 @@ test.describe("above a phone's keyboard", () => {
       await page.keyboard.press("Enter");
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await page.keyboard.type("Mia");
-      await page.getByText("Font and place of all captions").tap();
+      await page.getByText("Font, size and place of all captions").tap();
       await page.getByRole("radio", { name: "Under the photo" }).tap();
       await page.locator("#caption-words").tap();
       await openKeyboard(page, 300);
@@ -494,7 +494,7 @@ const colorIn = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasElement,
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await pickFirst(page);
   const height = async () => (await middleOf(page, colors[0]!)).height;
@@ -511,7 +511,7 @@ test("in Freeform a caption under a photo goes along when that is moved", async 
   await openWithCaption(page, 2, "Grandma");
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   await page.locator("#text-section > summary").click();
-  await page.getByText("Font and place of all captions").click();
+  await page.getByText("Font, size and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await expectUnder(page, colors[2]!, "#ffffff");
   const { x, y } = (await ink(page))!;
