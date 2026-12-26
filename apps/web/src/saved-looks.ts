@@ -59,7 +59,7 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
     patternOnTop: choices.patternOnTop,
     texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow }, i): CollageText => ({
       id: `text-${i + 1}`, words: NO_WORDS, x: 0.5, y: 0.5, width: 0.5, size: 0.06, angle: 0, align: "center", font, color, backing,
-      ...(titleAt && { titleAt, ...(followsBackground && { followsBackground, ...(withShadow && { withShadow }) }) }),
+      ...(titleAt && { titleAt }), ...(followsBackground !== undefined && (titleAt || !followsBackground) && { followsBackground, ...(withShadow && { withShadow }) }),
     })),
   };
 }
@@ -67,9 +67,13 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
 /** The photos match each other then, and not one of them. */
 const withoutPhoto = (matching: CollageChoices["matching"]): CollageChoices["matching"] => ({ ...matching, photoId: null });
 
-/** What the photos form says something, which photo is where belongs to the collage, and so does the smaller area that shows everybody on its photos. */
+/** What the photos form says something, which photo is where or has two places belongs to the collage, and so does the smaller area that shows everybody on its photos. */
 function withoutPersonalParts(from: CollageChoices["layout"]): CollageChoices["layout"] {
   const { fit: _, ...layout } = { fit: undefined, ...from };
+  if (layout.kind === "grid") {
+    const { wide: _, ...rest } = layout; // Found again for the photos that get the look.
+    return rest;
+  }
   if (layout.kind === "photomosaic") {
     const { known: _, ...rest } = layout;
     return { ...rest, photoId: FIRST_PHOTO, lockedAt: {} };
@@ -172,7 +176,7 @@ function withLookOf(samples: readonly CollageText[], { texts, size }: CollageCho
     if (!sample) return text;
     const { followsBackground: _, withShadow: __, ...rest } = text;
     const { font, color, backing, followsBackground, withShadow } = sample;
-    return { ...(font === rest.font ? rest : withFont(rest, font, canvasOf(size))), color, backing, ...(followsBackground && { followsBackground }), ...(withShadow && { withShadow }) };
+    return { ...(font === rest.font ? rest : withFont(rest, font, canvasOf(size))), color, backing, ...(followsBackground !== undefined && { followsBackground }), ...(withShadow && { withShadow }) };
   });
 }
 

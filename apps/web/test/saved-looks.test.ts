@@ -45,7 +45,24 @@ describe("a saved look", () => {
     const layoutOf = (layout: CollageChoices["layout"]) => lookToSave(collage({ layout }), "Look").choices.layout;
     expect(layoutOf({ kind: "shape", form: "heart", order: [4, 3, 2, 1, 0] } as never)).toEqual({ kind: "shape", form: "heart" });
     expect(layoutOf({ kind: "photomosaic", photoId: "photo-4", seed: 3, likeness: 0.4, gap: 0, corners: 0, lockedAt: {}, known: 5 })).not.toHaveProperty("known");
+    expect(layoutOf({ kind: "grid", columns: 3, wide: [1, 4] })).toEqual({ kind: "grid", columns: 3 });
+    for (const layout of [{ kind: "honeycomb", isCentered: true }, { kind: "shape", form: "heart", isTall: true }] as const) expect(layoutOf(layout)).toEqual(layout);
     expect(layoutOf({ kind: "grid", columns: 3, fit: { width: 0.7, height: 0.7, photoCount: 5 } } as never)).toEqual({ kind: "grid", columns: 3 });
+  });
+
+  test("keeps that a text has its color or nothing behind it because somebody chose that", () => {
+    const chosen = { font: "abril-fatface", followsBackground: false } as const;
+    const look = lookToSave(collage({ texts: [text("text-1", { ...chosen, titleAt: "top" }), text("text-2", chosen)] }), "Mine");
+    expect(look.lost).toEqual([]);
+    const other = collage({ texts: [text("text-7", { font: "abril-fatface" }), text("text-8", { font: "abril-fatface", titleAt: "bottom", followsBackground: true, withShadow: true })] });
+    const { texts } = changesFrom(look, other, 5);
+    expect(texts!.map(({ followsBackground, withShadow }) => [followsBackground, withShadow])).toEqual([[false, undefined], [false, undefined]]);
+  });
+
+  test("keeps the colors of effects", () => {
+    const adjustments = { ...startingChoices.adjustments, effect: "pink-light" as const, effectColors: [[0.2, 0.5, 1, 1]] as const };
+    const look = lookToSave(collage({ adjustments }), "Blue light");
+    expect([look.lost, look.choices.adjustments]).toEqual([[], adjustments]);
   });
 
   test("leaves the background alone when that is a picture of the person's own", () => {
