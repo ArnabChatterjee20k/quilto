@@ -601,7 +601,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   await openTab(page, "Color");
   await page.evaluate(() => {
     document.querySelector<HTMLInputElement>("#suggested-backgrounds input:last-of-type")!.click();
-    document.querySelector<HTMLElement>("ui-color-picker-swatch-item[value='#ffffff']")!.click();
+    document.querySelector<HTMLElement>("#background-color ui-color-picker-swatch-item[value='#ffffff']")!.click();
   });
   await expect(summary(page)).toHaveText("White");
   await page.waitForTimeout(500);
