@@ -30,7 +30,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
-import { createEverybodyNote } from "./everybody-note.ts";
+import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
@@ -738,6 +738,9 @@ const everybodyNote = createEverybodyNote({
   get choices() {
     return editing.choices;
   },
+  get steps() {
+    return editing.history.undoSteps;
+  },
   get isChanging() {
     return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
   },
@@ -745,8 +748,10 @@ const everybodyNote = createEverybodyNote({
     const { choices } = editing;
     const next = showEverybody(choices);
     if (next === choices) return;
-    editing.change("Show everybody", next);
+    editing.change(SHOW_EVERYBODY, next);
+    textPicking.letStickersFollow();
     placeAll();
+    finishStep(); // Already now, so that the note knows the choices as they stay.
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
     requestFrame();
   },

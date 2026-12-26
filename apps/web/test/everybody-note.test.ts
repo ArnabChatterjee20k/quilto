@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { maxUndoSteps } from "@quilto/engine";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEverybodyNote } from "../src/everybody-note.ts";
 import type { CutPhotos } from "../src/everybody-note.ts";
 
@@ -24,11 +25,14 @@ type Layout = Awaited<ReturnType<CutPhotos["betterLayout"]>>;
 /** One photo is cut, and swapping doesn't help. */
 function start() {
   const said: string[] = [];
-  const state = { choices: { photoIds: ["a", "b"] }, cut: ["a"], searches: 0, found: (_: Layout) => {}, swap() {} };
+  const state = { choices: { photoIds: ["a", "b"] }, steps: [] as { label: string }[], cut: ["a"], searches: 0, found: (_: Layout) => {}, swap() {} };
   const note = createEverybodyNote({
     find: () => state.cut,
     get choices() {
       return state.choices;
+    },
+    get steps() {
+      return state.steps;
     },
     isChanging: false,
     showEverybody: () => state.swap(),
@@ -91,7 +95,7 @@ it("says nothing more after Dismiss until photos are added, whichever are cut", 
 it("wants everybody in the next presets too, says nothing about who is left there, but does after another change", async () => {
   const { note, state, answer } = start();
   note.look();
-  state.swap = () => ([state.choices, state.cut] = [{ photoIds: ["b", "a"] }, []]);
+  state.swap = () => ([state.choices, state.cut, state.steps] = [{ photoIds: ["b", "a"] }, [], [{ label: "Show everybody" }]]);
   const before = state.choices;
   note.showEverybody();
   expect([isShown(), note.isWanted]).toEqual([false, true]);
@@ -104,9 +108,72 @@ it("wants everybody in the next presets too, says nothing about who is left ther
   note.look();
   expect(isShown()).toBe(true);
 
-  state.choices = before; // Undo.
+  [state.choices, state.steps] = [before, []]; // Undo.
   expect(note.isWanted).toBe(false);
   note.showEverybody();
   state.choices = { photoIds: ["c"] }; // Another collage.
   expect(note.isWanted).toBe(false);
+});
+
+describe("whether presets swap photos for everybody", () => {
+  function wanted() {
+    const { note, state } = start();
+    const step = (label: string) => (state.steps = [...state.steps, { label }]);
+    state.swap = () => {
+      state.choices = { photoIds: [...state.choices.photoIds].reverse() };
+      step("Show everybody");
+    };
+    note.look();
+    return { note, state, step, undo: () => (state.steps = state.steps.slice(0, -1)) };
+  }
+
+  it("ends with Dismiss, and undoing earlier steps doesn't bring it back", () => {
+    const { note, state, step } = wanted();
+    note.showEverybody();
+    step("Preset");
+    expect(note.isWanted).toBe(true);
+    press("#dismiss-everybody-note");
+    expect(note.isWanted).toBe(false);
+    const [first] = state.steps;
+    for (const steps of [[first!], [], [first!], [first!, { label: "Preset" }, { label: "Gap" }]]) {
+      state.steps = steps;
+      expect(note.isWanted, `${steps.length} steps`).toBe(false);
+    }
+    note.showEverybody();
+    expect(note.isWanted).toBe(true);
+  });
+
+  it("ends when a photo is swapped or moved by hand, comes back when that is undone, and with the next answer", () => {
+    for (const label of ["Swap photos", "Move photo"]) {
+      const { note, step, undo } = wanted();
+      note.showEverybody();
+      step(label);
+      expect(note.isWanted, label).toBe(false);
+      step("Preset");
+      expect(note.isWanted, label).toBe(false);
+      note.showEverybody();
+      expect(note.isWanted, label).toBe(true);
+      undo();
+      expect(note.isWanted, label).toBe(false);
+      undo();
+      undo();
+      expect(note.isWanted, label).toBe(true);
+    }
+  });
+
+  it("also when nothing could be swapped, so there was no step, and once old steps are forgotten", () => {
+    const { note, state, step, undo } = wanted();
+    step("Swap photos");
+    state.swap = () => {};
+    note.showEverybody();
+    expect(note.isWanted).toBe(true);
+    step("Move photo");
+    expect(note.isWanted).toBe(false);
+    undo();
+    expect(note.isWanted).toBe(true);
+    state.steps = Array.from({ length: maxUndoSteps }, () => ({ label: "Preset" }));
+    note.showEverybody();
+    state.steps = [...state.steps.slice(1), { label: "Swap photos" }];
+    expect(note.isWanted).toBe(false);
+  });
 });
