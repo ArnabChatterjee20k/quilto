@@ -24,7 +24,7 @@ import { changesFrom } from "./saved-looks.ts";
 import type { SavedLook } from "./saved-looks.ts";
 import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
-import { withOwnLetters } from "./shape-panel.ts";
+import { noteForFew, withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
@@ -191,6 +191,8 @@ export function createPresetStrip(
     showGroup(groupList.value);
   });
   const bringIntoSight = (presetId: string | null) => previews.find(({ id, item }) => id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+  // A phone that is turned has another row, in another place.
+  matchMedia("(height <= 520px)").addEventListener("change", () => requestAnimationFrame(() => bringIntoSight(strip.value)));
   const suggestions = createSuggestions(library, () => {
     const samples = samplesOf(library.photosOf(shown.photoIds));
     if (samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id))) return isFindingColors ? undefined : colors;
@@ -432,6 +434,8 @@ export function createPresetStrip(
     isMarkNew = false;
     // Under a pointer it stays where it is, so that a double click is one on the same preset.
     if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
+    const few = choices.keepLayout ? undefined : noteForFew(editing.choices, choices.photoIds.length);
+    if (few) sayBeside(few);
     return true;
   }
   /** Big number with these digits, as if somebody had written them. */
