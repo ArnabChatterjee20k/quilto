@@ -9,7 +9,7 @@ import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
 import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
-import { canDecodeSmaller } from "./smaller-decoding.ts";
+import { tryReadingSmaller } from "./smaller-decoding.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
@@ -64,7 +64,7 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
 
 async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory> {
   const limits = savingMemory[memory];
-  return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await canDecodeSmaller())) } : limits;
+  return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
 async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
