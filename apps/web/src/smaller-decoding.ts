@@ -3,13 +3,16 @@ import type { PhotoToDraw } from "./picture.ts";
 /** From so many times as large as its place on, a photo lost nothing that could be measured. */
 const CLEARLY_LARGER = 1.5;
 
+/** Safari has an `ImageDecoder` too, but it takes no notice of the wanted size. Asking again would decode each photo twice. */
+let ignoresSize = false;
+
 /**
  * How many times smaller a photo can be read for a place where it is drawn `timesSmaller`. A JPEG is stored in blocks of 8 pixels, and some
  * browsers can skip the detail in them. Only sizes that divide evenly, so that no edge moves.
  * One that is hardly larger than its place loses some of its finest detail, so then the next larger size is read when it has at most `mostPixels`.
  */
 export function smallerBy({ file, width, height }: PhotoToDraw, timesSmaller: number, mostPixels = 0): number {
-  if (file.type !== "image/jpeg" || !("ImageDecoder" in globalThis)) return 1;
+  if (ignoresSize || file.type !== "image/jpeg" || !("ImageDecoder" in globalThis)) return 1;
   const by = [8, 4, 2].find((by) => by <= timesSmaller && width % by === 0 && height % by === 0) ?? 1;
   const isLarger = by > 1 && timesSmaller < by * CLEARLY_LARGER && (width * height * 4) / by ** 2 <= mostPixels;
   return isLarger ? by / 2 : by;
@@ -23,7 +26,10 @@ export async function decodeSmaller({ file, width, height }: PhotoToDraw, by: nu
   try {
     decoder = new ImageDecoder({ type: file.type, data: file.stream(), desiredWidth, desiredHeight });
     frame = (await decoder.decode()).image;
-    if (frame.displayWidth !== desiredWidth || frame.displayHeight !== desiredHeight) return undefined;
+    if (frame.displayWidth !== desiredWidth || frame.displayHeight !== desiredHeight) {
+      ignoresSize = Math.max(frame.displayWidth, frame.displayHeight) === Math.max(width, height);
+      return undefined;
+    }
     return await createImageBitmap(frame); // Chromium skips pixels when it draws the frame itself smaller.
   } catch {
     return undefined;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { smallerBy } from "../src/smaller-decoding.ts";
+import { decodeSmaller, smallerBy } from "../src/smaller-decoding.ts";
 
 beforeEach(() => vi.stubGlobal("ImageDecoder", class {}));
 afterEach(() => vi.unstubAllGlobals());
@@ -16,4 +16,19 @@ it("reads one that is hardly larger than its place at the next larger size, when
   const most = 16_000_000;
   expect([2, 2.9, 3, 4, 5.9, 6, 8, 11, 12].map((times) => smallerBy(photo(4000, 3000), times, most))).toEqual([1, 1, 2, 2, 2, 4, 4, 4, 8]);
   expect([2, 4].map((times) => smallerBy(photo(8000, 6000), times, most))).toEqual([2, 2]); // 48 megapixels are too many, 12 aren't.
+});
+
+it("doesn't ask a browser again that takes no notice of the size", async () => {
+  const close = vi.fn();
+  let asked = 0;
+  vi.stubGlobal("ImageDecoder", class {
+    close = close;
+    decode = async () => ({ image: { displayWidth: [500, 4000][asked++], displayHeight: 3000, close } });
+  });
+  const large = photo(4000, 3000);
+  expect(await decodeSmaller(large, 4)).toBeUndefined(); // Only another size than wanted: it could be this photo.
+  expect(smallerBy(large, 4)).toBe(4);
+  expect(await decodeSmaller(large, 4)).toBeUndefined();
+  expect(smallerBy(large, 4)).toBe(1);
+  expect(close).toHaveBeenCalledTimes(4);
 });
