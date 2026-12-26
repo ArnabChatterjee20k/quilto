@@ -551,6 +551,28 @@ test("the import count stays on one line at every width", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("the zoom buttons stay within reach while photos are added", async ({ page }) => {
+    await watchPictures(page);
+    const files = await solidPhotos(page, Array(3).fill([200, 200]));
+    await page.evaluate(() => window.letFilesDecode());
+    await choose(page, [...files.slice(0, 2), { ...files[2]!, name: "slow.jpg" }]);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    const boxOf = async (id: string) => (await page.locator(id).boundingBox())!;
+    for (const [width, height] of [[390, 844], [320, 568], [480, 320], [667, 375]] as const) {
+      await page.setViewportSize({ width, height });
+      await nextFrame(page);
+      const [progress, zoom, stage] = [await boxOf("#import-progress"), await boxOf("#zoom"), await boxOf("#stage")];
+      expect(progress.x + progress.width <= zoom.x || progress.y + progress.height <= zoom.y, `${width} x ${height}`).toBe(true);
+      expect(progress.x).toBeGreaterThanOrEqual(stage.x);
+      expect(progress.y).toBeGreaterThan(stage.y + stage.height - 72); // Where the collage never is.
+      for (const button of ["All photos", "Zoom in", "Fit"]) await page.locator("#zoom").getByRole("button", { name: button }).click({ trial: true });
+    }
+    await page.locator("#zoom").getByRole("button", { name: "All photos" }).tap();
+    await expect(page.locator("#all-photos")).toBeVisible();
+    await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
+    await expect(page.locator("#import-progress")).toBeHidden();
+  });
+
   test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
     await importFinished(page, "24 photos");
@@ -2204,14 +2226,46 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
+test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const group = page.getByRole("combobox", { name: "Kind of presets" });
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(group).toBeInViewport({ ratio: 1 });
+    await group.selectOption("Occasions");
+    await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
+    await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
+    await group.selectOption("All");
+    await expect(shown).toHaveCount(collagePresets.length);
+  }
+  // Far to the side it is still there, and keys don't bring a preset under it.
+  await preset(page, collagePresets.at(-1)!.name).scrollIntoViewIfNeeded();
+  await expect(group).toBeInViewport({ ratio: 1 });
+  await preset(page, collagePresets.at(-1)!.name).click();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+  const chosen = page.locator("#preset-strip [data-checked]");
+  await expect(chosen).toHaveText(collagePresets.at(-13)!.name);
+  await expect.poll(async () => (await chosen.boundingBox())!.x - (await group.boundingBox())!.x - (await group.boundingBox())!.width).toBeGreaterThan(0);
+  await group.selectOption("Occasions");
+  await preset(page, "Birthday").click();
+  await expect(preset(page, "Birthday")).toBeChecked();
+  await group.selectOption("Dark");
+  await page.setViewportSize({ width: 390, height: 844 }); // Held upright again, it is the same group.
+  await expect(group).toBeHidden();
+  await expect(page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "Dark" })).toBeChecked();
+});
+
 test("three groups of presets or more are in sight in a window of any width, also with large text, and keys go through the page as it is seen", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
   await groups.getByRole("radio", { name: "Calm" }).click();
-  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "Gallery", "Calm"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
+  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "preset-group", "Gallery"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
     await page.setViewportSize(size);
-    await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+    if (size.height < 520) await expect(page.getByRole("combobox", { name: "Kind of presets" })).toHaveValue("Calm");
+    else await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
     await page.locator("#shuffle").focus();
     const seen: string[] = [];
     for (let i = 0; i < 3; i++) {
@@ -2973,7 +3027,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
 test("on small phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();

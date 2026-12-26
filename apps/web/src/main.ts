@@ -1961,7 +1961,9 @@ function showProgress(): void {
   element("import-label").textContent = `${progress.ariaLabel}.`;
   progress.max = total;
   progress.value = done;
-  element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  const count = element("import-count");
+  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 
 /** Once an import is done, so that the number doesn't grow in front of the person. */
