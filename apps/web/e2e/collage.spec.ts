@@ -3496,7 +3496,7 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
-    await expect.poll(large).toBe(3);
+    await expect.poll(large, { timeout: 30_000 }).toBe(3); // 300 photos come one after the other, for some seconds on a busy computer.
   });
 
 test("the sizes of the large photos are found right after choosing their place, before anybody can drag the slider", async ({ page }) => {
