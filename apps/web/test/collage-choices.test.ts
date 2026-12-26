@@ -156,7 +156,7 @@ describe("withSpacesFor", () => {
       expect(withSpacesFor(shuffled, ids(200))).toMatchObject(spacesOf(arrangement, 200));
     }
     expect(seen).toContain("circles");
-    expect(seen.size).toBeGreaterThan(collagePresets.length - 2);
+    expect(seen.size).toBeGreaterThan(collagePresets.filter(({ layout }) => layout.kind !== "shape").length - 2);
   });
 
   it("doesn't round photos that touch when more are added after Shuffle kept the layout", () => {

@@ -52,7 +52,7 @@ describe("collagePresets", () => {
     const allowed: Partial<Record<CollageLook["layout"]["kind"], number>> = { honeycomb: 0.05, circles: 0.2 };
     for (const [canvas, most] of [[{ width: 3000, height: 2000 }, 0.275], [{ width: 3000, height: 1500 }, 0.34], [{ width: 1080, height: 1920 }, 0.25]] as const)
       for (const count of [40, 100, 200, 1000])
-        for (const preset of collagePresets.filter(({ layout }) => layout.kind !== "scatter")) { // There, photos overlap and always cover the inside.
+        for (const preset of collagePresets.filter(({ layout }) => layout.kind !== "scatter" && layout.kind !== "shape")) { // Scattered photos overlap and always cover the inside. A shape is meant to leave some empty.
           const { layout, gap, margin, corners } = lookOf(preset, photos(count));
           const pixels = (length: number) => (length * canvas.width) / 1000;
           const collage = { canvas, layout, gap: pixels(gap), margin: pixels(margin), cornerRadius: pixels(corners * Math.sqrt(24 / count)), background: [0, 0, 0, 1] as const };
@@ -90,7 +90,7 @@ describe("collagePresets", () => {
   it("differ from each other in at least two things that show, next to the colors", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
     const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
@@ -118,7 +118,7 @@ describe("collagePresets", () => {
     }
   });
 
-  it("show most of the height of the few upright photos among wide ones, except where all have one shape", () => {
+  it("show most of the height of the few upright photos among wide ones, except where all have one shape or fill one together", () => {
     const canvas = { width: 2400, height: 1600 };
     const shapes = [[4, 3], [3, 2], [4, 3], [2, 3]] as const;
     /** Of the upright photos, on average. */
@@ -129,7 +129,7 @@ describe("collagePresets", () => {
       return shown.reduce((sum, part) => sum + part) / shown.length;
     };
     for (const count of [12, 24]) {
-      for (const preset of collagePresets.filter(({ layout: { kind } }) => kind !== "grid" && kind !== "circles")) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
+      for (const preset of collagePresets.filter(({ layout: { kind } }) => kind !== "grid" && kind !== "circles" && kind !== "shape")) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
       expect(heightShown(count, { layout: { kind: "grid", columns: "auto" }, gap: 14, margin: 56 })).toBeLessThan(0.7);
     }
   });
@@ -253,10 +253,11 @@ describe("shuffledLook", () => {
     }
   });
 
-  it("reaches every kind of layout that a preset has", () => {
+  it("reaches every kind of layout that a preset has, except a shape, which says something", () => {
     const seen = new Set<string>();
     shuffles(24, { layout: false, background: false }, (_, { layout }) => seen.add(layout.kind));
-    for (const { layout } of collagePresets) expect(seen).toContain(layout.kind);
+    for (const { layout } of collagePresets) if (layout.kind !== "shape") expect(seen).toContain(layout.kind);
+    expect(seen).not.toContain("shape");
     expect(seen).toContain("grid");
   });
 
