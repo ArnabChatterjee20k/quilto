@@ -26,6 +26,7 @@ const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const SOME_PHOTO_COUNT = 300;
 const CAMERA_PHOTO_COUNT = 24;
+const SOME_MORE_PHOTOS = 20;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
 /** Even, so a slider ends where it began and every press changes the picture. */
 const SLIDER_PRESSES = 16;
@@ -195,7 +196,9 @@ try {
   targets = {
     [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
     [`No task of our own over ${TASK_TARGET_MS} ms while writing letters made of ${photos.paths.length} photos`]: taskVerdict(letters.writing, softwareGraphics),
-    [`No task of our own over ${TASK_TARGET_MS} ms, Gap slider with such letters`]: taskVerdict(letters.slider, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, Gap slider with such letters`]: taskVerdict(letters.gap, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, Padding slider with such letters`]: taskVerdict(letters.padding, softwareGraphics),
+    [`No task of our own over ${TASK_TARGET_MS} ms, ${SOME_MORE_PHOTOS} more photos in such letters`]: taskVerdict(letters.adding, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
@@ -397,14 +400,22 @@ async function traceLetters(url: string, paths: readonly string[]) {
     await page.waitForTimeout(700); // As somebody who looks at it.
   }
   const writing = summaryOf(tasksIn(await stopTracing()));
-  const { slider } = await adjusting(page, "Gap");
-  await slider.focus();
+  const moving = [];
+  for (const name of ["Gap", "Padding"] as const) {
+    const { slider } = await adjusting(page, name);
+    await slider.focus();
+    await trace();
+    for (let i = 0; i < SLIDER_PRESSES; i++) await page.keyboard.press(i < SLIDER_PRESSES / 2 ? "ArrowLeft" : "ArrowRight");
+    await page.waitForTimeout(1500); // Until the exact places are found.
+    moving.push(summaryOf(tasksIn(await stopTracing())));
+  }
   await trace();
-  for (let i = 0; i < SLIDER_PRESSES; i++) await page.keyboard.press(i < SLIDER_PRESSES / 2 ? "ArrowLeft" : "ArrowRight");
-  await page.waitForTimeout(500);
-  const moving = summaryOf(tasksIn(await stopTracing()));
+  await page.evaluate(() => (performance.clearMarks("import-finished"), performance.mark("key-pressed")));
+  await importPhotos(page, paths.slice(0, SOME_MORE_PHOTOS));
+  await page.waitForTimeout(1500);
+  const adding = summaryOf(tasksIn(await stopTracing()));
   await page.close();
-  return { shownAfterMs: shownAfterMs.map(round), writing, slider: moving };
+  return { shownAfterMs: shownAfterMs.map(round), writing, gap: moving[0]!, padding: moving[1]!, adding };
 }
 
 /** All tasks on the page's main thread. */

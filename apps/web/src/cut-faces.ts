@@ -79,12 +79,14 @@ export type Swap = readonly [photoId: string, otherId: string];
  */
 export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<string>, placedAfter: (swaps: readonly Swap[]) => PhotosInPlaces, hasTime: () => boolean): Generator<void, readonly Swap[]> {
   let cut = photosCuttingFaces(before);
+  yield;
   let [swaps, now]: [readonly Swap[], PhotosInPlaces] = [[], before];
   function* goOnWith(more: readonly Swap[]): Generator<void, boolean> {
     if (more.length === 0) return false;
     yield;
     const next = [...swaps, ...more];
     const after = placedAfter(next);
+    yield;
     const stillCut = photosCuttingFaces(after);
     if (stillCut.length >= cut.length || !areStill(staying, before, after)) return false;
     [swaps, now, cut] = [next, after, stillCut];
@@ -107,6 +109,7 @@ export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<s
   }
   for (let hasChanged = true; hasChanged && cut.length > 0 && hasTime();) {
     const inPlaces = swapsInPlaces(now, cut, staying);
+    yield;
     hasChanged = (yield* goOnWith(inPlaces)) || (inPlaces.length > 1 && (yield* tryOneOf(inPlaces))) || (isUneven && hasTime() && (yield* tryOneOf(otherSwaps())));
   }
   return swaps;
