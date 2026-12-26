@@ -168,6 +168,8 @@ export function createPresetStrip(
     showGroup(groupList.value);
   });
   const bringIntoSight = (presetId: string | null) => previews.find(({ id, item }) => id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+  // A phone that is turned has another row, in another place.
+  matchMedia("(height <= 520px)").addEventListener("change", () => requestAnimationFrame(() => bringIntoSight(strip.value)));
   const suggestions = createSuggestions(library, () => {
     const samples = samplesOf(library.photosOf(shown.photoIds));
     if (samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id))) return isFindingColors ? undefined : colors;
