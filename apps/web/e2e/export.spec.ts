@@ -2499,6 +2499,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  { const { writeFileSync, mkdirSync } = await import("node:fs"); const n = `test-results-kept/${test.info().title.slice(10, 19).trim().replaceAll(" ", "-")}-${test.info().repeatEachIndex}`; mkdirSync("test-results-kept", { recursive: true });
+  writeFileSync(`${n}-screen.png`, Buffer.from(screen, "base64")); writeFileSync(`${n}-saved.png`, Buffer.from(saved, "base64")); writeFileSync(`${n}-later.png`, Buffer.from(await onScreen(), "base64")); }
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
   const compare = (screen: string) => page.evaluate(async ({ screen, saved, place }) => {
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
