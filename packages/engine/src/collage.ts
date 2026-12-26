@@ -64,8 +64,8 @@ export interface Fit {
 
 export interface GridLayout {
   readonly kind: "grid";
-  /** Photos join into strips, `columns` of them, and the gap is only between those. "rows" are upright and fill the space in one or more rows, with `columns` in each, "columns" are from before that, and "film" runs whichever way suits the photos. */
-  readonly strips?: "rows" | "columns" | "film";
+  /** Photos join into strips, `columns` of them, and the gap is only between those. "rows" are upright and fill the space in one or more rows, with `columns` in each, "columns" are from before that, "reels" run whichever way suits the photos, and "film" is from before a shorter one stood in the middle. */
+  readonly strips?: "rows" | "columns" | "reels" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
   /** Which photos, counted in their order, have two places side by side: wide ones with several people, who would be cut in one. Not with `strips`. */

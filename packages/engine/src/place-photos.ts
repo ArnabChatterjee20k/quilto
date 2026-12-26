@@ -122,7 +122,10 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   }
 
   if (layout.strips === "rows") return { placements: placeStripsInRows(photos, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
-  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) {
+    const isBalanced = layout.strips === "reels";
+    return { placements: placeStrips(photos, isBalanced ? "film" : layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap, isBalanced) };
+  }
 
   let wide = new Set(layout.wide?.filter((photo) => photo < count));
   const requested = layout.columns;
