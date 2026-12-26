@@ -6,7 +6,7 @@ import type { Background } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { frameIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { drawCollageFrame, drawnFrame, frameAsText, frameLimits, monthNames, kindOf, loadLaterFrames, placeOf, startingFrame, withSuggestions } from "./collage-frame.ts";
+import { askAgainForLaterFrames, drawCollageFrame, drawnFrame, frameAsText, frameLimits, monthNames, kindOf, listenForFrames, loadLaterFrames, placeOf, startingFrame, startingWords } from "./collage-frame.ts";
 import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
@@ -39,6 +39,8 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   const sliders = { width: slider("collage-frame-width"), corners: slider("collage-frame-corners"), shadow: slider("collage-frame-shadow"), space: slider("collage-frame-space") };
   /** The last one of each kind, so that going back to it brings back how it was. */
   const earlier = new Map<Kind, CollageFrame>();
+  /** Of which the person has taken all of the title away. It stays away when they come back to the frame. */
+  const emptied = new Set<Kind>();
   const current = () => editing.choices.collageFrame;
   const withChanged = (changed: Partial<CollageFrame>) => {
     const frame = current();
@@ -49,11 +51,10 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   kinds.addEventListener("valuechange", ({ detail }) => {
     const kind = detail.value as Kind | "none";
     const collageFrame = kind === "none" ? null : earlier.get(kind) ?? startingFrame(kind, editing.choices.background);
-    const { frameWords } = editing.choices;
-    const needsMonth = collageFrame && !frameWords.month && kindOf(collageFrame).words?.some(({ id }) => id === "month");
-    const title = collageFrame && kindOf(collageFrame).needsWords && !frameWords.title ? titleOf(editing.choices) : undefined;
-    const added = { ...(needsMonth && { month: monthNow() }), ...(title && { title }) };
-    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(Object.keys(added).length > 0 && { frameWords: { ...frameWords, ...added } }) });
+    const { frameWords: before } = editing.choices;
+    const needsMonth = collageFrame && !before.month && kindOf(collageFrame).words?.some(({ id }) => id === "month");
+    const frameWords = collageFrame ? { ...startingWords(collageFrame.kind, before, emptied.has(collageFrame.kind)), ...(needsMonth && { month: monthNow() }) } : before;
+    if (!isSame(collageFrame, current())) editing.change("Collage frame", { collageFrame, ...(!isSame(frameWords, before) && { frameWords }) });
   });
   for (const [name, label] of [["width", "Width of the collage frame"], ["corners", "Corners of the collage frame"], ["shadow", "Shadow of the collage frame"], ["space", "Space outside the collage frame"]] as const) {
     const scale = name === "shadow" ? 100 : 1;
@@ -181,7 +182,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       areMissing.hidden = true;
       draw(true);
       // Drawn again with the right letters.
-      const written = previews.flatMap(({ kind }) => (kindOf({ kind }).needsWords ? frameAsText(previewFrame(startingFrame(kind, PAPER))) : []));
+      const written = previews.flatMap(({ kind }) => (kindOf({ kind }).startsWith ? frameAsText(previewFrame(startingFrame(kind, PAPER))) : []));
       loadTextFonts(written).then(() => draw(true), () => undefined);
     }, () => {
       areMissing.hidden = arePreviewsDrawn = false;
@@ -189,12 +190,16 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   }
   const section = element<HTMLDetailsElement>("section");
   section.addEventListener("toggle", () => section.open && drawPreviews());
-  addEventListener("online", () => section.open && drawPreviews());
+  addEventListener("online", () => section.open && void askAgainForLaterFrames().catch(() => undefined));
+  listenForFrames(() => areMissing.hidden || drawPreviews());
 
   return {
     show(choices) {
       const frame = frameIn(choices);
-      if (choices.collageFrame) earlier.set(choices.collageFrame.kind, choices.collageFrame);
+      if (choices.collageFrame) {
+        earlier.set(choices.collageFrame.kind, choices.collageFrame);
+        emptied[choices.frameWords.title ? "delete" : "add"](choices.collageFrame.kind);
+      }
       const kind = frame?.kind ?? "none";
       if (kinds.value !== kind) kinds.value = kind;
       summarize("collage-frame", frame ? kindOf(frame).name : "None");
@@ -215,7 +220,6 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       showFields(words);
       wordsPart.hidden = !words;
       for (const { id, show } of fields) show(choices.frameWords[id] ?? "");
-      element("words-hint").hidden = !withSuggestions(frame).suggested;
     },
     startTyping(id) {
       section.open = true;
@@ -226,9 +230,6 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     },
   };
 }
-
-/** What the person wrote as the title of the collage, in one line. */
-const titleOf = ({ texts }: Pick<CollageChoices, "texts">) => usableCaption((texts.find(({ titleAt }) => titleAt)?.words ?? "").replace(/\s+/g, " "));
 
 function monthNow(): string {
   const now = new Date();
@@ -255,8 +256,4 @@ function drawPreview(picture: HTMLCanvasElement, frame: CollageFrame | undefined
   drawCollageFrame(context, previewFrame(larger), canvas, pixels, PREVIEW_ZOOM);
 }
 
-/** With its examples as strong as real words, when it needs some. */
-function previewFrame(frame: CollageFrame): DrawnFrame {
-  const drawn = withSuggestions(drawnFrame(frame, {}, PAPER));
-  return { ...drawn, words: drawn.suggested ?? {} };
-}
+const previewFrame = (frame: CollageFrame): DrawnFrame => drawnFrame(frame, startingWords(frame.kind, {}), PAPER);

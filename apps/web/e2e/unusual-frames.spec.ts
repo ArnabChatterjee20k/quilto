@@ -71,9 +71,19 @@ test("without the drawings it says so, saves the rest, and they come with the co
   await openSection(page);
   const missing = page.locator("#collage-frame-missing");
   await expect(missing).toBeVisible();
-  await kind(page, "Ticket").click();
+  // One that was asked for before the connection was back only fails afterwards.
+  let fail = () => {};
   await context.unroute(DRAWINGS);
+  await context.route(DRAWINGS, async (route) => {
+    await new Promise<void>((resolve) => (fail = resolve));
+    await route.abort();
+  }, { times: 1 });
+  const asked = page.waitForRequest(DRAWINGS);
+  await kind(page, "Ticket").click();
+  await asked;
   await page.evaluate(() => dispatchEvent(new Event("online")));
+  await page.waitForTimeout(300);
+  fail();
   await expect(missing).toBeHidden();
   await expect.poll(() => inkOf(page)).toBeGreaterThan(1000);
 });
@@ -109,43 +119,46 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
   expect(await cornersWithMarks(page, await readFile(await download.path()))).toEqual([false, true, true, true]);
 });
 
-test("frames that are nothing without words show examples, and only what was written is saved", async ({ page }) => {
+test("frames that are nothing without words start with their own, which are saved as they are seen, and stay away when they were taken away", async ({ page }) => {
   test.slow();
-  await noteDrawnWords(page);
   await start(page);
+  // The title of the collage isn't on the frame a second time.
+  await page.locator("aside > details > summary", { hasText: "Text" }).click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Lisbon");
+  await page.keyboard.press("Escape");
   await openSection(page);
-  const hint = page.locator("#collage-frame-words-hint");
-  for (const [name, example] of [["Magazine cover", "Our summer"], ["Newspaper", "The Family Post"], ["Trading card", "Our star"], ["Spiral notebook", "What a day"]] as const) {
+  for (const [name, field, words] of [["Newspaper", "Name of the newspaper", "Good News"], ["Trading card", "Name", "Favorites"], ["Spiral notebook", "Words on the page", "Notes"], ["Magazine cover", "Name of the magazine", "MEMORIES"]] as const) {
     await kind(page, name).click();
-    await expect.poll(() => drawnWords(page)).toContain(example);
-    await expect(hint).toBeVisible();
+    await expect(page.getByLabel(field, { exact: true })).toHaveValue(words);
+    await expect(page.locator("#collage")).toHaveAccessibleName(new RegExp(`On its frame: ${words}$`));
   }
-  await expect(page.getByLabel("Words on the page")).toHaveValue("");
-  const inks = async () => {
+  const red = async () => {
     await page.locator("#export").click();
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
-    const count = await countNear(page, await readFile(await download.path()), [38, 36, 34], 30);
+    const count = await countNear(page, await readFile(await download.path()), [200, 53, 31]);
     await page.keyboard.press("Escape");
     return count;
   };
-  const withoutWords = await inks();
-  await page.getByLabel("Words on the page").fill("What a day");
-  await expect(hint).toBeHidden();
-  await page.keyboard.press("Enter");
-  expect(await inks()).toBeGreaterThan(withoutWords + 1000);
-});
-
-test("such a frame starts with the title of the collage, and Undo takes both away", async ({ page }) => {
-  await start(page);
-  await page.locator("aside > details > summary", { hasText: "Text" }).click();
-  await page.locator("#add-title").click();
-  await page.keyboard.type("Lisbon with everybody");
-  await page.keyboard.press("Escape");
-  await openSection(page);
-  await kind(page, "Newspaper").click();
-  await expect(page.getByLabel("Name of the newspaper")).toHaveValue("Lisbon with everybody");
+  expect(await red()).toBeGreaterThan(5_000);
+  // Choosing a frame and its words are one step.
   await page.locator("#undo").click();
-  await expect(page.locator("#collage-frame-summary")).toHaveText("None");
+  await expect(page.getByLabel("Words on the page")).toHaveValue("Notes");
+  await page.locator("#redo").click();
+  const title = page.getByLabel("Name of the magazine");
+  await title.fill("");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#collage")).not.toHaveAccessibleName(/On its frame/);
+  await kind(page, "Ticket").click();
+  await expect(page.getByLabel("Event")).toHaveValue("");
+  await kind(page, "Magazine cover").click();
+  await expect(title).toHaveValue("");
+  expect(await red()).toBe(0);
+  // What the person wrote goes along.
+  await title.fill("Mia");
+  await page.keyboard.press("Enter");
+  await kind(page, "Newspaper").click();
+  await expect(page.getByLabel("Name of the newspaper")).toHaveValue("Mia");
 });
 
 test("a first name with a surname is whole in every size, on the magazine, beside the month and on the stamp", async ({ page }) => {
