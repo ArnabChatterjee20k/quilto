@@ -1,12 +1,28 @@
 /** Phones and tablets. They close a page that takes too much. */
 export const hasLittleMemory = () => matchMedia("(pointer: coarse)").matches;
 
+/** In GB. Only some browsers say it. */
+const VERY_LITTLE_MEMORY = 2;
+
+/** Set once a save ended for an unknown reason, which is mostly a lack of memory. */
+let hasRunShort = false;
+export function noteShortage(): void {
+  hasRunShort = true;
+}
+
+/** How many photos a phone may hold decoded at once. `readsSmaller`: the browser can read them smaller, and then one takes about 3 MB instead of 48. */
+export function mostPhotosAtOnce(readsSmaller: boolean): number {
+  const { deviceMemory = Infinity } = navigator as { deviceMemory?: number };
+  return readsSmaller && !hasRunShort && deviceMemory > VERY_LITTLE_MEMORY ? 4 : 2;
+}
+
 /** How much memory saving a picture can take. */
 export interface SavingMemory {
   /** Drawn at once. */
   readonly bandPixels: number;
   /** Originals held decoded. A single larger one is still drawn, alone. */
   readonly mostDecodedPixels: number;
+  /** On a phone, fewer than this as `mostPhotosAtOnce` says. */
   readonly mostDecodedPhotos: number;
   /** Of those pixels, the most for the rest of photos that reach into the next band. */
   readonly mostCutPixels: number;
