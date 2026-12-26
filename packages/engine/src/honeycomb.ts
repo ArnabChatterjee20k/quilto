@@ -5,8 +5,11 @@ const ROW_DISTANCE = Math.sqrt(3) / 2;
 /** Rows and columns may be this much further apart than in an even honeycomb, to come closer to the edges. */
 const MOST_STRETCH = 1.08;
 
-/** Rows with one middle are taken when their photos have at least this part of the largest area. */
-const LEAST_CENTRED = 0.75;
+/**
+ * Rows with one middle are taken when their photos have at least this part of the largest area. Rows of one length lie in turns to the left
+ * and right, which looks even too. So those only give way when hardly anything is lost, or wide bands would stay empty above and below.
+ */
+const LEAST_CENTRED = { insteadOfEven: 0.85, insteadOfUneven: 0.7 };
 
 /** Rows of a honeycomb: how many photos each has, and how far its middle is moved, in photos. */
 interface Rows {
@@ -54,7 +57,8 @@ export function honeycomb(
     if (other.width * other.height > size.width * size.height) [rows, size] = [otherRows, other];
   }
   if (isCentered) {
-    const least = size.width * size.height * LEAST_CENTRED;
+    const isEven = rows.counts.every((inRow) => inRow === rows.counts[0]);
+    const least = size.width * size.height * LEAST_CENTRED[isEven ? "insteadOfEven" : "insteadOfUneven"];
     let largest = 0;
     for (const rowCount of candidates) {
       if (!(rowCount > 0 && rowCount <= count)) continue;

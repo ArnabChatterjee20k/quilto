@@ -4418,9 +4418,9 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       };
       await preset(page, "Seaside").focus(); // These are neighbours, so one arrow key goes from each to the next.
 
-      expect(await go("Photo pile", "ArrowLeft")).toBe(0);
+      expect(await go("Comic", "ArrowLeft")).toBe(0);
       await expect(note).toBeHidden();
-      await expectMarked("Photo pile");
+      await expectMarked("Comic");
       expect(await go("Seaside", "ArrowRight")).toBe(0);
       await expect(note).toBeHidden();
       await expectMarked("Seaside");

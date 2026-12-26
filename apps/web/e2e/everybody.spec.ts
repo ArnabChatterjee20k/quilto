@@ -72,6 +72,23 @@ function photosWithFaces(page: Page): Promise<number> {
   });
 }
 
+/** The room that the kept collage leaves around its photos. */
+function keptFit(page: Page): Promise<unknown> {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const all = await new Promise<{ data: Blob }[]>((resolve) => {
+      const request = database.transaction("collages").objectStore("collages").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    const fit = /"fit":(\{[^}]*\})/.exec((await all[0]?.data.text()) ?? "");
+    return fit ? JSON.parse(fit[1]!) : undefined;
+  });
+}
+
 /** Necks and a chin can be below stickers. A hidden face or two have far more. */
 const FEW = 150;
 
@@ -668,6 +685,28 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
   await expect(note(page)).toContainText("3 photos", FACE_WAIT); // The same ones are cut as before.
   await expect(undo(page)).toBeDisabled();
 });
+
+for (const isChanged of [false, true])
+  test(isChanged ? "the first photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
+    const bringFaceFinder = await holdFaceFinder(page);
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "portrait.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.3, 0.2] }]));
+    await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+    if (isChanged) await choosePreset(page, "Gallery");
+    await page.waitForTimeout(1000);
+    expect(await keptFit(page)).toBeUndefined();
+    bringFaceFinder();
+    await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(1);
+    if (isChanged) {
+      await page.waitForTimeout(3000);
+      return expect(await keptFit(page)).toBeUndefined();
+    }
+    await expect.poll(() => keptFit(page), FACE_WAIT).toBeDefined();
+    await expect(undo(page)).toHaveAttribute("title", "Undo: Add 1 photo");
+    const found = await keptFit(page);
+    await choosePreset(page, "Gallery");
+    await page.waitForTimeout(1500);
+    expect(await keptFit(page)).toEqual(found);
+  });
 
 test("in a number, faces that are found while it is written bring their photos to better places, and what is still cut is said", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);

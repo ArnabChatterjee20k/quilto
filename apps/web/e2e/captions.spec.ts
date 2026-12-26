@@ -303,13 +303,13 @@ test("all captions go under their photos at once, in one font, and presets leave
   await preset("Classic");
   await under.click();
   await handwritten.click();
-  await preset("Darkroom");
+  await preset("Quiet");
   await expect(under).toBeChecked();
-  await expectUnder(page, colors[2]!, "#1b1b1c");
+  await expectUnder(page, colors[2]!, "#cfd5cd");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
   await page.reload();
-  await expectUnder(page, colors[2]!, "#1b1b1c");
+  await expectUnder(page, colors[2]!, "#cfd5cd");
   await page.locator("aside details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
   await expect(handwritten).toBeChecked();
   // Round photos have no room for it.
