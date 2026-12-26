@@ -33,12 +33,13 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   const hint = element("size-hint");
   const sides = element("size-sides");
   const listed = [...tiles.querySelectorAll("ui-segmented-control-item")].filter(({ value }) => value !== "own");
-  // On a phone, people look for the shape of their collage first. It moves in the page itself, so that the Tab key follows what is seen.
+  // On a phone, people look for the shape of their collage first, and Adjust stays in sight below it. They move in the page itself, so that the Tab key follows what is seen.
   const section = element<HTMLDetailsElement>("size-section");
-  const usualNext = section.nextElementSibling!;
+  const [layoutSection, adjustSection] = [element("layout-section"), element("adjust-section")];
+  const usualNext = adjustSection.nextElementSibling!;
   const putInPlace = () => {
-    const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
-    section.parentElement!.insertBefore(section, phone.matches ? section.parentElement!.querySelector("details") : usualNext);
+    const focused = [section, adjustSection].some((one) => one.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : undefined;
+    for (const one of [section, adjustSection]) one.parentElement!.insertBefore(one, phone.matches ? layoutSection : usualNext);
     focused?.focus();
   };
   putInPlace();

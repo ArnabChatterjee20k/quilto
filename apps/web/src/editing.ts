@@ -67,7 +67,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         // A photo that isn't shown now, such as one that hasn't arrived, comes back to its place.
         const { arrangement } = "arrangement" in changed ? withHiddenTiles(next, history.current.arrangement) : next;
-        moveTo(recordEdit(history, { ...next, arrangement, ...(isFromPreset ? {} : { presetId: null }) }, label));
+        moveTo(recordEdit(history, { ...next, arrangement, usuals: usualsOf(next), ...(isFromPreset ? {} : { presetId: null }) }, label));
       }
     },
     startDrag(label) {
@@ -114,6 +114,12 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },
   };
+}
+
+/** The same object until a look brings others. */
+function usualsOf({ usuals, spacesFrom, cornersFrom }: CollageChoices): CollageChoices["usuals"] {
+  const next = { spaces: spacesFrom ?? usuals.spaces, style: cornersFrom ?? usuals.style };
+  return isSame(next, usuals) ? usuals : next;
 }
 
 function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHistory<CollageChoices>, goneIds: ReadonlySet<string>): EditHistory<CollageChoices> {
@@ -195,7 +201,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepsLayoutForFreeform: one.keepsLayoutForFreeform, keepBackground: one.keepBackground, presetId: one.presetId,
-    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom, usuals: one.usuals,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }

@@ -47,7 +47,8 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
   return collage.layout.kind === "shape" && !collage.isFreeform ? figuresIn(collage.layout, areaForPhotos(collage)) : undefined;
 }
 
-export function figuresIn(form: ShapeForm, area: Area): Figure[] {
+/** `isForPlaces` is for where photos go, which never changes. */
+export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form === "arrow") return [arrow(area)];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
@@ -68,9 +69,10 @@ export function figuresIn(form: ShapeForm, area: Area): Figure[] {
     const box = { x, y: y + height * above - over, width: each * wide, height: height + over + under };
     x += each * (wide + LETTER_GAP);
     if (letter === "♥") return plainFigure("heart", { ...box, y: box.y + height * 0.05, height: height * 0.9 });
-    const plain = moved(drawings[letter]!(width, height, Math.min(stroke, width), Math.min(stroke * 0.92, height * 0.2)), (box.width - width) / 2, over);
+    const draw = (isForPlaces && forPlaces[letter]) || drawings[letter]!;
+    const plain = moved(draw(width, height, Math.min(stroke, width), Math.min(stroke * 0.92, height * 0.2)), (box.width - width) / 2, over);
     if (!mark) return figureOf(box, plain);
-    const gap = height * (mark.touches ? -0.02 : MARK_GAP);
+    const gap = height * (mark.touches ? -0.115 : MARK_GAP);
     const [from, to] = mark.isBelow ? [height + gap, box.height] : [0, over - gap];
     const figure = figureOf(box, any(plain, mark.draw(box.width / 2, from, to, Math.min(each, height * WIDEST), width / 2)));
     return mark.touches ? figure : { ...figure, seam: box.y + (mark.isBelow ? from - gap / 2 : to + gap / 2) };
@@ -206,14 +208,60 @@ const bowl = (left: number, top: number, right: number, bottom: number, wide: nu
 
 /**
  * `w` and `h` are the letter's size, `s` is the width of its upright strokes and `t` the height of its level ones. A hole that opens a letter
- * goes on far past it: where both end on one line, a thin line of photo would stay.
+ * goes on far past it: where both end on one line, a thin line of photo would stay. Two pieces that meet have to share as much as a frame is
+ * wide, or the frame would run along the hidden end of one of them, through a photo.
  */
 type Draw = (w: number, h: number, s: number, t: number) => Groups;
 
 const six: Draw = (w, h, s, t) => any(ring(0, h * 0.4, w, h, s, t), without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.27, w * 2, h * 2)));
 const zero: Draw = (w, h, s, t) => ring(0, 0, w, h, s, t);
 const cup: Draw = (w, h, s, t) => without(ring(0, 0, w, h, s, t), box(w * 0.5, h * 0.32, w * 2, h * 0.68));
+/** A ring from `top` down, whose sides go on straight up to `start`. */
+const hook = (w: number, h: number, s: number, t: number, top: number, start = 0): Groups => {
+  const [[, inner]] = ring(0, top, w, h, s, t) as [[FigurePart, FigurePart]], round = Math.min(w, h - top) / 2;
+  return without(rounded(0, start, w, h, [0, start > 0 ? round : 0, round, round]), [[inner]]);
+};
+/** A slanted stroke that begins higher or ends lower than its two places. */
+const longer = (from: number, top: number, to: number, bottom: number, wide: number, start: number, end = bottom): Groups => {
+  const at = (y: number) => from + ((to - from) * (y - top)) / (bottom - top);
+  return slanted(at(start), start, at(end), end, wide);
+};
 const pillar: Draw = (w, h, s, t) => any(bowl(0, 0, w, h * 0.58, s, t), box(0, 0, s, h));
+
+/** How these were drawn before, in more pieces and with a corner in the bend of the 2. Photos stay where they were with that. */
+const forPlaces: Readonly<Record<string, Draw>> = {
+  2: (w, h, s, t) => any(
+    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, w * 0.6, h), box(-w, h * 0.44, w * 2, h)),
+    slanted(w - s * 0.56, h * 0.42, s * 0.6, h - t / 2, s * 1.15), box(0, h - t, w, h),
+    quad(w - s * 0.9, h * 0.34, w - s * 0.1, h * 0.34, w - s * 0.3, h * 0.46, w - s * 1.1, h * 0.46), // The two meet here without a line between them.
+  ),
+  5: (w, h, s, t) => any(
+    box(0, 0, w * 0.94, t), box(0, 0, s, h * 0.5),
+    without(ring(0, h * 0.36, w, h, s, t), box(-w, 0, w * 0.5, h * 0.73)), box(0, h * 0.36, w * 0.55, h * 0.36 + t),
+  ),
+  J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(-w, -h, w * 2, h * 0.64))),
+};
+/** Its slanted stroke stands on the foot where that of `forPlaces` does, and never reaches further left, where no photos are. Its sides touch the curve. */
+const two: Draw = (w, h, s, t) => {
+  const curve = Math.min(w, h * 0.62) / 2, inner = Math.max(Math.min(s, t) * 0.25, curve - (s + t) / 2);
+  const [fromX, toX, fromY, toY] = [w - s * 0.56, s * 0.6, h * 0.42, h - t / 2], foot = h - t;
+  const onFoot = fromX + ((toX - fromX) * (foot - fromY)) / (toY - fromY);
+  /** The line from a place on the foot that leaves a circle to its left, and the nearest place on it. */
+  const beside = (x: number, middleX: number, middleY: number, radius: number) => {
+    const [overX, overY] = [middleX - x, middleY - foot], far = Math.hypot(overX, overY), turn = Math.asin(Math.min(1, radius / far));
+    const [upX, upY] = [(overX * Math.cos(turn) - overY * Math.sin(turn)) / far, (overX * Math.sin(turn) + overY * Math.cos(turn)) / far];
+    return { upX, upY, near: far * Math.cos(turn), at: (along: number) => [x + upX * along, foot + upY * along] as const };
+  };
+  const [middleX, middleY, steep] = [w - s - inner, h * 0.62 - t - inner, Math.hypot(toX - fromX, toY - fromY)], startX = onFoot - s * 0.575;
+  const earlier = ((middleX - startX) * (toY - fromY) - (middleY - foot) * (toX - fromX)) / -steep;
+  const left = beside(startX, middleX, middleY, Math.max(inner, earlier)), right = beside(onFoot + s * 0.575, w - curve, h * 0.62 - curve, curve);
+  // Where the inner side of the curve goes over into that of the stroke.
+  const meets = earlier > inner ? (w - s - startX) / left.upX : left.near, [meetX, meetY] = left.at(meets), [endX, endY] = left.at(-foot);
+  return any(
+    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, middleX, h), quad(meetX, Math.min(middleY, meetY - h * 0.05), meetX, meetY, endX, endY, endX - w * 3, endY)),
+    both(quad(...left.at(meets), ...right.at(right.near + h * 0.01), ...right.at((-t * 0.9) / -right.upY), ...left.at((-t * 0.9) / -left.upY)), box(0, 0, w, h)), box(0, foot, w, h),
+  );
+};
 
 const plainLetters: Readonly<Record<string, Draw>> = {
   A: (w, h, s, t) => any(slanted(w / 2, 0, s * 0.5, h, s), slanted(w / 2, 0, w - s * 0.5, h, s), box(w * 0.2, h * 0.64, w * 0.8, h * 0.64 + t * 0.8)),
@@ -222,10 +270,10 @@ const plainLetters: Readonly<Record<string, Draw>> = {
   D: (w, h, s, t) => bowl(0, 0, w, h, s, t),
   E: (w, h, s, t) => any(box(0, 0, s, h), box(0, 0, w, t), box(0, (h - t) / 2, w * 0.92, (h + t) / 2), box(0, h - t, w, h)),
   F: (w, h, s, t) => any(box(0, 0, s, h), box(0, 0, w, t), box(0, h * 0.42, w * 0.92, h * 0.42 + t)),
-  G: (w, h, s, t) => any(cup(w, h, s, t), box(w * 0.5, h * 0.5, w, h * 0.5 + t * 0.9), box(w - s, h * 0.5, w, h * 0.75)),
+  G: (w, h, s, t) => any(without(zero(w, h, s, t), box(w * 0.5, h * 0.32, w * 2, h * 0.5), box(w * 0.5, h * 0.32, w - s, h * 0.68)), box(w * 0.5, h * 0.5, w, h * 0.5 + t * 0.9), box(w - s, h * 0.5, w, h * 0.75)),
   H: (w, h, s, t) => any(box(0, 0, s, h), box(w - s, 0, w, h), box(0, (h - t) / 2, w, (h + t) / 2)),
   I: (w, h) => box(0, 0, w, h),
-  J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(-w, -h, w * 2, h * 0.64))),
+  J: (w, h, s, t) => without(hook(w, h, s, t, h * 0.3), box(-w, -h, w - s, h * 0.64)),
   K: (w, h, s) => any(box(0, 0, s, h), slanted(w - s * 0.62, 0, s * 0.8, h * 0.6, s * 1.2), slanted(s * 1.1, h * 0.36, w - s * 0.6, h, s * 1.2)),
   L: (w, h, s, t) => any(box(0, 0, s, h), box(0, h - t, w, h)),
   M: (w, h, s) => any(box(0, 0, s, h), box(w - s, 0, w, h), slanted(s * 0.55, 0, w / 2, h * 0.72, s * 1.12), slanted(w - s * 0.55, 0, w / 2, h * 0.72, s * 1.12)),
@@ -233,13 +281,13 @@ const plainLetters: Readonly<Record<string, Draw>> = {
   O: zero,
   P: pillar,
   Q: (w, h, s, t) => any(zero(w, h, s, t), slanted(w * 0.52, h * 0.66, w - s * 0.55, h, s * 1.1)),
-  R: (w, h, s, t) => any(pillar(w, h, s, t), slanted(w * 0.45, h * 0.5, w - s * 0.58, h, s * 1.15)),
+  R: (w, h, s, t) => any(pillar(w, h, s, t), longer(w * 0.45, h * 0.5, w - s * 0.58, h, s * 1.15, h * 0.58 - t * 0.95)),
   S: (w, h, s, t) => any(
     without(ring(0, 0, w, (h + t) / 2, s, t), box(w * 0.5, h * 0.3, w * 2, (h - t) / 2)),
     without(ring(0, (h - t) / 2, w, h, s, t), box(-w, (h + t) / 2, w * 0.5, h * 0.7)),
   ),
   T: (w, h, s, t) => any(box(0, 0, w, t), box((w - s) / 2, 0, (w + s) / 2, h)),
-  U: (w, h, s, t) => any(box(0, 0, s, h * 0.6), box(w - s, 0, w, h * 0.6), without(ring(0, h * 0.2, w, h, s, t), box(-w, -h, w * 2, h * 0.55))),
+  U: (w, h, s, t) => without(hook(w, h, s, t, h * 0.2), box(s, -h, w - s, h * 0.55)),
   V: (w, h, s) => any(slanted(s * 0.56, 0, w / 2, h, s * 1.12), slanted(w - s * 0.56, 0, w / 2, h, s * 1.12)),
   W: (w, h, s) => any(
     slanted(s * 0.52, 0, w * 0.29, h, s * 1.04), slanted(w / 2, h * 0.12, w * 0.29, h, s * 1.04),
@@ -250,19 +298,15 @@ const plainLetters: Readonly<Record<string, Draw>> = {
   Z: (w, h, s, t) => any(box(0, 0, w, t), box(0, h - t, w, h), slanted(w - s * 0.62, 0, s * 0.62, h, s * 1.24)),
   0: zero,
   1: (w, h, s) => any(box(w - s, 0, w, h), without(slanted(w - s * 0.3, 0, 0, h * 0.34, s * 1.2), box(w, -h, w * 2, h * 2))),
-  2: (w, h, s, t) => any(
-    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, w * 0.6, h), box(-w, h * 0.44, w * 2, h)),
-    slanted(w - s * 0.56, h * 0.42, s * 0.6, h - t / 2, s * 1.15), box(0, h - t, w, h),
-    quad(w - s * 0.9, h * 0.34, w - s * 0.1, h * 0.34, w - s * 0.3, h * 0.46, w - s * 1.1, h * 0.46), // The two meet here without a line between them.
-  ),
+  2: two,
   3: (w, h, s, t) => any(
     without(ring(0, 0, w * 0.97, (h + t) / 2, s, t), box(-w, h * 0.27, w * 0.42, h)),
     without(ring(0, (h - t) / 2, w, h, s, t), box(-w, 0, w * 0.42, h * 0.73)),
   ),
-  4: (w, h, s, t) => any(box(w * 0.92 - s, 0, w * 0.92, h), slanted(w * 0.92 - s * 0.7, 0, s * 0.42, h * 0.65, s * 0.84), box(0, h * 0.62, w, h * 0.62 + t * 0.9)),
+  4: (w, h, s, t) => any(box(w * 0.92 - s, 0, w * 0.92, h), both(longer(w * 0.92 - s * 0.7, 0, s * 0.42, h * 0.65, s * 0.84, 0, h * 0.62 + t * 0.85), box(0, 0, w, h)), box(0, h * 0.62, w, h * 0.62 + t * 0.9)),
   5: (w, h, s, t) => any(
     box(0, 0, w * 0.94, t), box(0, 0, s, h * 0.5),
-    without(ring(0, h * 0.36, w, h, s, t), box(-w, 0, w * 0.5, h * 0.73)), box(0, h * 0.36, w * 0.55, h * 0.36 + t),
+    without(hook(w, h, s, t, h * 0.36, h * 0.36), box(-w, h * 0.36 + t, w * 0.5, h * 0.73)),
   ),
   6: six,
   7: (w, h, s, t) => any(box(0, 0, w, t), slanted(w - s * 0.6, 0, w * 0.36, h, s * 1.2)),
@@ -304,23 +348,31 @@ const dot = (x: number, from: number, to: number, u: number) => {
   const half = u * 0.19, round = Math.min(half, (to - from) / 2);
   return rounded(x - half, from, x + half, to, [round, round, round, round]);
 };
+/** A piece around `x` with straight sides, from one height with half its width there to another. */
+const fromTo = (x: number, top: number, half: number, bottom: number, otherHalf: number) => quad(x - half, top, x + half, top, x + otherHalf, bottom, x - otherHalf, bottom);
+/** Two slanted strokes that meet at the tip, as one piece with a hole. */
+const hat = (x: number, from: number, to: number, u: number) => without(fromTo(x, from, u * 0.17, to, u * 0.47), fromTo(x, from + (to - from) * 0.57, u * 0.001, to * 2 - from, u * 0.43));
+const caron = (x: number, from: number, to: number, u: number) => without(fromTo(x, from, u * 0.47, to, u * 0.17), fromTo(x, from * 2 - to, u * 0.43, to - (to - from) * 0.57, u * 0.001));
 const comma: Mark = { isBelow: true, wide: 0.5, draw: (x, from, to, u) => slanted(x + u * 0.06, from, x - u * 0.08, to, u * 0.36) };
 /** By the mark's own character. For another one, a line here is enough. */
 const marks: Readonly<Record<string, Mark>> = {
   "\u0300": { wide: 0.62, draw: (x, from, to, u) => slanted(x - u * 0.12, from, x + u * 0.12, to, u * 0.42) }, // À
   "\u0301": { wide: 0.62, draw: (x, from, to, u) => slanted(x + u * 0.12, from, x - u * 0.12, to, u * 0.42) }, // Á
-  "\u0302": { wide: 0.95, draw: (x, from, to, u) => any(slanted(x, from, x - u * 0.3, to, u * 0.34), slanted(x, from, x + u * 0.3, to, u * 0.34)) }, // Â
-  "\u030c": { wide: 0.95, draw: (x, from, to, u) => any(slanted(x - u * 0.3, from, x, to, u * 0.34), slanted(x + u * 0.3, from, x, to, u * 0.34)) }, // Č
-  "\u0303": { wide: 0.95, draw: (x, from, to, u) => { // Ñ
-    const high = (to - from) * 0.62, at = [-0.45, -0.17, 0.17, 0.45].map((part) => x + u * part), top = [to - high, from, to - high, from], lap = u * 0.02;
-    return any(...[0, 1, 2].map((i) => quad(at[i]! - lap, top[i]!, at[i + 1]! + lap, top[i + 1]!, at[i + 1]! + lap, top[i + 1]! + high, at[i]! - lap, top[i]! + high)));
+  "\u0302": { wide: 0.95, draw: hat }, // Â
+  "\u030c": { wide: 0.95, draw: caron }, // Č
+  "\u0303": { wide: 0.98, draw: (x, from, to, u) => { // Ñ, with a hollow above on the right and one below on the left.
+    const high = to - from;
+    return without(quad(x - u * 0.27, from, x + u * 0.48, from, x + u * 0.27, to, x - u * 0.48, to), fromTo(x + u * 0.2, from - high, u * 0.8, from + high * 0.36, u * 0.04), fromTo(x - u * 0.2, to - high * 0.36, u * 0.04, to + high, u * 0.8));
   } },
   "\u0308": { wide: 0.95, draw: (x, from, to, u) => any(dot(x - u * 0.27, from, to, u), dot(x + u * 0.27, from, to, u)) }, // Ä
   "\u0307": { wide: 0.4, draw: dot }, // Ż
   "\u030a": { wide: 0.7, touches: true, draw: (x, from, to, u) => ring(x - u * 0.33, from, x + u * 0.33, to, u * 0.2, (to - from) * 0.3) }, // Å
   "\u030b": { wide: 1, draw: (x, from, to, u) => any(slanted(x - u * 0.15, from, x - u * 0.33, to, u * 0.32), slanted(x + u * 0.33, from, x + u * 0.15, to, u * 0.32)) }, // Ő
   "\u0304": { wide: 0.85, draw: (x, from, to, u) => box(x - u * 0.42, from + (to - from) * 0.25, x + u * 0.42, to) }, // Ā
-  "\u0306": { wide: 0.9, draw: (x, from, to, u) => without(ring(x - u * 0.44, from * 2 - to, x + u * 0.44, to, u * 0.27, (to - from) * 0.56), box(x - u * 2, from - (to - from) * 3, x + u * 2, from)) }, // Ă
+  "\u0306": { wide: 0.9, draw: (x, from, to, u) => { // Ă
+    const high = to - from, inner = Math.min(u * 0.17, high * 0.3);
+    return without(rounded(x - u * 0.44, from, x + u * 0.44, to, [0, 0, high, high]), rounded(x - u * 0.17, from - high * 2, x + u * 0.17, to - high * 0.56, [0, 0, inner, inner]));
+  } },
   "\u0326": comma, // Ș
   "\u0327": { isBelow: true, touches: true, wide: 0.6, draw: (x, from, to, u) => any(box(x - u * 0.12, from, x + u * 0.16, to), box(x - u * 0.3, from + (to - from) * 0.45, x + u * 0.16, to)) }, // Ç
   "\u0328": { isBelow: true, touches: true, wide: 0.6, draw: (x, from, to, u, side) => any(slanted(x + side - u * 0.18, from, x + side - u * 0.36, to, u * 0.3), box(x + side - u * 0.5, from + (to - from) * 0.5, x + side, to)) }, // Ą

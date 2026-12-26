@@ -125,7 +125,7 @@ it("makes all letters of a word equally high, whichever has a mark", () => {
     const inside = Array.from({ length: area.y + area.height }, (_, y) => y).filter((y) => outsideFigures([{ box, ...figure }], box.x + 6, y) < 0);
     return [inside[0]!, inside.at(-1)!];
   };
-  for (const words of ["HĤH", "HÉH", "HŅH", "HÅĘH"].filter((word) => lettersIn(word) === word)) {
+  for (const words of ["HĤH", "HÉH", "HŅH", "HÅH", "HĘH"]) {
     const [first, ...others] = [...words].map((_, at) => ends(words, at)).filter((_, at) => "HÉ".includes(words[at]!));
     for (const other of others) for (const end of [0, 1]) expect(Math.abs(other[end]! - first![end]!), words).toBeLessThanOrEqual(1);
   }
@@ -141,6 +141,91 @@ it("lets no photo reach from a letter into its mark", () => {
     }
     expect(figures.some(({ seam }) => seam !== undefined)).toBe(true);
   }
+});
+
+it("measures no hidden end of a piece as an outline, so that no frame runs through a photo", () => {
+  for (const letter of `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥${ACCENTED}`) for (const [width, height] of [[180, 180], [90, 180], [600, 180]] as const) {
+    if (width === 90 && "ÅŮ".includes(letter)) continue; // The ring is hardly wider than two frames there.
+    const figures = figuresIn(letters(letter), { x: 0, y: 0, width, height });
+    const frame = (figures[0]!.box.height / (letter.normalize("NFD").length > 1 ? 1.32 : 1)) * 0.04; // Without the mark.
+    // What is left inside the frame of a letter is one piece. A line across a stroke would cut it.
+    const left = new Set<number>();
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (outsideFigures(figures, x + 0.5, y + 0.5) < -frame) left.add(y * width + x);
+    const sizes: number[] = [];
+    while (left.size > 0) {
+      const next = [left.values().next().value!];
+      let size = 0;
+      for (left.delete(next[0]!); next.length > 0; size++) {
+        const at = next.pop()!;
+        for (const beside of [at - 1, at + 1, at - width, at + width]) if (left.delete(beside)) next.push(beside);
+      }
+      if (size > 2) sizes.push(size);
+    }
+    const [, mark] = letter.normalize("NFD");
+    const isJoined = !mark || "ÅÇŞŢ".includes(letter) || mark === "\u0328"; // Ą and the like.
+    expect(sizes, `${letter} in ${width}`).toHaveLength(isJoined ? 1 : "ÄËÏÖÜŸŐŰ".includes(letter) ? 3 : 2); // The letter and its mark. The ring on Ů only meets the ends of its strokes.
+  }
+});
+
+it("draws no part of a letter where there are no photos", () => {
+  for (const letter of `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥${ACCENTED}`) for (const area of [...areas, { x: 0, y: 0, width: 250, height: 600 }]) {
+    const [figures, places] = [figuresIn(letters(letter), area), placesInShape(photos(130), letters(letter), area, 0)];
+    let [all, empty] = [0, 0];
+    for (let y = area.y; y < area.y + area.height; y += 3) for (let x = area.x; x < area.x + area.width; x += 3) {
+      if (outsideFigures(figures, x, y) > -1) continue;
+      all++;
+      if (!places.some((place) => x >= place.x - 1 && x <= place.x + place.width + 1 && y >= place.y - 1 && y <= place.y + place.height + 1)) empty++;
+    }
+    expect(empty / all, `${letter} in ${area.width}`).toBeLessThan(letter === "1" ? 0.04 : 0.015); // The tip of the 1 is too thin for a photo.
+  }
+});
+
+it("draws some letters better than before and leaves the photos in them where they were", () => {
+  const sum = (form: ShapeForm) => areas.map((area) => placesInShape(photos(30), form, area, 4).reduce((sum, { x, y, width, height }, i) => sum + (i + 1) * (x + 3 * y + 7 * width + 11 * height), 0).toFixed(2));
+  expect(Object.fromEntries([..."2457GJRU"].map((letter) => [letter, sum(letters(letter))]))).toMatchInlineSnapshot(`
+    {
+      "2": [
+        "1307317.71",
+        "1638820.29",
+        "1802727.66",
+      ],
+      "4": [
+        "1299114.02",
+        "1628104.69",
+        "1714316.72",
+      ],
+      "5": [
+        "1286145.83",
+        "1610369.10",
+        "1746455.07",
+      ],
+      "7": [
+        "1165790.39",
+        "1450522.52",
+        "1564715.76",
+      ],
+      "G": [
+        "1283161.70",
+        "1606565.59",
+        "1792685.22",
+      ],
+      "J": [
+        "1248061.88",
+        "1560061.50",
+        "1793583.36",
+      ],
+      "R": [
+        "1321517.00",
+        "1657994.01",
+        "1849208.75",
+      ],
+      "U": [
+        "1267159.78",
+        "1585589.71",
+        "1803786.51",
+      ],
+    }
+  `);
 });
 
 it("gives the same again, and nothing without photos or room", () => {

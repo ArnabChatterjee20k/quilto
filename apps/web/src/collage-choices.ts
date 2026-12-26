@@ -66,6 +66,8 @@ export interface CollageChoices {
   readonly spacesFrom: string | null;
   /** The same for the corners. */
   readonly cornersFrom: string | null;
+  /** The looks that the spaces, and the corners, the shadow and the frame came with last, also after the person changed them. So each can go back. */
+  readonly usuals: { readonly spaces: string; readonly style: string };
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
@@ -185,6 +187,7 @@ export const startingChoices: CollageChoices = {
   corners: 0,
   spacesFrom: "gallery",
   cornersFrom: "gallery",
+  usuals: { spaces: "gallery", style: "gallery" },
   photoStyle: {},
   adjustments: noAdjustments,
   ownAdjustments: {},
@@ -522,27 +525,41 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
   if (!shape || after === before) return after;
+  if (isByDate(after) && shape.byDate === "done" && isSameSetInOtherOrder(after.photoIds, before.photoIds)) return withShapeOrder({ ...after, layout: withoutDates(shape) }, before, photosOf);
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
-  const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length;
+  const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;
+  if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
   return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
 }
 
 /**
- * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, that the person swapped, or
- * that don't say when they were taken keep their places. `takenAt` gives undefined for those.
+ * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, or that
+ * don't say when they were taken keep their places. `takenAt` gives undefined for those.
  */
 export function withArrowByDate(choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const shape = shapeIn(choices);
   if (shape?.form !== "arrow") return choices;
-  const { photoIds, lockedPhotoIds, placesTaken } = choices;
-  const isFree = (id: string) => !lockedPhotoIds.includes(id) && placesTaken[id] === undefined && takenAt(id) !== undefined;
-  const byDate = photoIds.flatMap((id, i) => (isFree(id) ? [i] : [])).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)!);
-  if (byDate.length < 2) return choices;
+  const { photoIds, lockedPhotoIds } = choices;
+  const sorted: ShapeLayout = { ...shape, byDate: "done" };
+  const isFree = (photo: number) => !lockedPhotoIds.includes(photoIds[photo]!) && takenAt(photoIds[photo]!) !== undefined;
+  const start = usableOrder(shape.order, photoIds.length);
+  const free = start.filter(isFree).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)! || one - other);
+  if (free.length < 2) return { ...choices, layout: sorted };
   let next = 0;
-  return withPeopleWhole({ ...choices, layout: { ...shape, order: photoIds.map((id, i) => (isFree(id) ? byDate[next++]! : i)) } }, photosOf, true);
+  return withPeopleWhole({ ...choices, layout: { ...sorted, order: start.map((photo) => (isFree(photo) ? free[next++]! : photo)) } }, photosOf, true);
 }
+
+export const DATE_ORDER_OFF = "Order by date is off";
+/** Whether the photos form an arrow and are to be in the order of their dates. */
+export const isByDate = (choices: Pick<CollageChoices, "layout" | "isFreeform">): boolean => shapeIn(choices)?.form === "arrow" && shapeIn(choices)!.byDate !== undefined;
+export const isOrderDue = (choices: CollageChoices): boolean => isByDate(choices) && shapeIn(choices)!.byDate === "due";
+export function withoutDates({ byDate, ...shape }: ShapeLayout): ShapeLayout {
+  return shape;
+}
+/** As after a swap or a Shuffle. */
+const isSameSetInOtherOrder = (one: readonly string[], other: readonly string[]) => one !== other && one.length === other.length && one.some((id, i) => id !== other[i]) && new Set([...one, ...other]).size === one.length;
 
 /** How far a photo may move in the order of dates so that people aren't cut, as a part of all photos. */
 const NEAR_IN_TIME = 0.1;
