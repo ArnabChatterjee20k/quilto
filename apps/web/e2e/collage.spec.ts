@@ -1488,10 +1488,44 @@ test("a folder says at once that it is being read, and later that it is empty or
     await expect(note).toBeVisible();
     await page.evaluate((end) => dispatchEvent(new Event(end)), end);
     await expect(note).toBeHidden();
-    if (end === "read") for (const place of [page.locator("#skipped-summary"), status]) await expect(place).toHaveText("There are no photos in the folder");
+    if (end === "read") for (const place of [page.locator("#skipped-summary"), status]) await expect(place).toHaveText("There are no photos in the folder.");
   }
   await expect(note).toBeHidden();
-  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 folder couldn’t be read: trip");
+});
+
+test("a folder without photos, and one that can't be read, are still told when an import ends after them", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    await writeFile(join(folder, "a.txt"), "words");
+    await watchPictures(page); // Nothing is opened until then.
+    const summary = page.locator("#skipped-summary");
+    await choose(page, [...await solidPhotos(page, Array(2).fill([200, 200])), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("words") }]);
+    await page.locator("#choose-folder").setInputFiles(folder);
+    await expect(summary).toHaveText("There are no photos in the folder, only 1 other file. 1 file isn’t a photo.");
+    await page.evaluate(() => window.letFilesDecode());
+    await importFinished(page, "2 photos");
+    await expect(summary).toHaveText("There are no photos in the folder, only 1 other file. 1 file isn’t a photo.");
+    await expect(page.locator("#skipped-list li")).toHaveText(["notes.txt"]);
+
+    // A folder inside of another one can be locked.
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    await page.evaluate((bytes) => {
+      const file = new File([Uint8Array.from(bytes)], "new.jpg", { type: "image/jpeg" });
+      const reads = (read: (onRead: (entries: unknown[]) => void, onError: () => void) => void) => ({ createReader: () => ({ readEntries: read }) });
+      const inside = [{ isFile: true, name: "new.jpg", file: (onFile: (file: File) => void) => onFile(file) }, { isFile: true, name: "broken.jpg", file: (onFile: (file: File) => void) => onFile(new File(["words"], "broken.jpg", { type: "image/jpeg" })) }, { isDirectory: true, name: "locked", ...reads((_, onError) => onError()) }];
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["folder"], "trip"));
+      DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true, isFile: false, name: "trip", ...reads((onRead) => onRead(inside.splice(0))) }) as unknown as FileSystemEntry;
+      document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    }, [...photo!.buffer]);
+    await importFinished(page, "3 photos");
+    await expect(summary).toHaveText("1 photo couldn’t be opened, and 1 folder couldn’t be read");
+    await page.locator("#skipped-list summary").click();
+    for (const [kind, name] of [["Couldn’t be opened", "broken.jpg"], ["Folders that couldn’t be read", "locked"]] as const) await expect(page.locator("#skipped").getByRole("list", { name: kind })).toHaveText(name);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
 });
 
 test("other files in a folder are left out, and nowhere are they called photos", async ({ page }) => {
@@ -1505,7 +1539,7 @@ test("other files in a folder are left out, and nowhere are they called photos",
     await importFinished(page, "1 photo");
     await page.locator("#export").click();
     await page.locator("#choose-folder").setInputFiles(folder);
-    await expect(summary).toHaveText("There are no photos in the folder");
+    await expect(summary).toHaveText("There are no photos in the folder, only 5 other files.");
     await expect(list).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(summary).toBeVisible();

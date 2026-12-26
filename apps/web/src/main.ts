@@ -16,7 +16,7 @@ import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
-import { listenForFiles, mayBePhoto } from "./chosen-files.ts";
+import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
@@ -134,17 +134,25 @@ const skipped = element("skipped");
 const removed = element("removed");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
-/** What it says. */
+/** What was chosen besides photos. */
+interface OtherFiles {
+  readonly noPhotos: readonly string[];
+  readonly unreadFolders: readonly string[];
+  /** Whole sentences that are said first. */
+  readonly reason: string;
+}
+const noOtherFiles: OtherFiles = { noPhotos: [], unreadFolders: [], reason: "" };
+const hasOtherFiles = ({ noPhotos, unreadFolders, reason }: OtherFiles) => noPhotos.length + unreadFolders.length > 0 || reason !== "";
+/** What the message says. */
 let skippedNames: readonly string[] = [];
-let skippedNoPhotos: readonly string[] = [];
-let skippedReason = "";
+let skippedOthers: OtherFiles = noOtherFiles;
 let skippedIsAboutSilent = false;
 /** Ids of photos whose files don't answer, as they were told last. */
 let silentNoted = "";
 /** Silent ones when the message about them was dismissed. */
 let dismissedSilent: ReadonlySet<string> = new Set();
 /** Until the photos are open, all other files that were chosen since the first of them. */
-let noPhotosChosen: readonly string[] = [];
+let othersChosen: OtherFiles = noOtherFiles;
 const withoutRoom = element("without-room");
 /** From when the graphics came back until the thumbnails are. */
 let isBringingBack = false;
@@ -815,21 +823,24 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const files = chosen.filter(mayBePhoto);
   // Folders are full of other files, and nobody meant those.
-  const noPhotos = isFolder ? [] : chosen.filter((file) => !mayBePhoto(file)).map(({ name }) => name);
-  if (files.length === 0) {
-    if (noPhotos.length > 0) {
-      if (library.isImporting) noPhotosChosen = [...noPhotosChosen, ...noPhotos];
-      announce(showSkipped([], library.isImporting ? noPhotosChosen : noPhotos));
-    } else if (isFolder && foldersBeingRead === 0) announce(showFilesNote("There are no photos in the folder"));
-    return;
-  }
-  const { completedIds, others } = library.complete(files, idsToComplete(), marks);
-  if (others.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
-  else if (others.length > 0) addPhotos(others);
+  const noPhotos = chosen.filter((file) => !mayBePhoto(file) && !isUnreadFolder(file)).map(({ name }) => name);
+  const unreadFolders = chosen.filter(isUnreadFolder).map(({ name }) => name);
+  const hasNone = isFolder && files.length + unreadFolders.length + foldersBeingRead === 0;
+  const others: OtherFiles = {
+    noPhotos: isFolder ? [] : noPhotos, unreadFolders,
+    reason: hasNone ? `There are no photos in the folder${noPhotos.length === 0 ? "" : `, only ${numbers.format(noPhotos.length)} other ${noPhotos.length === 1 ? "file" : "files"}`}.` : "",
+  };
+  const noteOthers = () => {
+    if (!hasOtherFiles(others)) return;
+    if (library.isImporting) othersChosen = { noPhotos: [...othersChosen.noPhotos, ...others.noPhotos], unreadFolders: [...othersChosen.unreadFolders, ...unreadFolders], reason: others.reason || othersChosen.reason };
+    if (files.length === 0 || !library.isImporting) announce(showSkipped([], library.isImporting ? othersChosen : others));
+  };
+  if (files.length === 0) return noteOthers();
+  const { completedIds, others: photos } = library.complete(files, idsToComplete(), marks);
+  if (photos.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, photos[0]!);
+  else if (photos.length > 0) addPhotos(photos);
   if (completedIds.length > 0) finishPhotos(completedIds);
-  if (noPhotos.length === 0) return;
-  if (library.isImporting) noPhotosChosen = [...noPhotosChosen, ...noPhotos];
-  else announce(showSkipped([], noPhotos));
+  noteOthers();
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
 const dialogClosedBy = (id: string, button: string) => {
@@ -875,7 +886,7 @@ element("load-again").addEventListener("click", () => void leave(() => {
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
-  if (skippedNoPhotos === noPhotosChosen) noPhotosChosen = []; // They were read.
+  if (skippedOthers === othersChosen) othersChosen = noOtherFiles; // They were read.
   dismissedSilent = new Set(library.silentIds);
 }));
 // A key that is held removes one thing, presses a button once and goes back one step. The focus can have moved on to something else by the next repeat.
@@ -1183,7 +1194,7 @@ function startRenderer(): Renderer {
 }
 
 function addToLibrary(files: readonly File[]): readonly string[] {
-  if (!library.isImporting) noPhotosChosen = []; // When all photos leave before they are open, nothing says that their import ended.
+  if (!library.isImporting) othersChosen = noOtherFiles; // When all photos leave before they are open, nothing says that their import ended.
   return library.add(files);
 }
 
@@ -1886,10 +1897,10 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
   // Adding others took the message away, and those before are still waited for.
-  if (unreadableIds.length + noPhotosChosen.length > 0 || library.silentIds.some((id) => !dismissedSilent.has(id))) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name), noPhotosChosen));
+  if (unreadableIds.length > 0 || hasOtherFiles(othersChosen) || library.silentIds.some((id) => !dismissedSilent.has(id))) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name), othersChosen));
   noteSilent();
-  if (untriedIds.length > 0) void tellUntried(untriedIds.length, unreadableIds.map((id) => library.fileOf(id).name), noPhotosChosen);
-  noPhotosChosen = [];
+  if (untriedIds.length > 0) void tellUntried(untriedIds.length, unreadableIds.map((id) => library.fileOf(id).name), othersChosen);
+  othersChosen = noOtherFiles;
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of [...unreadableIds, ...untriedIds]) replacements.delete(id);
   editing.forgetPhotos([...unreadableIds, ...untriedIds]);
@@ -2115,18 +2126,20 @@ function noteSilent(): void {
   silentNoted = ids.join();
   keeping.noteSilent(new Map(ids.map((id) => [id, library.fileOf(id)])));
   if (skipped.hidden || !skippedIsAboutSilent) return;
-  if (library.silentIds.length > 0 || skippedNames.length + skippedNoPhotos.length > 0 || skippedReason) showSkipped(skippedNames, skippedNoPhotos, skippedReason);
+  if (library.silentIds.length > 0 || skippedNames.length > 0 || hasOtherFiles(skippedOthers)) showSkipped(skippedNames, skippedOthers);
   else keepFocus(() => (skipped.hidden = true));
 }
 
-/** Names the chosen files that aren't in the collage, and those that don't answer. `reason` tells why others were left out. Returns the summary. */
-function showSkipped(unreadable: readonly string[], noPhotos: readonly string[], reason = ""): string {
+/** Names the chosen files that aren't in the collage, and those that don't answer. Returns the summary. */
+function showSkipped(unreadable: readonly string[], others: OtherFiles): string {
+  const { noPhotos, unreadFolders, reason } = others;
   const silent = library.silentIds.map((id) => library.fileOf(id).name);
-  const names = [...unreadable, ...noPhotos, ...silent];
+  const names = [...unreadable, ...unreadFolders, ...noPhotos, ...silent];
   const isNothingHere = silent.length > 0 && library.photosOf(editing.choices.photoIds).length === 0; // WebKit can't read any file while one doesn't answer.
   const summaryWith = (name: string) => {
     const skippedOnes = [
       unreadable.length > 0 && `${photoCountText(unreadable.length)} couldn’t be opened`,
+      unreadFolders.length > 0 && `${unreadFolders.length === 1 ? "1 folder" : `${numbers.format(unreadFolders.length)} folders`} couldn’t be read`,
       noPhotos.length > 0 && (noPhotos.length === 1 ? "1 file isn’t a photo" : `${numbers.format(noPhotos.length)} files aren’t photos`),
     ].filter(Boolean).join(", and ");
     const [count, they, them] = [photoCountText(silent.length), silent.length === 1 ? "it doesn’t" : "they don’t", silent.length === 1 ? "it" : "them"];
@@ -2136,10 +2149,9 @@ function showSkipped(unreadable: readonly string[], noPhotos: readonly string[],
     return reason && rest ? `${reason} ${rest}${silent.length === 0 ? "." : ""}` : reason || rest;
   };
   // A name can be too long to stand after a reason.
-  showFilesNote(summaryWith(names.length === 1 && !reason ? `: ${names[0]}` : ""), { "Couldn’t be opened": unreadable, "Not photos": noPhotos, "Not arrived yet": silent }, reason !== "");
+  showFilesNote(summaryWith(names.length === 1 && !reason ? `: ${names[0]}` : ""), { "Couldn’t be opened": unreadable, "Folders that couldn’t be read": unreadFolders, "Not photos": noPhotos, "Not arrived yet": silent }, reason !== "");
   skippedNames = unreadable;
-  skippedNoPhotos = noPhotos;
-  skippedReason = reason;
+  skippedOthers = others;
   skippedIsAboutSilent = silent.length > 0;
   skipped.toggleAttribute("data-covers-nothing", isNothingHere);
   skipped.toggleAttribute("data-is-long", names.length > 1 || skippedIsAboutSilent || (reason !== "" && names.length > 0));
@@ -2176,10 +2188,10 @@ function showFilesNote(summary: string, namesByKind: Readonly<Record<string, rea
 }
 
 /** There is nothing wrong with these photos. */
-async function tellUntried(count: number, unreadable: readonly string[], noPhotos: readonly string[]): Promise<void> {
+async function tellUntried(count: number, unreadable: readonly string[], others: OtherFiles): Promise<void> {
   const failure = `${photoCountText(count)} ${count === 1 ? "wasn’t" : "weren’t"} added.`;
   if (await hasNewVersion()) return tellNewVersion(failure);
-  announce(showSkipped(unreadable, noPhotos, `${failure} A part of Quilto couldn’t be loaded. Check your connection, then choose ${count === 1 ? "it" : "them"} again.`));
+  announce(showSkipped(unreadable, { ...others, reason: `${failure} A part of Quilto couldn’t be loaded. Check your connection, then choose ${count === 1 ? "it" : "them"} again.${others.reason ? ` ${others.reason}` : ""}` }));
 }
 
 function hideFilesNote(): void {
