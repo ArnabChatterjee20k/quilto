@@ -2623,6 +2623,7 @@ test("colors from the photos that are found late still reach the previews", asyn
     };
   });
   const lastPreview = () => preset(page, "Centerpiece").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
+  await preset(page, "Centerpiece").scrollIntoViewIfNeeded(); // Those out of sight wait for the end of the import, and then for the colors.
   const before = await lastPreview();
   await choose(page, Array(8).fill(red));
   await importFinished(page, "9 photos");

@@ -1041,6 +1041,49 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectNear(draw(1), 255, 1, "the red after a lost context");
   },
 
+  async "what is built ahead is never drawn on the element, which would be empty until the next frame"() {
+    givePatternDrawings(patternDrawings);
+    const { gl, renderer } = openStage(40, 40);
+    const draw = gl.drawArrays.bind(gl);
+    let count = 0, onElement = 0;
+    gl.drawArrays = (...rest) => {
+      count++;
+      if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) onElement++;
+      draw(...rest);
+    };
+    for (const pattern of topPatterns) await renderer.preparePattern({ pattern, strength: 1, spacing: 60, angle: 0, colors: [[1, 1, 1, 1]] });
+    if (count < topPatterns.length) throw new Error(`${count} drawings for ${topPatterns.length} patterns`);
+    await renderer.prepareBackgrounds();
+    await renderer.prepareGlow();
+    await renderer.prepareBlur();
+    expectEqual(onElement, 0, "drawings on the element");
+  },
+
+  async "neither is a preview of a surface, wherever the surface is drawn"() {
+    const elsewhere = createSheetDrawing();
+    const ways: Record<string, DrawSheet> = { elsewhere: (request) => elsewhere(request, () => false), here: async () => "impossible" };
+    for (const [way, drawSheet] of Object.entries(ways)) {
+      const { stage } = await openLastingStage(drawSheet);
+      show(stage, { kind: "solid", color: [0, 0, 1, 1], grain: 0 }, 200, 150);
+      const { gl, renderer } = stage;
+      let count = 0;
+      const onElement: string[] = [];
+      for (const name of ["drawArrays", "drawArraysInstanced", "clear", "blitFramebuffer"] as const) {
+        const call = gl[name].bind(gl) as (...rest: unknown[]) => void;
+        Object.assign(gl, { [name]: (...rest: unknown[]) => {
+          count++;
+          if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) onElement.push(name);
+          call(...rest);
+        } });
+      }
+      const collage = collageOf(300, 200, { background: { ...OAK, surface: "linen" }, photoStyle: { shadow: { strength: 0.3, softness: 20, distance: 5 }, frame: { kind: "print", width: 9 } } });
+      if (!await renderer.drawApart(60, 40, collage, ["a"], Float32Array.of(50, 40, 120, 90))) throw new Error(`${way}: no preview`);
+      if (count === 0) throw new Error(`${way}: nothing was drawn, so this says nothing`);
+      expectEqual(onElement.join(), "", `drawings on the element, ${way}`);
+      renderer.dispose();
+    }
+  },
+
   async "a finished background is drawn twice, then copied exactly while photos change"() {
     givePatternDrawings(patternDrawings);
     const stage = openStage(120, 90);

@@ -63,10 +63,10 @@ export const EFFECT_COLORS_FORMAT = 23;
 /** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
 export const CALM_ROWS_FORMAT = 26;
 /** Has photos that lie as prints, one of the small things beside them, or a surface that came with those. */
-export const LYING_PRINTS_FORMAT = 27;
+export const LYING_PRINTS_FORMAT = 32;
 export const NEWEST_FORMAT = LYING_PRINTS_FORMAT;
 /** Lower ones for things that this version doesn't know: pages, more writing systems, and presets of their own. */
-const OTHERS_FORMATS: readonly number[] = [18, 21, 25];
+const OTHERS_FORMATS: readonly number[] = [18, 21, 25, 27, 28, 29, 30, 31];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];

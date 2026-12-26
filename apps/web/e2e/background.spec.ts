@@ -282,6 +282,36 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
 });
 
+test("the collage stays on screen while previews of surfaces are prepared and somebody scrolls to them", async ({ page }) => {
+  test.setTimeout(150_000); // Without a graphics card, each surface takes seconds.
+  await start(page, ["#d02020"]);
+  const strip = page.locator("#preset-strip"), box = (await page.locator("#collage").boundingBox())!;
+  const clip = { x: Math.round(box.x + box.width / 2) - 4, y: Math.round(box.y + box.height / 2) - 4, width: 8, height: 8 };
+  /** Without the photo in the middle there is only the page. */
+  const isThere = async () => {
+    const screenshot = (await page.screenshot({ clip })).toString("base64");
+    const [red, green] = await page.evaluate(async (screenshot) => {
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screenshot}`)).blob()), 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }, screenshot);
+    return red! > 150 && green! < 90;
+  };
+  const isBusy = () => strip.evaluate((strip) => strip.ariaBusy !== "false");
+  await expect.poll(isThere).toBe(true);
+  for (const name of ["Wooden desk", "Dark walnut", "Bare concrete"]) {
+    const preview = strip.getByRole("radio", { name, exact: true });
+    await preview.evaluate((preview) => preview.scrollIntoView({ inline: "center", block: "nearest" }));
+    let isFinished = false, looks = 0;
+    while (!isFinished || looks < 8) {
+      isFinished = !await isBusy();
+      expect(await isThere(), `look ${++looks} after scrolling to ${name}`).toBe(true);
+    }
+    // The wood or concrete itself isn't one color.
+    expect(await preview.locator("canvas").evaluate((canvas: HTMLCanvasElement) => new Set(canvas.getContext("2d")!.getImageData(0, 2, canvas.width, 1).data).size), name).toBeGreaterThan(12);
+  }
+});
+
 test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page }) => {
   test.slow(); // Without a graphics card, a surface takes seconds until it is good.
   await page.route(/surface-worker/, async (route) => {
