@@ -28,7 +28,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pages: null, fromLook: ["lightAndShadow", "matching"],
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null, pages: null, goesOver: null, fromLook: ["lightAndShadow", "matching"],
   patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
@@ -650,7 +650,7 @@ describe("readCollage", () => {
   });
 
   it("replaces only what is broken", () => {
-    const broken: { [Name in keyof CollageChoices]: unknown[] } = {
+    const broken: { [Name in Exclude<keyof CollageChoices, "edges">]: unknown[] } = {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
@@ -691,6 +691,7 @@ describe("readCollage", () => {
       cornersFrom: [3, {}],
       usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
       pages: [4, "all", [], {}, { before: 3, after: [] }],
+      goesOver: [4, "photo-3", {}, { photoId: "photo-3" }, { photoId: 3, share: 0.3 }, { photoId: "photo-3", share: 0.9 }, { photoId: "photo-3", share: NaN }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

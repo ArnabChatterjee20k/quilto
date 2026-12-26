@@ -100,7 +100,7 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   if (pages && [choices!, ...pages.before, ...pages.after].some(({ goesOver }) => goesOver)) return OVER_CUT_FORMAT;
-  if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later and a page has for itself goes above this line, and is looked for on every page.
+  if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
   if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
   if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
@@ -167,6 +167,8 @@ export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "mar
   readonly canvas: CanvasSize;
   /** Missing without texts beside the photos. */
   readonly titleRoom?: TitleRoom;
+  /** Missing without photos that go over to another page. */
+  readonly sideRoom?: { readonly left: number; readonly right: number };
   /** Width over height of each photo, or of the one whose place it took. */
   readonly shapes: readonly number[];
   /** Four for each photo, like the engine's. */
@@ -223,7 +225,7 @@ class Unreadable extends Error {}
 type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
-const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
+const readers: { readonly [Name in Exclude<keyof CollageChoices, "edges">]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
   matching: (value) => {
@@ -742,7 +744,8 @@ function arrangement(value: unknown, mostFirsts = MOST_FIRSTS): Arrangement {
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
-  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { canvas, layout: chosen, gap, margin, titleRoom, sideRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { left, right } = fieldsOf(sideRoom) ?? {};
   const { width, height } = fieldsOf(canvas) ?? {};
   if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
   const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
@@ -753,6 +756,7 @@ function keptPlaces(value: unknown): KeptPlaces {
     canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
     layout: withLarge(layout(chosen), chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
     ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
+    ...(sideRoom !== undefined && { sideRoom: { left: number(left, 0, LARGEST_NUMBER), right: number(right, 0, LARGEST_NUMBER) } }),
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),

@@ -1,5 +1,5 @@
-import { cropBesideFaces, photoArea, placeOverCut } from "@quilto/engine";
-import type { Collage, Photo, PhotoAdjustments, PhotoCrop, TilePlacements } from "@quilto/engine";
+import { cropBesideFaces, overCutShare, photoArea, placeOverCut } from "@quilto/engine";
+import type { Collage, FaceBox, Photo, PhotoAdjustments, PhotoCrop, TilePlacements } from "@quilto/engine";
 import { insideOf, marginFor, pixelsOf } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 
@@ -65,11 +65,26 @@ export function placedWithEdges(photos: readonly Photo[], choices: CollageChoice
   };
 }
 
+/** Those that the layout arranges. The same list if there is no other. */
+export function withoutEdges(photos: readonly Photo[], choices: CollageChoices): readonly Photo[] {
+  const { left, right } = edgesOf(choices);
+  return left || right ? photos.filter(({ id }) => id !== left?.photoId && id !== right?.photoId) : photos;
+}
+
 /** The crop of a photo at an edge, in which the cut goes through no face. `crop` is the one it would have, and undefined comes back where every cut goes through a face. */
-export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: CollageChoices, edge: PhotoAtEdge, frame: Collage["photoStyle"]): { readonly crop: PhotoCrop | undefined } | undefined {
+export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: CollageChoices, edge: PhotoAtEdge, faces: readonly FaceBox[], style: Collage["photoStyle"]): { readonly crop: PhotoCrop | undefined } | undefined {
   const [, , width, height] = placeOf(choices, edge).first;
-  const area = photoArea(width, height, 0, frame?.frame, "rectangle");
+  const area = photoArea(width, height, 0, style?.frame, "rectangle");
   const { crop: _, ...rest } = photo;
-  const next = cropBesideFaces(crop ? { ...rest, crop } : rest, area);
+  const next = cropBesideFaces(crop ? { ...rest, crop } : rest, area, faces);
   return next && { crop: next };
+}
+
+/** How much of each page a photo with this width over height takes. */
+export const shareFor = (shape: number, choices: CollageChoices): number => overCutShare(shape, insideOf(choices), pixelsOf(choices, marginFor(choices)));
+
+/** Whether the cut can go past all of its faces. */
+export function canGoOver(photo: Photo, crop: PhotoCrop | undefined, faces: readonly FaceBox[], choices: CollageChoices): boolean {
+  const edge = { photoId: photo.id, share: shareFor(photo.width / photo.height, choices), margin: choices.margin, crop, adjustments: undefined };
+  return cropAtEdge(photo, crop, choices, edge, faces, undefined) !== undefined;
 }

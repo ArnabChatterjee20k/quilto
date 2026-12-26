@@ -71,6 +71,7 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
+import { canGoOver, cropAtEdge, edgesOf, shareFor, photoIdsOnPage } from "./over-cut.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
@@ -524,13 +525,21 @@ const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), (
   requestFrame();
 });
 const layoutPlaces = createLayoutPlaces(photomosaics);
+/** The same list as long as the same photos are on the page, because the library compares lists by what they are. */
+let onPage: { readonly photoIds: readonly string[]; readonly coming: string | undefined; readonly ids: readonly string[] } | undefined;
+function idsOnPage(choices: CollageChoices): readonly string[] {
+  const coming = edgesOf(choices).left?.photoId;
+  if (coming === undefined) return choices.photoIds;
+  if (onPage?.photoIds !== choices.photoIds || onPage.coming !== coming) onPage = { photoIds: choices.photoIds, coming, ids: photoIdsOnPage(choices) };
+  return onPage.ids;
+}
 const placesToKeep = (choices: CollageChoices) => layoutPlaces.toKeep(photosInPlaces(library.photosOf(choices.photoIds), choices), choices);
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
 
 /** The readable photos as the engine should arrange them. The same list until something changes. */
 function photosNow(): readonly Photo[] {
   const { choices } = editing;
-  const readable = library.photosOf(choices.photoIds);
+  const readable = library.photosOf(idsOnPage(choices));
   if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken || inPlaces.choices.replacedShapes !== choices.replacedShapes)
     inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
   return inPlaces.photos;
@@ -612,6 +621,11 @@ const choicesToLeave = () => (editing.choices.isFreeform ? { ...editing.choices,
 const pageStrip = createPageStrip(editing, choicesToLeave, {
   draw: pictureOfPage,
   isReady: ({ photoIds }) => !library.isBringingBack && library.photosOf(photoIds).every(({ id }) => library.hasThumbnail(id)),
+  shareOf(photoId) {
+    const { width, height } = photoOf(photoId)!;
+    return shareFor(width / height, editing.choices);
+  },
+  canGoOver: (photoId) => canGoOver(photoOf(photoId)!, cropOf(photoId), library.facesOf(photoId) ?? [], editing.choices),
   looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
   get shape() {
     const { width, height } = wholeCanvas(collageNow());
@@ -1610,7 +1624,7 @@ function keepPictureOfCollage(): Promise<void> {
 
 /** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
 function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
-  const photos = photosInPlaces(library.photosOf(page.photoIds), page);
+  const photos = photosInPlaces(library.photosOf(photoIdsOnPage(page)), page);
   const places = createLayoutPlaces();
   const { before = [], after = [] } = editing.choices.pages ?? {};
   places.open(page, [...before, ...after].find(({ photoIds }) => photoIds === page.photoIds)?.places);
@@ -1621,7 +1635,7 @@ function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
   const withOutline = { ...collage, outline };
   return collagePicture({ ...captionsIn(page, ids), faces: [], collage: withOutline, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
-    renderer.drawApart(width, height, withOutline, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf)));
+    renderer.drawApart(width, height, withOutline, ids, placements, angles, ids.map((id) => cropOf(id, page.crops, page)), ids.map((id) => adjustmentsOn(page, id)), tints, ids.map(matchedPhotos.matchOf)));
 }
 
 /** The copy opens at once, unless the person went on with something else meanwhile. Then it is in the list. */
@@ -1943,7 +1957,8 @@ function isZoomedIn(): boolean {
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
 function idAt(point: Point): string | undefined {
   const index = indexAt(point);
-  return index === undefined ? undefined : drawn.ids[index];
+  const id = index === undefined ? undefined : drawn.ids[index];
+  return id === edgesOf(editing.choices).left?.photoId ? undefined : id; // That one is picked on its own page.
 }
 
 /** How far outside of the shape that cuts all photos a point is, in pixels of the screen. */
@@ -1983,12 +1998,22 @@ function photoOf(photoId: string) {
   return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
 }
 
-const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[photoId];
+/** A photo that comes over from the page before brings its own. */
+const adjustmentsOn = (page: CollageChoices, photoId: string) => {
+  const { left } = edgesOf(page);
+  return left?.photoId === photoId ? left.adjustments : page.ownAdjustments[photoId];
+};
+const ownAdjustmentsOf = (photoId: string) => adjustmentsOn(editing.choices, photoId);
 
 /** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
-function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
+function cropOf(photoId: string, chosen = editing.choices.crops, page = editing.choices): PhotoCrop | undefined {
   const faces = library.facesOf(photoId);
-  return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: editing.choices.hasRoomBelowFaces } : undefined);
+  const { left, right } = edgesOf(page);
+  const edge = left?.photoId === photoId ? left : right?.photoId === photoId ? right : undefined;
+  const byPerson = edge === left && left ? left.crop : chosen[photoId];
+  const crop = byPerson ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: page.hasRoomBelowFaces } : undefined);
+  const photo = edge && photoOf(photoId);
+  return photo ? cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop ?? crop : crop;
 }
 
 /** Whether the photo shows another part than it would without its faces. */

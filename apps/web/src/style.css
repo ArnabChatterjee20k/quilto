@@ -2194,7 +2194,8 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   font-size: 1.375rem;
 }
 
-#move-to-page {
+#move-to-page,
+#continue-photo {
   flex: none;
   margin-left: 4px;
 }
@@ -2255,6 +2256,10 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
       padding-inline: 8px;
     }
   }
+}
+
+#pages-note[data-waits] {
+  visibility: hidden;
 }
 
 /* Two lines have to be enough. */

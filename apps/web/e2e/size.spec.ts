@@ -588,7 +588,10 @@ for (const height of [700, 800]) {
     await expect(width).toHaveValue("12165");
     await width.press("ArrowUp");
     await expect(hint).toBeInViewport({ ratio: 1 });
-    await page.locator("aside").evaluate((settings) => settings.scrollBy(0, -50));
+    await page.locator("aside").evaluate((settings) => {
+      const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+      settings.scrollBy(0, bottomOf(document.querySelector("#size-hint")!) - bottomOf(settings) - 10); // Just out of sight, wherever it was.
+    });
     await expect(hint).not.toBeInViewport({ ratio: 1 });
     await press(page.locator("#turn-size"));
     await expectSides(page, "8110", "10000");

@@ -1,10 +1,11 @@
 import { isSame } from "@quilto/engine";
+import { hasEdges } from "./over-cut.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage } from "./pages.ts";
+import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage, withPhotoOver } from "./pages.ts";
 
 /** So long without a change before a picture is drawn again. */
 const PAUSE_MS = 400;
@@ -35,6 +36,10 @@ interface ShownPictures {
   isReady(page: CollageChoices): boolean;
   /** What a page looks like by, beside what was chosen for it: the same objects until that is different. */
   looksOf(page: CollageChoices): readonly unknown[];
+  /** How much of each page the photo takes when it goes over to the next one. */
+  shareOf(photoId: string): number;
+  /** False when every cut goes through a face. */
+  canGoOver(photoId: string): boolean;
   /** Width by height. */
   readonly shape: number;
   readonly isInUse: boolean;
@@ -48,6 +53,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   const strip = document.querySelector<HTMLElement>("#page-strip")!;
   const list = strip.querySelector("ol")!;
   const addButton = strip.querySelector<HTMLButtonElement>("#add-page")!;
+  const continueButton = strip.querySelector<HTMLButtonElement>("#continue-photo")!;
   const moveButton = strip.querySelector<HTMLButtonElement>("#move-to-page")!;
   /** Beside the canvas, one below the other. As in style.css. */
   const isUpright = matchMedia("(height <= 520px)");
@@ -180,6 +186,21 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     hasJustMoved = false;
   });
   addButton.addEventListener("click", addPage);
+  continueButton.addEventListener("click", () => {
+    const { goesOver } = editing.choices;
+    const isOver = goesOver?.photoId === picked;
+    if (!isOver && !pictures.canGoOver(picked!)) return announce("Every place for the cut goes through a face in this photo. Try another photo, or a smaller zoom.");
+    editing.change(isOver ? "Keep photo on its page" : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
+    announce(isOver ? "The photo is on its page only" : `The photo goes on on page ${openPageIndex(editing.choices) + 2}`);
+    showContinue();
+  });
+
+  function showContinue(): void {
+    const { choices } = editing;
+    continueButton.hidden = !picked || openPageIndex(choices) === pageCount(choices) - 1 || !hasEdges(choices);
+    continueButton.ariaPressed = `${choices.goesOver?.photoId === picked}`;
+  }
+
   moveButton.addEventListener("click", () => {
     choose(!isChoosing);
     if (!isChoosing) return;
@@ -304,6 +325,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       picked = photoId;
       choose(false);
       moveButton.hidden = !picked;
+      showContinue();
       addButton.hidden = !moveButton.hidden; // A phone has no room for both.
       scrollToOpen(); // There can be less room now.
     },
