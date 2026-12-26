@@ -4,6 +4,8 @@ import { areaForPhotos } from "./place-photos.ts";
 import { figuresIn, lettersOf, outsideFigures, pointsUp } from "./shape-outline.ts";
 import type { Figure, ShapeForm } from "./shape-outline.ts";
 import { cellRatio } from "./slices.ts";
+import { mapOf } from "./word-drawing.ts";
+import type { DistanceMap } from "./word-drawing.ts";
 
 export interface ShapePlace extends Area {
   /** What part of it the outline leaves. */
@@ -12,6 +14,8 @@ export interface ShapePlace extends Area {
 
 /** Less than this of a photo, and nobody can tell what it is. A little more than a third, because the raster is coarse. */
 const LEAST_SEEN = 0.38;
+/** In letters from a font, a photo that would show less than this has the rows found again, as if the photos were that much wider. That moves the rows, and with them what falls into one photo. */
+const LEAST_SEEN_DRAWN = 1 / 3, AS_IF_WIDER = [1.15, 0.87, 1.3, 0.77];
 /** Width over height, or height over width. A longer strip hardly shows anything. */
 const LONGEST = 2.9;
 /** Lines of the raster for each row of photos. More of them only take longer. */
@@ -58,7 +62,7 @@ interface Piece {
 }
 
 /** One change asks for the same places several times, often only for photos in another order. With many photos, finding them takes as long as a frame or two. */
-let last: { readonly key: string; readonly places: readonly ShapePlace[] } | undefined;
+let last: { readonly key: string; readonly map: DistanceMap | undefined; readonly places: readonly ShapePlace[] } | undefined;
 
 /** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. The order of the photos doesn't count. */
 export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): readonly ShapePlace[] {
@@ -74,11 +78,18 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
   const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap]);
-  if (last?.key === key) return last.places;
-  const places = yield* findPlaces(photos.length, usual, form, area, gap);
-  last = { key, places };
+  const map = form.drawn && mapOf(form.drawn);
+  if (last?.key === key && last.map === map) return last.places;
+  let places = yield* findPlaces(photos.length, usual, form, area, gap);
+  for (let i = 0; form.drawn && leastSeen(places) < LEAST_SEEN_DRAWN && i < AS_IF_WIDER.length; i++) {
+    const others = yield* findPlaces(photos.length, usual * AS_IF_WIDER[i]!, form, area, gap);
+    if (leastSeen(others) > leastSeen(places)) places = others;
+  }
+  last = { key, map, places };
   return places;
 }
+
+const leastSeen = (places: readonly ShapePlace[]) => places.reduce((least, { seen }) => Math.min(least, seen), 1);
 
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
