@@ -55,9 +55,15 @@
             </ui-segmented-control>
             <p id="video-note"></p>
           </div>
+          <ui-segmented-control id="export-pages" class="tabs" aria-label="Which pages" default-value="all" hidden>
+            <ui-segmented-control-item value="all">All pages</ui-segmented-control-item>
+            <ui-segmented-control-item value="this">This page</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="export-pages-note" aria-live="polite"></p>
           <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
             <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
             <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
+            <ui-segmented-control-item value="pdf"><strong>PDF</strong><span class="note">One file, to print</span></ui-segmented-control-item>
           </ui-segmented-control>
           <p id="jpeg-note" aria-live="polite"></p>
           <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
@@ -66,6 +72,7 @@
             <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
+          <p id="notes-page"></p>
           <p id="print-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
           <button type="button" id="blur-background" hidden>Blur the background</button>
