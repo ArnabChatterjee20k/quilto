@@ -1681,7 +1681,6 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 /* One at a time. These last, so they wait. */
 #stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note),
 #stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note),
-#stage:has(#everybody-note:not([hidden])) #covering-note,
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
