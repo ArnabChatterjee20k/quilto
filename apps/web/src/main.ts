@@ -1785,7 +1785,7 @@ const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[pho
 /** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
 function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
   const faces = library.facesOf(photoId);
-  return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: editing.choices.hasRoomBelowFaces } : undefined);
+  return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: true } : undefined);
 }
 
 /** Whether the photo shows another part than it would without its faces. */
