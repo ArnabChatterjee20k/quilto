@@ -1,22 +1,24 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
-import { shapesFile } from "../drawings/build.ts";
+import { laterPartsFile, laterPartsPath, shapesFile, shapesPath } from "../drawings/build.ts";
 import { addSticker, captionLimits, changeSticker, moveInPile, parseStickers, stickerDrawings, stickerGroups, stickerLimits, stickerSides, stickerTones } from "../src/index.ts";
-import type { CollageSticker, Color } from "../src/index.ts";
+import type { CollageSticker, Color, StickerPart } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
 
 const heart: CollageSticker = { id: "a", drawing: "heart", x: 0.3, y: 0.4, size: 0.2, angle: 10, color: [0.9, 0.2, 0.3, 1], hasEdge: true };
 
 test("the shapes in the app are the ones that were drawn", async () => {
-  const file = await readFile(`${import.meta.dirname}/../src/sticker-shapes.ts`, "utf8");
-  expect(file === shapesFile(), "Run npm run build:stickers, and commit the file.").toBe(true);
+  for (const [path, drawn] of [[shapesPath, shapesFile()], [laterPartsPath, laterPartsFile()]] as const) expect(await readFile(path, "utf8") === drawn, "Run npm run build:stickers, and commit the files.").toBe(true);
 });
 
 test("every group has drawings, and each has a name of its own", () => {
   const drawings = Object.values(stickerDrawings);
   for (const group of stickerGroups) expect(drawings.filter((drawing) => drawing.group === group).length, group).toBeGreaterThan(3);
   expect(new Set(drawings.map(({ name }) => name)).size).toBe(drawings.length);
-  for (const { name, parts } of drawings) for (const { path } of parts) expect(path, name).toMatch(/^M[-\d.,\sMLHVCSQTAZmlhvcsqtaz]+$/);
+  const later = JSON.parse(laterPartsFile()) as Record<string, StickerPart[]>;
+  expect(Object.entries(stickerDrawings).filter(([, { isLater }]) => isLater).map(([id]) => id)).toEqual(Object.keys(later));
+  for (const parts of Object.values(later)) expect(parts.length).toBeGreaterThan(0);
+  for (const { name, parts } of [...drawings, ...Object.entries(later).map(([name, parts]) => ({ name, parts }))]) for (const { path } of parts) expect(path, name).toMatch(/^M[-\d.,\sMLHVCSQTAZmlhvcsqtaz]+$/);
 });
 
 test("a sticker is put on top within the limits, once for each id", () => {

@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, presetGroups, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -16,6 +16,7 @@ import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -346,7 +347,7 @@ export function createPresetStrip(
       const collage = drawnCollage(choices, sample.length, isArranged);
       const texts = textsOf(choices);
       const { stickers } = choices;
-      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
+      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -457,7 +458,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
   const scale = width / collage.canvas.width;
-  const [outline, cornerRadius] = [outlineOf(collage), cornerRadiusOf(collage)];
+  const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);

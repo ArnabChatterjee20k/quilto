@@ -5,6 +5,8 @@ import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
   readonly file: File;
+  /** The copy that Quilto keeps of it, for when the file can't be read any more. */
+  readonly kept?: File | undefined;
   /** The upright original's size, as it was when the photo was added. */
   readonly width: number;
   readonly height: number;
@@ -54,18 +56,29 @@ export interface PictureSize {
 /** The longest side of a picture for messages. As a JPEG it has a few MB at most, which every messenger and mail takes. */
 const LONGEST_FOR_MESSAGES = 2560;
 
-/** What each choice in the export dialog gives, in pixels of the file per canvas pixel. */
+/** What each choice in the export dialog gives, in pixels of the file per canvas pixel. `zoomScale` is what full quality needs to zoom in on small photos. */
 export const pictureScales = {
   "quick-share": scaleForMessages,
   /** Half. Nothing less than full quality where the one for messages has as many pixels. */
   "smaller-print": (canvas: CanvasSize) => (scaleForMessages(canvas) < 0.5 ? 0.5 : 1),
-  "full-quality": () => 1,
+  "full-quality": (_: CanvasSize, zoomScale = 1) => zoomScale,
   /** Double, or as much as a file can have. The largest sheets have about that at full quality, so for them it is the same. */
   "large-print"({ width, height }: CanvasSize) {
     const most = Math.sqrt(MOST_PIXELS / (width * height));
     return most < 1.2 ? 1 : Math.min(2, most);
   },
-} satisfies Record<string, (canvas: CanvasSize) => number>;
+} satisfies Record<string, (canvas: CanvasSize, zoomScale?: number) => number>;
+
+/** Whether a choice gives something else than the others. Large print is no choice when it has hardly more than full quality. */
+export function isOffered(choice: keyof typeof pictureScales, canvas: CanvasSize, zoomScale = 1): boolean {
+  const scale = pictureScales[choice](canvas, zoomScale);
+  switch (choice) {
+    case "full-quality": return true;
+    case "quick-share": return scale < zoomScale;
+    case "smaller-print": return scale < zoomScale && scale !== pictureScales["quick-share"](canvas);
+    case "large-print": return scale >= 1.2 * zoomScale;
+  }
+}
 
 /** Half, but at least the 1080 pixels that social apps show, and never more than full quality. */
 function scaleForMessages({ width, height }: CanvasSize): number {

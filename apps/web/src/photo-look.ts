@@ -1,3 +1,5 @@
+import { writeOnButton } from "./button-words.ts";
+import { whenReadable } from "./kept-originals.ts";
 import type { LargePhoto, LookRequest } from "./look-worker.ts";
 import { noteFailures } from "./new-version.ts";
 import { isBeyondDetail, isEnough, largestFactor, LEAST_LARGEST_FACTOR, neededPart, placeInArea, WHOLE, zoomed } from "./photo-zoom.ts";
@@ -224,7 +226,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
         if (failed !== undefined) receive({ photoId: failed });
       };
     }
-    worker.postMessage({ photoId, file: photos.fileOf(photoId), area: room, zoom } satisfies LookRequest);
+    const asked = worker;
+    whenReadable(photos.fileOf(photoId), (file) => asked.postMessage({ photoId, file, area: room, zoom } satisfies LookRequest));
   }
 
   function receive({ photoId, read }: LargePhoto): void {
@@ -405,7 +408,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
       document.body.dataset.photoLook = "";
       title.textContent = text;
       tickButton.ariaPressed = `${isTicked}`;
-      tickButton.textContent = isTicked ? "Ticked" : "Tick";
+      writeOnButton(tickButton, isTicked ? "Ticked" : "Tick");
       if (isOpening || slots.find(({ at }) => at === 0)?.photoId !== photoId) seenSince = Infinity;
       const wanted = [[photoId, 0], [after, 1], [before, -1]] as const;
       for (const slot of slots) if (!wanted.some(([id]) => id !== undefined && id === slot.photoId)) empty(slot);

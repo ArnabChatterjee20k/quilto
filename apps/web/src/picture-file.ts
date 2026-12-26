@@ -21,8 +21,9 @@ const REMOVE_TRIES = 50;
 const REMOVE_EVERY_MS = 200;
 
 /** Every page load has its own files and holds a lock while it is open, so other tabs leave them alone. */
-const page = `${Date.now()}-${Math.random()}`;
-const lockName = (ofPage: string) => `quilto-pictures-${ofPage}`;
+export const page = `${Date.now()}-${Math.random()}`;
+/** A page holds it while it is open. */
+export const lockName = (ofPage: string) => `quilto-pictures-${ofPage}`;
 let pictureCount = 0;
 
 export interface TakenPicture {

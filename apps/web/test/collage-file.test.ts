@@ -46,10 +46,10 @@ test("other files and newer ones are told apart", async () => {
 
 test("a file with filters that older versions don't know says so", async () => {
   const formatIn = async (file: Blob) => (JSON.parse(new TextDecoder().decode((await file.arrayBuffer()).slice(12, 12 + new DataView(await file.slice(8, 12).arrayBuffer()).getUint32(0, true)))) as { collage: { format: number } }).collage.format;
-  const honey = photoFilters.find(({ id }) => id === "honey")!.adjustments;
-  const file = packCollageFile({ ...collage, choices: { ...collage.choices, adjustments: honey } }, [{ id: "photo-0" }, { id: "photo-7" }, { id: "image-1" }]);
+  const crisp = photoFilters.find(({ id }) => id === "crisp")!.adjustments;
+  const file = packCollageFile({ ...collage, choices: { ...collage.choices, adjustments: crisp } }, [{ id: "photo-0" }, { id: "photo-7" }, { id: "image-1" }]);
   expect([await formatIn(whole), await formatIn(file)]).toEqual([KEPT_FORMAT, NEW_COLORS_FORMAT]);
-  expect((await readBlob(file)).collage.choices.adjustments).toEqual(honey);
+  expect((await readBlob(file)).collage.choices.adjustments).toEqual(crisp);
 });
 
 test("what a stranger may have written is refused without reading it all", async () => {

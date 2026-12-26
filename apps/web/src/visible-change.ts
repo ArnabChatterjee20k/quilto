@@ -1,6 +1,7 @@
-import { cornerRadiusOf, isInOutline, outlineOf, photoArea, photoShadow, stackLevels } from "@quilto/engine";
+import { cornerRadiusOf, isInOutline, outlineOf, photoArea, photoShadow, stackLevels, tileCornerRadiusOf } from "@quilto/engine";
 import type { Background, Collage, Color, TilePlacements } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
+import { seenColorOf } from "./photo-style-choices.ts";
 
 /** A collage and where its photos are. */
 export interface PlacedCollage {
@@ -44,6 +45,7 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeTh
   const [before, after] = [edgesOf(one.collage, side), edgesOf(other.collage, side)];
   if (Math.abs(before.corner - after.corner) >= LEAST_CORNER * side) return true;
   if (Math.abs(before.frame - after.frame) >= LEAST.frame * unit || Math.abs(before.lowerFrame - after.lowerFrame) >= LEAST.frame * unit) return true;
+  if (before.shape !== after.shape && Math.max(before.frame, after.frame) >= LEAST.frame * unit) return true;
   // Without a frame, the background is what lies next to the photo. So a thin frame in its color doesn't show.
   const [around, aroundAfter] = [before, after].map(({ frame, color }) => (color && frame >= LEAST.line * unit ? [color] : behind)) as [readonly Color[], readonly Color[]];
   if (hasNewColor(around, aroundAfter) || hasNewColor(aroundAfter, around)) return true;
@@ -73,7 +75,8 @@ function edgesOf(collage: Collage, side: number) {
     corner: outline === "rectangle" ? radius : 0,
     frame: area.x,
     lowerFrame: side - area.y - area.height,
-    color: frame && (frame.kind === "border" ? frame.color : ([1, 1, 1, 1] as const)),
+    color: frame && seenColorOf(frame),
+    shape: frame && !["border", "print", "paper"].includes(frame.kind) ? frame.kind : undefined, // The others are told by their size.
     darker: (shadow?.strength ?? 0) / 2, // About half of it is left at the edge.
     softness: deviation * 2,
     distance,
@@ -83,7 +86,7 @@ function edgesOf(collage: Collage, side: number) {
 function showsBackground({ collage, tiles: { placements, angles } }: PlacedCollage): boolean {
   const { width, height } = collage.canvas;
   const outline = outlineOf(collage);
-  const radius = outline === "rectangle" ? cornerRadiusOf(collage) : 0;
+  const radius = outline === "rectangle" ? tileCornerRadiusOf(collage) : 0;
   let left = width * height * (1 - LEAST_BACKGROUND);
   for (let i = 0; i < placements.length; i += 4) {
     const round = Math.min(radius, placements[i + 2]! / 2, placements[i + 3]! / 2);

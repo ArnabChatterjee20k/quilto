@@ -4,9 +4,8 @@ export type PictureProblem =
   | { readonly kind: "no room" }
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
+  | { readonly kind: "no sticker" }
   | { readonly kind: "graphics stopped" }
-  /** The website has other files now, and saving needs one that this page hadn't read yet. */
-  | { readonly kind: "new version" }
   /** `reason` is for a report, in the browser's words. `hasStarted`: a picture was being drawn, so it can help to take less memory or a smaller size. */
   | { readonly kind: "unknown"; readonly reason: string; readonly hasStarted?: boolean };
 
@@ -22,12 +21,16 @@ export class UnreadablePhotos extends Error {
 /** The font of a text can't be loaded. */
 export class MissingFont extends Error {}
 
+/** The drawing of a sticker can't be loaded. */
+export class MissingSticker extends Error {}
+
 /** The device's graphics stopped, and usually they come back. */
 export class GraphicsStopped extends Error {}
 
 export function problemOf(error: unknown): PictureProblem {
   if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
   if (error instanceof MissingFont) return { kind: "no font" };
+  if (error instanceof MissingSticker) return { kind: "no sticker" };
   if (error instanceof GraphicsStopped) return { kind: "graphics stopped" };
   if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
   if (error instanceof DOMException && error.name === "NoModificationAllowedError") return { kind: "folder not writable" };
