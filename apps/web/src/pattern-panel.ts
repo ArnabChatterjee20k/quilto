@@ -44,7 +44,8 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
   });
   /** What the small pictures were drawn for. */
   let drawnFor = "";
-  let wasOpen = false;
+  /** What was chosen when it was last in sight. */
+  let inSight: Pick<CollageChoices, "background" | "size"> & { readonly pattern: TopPattern | undefined } | undefined;
 
   const current = () => editing.choices.patternOnTop;
 
@@ -105,15 +106,18 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
   }
 
   function show({ background, size: canvasSize, patternOnTop: chosen }: CollageChoices): void {
+    const pattern = chosen?.pattern;
     const name = chosen ? patternName(chosen.pattern) : "None";
     if (said.textContent !== name) said.textContent = name;
-    if (!part.open || !part.checkVisibility()) {
-      wasOpen = false;
+    // Asking whether it is in sight makes the browser work out every style, which takes longer than all the rest of a slider's step.
+    const isAsBefore = inSight?.pattern === pattern && inSight?.background === background && inSight.size === canvasSize;
+    if (!part.open || (!isAsBefore && !part.checkVisibility())) {
+      inSight = undefined;
       return;
     }
-    for (const { pattern, input } of choices) input.checked = pattern === (chosen?.pattern ?? null);
-    if (!wasOpen) scrollInRow(row, choices.find(({ input }) => input.checked)!.input.parentElement!); // On a small screen it is one row.
-    wasOpen = true;
+    for (const { pattern: offered, input } of choices) input.checked = offered === (pattern ?? null);
+    if (!inSight) scrollInRow(row, choices.find(({ input }) => input.checked)!.input.parentElement!); // On a small screen it is one row.
+    inSight = { background, size: canvasSize, pattern };
     // Only the collage is drawn during a drag. Letting go comes back here.
     if (!editing.history.gesture) drawChoices(background, canvasOf(canvasSize), chosen);
     controls.hidden = chosen === null;
