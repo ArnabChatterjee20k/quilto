@@ -293,19 +293,22 @@ export function createPresetStrip(
   }
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
-    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group;
+    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) {
+      item.hidden = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group;
+      if (!item.hidden && item.disabled) item.disabled = false; // It can be pressed at once.
+    }
     letKeysGoPastHidden();
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
   }
-  /** Keys go past a disabled one. Each takes the row a moment, and there are more than a hundred, so it is a few in each frame, or all as soon as somebody touches the row. */
+  /** Keys go past a disabled one. Each takes the row a moment, and there are more than a hundred, so it is a few in each frame, or all as soon as somebody presses a key. */
   function letKeysGoPastHidden(most = DISABLED_AT_ONCE): void {
     cancelAnimationFrame(disablingFrame);
-    const others = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.disabled !== item.hidden);
-    for (const { item } of others.slice(0, most)) item.disabled = item.hidden;
-    if (others.length > most) disablingFrame = requestAnimationFrame(() => letKeysGoPastHidden());
+    const hidden = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.hidden && !item.disabled);
+    for (const { item } of hidden.slice(0, most)) item.disabled = true;
+    if (hidden.length > most) disablingFrame = requestAnimationFrame(() => letKeysGoPastHidden());
   }
-  for (const touch of ["pointerdown", "click", "keydown", "focusin"]) strip.addEventListener(touch, () => letKeysGoPastHidden(Infinity), { capture: true });
+  addEventListener("keydown", () => letKeysGoPastHidden(Infinity), { capture: true });
   function showGroup(group: string): void {
     showOnlyGroup(group);
     mark();

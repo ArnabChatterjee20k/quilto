@@ -255,6 +255,7 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   await page.locator("#change-letters").click();
   await page.getByLabel("Your number or letters").fill("A");
   await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await page.locator("#preset-group").focus(); // As a person does by opening it. The field for the letters closes then.
   await page.locator("#preset-group").selectOption("Mine");
   for (let i = 0; i < 6; i++) {
     await page.locator("#save-look").click();

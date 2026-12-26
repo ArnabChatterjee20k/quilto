@@ -411,8 +411,10 @@ test.describe("on a phone", () => {
     await start(page, 12);
     const preset = page.locator("#preset-strip").getByRole("radio", { name: "Big letter" });
     const field = page.getByLabel("Your number or letters");
+    await page.locator("#keep").tap();
     await page.getByRole("checkbox", { name: "Keep background" }).tap();
     await preset.tap();
+    await page.locator("#keep").tap();
     await page.getByRole("checkbox", { name: "Keep background" }).tap();
     await page.waitForTimeout(1100);
     const picture = () => page.locator("#collage").screenshot();
