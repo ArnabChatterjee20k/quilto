@@ -102,7 +102,7 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   await preset(page, "Love").scrollIntoViewIfNeeded();
   const strip = (await page.locator("#presets").boundingBox())!;
   await page.locator("#preset-strip").evaluate((strip) => {
-    const [love, all] = [[...strip.children].find(({ textContent }) => textContent!.includes("Love"))!.getBoundingClientRect(), strip.getBoundingClientRect()];
+    const [love, all] = [[...strip.children].find(({ textContent }) => textContent!.trim() === "Love")!.getBoundingClientRect(), strip.getBoundingClientRect()];
     strip.scrollLeft += love.right - all.right + 4;
   });
   const love = (await preset(page, "Love").boundingBox())!;
@@ -110,6 +110,18 @@ test("a double click chooses or adds one thing, and not what comes under the poi
   await clickTwice(page, love.x + love.width - 30, love.y + love.height / 2);
   await expect(offer(page)).toBeVisible();
   await expect(texts(page)).toContainText("None");
+});
+
+test("a double click on a preset at the end of the row chooses only that one, and the row stays where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await addPhotos(page, [2024, 2024]);
+  const place = () => preset(page, "Snapshots").evaluate((item) => item.getBoundingClientRect().left);
+  const before = await place();
+  const { x, y, width, height } = (await preset(page, "Snapshots").boundingBox())!;
+  await clickTwice(page, x + width / 2, y + height / 2);
+  await page.waitForTimeout(300);
+  await expect(preset(page, "Snapshots")).toBeChecked();
+  expect(await place()).toBe(before);
 });
 
 test("beside a number of photos, only the button for the number is there", async ({ page }) => {
