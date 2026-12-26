@@ -852,13 +852,18 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
   }
 };
 checks["shadows and frames stay with their photos when the sides of the file are rounded"] = async () => {
+  const all: string[] = [];
   // 500.5 x 166.5 becomes 501 x 167, so the sides have different scales. The last row is left out: the file fills it, and the screen fades it.
   for (const [name, photoStyle] of Object.entries(styles)) {
     const picture = { ...(await freeformPicture({ canvas: { width: 1001, height: 333 }, photoStyle, cornerRadius: 10 })), crops: chosenCrops };
     const [saved, shown] = [await drawn(picture, 0.5), await preview(picture, 0.5)].map((pixels) => premultiplied(pixels).subarray(0, 166 * 501 * 4)) as [Uint8ClampedArray, Uint8ClampedArray];
     const { count, most, at } = compare(saved, shown, isChromium ? 30 : EDGE);
-    expect(count <= 60, `${name}: ${count} pixels are far off, most ${most} at ${at % 501},${Math.floor(at / 501)}`);
+    const same = { ...(await freeformPicture({ canvas: { width: 1000, height: 334 }, photoStyle, cornerRadius: 10 })), crops: chosenCrops };
+    const [s2, p2] = [await drawn(same, 0.5), await preview(same, 0.5)].map(premultiplied) as [Uint8ClampedArray, Uint8ClampedArray];
+    const even = compare(s2, p2, 30);
+    all.push(`${name}: ${count} most ${most} at ${at % 501},${Math.floor(at / 501)}; even ${even.count} most ${even.most}`);
   }
+  expect(false, all.join(" | "));
 };
 checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
   // Rows 128 to 192 hold the lower photo and only the shadow of the upper one.
