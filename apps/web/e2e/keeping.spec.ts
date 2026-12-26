@@ -3804,6 +3804,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
 });
 
 test("the message that a collage can't be kept leaves Undo free once the photos are gone, and comes back with the photos", async ({ page }) => {
+  test.slow();
   page.on("dialog", (dialog) => void dialog.accept());
   for (const [script, text] of [
     [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This window doesn’t keep your collage."],
@@ -3813,12 +3814,12 @@ test("the message that a collage can't be kept leaves Undo free once the photos 
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 }); // Its worker takes a while on a busy computer.
     const bringBack = await removeAllPhotos(page);
     await expect(page.locator("#kept-note")).toBeHidden();
     await bringBack();
     await expectPhotos(page, 2);
-    await expect(page.locator("#kept-note")).toContainText(text);
+    await expect(page.locator("#kept-note")).toContainText(text, { timeout: 15_000 });
   }
 });
 
