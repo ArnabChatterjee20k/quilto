@@ -237,6 +237,52 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
 });
 
+test("files that aren't photos are all named at the end, however many times photos are added meanwhile", async ({ page }) => {
+  const photos = await solidPhotos(page, Array.from({ length: 5 }, () => [60, 60] as [number, number]));
+  const text = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("no photo") });
+  const [summary, names] = [page.locator("#skipped-summary"), page.locator("#skipped li")];
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  await choose(page, [photos[0]!, photos[1]!, { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") }, text("a.txt")]);
+  await expect(page.locator("#import-progress")).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles([photos[2]!, text("b.txt")]);
+  await page.locator("#choose-photos").setInputFiles(photos[3]!);
+  await expect(page.locator("#skipped")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(text("c.txt"));
+  await expect(summary).toHaveText("3 files aren’t photos");
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "4 photos");
+  await expect(summary).toHaveText("1 photo couldn’t be opened, and 3 files aren’t photos");
+  await expect(names).toHaveText(["broken.jpg", "a.txt", "b.txt", "c.txt"]);
+
+  await page.locator("#choose-photos").setInputFiles(photos[4]!);
+  await importFinished(page, "5 photos");
+  await expect(page.locator("#skipped")).toBeHidden(); // Those of an earlier import were told.
+});
+
+test("the other files of an import that was undone don't come up with the next photos", async ({ page }) => {
+  const photos = await solidPhotos(page, [[60, 60], [60, 60], [60, 60]]);
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  await choose(page, [photos[0]!, { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") }]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(photos.slice(1));
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
+test("a message about files that was dismissed while photos are added doesn't come again", async ({ page }) => {
+  const photos = await solidPhotos(page, [[60, 60], [60, 60]]);
+  await watchPictures(page);
+  await choose(page, photos);
+  await page.locator("#choose-photos").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("no photo") });
+  await expect(page.locator("#skipped-summary")).toHaveText("1 file isn’t a photo: a.txt");
+  await page.locator("#dismiss-skipped").click();
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "2 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
+});
+
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
   const [photo] = await solidPhotos(page, [[60, 60]]);
   await watchPictures(page); // Nothing is decoded until letFilesDecode().
@@ -571,6 +617,42 @@ test.describe("on a phone", () => {
       expect(progress.y).toBeGreaterThan(stage.y + stage.height - 72); // Where the collage never is.
       for (const button of ["All photos", "Zoom in", "Fit"]) await page.locator("#zoom").getByRole("button", { name: button }).click({ trial: true });
     }
+
+    // Also with a message that was left open before, whichever it is.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
+      await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
+    }
+
+    // The number of finished ones is always whole and in sight, also with large letters.
+    for (const letters of [100, 130, 150])
+      for (const width of [320, 360, 380, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [seen, isOver] = await page.evaluate((letters) => {
+          document.documentElement.style.setProperty("-webkit-text-size-adjust", `${letters}%`);
+          const [bar, count] = [document.getElementById("import-progress")!, document.getElementById("import-count")!];
+          const text = count.firstChild!;
+          const before = text.nodeValue!;
+          text.nodeValue = "1,000 of\u00a01,200";
+          const room = count.getBoundingClientRect();
+          const isInSight = (from: number, to: number) => {
+            const range = document.createRange();
+            range.setStart(text, from);
+            range.setEnd(text, to);
+            const { left, right, top, bottom } = range.getBoundingClientRect();
+            return left >= room.left - 1 && right <= room.right + 1 && top >= room.top - 2 && bottom <= room.bottom + 2;
+          };
+          const seen = [isInSight(0, 5), isInSight(0, text.nodeValue.length)];
+          text.nodeValue = before;
+          return [seen, bar.getBoundingClientRect().right > document.getElementById("zoom")!.getBoundingClientRect().left] as const;
+        }, letters);
+        expect([seen[0], isOver], `${width} wide, letters at ${letters} %`).toEqual([true, false]);
+        if (letters === 100) expect(seen[1], `${width} wide`).toBe(true);
+      }
+    await page.evaluate(() => document.documentElement.style.removeProperty("-webkit-text-size-adjust"));
+
     await page.locator("#zoom").getByRole("button", { name: "All photos" }).tap();
     await expect(page.locator("#all-photos")).toBeVisible();
     await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
@@ -3496,7 +3578,7 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
-    await expect.poll(large).toBe(3);
+    await expect.poll(large, { timeout: 30_000 }).toBe(3); // 300 photos come one after the other, for some seconds on a busy computer.
   });
 
 test("the sizes of the large photos are found right after choosing their place, before anybody can drag the slider", async ({ page }) => {

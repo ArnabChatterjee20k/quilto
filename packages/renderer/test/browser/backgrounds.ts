@@ -1,5 +1,5 @@
 import {
-  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, type Background, type Color as Straight,
+  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
 } from "@quilto/engine";
 import { createRenderer } from "../../src/index.ts";
@@ -135,28 +135,93 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
 
   async "patterns match their definition"() {
     const stage = openStage(120, 90);
-    for (const shape of ["dots", "lines", "checks"] as const) {
+    for (const shape of ["dots", "lines", "checks", "grid", "waves", "zigzag", "gingham"] as const) {
       for (const [size, angle, spacing, scale] of [[0.6, 0, 40, 1], [1, 0, 40, 1], [1, 30, 33, 1], [0.3, -200, 50, 0.7], [0, 20, 40, 1]] as const) {
         const [width, height] = [120 / scale, 90 / scale];
         const turn = angle * Math.PI / 180;
-        const isInside = (x: number, y: number) => {
+        const shareInside = (x: number, y: number): number => {
           const u = ((x - width / 2) * Math.cos(turn) + (y - height / 2) * Math.sin(turn)) / spacing;
           const v = ((y - height / 2) * Math.cos(turn) - (x - width / 2) * Math.sin(turn)) / spacing;
           const [column, row] = [Math.floor(u + 0.5), Math.floor(v + 0.5)];
-          if (shape === "dots") return Math.hypot(u - column, v - row) < size / 2;
-          if (shape === "lines") return Math.abs(v - row) < size / 2 || size === 1;
-          return Math.max(Math.abs(u - column), Math.abs(v - row)) < size / 2 && (column + row) % 2 === 0;
+          if (shape === "dots") return Number(Math.hypot(u - column, v - row) < size / 2);
+          const isInLine = (across: number) => Number(Math.abs(across - Math.floor(across + 0.5)) < size / 2 || size === 1);
+          switch (shape) {
+            case "lines": return isInLine(v);
+            case "grid": return Math.max(isInLine(u), isInLine(v));
+            case "waves": return isInLine(v - 0.16 * Math.sin(2 * Math.PI * u));
+            case "zigzag": return isInLine(v - 0.25 + Math.abs(u - Math.floor(u) - 0.5));
+            case "gingham": return (isInLine(u) + isInLine(v)) / 2;
+          }
+          return Number(Math.max(Math.abs(u - column), Math.abs(v - row)) < size / 2 && (column + row) % 2 === 0);
         };
         // An edge may be smoothed a little differently than by counting 64 points in the pixel.
         const pixels = show(stage, { ...DOTS, shape, size, angle, spacing }, width, height, scale);
         expectColors(stage, pixels, `${shape} of size ${size} at ${angle}`, scale, 36, (x, y) => {
           let inside = 0;
-          for (let i = 0; i < 64; i++) if (isInside(x + ((i % 8 + 0.5) / 8 - 0.5) / scale, y + (((i >> 3) + 0.5) / 8 - 0.5) / scale)) inside++;
+          for (let i = 0; i < 64; i++) inside += shareInside(x + ((i % 8 + 0.5) / 8 - 0.5) / scale, y + (((i >> 3) + 0.5) / 8 - 0.5) / scale);
           return [inside / 64, inside / 64, inside / 64, 1];
         });
         if (shape === "lines" && size === 1 && pixels.some((value) => value !== 255)) throw new Error("lines that touch show a seam");
       }
     }
+  },
+
+  async "the later patterns have their share of the color, large and too small to see"() {
+    const stage = openStage(240, 240);
+    // How much of the background each covers, by its definition. Those with chance in them have a wider margin.
+    const { PI } = Math;
+    for (const [shape, size, share, margin] of [
+      ["grid", 0.2, 0.36, 0.01], ["waves", 0.4, 0.4, 0.01], ["zigzag", 0.4, 0.4, 0.01], ["gingham", 0.5, 0.5, 0.01], ["hearts", 0.6, 0.216, 0.03], ["stars", 0.6, 0.132, 0.03],
+      ["scales", 0.2, PI / 4 * 0.19, 0.01], ["confetti", 0.6, 0.083, 0.03], ["linen", 0.8, 0.4, 0.05], ["paper", 0.8, 0.32, 0.05],
+    ] as const) {
+      const background: Background = { ...DOTS, shape, size, spacing: 30, angle: 0 };
+      const large = spread(show(stage, background, 240, 240));
+      expectNear(large.mean, share * 255, margin * 255, `mean of ${shape}`);
+      if (large.deviation < 8) throw new Error(`${shape} can't be seen: ${large.deviation}`);
+      const small = spread(show(stage, { ...background, spacing: 5, angle: 10 }, 12000, 12000, 0.02));
+      expectNear(small.mean, share * 255, margin * 255 + 3, `mean of small ${shape}`);
+      expectNear(small.deviation, 0, 9, `unevenness of small ${shape}`);
+    }
+  },
+
+  async "a small picture shows of the later patterns what a poster shows from far away"() {
+    const stage = openStage(1024, 1024);
+    const side = 32;
+    const areas = (pixels: Uint8Array, width: number, step: number) => Array.from({ length: 16 }, (_, area) => {
+      let sum = 0;
+      for (let y = 0; y < step; y++) for (let x = 0; x < step; x++) sum += pixels[(((area >> 2) * step + y) * width + (area % 4) * step + x) * 4]!;
+      return sum / step ** 2;
+    });
+    for (const shape of patternShapes.slice(3)) {
+      const background: Background = { ...DOTS, shape, size: 0.5, spacing: 33, angle: 10 };
+      for (const place of [0, 1400]) {
+        // 32 pixels of a picture 750 wide, and the same part of a poster 32 times as wide.
+        const small = areas(show(stage, background, 1500, 1500, 0.5, -place * 0.5, -place * 0.5), 1024, side / 4);
+        const poster = areas(show(stage, background, 1500, 1500, 16, -place * 16, -place * 16), 1024, 256);
+        for (const [i, value] of small.entries()) expectNear(value, poster[i]!, 8, `${shape} at ${place}, area ${i}`);
+      }
+    }
+  },
+
+  async "no stray lines go through the later patterns"() {
+    const stage = openStage(2160, 300);
+    // A stray line comes from a pixel that lies exactly on a border of the pattern. A hundred-thousandth larger, no pixel does, and all else looks the same.
+    for (const [width, height, scale, spacings, angles] of [[2160, 2160, 1, [38.88, 47.52, 100], [0, 45, 135]], [3000, 1500, 1, [54, 66], [0, 45]], [1080, 1350, 2, [19.44, 23.76], [0]], [1500, 1000, 1, [100], [45, 135]]] as const) {
+      for (const shape of patternShapes.slice(3)) for (const spacing of spacings) for (const angle of angles) {
+        const background: Background = { ...DOTS, shape, size: 0.5, spacing, angle };
+        const [exact, larger] = [scale, scale * 1.00001].map((drawn) => show(stage, background, width, height, drawn, Math.min(0, Math.round(1080 - width * scale / 2)), Math.round(150 - height * scale / 2)));
+        for (let i = 0; i < exact!.length; i += 4) {
+          if (Math.abs(exact![i]! - larger![i]!) > 20) throw new Error(`${shape}, ${spacing} apart at ${angle} degrees on ${width} x ${height}: ${i / 4 % 2160},${Math.floor(i / 4 / 2160)} is ${exact![i]}, not ${larger![i]}`);
+        }
+      }
+    }
+  },
+
+  async "stars of any size are whole"() {
+    const stage = openStage(200, 200);
+    // Where two rows meet, every star has ended.
+    const pixels = show(stage, { ...DOTS, shape: "stars", spacing: 100, size: 1 }, 200, 200);
+    for (let x = 0; x < 200; x++) for (const y of [49, 50, 149, 150]) expectPixel(stage, pixels, x, y, [0, 0, 0, 255]);
   },
 
   async "patterns too small to see become their average"() {
@@ -614,7 +679,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
 
   async "a background drawn in tiles is the same as in one piece"() {
     const kinds: readonly Background[] = [
-      ...["sundown", "ember", meshPresets[0]!.id].map(presetNamed), { ...DOTS, angle: 25 }, { ...DOTS, shape: "checks", size: 1 },
+      ...["sundown", "ember", meshPresets[0]!.id].map(presetNamed), { ...DOTS, angle: 25 }, { ...DOTS, shape: "checks", size: 1 }, ...patternShapes.slice(3).map((shape) => ({ ...DOTS, shape, angle: 25 })),
       { ...IMAGE, fit: "tile" }, { ...IMAGE, blur: 0.5 }, { ...IMAGE, fit: "contain" }, ...CLEAR_ENDS,
     ].map((background) => ({ ...background, grain: 0.3 }) as Background);
     for (const scale of [1, 1.5]) {
