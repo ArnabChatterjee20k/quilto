@@ -1153,6 +1153,13 @@ test.describe("on a phone", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => page.locator("#preset-strip").evaluate((element) => element.scrollLeft)).toBeGreaterThan(150);
     await expect(preset(page, "Gallery")).toBeChecked();
+    // While a row still glides after a swipe, a tap only stops it, in every page.
+    await page.locator("#preset-strip").evaluate(async (row) => {
+      for (let [last, stillSince] = [row.scrollLeft, performance.now()]; performance.now() - stillSince < 300;) {
+        await new Promise(requestAnimationFrame);
+        if (row.scrollLeft !== last) [last, stillSince] = [row.scrollLeft, performance.now()];
+      }
+    });
     await preset(page, "Darkroom").tap();
     await expect(page.locator("#layout-summary")).toHaveText("Columns");
     await expect(preset(page, "Darkroom")).toBeChecked();
@@ -2942,7 +2949,8 @@ test("previews in sight are drawn first, others once they come near or nobody do
   const areNew = (ratio: number) => strip.evaluate((strip, ratio) => {
     const { left, right } = strip.getBoundingClientRect();
     const inSight: boolean[] = [], others: boolean[] = [];
-    for (const item of strip.children) {
+    for (const item of strip.querySelectorAll<HTMLElement>("ui-segmented-control-item")) {
+      if (item.hidden) continue;
       const box = item.getBoundingClientRect(), { width, height } = item.querySelector("canvas")!;
       (box.right > left && box.left < right ? inSight : others).push(Math.abs(width / height - ratio) < 0.02);
     }
@@ -3613,8 +3621,8 @@ test("on the smallest phones held sideways, the number of photos and the size li
   await importFinished(page, "4 photos");
   await showSettings(page);
   await openSection(page, "Size");
-  await page.locator("#size").getByRole("radio", { name: "A3" }).click();
-  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340]] as const) {
+  await page.locator("#size").getByRole("radio", { name: "70 × 100 cm" }).click(); // The longest.
+  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [552, 320], [568, 320], [579, 320], [580, 320], [599, 340], [600, 340]] as const) {
     await page.setViewportSize({ width, height });
     const hidden = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#show-size, #show-all-photos, #zoom button, header button")].filter((button) => {
       const { left, right, top, height, width } = button.getBoundingClientRect();
@@ -3622,6 +3630,10 @@ test("on the smallest phones held sideways, the number of photos and the size li
     }).map(({ id, ariaLabel }) => id || ariaLabel));
     await expect.poll(hidden, `${width} x ${height}`).toEqual([]);
     await expect(page.locator("#photo-count")).toBeInViewport({ ratio: 1 });
+    // The boxes around them don't touch either.
+    const [facts, zoom] = [await boxOf(page, "#collage-facts"), await boxOf(page, "#zoom")];
+    expect(facts.y + facts.height < zoom.y || facts.x + facts.width < zoom.x, `${width} x ${height}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect((await boxOf(page, "#show-size")).height).toBeGreaterThanOrEqual(44);
   }
 });

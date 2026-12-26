@@ -44,6 +44,7 @@ async function differencesOf(page: Page, picture: Download, video: Download, sma
     const differenceAt = async (second: number) => {
       await new Promise((resolve) => {
         video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
+        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
         video.currentTime = second;
       });
       const now = pixels(video);
@@ -150,6 +151,61 @@ test("a video of a preset on a surface has the surface, the shadows of the print
     expect(different).toBeLessThan(0.012); // Without the small things it is 1.6 %, and with them 0.8 %.
     expect(others).toBeLessThan(4);
   }
+});
+
+test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
+  test.slow();
+  await page.locator("#light-section > summary").click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window" }).click();
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("SUMMER");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Zoom in" }).click(); // The preview still shows all of it.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    // The graphics finish nothing for the preview until the test lets them.
+    const held = Object.assign(window, { isHeld: true, empty: 0, seen: 0 });
+    const wait = WebGL2RenderingContext.prototype.clientWaitSync;
+    WebGL2RenderingContext.prototype.clientWaitSync = function (...given) {
+      return held.isHeld ? this.TIMEOUT_EXPIRED : wait.apply(this, given);
+    };
+    const canvas = document.querySelector<HTMLCanvasElement>("#video-preview canvas")!;
+    const small = new OffscreenCanvas(9, 9).getContext("2d", { willReadFrequently: true })!;
+    const look = () => {
+      if (canvas.checkVisibility()) {
+        held.seen++;
+        small.drawImage(canvas, 0, 0, 9, 9);
+        if (small.getImageData(0, 0, 9, 9).data.every((value, i) => i % 4 === 3 || value === 0) || Math.abs(canvas.width / canvas.height - 4) > 0.2) held.empty++;
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const counted = () => page.evaluate(() => { const { empty, seen } = window as unknown as Record<"empty" | "seen", number>; return { empty, seen: seen > 0 }; });
+  const colors = () => page.locator("#video-preview canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const context = new OffscreenCanvas(48, 12).getContext("2d")!;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(canvas, 0, 0, 48, 12);
+    return [...context.getImageData(0, 0, 48, 12).data];
+  });
+  await openVideo(page);
+  const note = page.getByText("Preparing the preview");
+  await expect(note).toBeVisible();
+  const still = await colors();
+  await page.locator("#video-look").getByRole("radio", { name: "Slow zoom" }).click();
+  await expect(note).toBeHidden(); // It waits anew.
+  await expect(note).toBeVisible();
+  expect(await colors()).toEqual(still);
+  expect(await counted()).toEqual({ empty: 0, seen: true });
+  await page.emulateMedia({ reducedMotion: "reduce" }); // So that it stops at the video's first picture.
+  await page.evaluate(() => Object.assign(window, { isHeld: false }));
+  await expect(note).toBeHidden({ timeout: 60_000 });
+  const first = await colors();
+  expect(first.reduce((sum, value, i) => sum + Math.abs(value - still[i]!), 0) / first.length).toBeLessThan(3);
+  expect(await counted()).toEqual({ empty: 0, seen: true });
 });
 
 /** What the preview shows, and whether that changes within a second. */

@@ -21,7 +21,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { changingLookOf, hasChosenColor, isBareByChoice, isLeftBare, lookNameOf, lookOn } from "./text-looks.ts";
+import { changingLookOf, hasChosenColor, isBareByChoice, isOnBackground, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coloredText, coveredByApps, heightOfStrip, leftForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
@@ -311,7 +311,7 @@ export function createTextPicking(
     const { hasUsualColor: _, ...unmarked } = text;
     const next = { ...("followsBackground" in changes ? unmarked : text), ...changes } as CollageText;
     if (changes.color && hasChosenColor(next)) return changes;
-    if (next.hasUsualColor) return { ...changes, followsBackground: isLeftBare(next) && !(text.titleAt && !next.titleAt) && backgroundBehind(next) !== undefined, hasUsualColor: true };
+    if (next.hasUsualColor) return { ...changes, followsBackground: isOnBackground(next) && !(text.titleAt && !next.titleAt) && backgroundBehind(next) !== undefined, hasUsualColor: true };
     const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text, backgroundBehind(text)));
     const look = isAsChosen ? undefined : changingLookOf(next);
     // A title gets its look anew for each background, so it only keeps the color that suits that one.
@@ -448,7 +448,7 @@ export function createTextPicking(
 
   /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    const placed = withoutStrip(isLeftBare(title) ? { ...title, color: storedText(title.id)!.color } : title);
+    const placed = withoutStrip(isOnBackground(title) ? { ...title, color: storedText(title.id)!.color, backing: storedText(title.id)!.backing } : title);
     return { ...placed, titleAt: undefined, followsBackground: placed.followsBackground, clearOfApps: undefined };
   }
 
@@ -649,7 +649,7 @@ export function createTextPicking(
 
   function letStickersFollow(): void {
     const besideIds = textsBesidePhotos();
-    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isLeftBare) ? { ...whenDone(), besideIds } : undefined;
+    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isOnBackground) ? { ...whenDone(), besideIds } : undefined;
     if (!unfinished) return;
     followedIn = lastStep();
     requestFrame();
@@ -694,9 +694,9 @@ export function createTextPicking(
 
   const isBeside = (text: CollageText) => shown.isBesidePhotos(textFrame(seen(text), shown.canvas));
 
-  /** With nothing behind it by choice, it shows another color beside the photos if nobody could read its own there. */
+  /** With nothing or a shadow behind it by choice, it shows another color beside the photos if nobody could read its own there. */
   function bareWhereItIs(text: CollageText): CollageText {
-    if (text.titleAt || !isLeftBare(text) || text.followsBackground === isBeside(text)) return text;
+    if (text.titleAt || !isOnBackground(text) || text.followsBackground === isBeside(text)) return text;
     return asUnmovedAs(text, { ...text, followsBackground: !text.followsBackground });
   }
 
@@ -704,7 +704,7 @@ export function createTextPicking(
   function textsToRead(besideIds: ReadonlySet<string>): readonly CollageText[] {
     let { texts } = editing.choices;
     for (const text of texts) {
-      if (isLeftBare(text)) {
+      if (isOnBackground(text)) {
         const next = bareWhereItIs(text);
         if (next !== text) texts = texts.map((one) => (one === text ? next : one));
         continue;
