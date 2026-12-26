@@ -298,6 +298,29 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 }
 
+for (const [name, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const) test(`on ${name}, how many photos look best is said once the note about people is gone, never on top of it`, async ({ page }) => {
+  await page.setViewportSize(viewport);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 5 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 800, color: "#a0c0e0", face: [0.5, 0.45, 0.5] as const }))));
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  const [people, hint] = [page.locator("#everybody-note"), page.locator("#nothing-new-note")];
+  await page.evaluate(() => {
+    const [people, hint] = ["everybody-note", "nothing-new-note"].map((id) => document.getElementById(id)!);
+    const look = () => {
+      if (people!.checkVisibility() && hint!.checkVisibility()) document.body.dataset.bothSeen = "";
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Bright star", exact: true }).click();
+  await expect(people).toBeVisible({ timeout: 20_000 }); // Finding faces takes seconds.
+  await expect(hint).toBeHidden();
+  await people.getByRole("button", { name: "Dismiss" }).click();
+  await expect(hint).toHaveText("A star looks best with 10 photos or more.");
+  await expect(hint).toBeVisible();
+  await expect(page.locator("#status")).toHaveText("A star looks best with 10 photos or more.");
+  await expect(page.locator("body")).not.toHaveAttribute("data-both-seen");
+});
+
 test("the button beside the presets takes the field in the settings when that is in sight", async ({ page }) => {
   await start(page, 12);
   await section(page, "Layout");

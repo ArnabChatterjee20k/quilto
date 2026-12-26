@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, clearlyLargest, isApart, placeForSticker, placeForText } from "../src/text-place.ts";
+import { areaOf, belowEachOther, clearlyLargest, isApart, nearestFree, placeForSticker, placeForText } from "../src/text-place.ts";
 
 const canvas = { width: 1000, height: 1000 };
 const nothing = { texts: [], faces: [], largePhoto: undefined, captions: [] };
@@ -99,4 +99,22 @@ it("areas that only touch are apart", () => {
   expect(isApart(across(0, 100), [across(100, 200), { left: 900, right: 950, top: 0, bottom: 100 }])).toBe(true);
   expect(isApart(across(0, 100), [across(200, 300), across(99, 200)])).toBe(false);
   expect(isApart(across(0, 100), [])).toBe(true);
+});
+
+describe("texts that lie on each other in another size", () => {
+  const canvas = { width: 1000, height: 1000 };
+  const area = (x: number, y: number, width = 200, height = 100) => areaOf(x, y, width, height, 0);
+
+  it("moves one only as far as it has to, to any side, and never off the canvas", () => {
+    expect(nearestFree(area(500, 500), [area(500, 420)], canvas, 10)).toEqual({ x: 500, y: 530 });
+    expect(nearestFree(area(500, 500), [area(320, 480, 200, 600)], canvas, 10)).toEqual({ x: 530, y: 500 });
+    expect(nearestFree(area(500, 930), [area(500, 900, 1000)], canvas, 10)).toEqual({ x: 500, y: 790 });
+    expect(nearestFree(area(500, 500), [area(500, 500, 1000, 900)], canvas, 10)).toBeUndefined();
+  });
+
+  it("puts all below each other in their order, if they fit", () => {
+    expect(belowEachOther([area(500, 900), area(500, 880), area(500, 200)], 0, 1000, 10)).toEqual([940, 830, 200]);
+    expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300), area(500, 500, 200, 300)], 0, 1000, 10)).toEqual([220, 530, 840]);
+    expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300)], 300, 900, 10)).toBeUndefined();
+  });
 });
