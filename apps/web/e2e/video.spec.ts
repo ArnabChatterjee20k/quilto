@@ -139,7 +139,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
   test.slow();
   await page.locator("#light-section > summary").click();
-  await page.locator("#light-kind").getByRole("radio", { name: "Window" }).click();
+  await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
   await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
