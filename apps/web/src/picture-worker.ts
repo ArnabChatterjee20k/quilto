@@ -72,10 +72,11 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
+  let encodeMs = 0; const begun = performance.now();
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
-    file.write(encoder.finish());
+    await drawPicture(picture, size, (rgba) => { const t = performance.now(); const bytes = encoder.writeStrip(rgba); encodeMs += performance.now() - t; file.write(bytes); }, (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    file.write(encoder.finish()); console.warn(`TIMES ${format}: encoding ${Math.round(encodeMs)} of ${Math.round(performance.now() - begun)} ms`);
     return await file.finish(`image/${format}`);
   } catch (error) {
     await file.discard();

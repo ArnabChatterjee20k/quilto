@@ -29,6 +29,7 @@ try {
   console.log(`${count} photos of 4000 x 3000, ${(files.reduce((sum, { buffer }) => sum + buffer.length, 0) / files.length / 1e6).toFixed(1)} MB each`);
 
   await page.goto(server.resolvedUrls!.local[0]!);
+  page.on("console", (m) => m.text().startsWith("TIMES") && console.log(m.text()));
   await page.waitForTimeout(1500);
   const adding = watch();
   await page.locator("#choose-photos").setInputFiles(paths);
