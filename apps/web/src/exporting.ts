@@ -2,7 +2,7 @@ import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { wholeCanvas } from "@quilto/engine";
-import type { CanvasSize, CollageText } from "@quilto/engine";
+import type { CanvasSize, CollageText, Placements } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
@@ -38,6 +38,7 @@ import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 import { createVideoPreview } from "./video-preview.ts";
+import { createVideoLookTiles } from "./video-look-tiles.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
 import { sizeToZoomIn } from "./zoom-size.ts";
 
@@ -49,6 +50,7 @@ export interface ExportedCollage {
   showWhyNot(): void;
   /** Whether the photos are still being measured to match each other. `picture` doesn't have it yet then. */
   readonly isMatchingDue: boolean;
+  readonly isPhotomosaic: boolean;
   /** Once they match. */
   allMatched(): Promise<void>;
   readonly size: ChosenSize;
@@ -58,6 +60,8 @@ export interface ExportedCollage {
   readonly page: PageOfPicture | undefined;
   /** The whole collage as it is on the screen, at once and with what is loaded, so that it fills the canvas. */
   drawFromScreen(context: CanvasRenderingContext2D): void;
+  /** The first photos of the collage at these places, without the background, for small pictures. */
+  drawSamples(canvas: CanvasSize, placements: Placements, scale: number): Promise<ImageData | undefined>;
   /** The photos and the background at a moment of a video, without its zoom, from the copies on the screen. Without a moment, only the background. */
   drawSmall(size: PictureSize, still: VideoStill | undefined): Promise<ImageData | undefined>;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
@@ -208,7 +212,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const kind = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-kind");
   const length = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-length");
   const look = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-look");
-  const chosenLook = () => look.value as VideoLook;
+  const looks = createVideoLookTiles(collage.drawSamples);
   const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
   const isForVideo = () => !kind.hidden && kind.value === "video";
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
@@ -295,6 +299,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showShare();
   };
   const showShare = () => (element("share-picture").hidden = !canShare(isForVideo() ? videoFile("collage", ["x"]) : pictureFile("collage", format.value as PictureFormat, ["x"])));
+  let areLooksShown = false;
   const showKind = () => {
     content.toggleAttribute("data-video", isForVideo());
     const { page } = collage;
@@ -302,8 +307,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     writeOnButton(element<HTMLButtonElement>("share-picture"), page ? `Share page ${page.number}` : "Share");
     showShare();
     const picture = collage.picture();
-    if (!picture || !isForVideo() || !dialog.open) return preview.stop();
-    preview.play(picture, chosenLook(), Number(length.value));
+    if (!picture || !isForVideo() || !dialog.open) {
+      looks.rest();
+      areLooksShown = false;
+      return preview.stop();
+    }
+    if (!areLooksShown) looks.show(picture, collage.isPhotomosaic);
+    areLooksShown = true;
+    preview.play(picture, looks.chosen, Number(length.value));
     const [{ width, height, bitsPerSecond }] = videoKinds(wholeCanvas(picture.collage));
     element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}`;
   };
@@ -429,7 +440,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }, { capture: true });
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
-    if (!picture) return preview.stop();
+    areLooksShown = false;
+    if (!picture) {
+      looks.rest();
+      return preview.stop();
+    }
     content.removeAttribute("final-focus");
     requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
     collage.loadFonts();
@@ -443,9 +458,6 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     useFormatForScale();
-    look.querySelector("[value=light]")!.toggleAttribute("disabled", !picture.light);
-    element("video-light-note").textContent = picture.light ? "Only the shadow moves" : "First add Light and shadow";
-    if (look.value === "light" && !picture.light) look.value = "fly-in";
     void showWhetherVideo(wholeCanvas(picture.collage));
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";
@@ -518,7 +530,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   void removeOldPictures();
 
   function saveAsChosen(forSharing: boolean): void {
-    choices = { forSharing, isCollageFile: false, video: isForVideo() ? { look: chosenLook(), seconds: Number(length.value) } : undefined, format: format.value as PictureFormat, scale: scale.value as PictureScale };
+    choices = { forSharing, isCollageFile: false, video: isForVideo() ? { look: looks.chosen, seconds: Number(length.value) } : undefined, format: format.value as PictureFormat, scale: scale.value as PictureScale };
     void save();
   }
 
