@@ -451,6 +451,9 @@ describe("withoutPhotos", () => {
     }
     expect(layoutWithout(lettered({ kind: "shape", form: "heart" }), "a")).toEqual({ kind: "shape", form: "heart", isTall: true });
     expect(layoutWithout(lettered({ kind: "shape", form: "heart" }), "a", "lost")).toEqual({ kind: "shape", form: "heart" });
+    expect(layoutWithout(lettered({ kind: "shape", form: "letters" }), "a")).toEqual({ kind: "shape", form: "letters", isNeat: true });
+    expect(layoutWithout(lettered({ kind: "shape", form: "letters" }), "a", "lost")).toEqual({ kind: "shape", form: "letters" });
+    expect(layoutWithout(lettered({ kind: "shape", form: "star" }), "a")).toEqual({ kind: "shape", form: "star" });
   });
 
   it("leaves a locked large photo in its place when a large one before it goes", () => {

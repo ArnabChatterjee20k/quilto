@@ -181,6 +181,8 @@ export interface ShapeLayout {
   readonly byDate?: "due" | "done";
   /** A heart becomes taller where the space is tall. Unset in collages from before it could. */
   readonly isTall?: true;
+  /** Letters have rows that end where their strokes do, and gaps no wider than thin strokes bear. Unset in collages from before they had. */
+  readonly isNeat?: true;
 }
 
 /** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */

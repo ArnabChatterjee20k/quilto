@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { areaForPhotos, charactersIn, exampleOf, figuresOf, lettersIn, lettersOf, MOST_LETTERS, needsDrawing, splitLetters } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
-import { collageFrom, insideOf, isByDate, shapeIn, withoutDates } from "./collage-choices.ts";
+import { collageFrom, insideOf, isByDate, newestShape, shapeIn, withoutDates } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
@@ -43,7 +43,7 @@ export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
 }
 
 /** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => (last.form === "heart" ? { ...last, isTall: true } : last);
+export const shapeToStart = (): ShapeLayout => ({ ...last, ...newestShape(last.form) });
 
 /** Letters that come with a preset say what the person wrote before, if anything. */
 export function withOwnLetters(choices: CollageChoices): CollageChoices {
@@ -81,7 +81,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, isTall: chosen === "heart" ? true : undefined, words: undefined, drawn: undefined, ...(chosen === "letters" && lastWords) });
+    change("Shape", { form: chosen, isTall: undefined, isNeat: undefined, ...newestShape(chosen), words: undefined, drawn: undefined, ...(chosen === "letters" && lastWords) });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));
@@ -115,7 +115,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     const isInUse = document.activeElement === field;
     const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
     if (gesture?.label !== label && isInUse) editing.startDrag(label);
-    change(label, { words, drawn });
+    change(label, { words, drawn, isNeat: true });
   }
   async function draw(words: string): Promise<void> {
     underway = words;

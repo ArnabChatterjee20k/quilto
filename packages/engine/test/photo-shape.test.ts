@@ -7,7 +7,7 @@ import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/
 import type { ShapeForm } from "../src/shape-outline.ts";
 
 const letters = (words: string): ShapeForm => ({ form: "letters", words });
-const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8"), letters("JOSÉ"), letters("ÇĂŮ"), letters("ŴÏ")];
+const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8"), letters("JOSÉ"), letters("ÇĂŮ"), letters("ŴÏ"), ...["50", "MIA", "R&B8", "JOSÉ"].map((words) => ({ ...letters(words), isNeat: true as const }))];
 /** Western, Central and Northern European ones. */
 const ACCENTED = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŸŒĀĂĄĆČĎĐĒĖĘĚĞĢĪĮİĶĹĻĽŁŃŅŇŊŌŐŔŘŚŞŠȘŢȚŤŦŪŮŰŲŴŶŹŻŽĦĠ";
 const areas = [{ x: 30, y: 30, width: 840, height: 540 }, { x: 0, y: 40, width: 720, height: 720 }, { x: 20, y: 10, width: 500, height: 940 }];
@@ -354,4 +354,61 @@ it("makes a heart taller where the space is tall, only if it may", () => {
   const outsideNearTip = (x: number) => outsideFigures(figures, x, box.y + box.height - 20);
   expect(outsideNearTip(450)).toBeLessThan(0);
   for (const x of [330, 570]) expect(outsideNearTip(x)).toBeGreaterThan(0);
+});
+
+/** Photos of which a side has only a strip of a stroke along it, thinner than a fifth of the photo. */
+function strips(form: ShapeForm, area: (typeof areas)[number], count: number): number {
+  const figures = figuresIn(form, area), isIn = (x: number, y: number) => outsideFigures(figures, x, y) <= 0;
+  return placesInShape(photos(count), form, area, 12).filter((place) => [1, -1].some((inwards) => {
+    const edge = inwards > 0 ? place.y : place.y + place.height;
+    let [all, thin] = [0, 0];
+    for (let i = 0; i < 20; i++) {
+      const x = place.x + ((i + 0.5) * place.width) / 20;
+      if (!isIn(x, edge + inwards * 0.5) || !isIn(x, edge - inwards * 14)) continue;
+      all++;
+      if (!isIn(x, edge + (inwards * place.height) / 5)) thin++;
+    }
+    return all > 5 && thin / all > 0.7;
+  })).length;
+}
+
+it("ends rows of neat letters where strokes do, without strips of them in the next row", () => {
+  let [former, neat] = [0, 0];
+  for (const words of ["2", "7", "25", "50", "LOVE", "BEST", "A", "2027"]) for (const area of areas) for (const count of [12, 16, 20, 25, 30, 40, 50]) {
+    former += strips(letters(words), area, count);
+    neat += strips({ ...letters(words), isNeat: true }, area, count);
+  }
+  expect(former).toBeGreaterThan(12);
+  expect(neat).toBeLessThan(former / 8);
+});
+
+/** The narrowest space between two photos, one beside or above the other. */
+function gapIn(places: readonly ShapePlace[]): number {
+  let least = Infinity;
+  for (const one of places) for (const other of places) {
+    const [across, down] = [Math.max(one.x, other.x) - Math.min(one.x + one.width, other.x + other.width), Math.max(one.y, other.y) - Math.min(one.y + one.height, other.y + other.height)];
+    if (one !== other && Math.min(across, down) < -1) least = Math.min(least, Math.max(across, down));
+  }
+  return least;
+}
+
+it("keeps gaps in neat letters to an eighth of a stroke, but leaves the narrow ones and all that can just be seen", () => {
+  const area = { x: 0, y: 0, width: 720, height: 720 };
+  // The stroke of an I is as wide as its box.
+  const form = { ...letters("I"), isNeat: true as const }, stroke = figuresIn(form, area)[0]!.box.width;
+  const gapWith = (gap: number) => gapIn(placesInShape(photos(5), form, area, gap));
+  expect(gapWith(stroke / 4)).toBeCloseTo(stroke / 8, 0);
+  expect(gapWith(3)).toBeCloseTo(3);
+  expect(gapWith(0)).toBeCloseTo(0);
+  // The letters of a long word are so thin that an eighth of them couldn't be seen.
+  const small = { x: 0, y: 0, width: 720, height: 40 };
+  expect(gapIn(placesInShape(photos(8), { ...letters("MIA"), isNeat: true }, small, 6))).toBeCloseTo(2);
+});
+
+it("ends a row exactly where the bar of a neat T ends, not where the raster has it", () => {
+  const form = { ...letters("T"), isNeat: true as const }, area = areas[0]!;
+  const bar = figuresIn(form, area)[0]!.parts[0]!.numbers, end = bar[1]! + bar[3]!;
+  const nearest = (shape: ShapeForm) => Math.min(...placesInShape(photos(9), shape, area, 0).map(({ y, height }) => Math.abs(y + height - end)));
+  expect(nearest(letters("T"))).toBeGreaterThan(1);
+  expect(nearest(form)).toBeLessThan(0.1);
 });
