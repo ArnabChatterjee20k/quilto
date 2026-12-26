@@ -108,7 +108,7 @@ describe("collagePresets", () => {
   it("differ from each other in at least two things that show, next to the colors", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
     const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;

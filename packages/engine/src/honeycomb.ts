@@ -49,6 +49,7 @@ export function honeycomb(
     const other = sizeIn(otherRows, kind, width, height, gap);
     if (other.width * other.height > size.width * size.height) [rows, size] = [otherRows, other];
   }
+  rows = balanced(rows, count);
   let index = 0;
   rows.counts.forEach((inRow, row) => {
     const middleX = x + width / 2 + (rows.shifts[row]! - rows.middle) * size.across;
@@ -65,15 +66,23 @@ export function honeycomb(
 
 /** Of the width. A honeycomb whose photos are further off its middle leans to one side. */
 const MOST_LEAN = 0.01;
+/** Trying takes long with more rows, and nobody sees half a photo there. */
+const MOST_ROWS_TO_MOVE = 30;
 
-/** The rows that are longer by one are spread evenly, so long and short ones take turns. When it would lean, some change places. */
+/** The rows that are longer by one are spread evenly, so long and short ones take turns. */
 function rowsOf(count: number, rowCount: number): Rows {
   const short = Math.floor(count / rowCount);
   const longRows = count - short * rowCount;
   const counts = new Array<number>(rowCount).fill(short);
   for (let i = 0; i < longRows; i++) counts[Math.round(((i + 0.5) * rowCount) / longRows - 0.5)]!++;
-  let rows = rowsWith(counts), lean = leanOf(rows, count);
-  for (let isBetter = true; isBetter && lean > rows.width * MOST_LEAN;) {
+  return rowsWith(counts);
+}
+
+/** When a honeycomb leans to one side, some of its rows change places. */
+function balanced(rows: Rows, count: number): Rows {
+  const rowCount = rows.counts.length;
+  let lean = leanOf(rows, count);
+  for (let isBetter = rowCount <= MOST_ROWS_TO_MOVE; isBetter && lean > rows.width * MOST_LEAN;) {
     isBetter = false;
     // The nearer two rows are, the less it shows.
     for (let apart = 1; apart < rowCount && !isBetter; apart++) for (let row = apart; row < rowCount; row++) {
@@ -81,7 +90,7 @@ function rowsOf(count: number, rowCount: number): Rows {
       const moved = rows.counts.slice();
       [moved[row - apart], moved[row]] = [moved[row]!, moved[row - apart]!];
       const other = rowsWith(moved), otherLean = leanOf(other, count);
-      if (otherLean < lean - 1e-9) [rows, lean, isBetter] = [other, otherLean, true];
+      if (other.width <= rows.width && otherLean < lean - 1e-9) [rows, lean, isBetter] = [other, otherLean, true];
     }
   }
   return rows;

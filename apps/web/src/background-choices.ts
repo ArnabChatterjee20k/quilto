@@ -36,11 +36,16 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Night stars", "stars", 56, 0.34, 15, "#f3e2a4", "#22305a"),
     pattern("Confetti", "confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"),
     pattern("Gold confetti", "confetti", 26, 0.42, 0, "#e9c56c", "#26233a"),
+    pattern("Lavender hearts", "hearts", 58, 0.34, 0, "#ffffff", "#d3bdf5"),
+    pattern("Festive lights", "lights", 56, 0.5, 0, "#ffc45c", "#35125a"),
+    pattern("Paw prints", "paws", 76, 0.5, 0, "#dba872", "#f9ead3"),
+    pattern("Comic dots", "dots", 26, 0.5, 45, "#f59a23", "#ffd93d"),
   ]],
   ["Stripes and waves", [
     pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
     pattern("Deckchair", "lines", 60, 0.5, 90, "#b5d0d3", "#f5f1e7"),
     pattern("Candy stripes", "lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
+    pattern("Red curtain", "lines", 44, 0.5, 90, "#a63831", "#bd483f"),
     pattern("Awning stripes", "lines", 110, 0.5, 90, "#f3b9b4", "#fdf3e7"),
     pattern("Airmail", "lines", 58, 0.4, 135, "#c8493f", "#33598c"),
     pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
@@ -70,6 +75,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Blue linen", "linen", 18, 0.75, 0, "#46607f", "#8099b3"),
     pattern("Watercolor paper", "paper", 60, 0.55, 0, "#d9d1c0", "#fcfaf4"),
     pattern("Kraft paper", "paper", 50, 0.7, 0, "#a37d54", "#cda97c"),
+    pattern("Cork", "paper", 13, 1, 0, "#8a5a30", "#cf9f68"),
   ]],
 ];
 export const patternChoices: readonly BackgroundChoice[] = patternGroups.flatMap(([, choices]) => choices);

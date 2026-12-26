@@ -11,8 +11,9 @@ const ALONG = { columns: [0.72, 1.4], film: [1.06, 1.25] } as const;
 const HEIGHT_WEIGHT = 2.5;
 /** How much cutting the photos counts, next to how much of the area is filled. */
 const CUT_WEIGHT = 0.25;
-/** Strips that are one picture shorter than the others. More of them look unfinished. As a part of all strips, and one is always fine. */
+/** Strips that are one picture shorter than the others. Among few photos, more of them look unfinished. As a part of all strips, and one is always fine. */
 const MOST_SHORTER = 0.25;
+const FEW = 40;
 
 /** Pictures that would be this many times too long or too short leave most of the area empty, so they need no closer look. */
 const FAR_OFF = 3;
@@ -37,7 +38,7 @@ export function placeStrips(photos: readonly Photo[], strips: NonNullable<GridLa
   let best = inStrips(true, chosen ?? 1);
   for (const isUpright of strips === "film" ? [true, false] : [true]) for (let number = chosen ?? 1; number <= (chosen ?? count); number++) {
     const missing = Math.ceil(count / number) * number - count;
-    if (!chosen && missing > Math.max(1, number * MOST_SHORTER)) continue;
+    if (!chosen && count < FEW && missing > Math.max(1, number * MOST_SHORTER)) continue;
     const [across, along] = isUpright ? [width, height] : [height, width];
     const long = (along / Math.ceil(count / number)) * (number / across);
     if (!chosen && number > 1 && (long > longest * FAR_OFF || long < shortest / FAR_OFF)) continue;

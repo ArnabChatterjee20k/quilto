@@ -216,7 +216,7 @@ float laterCoverage(vec2 at, float pixel) {
         // A bright middle in a wide glow.
         light += strength * (0.55 * (1.0 - smoothstep(0.3, 1.0, away)) + 0.75 * (1.0 - smoothstep(0.24, 0.34 + pixel / radius, away)));
       }
-      return min(light, 1.0);
+      return mix(min(light, 1.0), 0.042 * shapeSize * shapeSize, isMerged);
     }
     case ${SHAPE_KINDS.paws}: {
       float row = floor(at.y + 0.5), column = floor(at.x + 0.5 * mod(row, 2.0) + 0.5);
