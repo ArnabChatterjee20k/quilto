@@ -25,7 +25,7 @@ type Layout = Awaited<ReturnType<CutPhotos["betterLayout"]>>;
 /** One photo is cut, and swapping doesn't help. */
 function start() {
   const said: string[] = [];
-  const state = { choices: { photoIds: ["a", "b"] }, steps: [] as { label: string }[], cut: ["a"], searches: 0, found: (_: Layout) => {}, swap() {} };
+  const state = { choices: { photoIds: ["a", "b"] }, steps: [] as { label: string }[], cut: ["a"], searches: 0, isPlacedAlike: false, found: (_: Layout) => {}, swap() {} };
   const note = createEverybodyNote({
     find: () => state.cut,
     get choices() {
@@ -34,6 +34,7 @@ function start() {
     get steps() {
       return state.steps;
     },
+    arePlacedAsWith: (choices) => choices === state.choices || state.isPlacedAlike,
     isChanging: false,
     showEverybody: () => state.swap(),
     betterLayout: () => (state.searches++, new Promise((resolve) => (state.found = resolve))),
@@ -73,6 +74,34 @@ it("says nothing about the photos from before a change that ends the search, and
     button.dispatchEvent(new Event("click"));
     expect(state.searches).toBe(cut.length > 0 ? 2 : 1); // It can be asked for again.
   }
+});
+
+it("uses the layout that it offers after a change that leaves the photos where they are, also one during the search", async () => {
+  for (const changesDuringSearch of [false, true]) {
+    const { note, state, button, answer } = start();
+    const use = vi.fn();
+    const change = () => ([state.choices, state.isPlacedAlike] = [{ photoIds: ["a", "b"] }, true]);
+    note.showEverybody();
+    if (changesDuringSearch) change();
+    await answer({ name: "Rows", use });
+    if (!changesDuringSearch) change();
+    note.look();
+    expect(button.textContent).toBe("Use Rows");
+    button.dispatchEvent(new Event("click"));
+    expect([use.mock.calls.length, state.searches]).toEqual([1, 1]);
+  }
+});
+
+it("offers the layout no more once the photos are somewhere else", async () => {
+  const { note, state, button, answer } = start();
+  const use = vi.fn();
+  note.showEverybody();
+  await answer({ name: "Rows", use });
+  state.choices = { photoIds: ["b", "a"] };
+  note.look();
+  expect(button.textContent).toBe("Show everybody");
+  button.dispatchEvent(new Event("click"));
+  expect([use.mock.calls.length, state.searches]).toEqual([0, 2]);
 });
 
 const isShown = () => !page.get("#everybody-note")!.hidden;

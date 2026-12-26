@@ -1,7 +1,7 @@
-import { outlineOf, placeTiles } from "@quilto/engine";
+import { isSame, outlineOf, placeTiles } from "@quilto/engine";
 import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
-import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, titlesIn, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { inOneGo, photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
@@ -29,6 +29,13 @@ const PART_MS = 12;
 
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
+
+/** Whether both have every photo in the same place, with the same part of it, also in another layout. Texts matter only for the room they take. */
+export function arePlacedAlike(one: CollageChoices, other: CollageChoices): boolean {
+  if (one === other) return true;
+  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, lightAndShadow, presetId, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
+  return isSame(placed(one), placed(other)) && isSame(titlesIn(one)?.room, titlesIn(other)?.room);
+}
 
 export interface ShowingEverybody {
   /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
