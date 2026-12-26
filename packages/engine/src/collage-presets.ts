@@ -174,6 +174,17 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("comic", "Comic", "Colorful", mosaic(15), 18, 34, 0, pattern("dots", 26, 0.5, 45, "#f59a23", "#ffd93d"), ["Vivid"], { frame: border(9, "#15131a"), shadow: shadow(0.9, 0, 7) }),
   preset("museum-wall", "Museum wall", "Calm", rows, 32, 58, 0, builtIn("paper", 0.2), ["Neutral"], { frame: { kind: "framed", width: 40, color: colorFromHex("#1d1b1a") }, shadow: shadow(0.4, 24, 9) }),
   preset("velvet", "Velvet", "Dark", oneLarge("corner"), 22, 66, 0, builtIn("emerald", 0.35), ["Dark"], { frame: { kind: "double", width: 13, color: colorFromHex("#e2bd6e") }, shadow: shadow(0.55, 34, 9) }),
+
+  preset("eid", "Eid", "Occasions", mosaic(9), 26, 74, 38, pattern("lattice", 92, 0.03, 0, "#d9b45f", "#0b3b36"), ["Dark"], { frame: border(5, "#e6c67a"), shadow: shadow(0.55, 28, 7) }),
+  preset("lunar-new-year", "Lunar New Year", "Occasions", columns, 20, 74, 0, pattern("blossoms", 62, 0.5, 0, "#e2983f", "#b51d26"), ["Warm", "Vivid"], { frame: border(8, "#f6d58e"), shadow: shadow(0.45, 22, 6) }),
+  preset("graduation", "Graduation", "Occasions", oneLarge("corner"), 26, 72, 0, pattern("lines", 130, 0.5, 45, "#1d2f5c", "#16244a"), ["Dark"], { frame: { kind: "framed", width: 22, color: colorFromHex("#d3ae5e") }, shadow: shadow(0.55, 26, 8) }),
+  preset("anniversary", "Anniversary", "Occasions", oneLarge("corner", -60), 24, 74, 10, builtIn("champagne", 0.2), ["Neutral", "Warm"], { frame: border(3, "#c19a4b"), shadow: shadow(0.22, 26, 6) }, { pattern: "sparkles", colors: ["#d2ae5c"], strength: 0.7, size: 0.4, angle: 0 }),
+  preset("team", "Team", "Occasions", grid, 22, 54, 10, pattern("lines", 150, 0.5, 90, "#1c5fd0", "#134aa8"), ["Vivid", "Cool"], { frame: border(9, "#ffffff"), shadow: shadow(0.45, 0, 7) }),
+  preset("fridge-door", "Fridge door", "Handmade", scatter, 14, 60, 0, solid("#a8d5ca", 0.08), ["Soft", "Cool"], { frame: { kind: "magnet", width: 11 }, shadow: shadow(0.4, 16, 5) }),
+  preset("passport", "Passport", "Handmade", mosaic(3), 20, 74, 0, pattern("postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"), ["Neutral", "Cool"], { frame: { kind: "stamp", width: 12 }, shadow: shadow(0.3, 12, 3) }),
+  preset("checkerboard", "Checkerboard", "Colorful", rows, 9, 72, 0, pattern("checks", 62, 1, 0, "#17171a", "#f7f2e8"), ["Vivid"], { frame: border(10, "#ffcf1f") }),
+  preset("disco", "Disco", "Dark", { kind: "circles" }, 9, 50, 0, pattern("mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"), ["Dark", "Vivid"], { frame: border(6, "#ffffff"), shadow: shadow(0.6, 26, 5) }),
+  preset("linen-cloth", "Linen", "Calm", columns, 18, 46, 8, pattern("linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"), ["Neutral", "Soft"], { frame: border(6, "#fbfaf5"), shadow: shadow(0.22, 18, 4) }),
 ];
 
 /**
@@ -182,11 +193,12 @@ export const collagePresets: readonly CollagePreset[] = [
  */
 const order = [
   "gallery", "living-room", "spotlight", "our-day", "paper-number", "afterglow", "sweetheart", "snapshots", "postage", "pastel-name", "year-in-review", "taped-up",
-  "daydream", "big-number", "blush", "diwali", "big-letter", "beehive", "classic", "centerpiece", "comic", "photo-pile", "seaside", "edge-to-edge",
-  "quiet", "this-way", "festival-of-colors", "theatre", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "photo-booth", "magazine", "love-notes",
-  "prints", "bright-star", "garden", "corkboard", "holidays", "love", "aurora", "gold-initials", "travel", "film-strip", "scrapbook", "neon",
-  "exhibition", "pebbles", "monogram", "velvet", "notebook", "sunshine", "baby", "chalkboard", "museum-wall", "sherbet", "darkroom", "birthday",
-  "backdrop", "contact-sheet", "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
+  "daydream", "big-number", "blush", "anniversary", "diwali", "big-letter", "beehive", "classic", "lunar-new-year", "centerpiece", "comic", "photo-pile",
+  "seaside", "edge-to-edge", "quiet", "linen-cloth", "this-way", "festival-of-colors", "theatre", "passport", "neon-number", "wedding", "sunday-lunch", "new-year",
+  "starry-night", "photo-booth", "fridge-door", "magazine", "love-notes", "prints", "bright-star", "garden", "team", "corkboard", "holidays", "love",
+  "aurora", "disco", "gold-initials", "travel", "film-strip", "scrapbook", "neon", "checkerboard", "exhibition", "pebbles", "monogram", "velvet",
+  "notebook", "graduation", "sunshine", "baby", "chalkboard", "museum-wall", "eid", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet",
+  "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
 ];
 /** As they are shown. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
@@ -200,8 +212,8 @@ function letters(example: string): Layout {
   return { kind: "shape", form: "letters", example };
 }
 
-function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
-  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle };
+function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}, patternOnTop?: ChosenPattern): CollagePreset {
+  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle, ...(patternOnTop && { patternOnTop }) };
 }
 
 function builtIn(id: string, grain = 0): Background {

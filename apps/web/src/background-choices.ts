@@ -1,9 +1,9 @@
-import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
-import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
+import { backgroundLimits, glowPresets, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, GlowForm, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
 import { colorName } from "./color-name.ts";
 
 /** The kinds of background to choose from, as the panel groups them. */
-export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
+export type BackgroundTab = "color" | "gradient" | "glow" | "photo-colors" | "pattern" | "photo" | "image" | "none";
 
 export interface BackgroundChoice {
   readonly name: string;
@@ -17,6 +17,9 @@ export const suggestedChoices: readonly BackgroundChoice[] = suggestedPresetIds.
 /** The gradients and meshes, group by group. */
 export const gradientChoices: readonly (readonly [BackgroundGroup, readonly BackgroundChoice[]])[] =
   [...new Set(presets.map(({ group }) => group))].map((name) => [name, presets.filter(({ group }) => group === name)]);
+
+export const glowChoices: readonly BackgroundChoice[] = glowPresets;
+const glowOf = (form: GlowForm) => glowPresets.find(({ background }) => background.form === form)!;
 
 /** The patterns, group by group. Like the other lengths the person chooses, `spacing` is in thousandths of the canvas width. */
 export const patternGroups: readonly (readonly [string, readonly BackgroundChoice[]])[] = [
@@ -42,6 +45,10 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Festive lights", "lights", 56, 0.5, 0, "#ffc45c", "#35125a"),
     pattern("Paw prints", "paws", 76, 0.5, 0, "#dba872", "#f9ead3"),
     pattern("Comic dots", "dots", 26, 0.5, 45, "#f59a23", "#ffd93d"),
+    pattern("Golden lattice", "lattice", 92, 0.03, 0, "#d9b45f", "#0b3b36"),
+    pattern("Red blossoms", "blossoms", 62, 0.5, 0, "#e2983f", "#b51d26"),
+    pattern("Postmarks", "postmarks", 190, 0.86, 0, "#6b4f8f", "#dfe8dc"),
+    pattern("Mirror ball", "mirrors", 30, 0.92, 0, "#f7b6ff", "#3a0f5c"),
   ]],
   ["Stripes and waves", [
     pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
@@ -49,6 +56,8 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Candy stripes", "lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
     pattern("Red curtain", "lines", 44, 0.5, 90, "#a63831", "#bd483f"),
     pattern("Awning stripes", "lines", 110, 0.5, 90, "#f3b9b4", "#fdf3e7"),
+    pattern("Team stripes", "lines", 150, 0.5, 90, "#1c5fd0", "#134aa8"),
+    pattern("Navy ribbon", "lines", 130, 0.5, 45, "#1d2f5c", "#16244a"),
     pattern("Airmail", "lines", 58, 0.4, 135, "#c8493f", "#33598c"),
     pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
     pattern("Ruled paper", "lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"),
@@ -67,6 +76,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Picnic", "checks", 48, 1, 0, "#edb9ad", "#fbf3e9"),
     pattern("Harlequin", "checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
     pattern("Slate tiles", "checks", 44, 0.86, 45, "#4b5560", "#39424c"),
+    pattern("Checkerboard", "checks", 62, 1, 0, "#17171a", "#f7f2e8"),
     pattern("Gingham", "gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"),
     pattern("Blue gingham", "gingham", 30, 0.5, 45, "#6d93bd", "#f6f9fb"),
     pattern("Graph paper", "grid", 24, 0.05, 0, "#b4cadd", "#fbfcfa"),
@@ -76,6 +86,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
   ["Paper and fabric", [
     pattern("Natural linen", "linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"),
     pattern("Blue linen", "linen", 18, 0.75, 0, "#46607f", "#8099b3"),
+    pattern("Sage linen", "linen", 30, 0.8, 0, "#8f9c8c", "#c5cdbf"),
     pattern("Watercolor paper", "paper", 60, 0.55, 0, "#d9d1c0", "#fcfaf4"),
     pattern("Honey paper", "paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"),
     pattern("Kraft paper", "paper", 50, 0.7, 0, "#a37d54", "#cda97c"),
@@ -119,6 +130,7 @@ function chosenPart(background: Background): string {
     case "linear-gradient": return JSON.stringify(["linear", background.stops]);
     case "radial-gradient": return JSON.stringify(["radial", background.x, background.y, background.stops]);
     case "mesh": return JSON.stringify(["mesh", background.points]);
+    case "glow": return JSON.stringify([background.form, background.color, background.first, background.second]);
     case "pattern": return JSON.stringify([background.shape, background.shapeColor, background.color]);
     case "image": return `image ${background.imageId}`;
     case "photo": return `photo ${background.photoId}`;
@@ -136,12 +148,13 @@ export function withAdjustmentsOf(current: Background, chosen: Background): Back
   return { ...chosen, grain };
 }
 
-/** The background as it is before anybody moves a slider. A pattern in colors of the person's own is compared with the first of its shape. */
+/** The background as it is before anybody moves a slider. A pattern or glow in colors of the person's own is compared with the first of its shape. */
 export function unadjusted(background: Background): Background {
   switch (background.kind) {
     case "transparent": return background;
     case "photo": return { ...background, blur: startingBlur, grain: 0 };
     case "image": return { ...background, blur: 0, grain: 0 };
+    case "glow": return glowOf(background.form).background;
     case "pattern": return (patternChoices.find((choice) => isSameChoice(choice.background, background)) ?? patternChoices.find(({ background: other }) => "shape" in other && other.shape === background.shape)!).background;
     default: return { ...(presets.find((preset) => isSameChoice(preset.background, background))?.background ?? background), grain: 0 } as Background;
   }
@@ -154,6 +167,7 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
     case "transparent": return "Transparent";
     case "image": return "Your image";
     case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";
+    case "glow": return glowOf(background.form).name;
     case "pattern":
       return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
         ?? shapeNames[background.shape];
@@ -162,7 +176,7 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
 }
 
 const shapeNames: Readonly<Record<PatternShape, string>> = {
-  dots: "Dots", lines: "Lines", checks: "Checks", grid: "Grid", waves: "Waves", zigzag: "Zigzag", gingham: "Gingham", hearts: "Hearts", stars: "Stars", scales: "Scales", confetti: "Confetti", linen: "Linen", paper: "Paper", lights: "Lights", paws: "Paws",
+  dots: "Dots", lines: "Lines", checks: "Checks", grid: "Grid", waves: "Waves", zigzag: "Zigzag", gingham: "Gingham", hearts: "Hearts", stars: "Stars", scales: "Scales", confetti: "Confetti", linen: "Linen", paper: "Paper", lights: "Lights", paws: "Paws", lattice: "Stars and crosses", blossoms: "Blossoms", postmarks: "Postmarks", mirrors: "Mirrors",
 };
 
 /** The background with its lengths in canvas pixels, for the engine and the renderer. Its lists stay the same ones. */
@@ -186,7 +200,7 @@ export function blendsWithPage(background: Background, pixels: Thumbnail["pixels
   }
   const colors: readonly Color[] = "stops" in background ? background.stops.map(({ color }) => color)
     : "points" in background ? background.points.map(({ color }) => color)
-      : [background.color, ...("shapeColor" in background ? [background.shapeColor] : [])];
+      : colorsOf(background);
   return colors.some(isClose);
 }
 
@@ -239,6 +253,7 @@ export function colorsOf(background: Background): readonly Color[] {
     case "radial-gradient": return background.stops.map(({ color }) => color);
     case "mesh": return background.points.map(({ color }) => color);
     case "pattern": return [background.color, background.shapeColor];
+    case "glow": return [background.color, background.first, background.second];
     case "transparent": return [[1, 1, 1, 1]];
   }
 }

@@ -205,6 +205,7 @@ export function createBackgroundPictures(
       context.fillRect(0, 0, swatch.width, swatch.height);
       return;
     }
+    if (background.kind === "glow") renderer.prepareGlow().catch(() => undefined); // Whoever sees it may choose it next. The collage would wait for the graphics then.
     waitingSwatches.set(swatch, call);
     void drawWaitingSwatches();
   }

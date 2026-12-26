@@ -241,7 +241,7 @@ test("every new frame can be chosen, comes back in the next visit, and says what
   await start(page, 5);
   const summary = page.locator("#photo-style-summary");
   await adjusting(page, "Border");
-  for (const [name, hasColor] of [["Double", true], ["Framed", true], ["Film", false], ["Stamp", false], ["Tape", true], ["Torn", false]] as const) {
+  for (const [name, hasColor] of [["Double", true], ["Framed", true], ["Film", false], ["Stamp", false], ["Tape", true], ["Magnet", true], ["Torn", false]] as const) {
     await choice(page, name).click();
     await expect(summary).toContainText(new RegExp(name, "i"));
     await expect(page.locator("#frame-note")).toBeHidden();
@@ -259,4 +259,22 @@ test("every new frame can be chosen, comes back in the next visit, and says what
   await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without tape. Photos with straight sides have it.");
   await choice(page, "Film").click();
   await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without holes. Photos with straight sides have them.");
+});
+
+test("magnets have several colors until one is chosen for all, and can have several again", async ({ page }) => {
+  await start(page, 5);
+  await adjusting(page, "Border");
+  await choice(page, "Magnet").click();
+  const [open, mixed] = [page.getByRole("button", { name: "Color of the magnets" }), page.getByRole("button", { name: "Magnets in several colors" })];
+  await open.click();
+  await expect(mixed).toBeHidden();
+  await page.locator("#frame-navy button").click();
+  await expect(open.locator("i")).toHaveCSS("background-color", "rgb(38, 59, 94)");
+  await mixed.click();
+  await expect(mixed).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(open.locator("i")).toHaveCSS("background-image", /conic-gradient/);
+  await page.keyboard.press("Control+z");
+  await expect(open.locator("i")).toHaveCSS("background-color", "rgb(38, 59, 94)");
+  await expect(mixed).toBeVisible();
 });
