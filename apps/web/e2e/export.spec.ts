@@ -1423,6 +1423,26 @@ async function copyDetails(page: Page): Promise<string> {
   return page.evaluate(() => (window as unknown as { copied: string }).copied);
 }
 
+test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
+  let running = 0;
+  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
+  await page.route(/encoding-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
+  });
+  await page.reload();
+  const beside = await files();
+  expect(running).toBe(2);
+  await page.route(/encoding-worker/, (route) => route.abort());
+  await page.reload();
+  const inBetween = await files();
+  expect(running).toBe(2);
+  for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
+});
+
 /** A device that has no memory for a canvas with more pixels than this. */
 const withoutRoomFor = (pixels: number) => `{
   const { getContext } = OffscreenCanvas.prototype;

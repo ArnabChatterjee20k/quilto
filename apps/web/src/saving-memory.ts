@@ -29,15 +29,17 @@ export interface SavingMemory {
   /** Of the background's own picture. On the graphics card it takes a third more. */
   readonly mostBackgroundPixels: number;
   readonly mostAdjustingWorkers: number;
+  /** Drawn, and waiting for the encoder, which then works beside the drawing. With none, it doesn't. */
+  readonly mostWaitingBytes: number;
   /** Reads photos no larger than their places need, where the browser can. A few pixels come out a little different. */
   readonly readsSmaller: boolean;
 }
 
 export const savingMemory = {
   /** 64 MB for a band, the most that iPhones allow in one canvas, and 200 MB for the originals. */
-  usual: { bandPixels: 16_000_000, mostDecodedPixels: 50_000_000, mostDecodedPhotos: 4, mostCutPixels: 16_000_000, mostBackgroundPixels: 16_000_000, mostAdjustingWorkers: 4, readsSmaller: false },
+  usual: { bandPixels: 16_000_000, mostDecodedPixels: 50_000_000, mostDecodedPhotos: 4, mostCutPixels: 16_000_000, mostBackgroundPixels: 16_000_000, mostAdjustingWorkers: 4, mostWaitingBytes: 32_000_000, readsSmaller: false },
   /** For phones and tablets: at most half of that, and with photos from a camera far less. */
-  little: { bandPixels: 8_000_000, mostDecodedPixels: 16_000_000, mostDecodedPhotos: 4, mostCutPixels: 8_000_000, mostBackgroundPixels: 16_000_000, mostAdjustingWorkers: 2, readsSmaller: true },
+  little: { bandPixels: 8_000_000, mostDecodedPixels: 16_000_000, mostDecodedPhotos: 4, mostCutPixels: 8_000_000, mostBackgroundPixels: 16_000_000, mostAdjustingWorkers: 2, mostWaitingBytes: 32_000_000, readsSmaller: true },
   /** After it didn't work. Slower, because a photo is decoded again for each band that it reaches into. */
-  least: { bandPixels: 2_000_000, mostDecodedPixels: 0, mostDecodedPhotos: 1, mostCutPixels: 0, mostBackgroundPixels: 4_000_000, mostAdjustingWorkers: 0, readsSmaller: true },
+  least: { bandPixels: 2_000_000, mostDecodedPixels: 0, mostDecodedPhotos: 1, mostCutPixels: 0, mostBackgroundPixels: 4_000_000, mostAdjustingWorkers: 0, mostWaitingBytes: 0, readsSmaller: true },
 } satisfies Record<string, SavingMemory>;

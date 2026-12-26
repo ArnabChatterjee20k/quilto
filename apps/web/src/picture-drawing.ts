@@ -26,13 +26,13 @@ const SPARE_ROWS = 8;
 const BREAK_MS = 50;
 
 /**
- * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
+ * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows. It waits until each is taken.
  * The fonts of its texts have to be there. It draws one band of the picture at a time.
  * A photo that reaches into the next band is cut out as a whole and its rest stays until its last band, so its original is decoded once. When there is no room, it is decoded again,
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray<ArrayBuffer>) => void | Promise<void>, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
   openTiles?: OpenTiles, adjustingWorkerUrl?: string, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   if (memory.readsSmaller) await tryReadingSmaller();
@@ -131,7 +131,7 @@ export async function drawPicture(
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
-        onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
+        await onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
       }
       await background.checkDrawn();
