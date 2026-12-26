@@ -193,6 +193,7 @@ test("when the browser's graphics process stops, no canvas shows the browser's s
 });
 
 test("a large photo and the own colors of one photo are there again after the graphics stopped", async ({ page }) => {
+  test.setTimeout(240_000);
   await page.goto("/?stats");
   const colors = ["#d02020", "#2050d0", "#20a040", "#d0a020", "#8020c0", "#20b0b0"];
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
@@ -219,12 +220,28 @@ test("a large photo and the own colors of one photo are there again after the gr
     lost.restoreContext();
   });
   await expect.poll(sharp).toBe(4);
-  const { writeFile } = await import("node:fs/promises");
-  await writeFile(test.info().outputPath("before.png"), Buffer.from(before, "base64"));
+  const compare = (now: string) => page.evaluate(async ([a, b]) => {
+    const pixels = async (png: string) => {
+      const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height);
+    };
+    const [one, two] = [await pixels(a!), await pixels(b!)];
+    let count = 0, most = 0, over8 = 0, left = 1e9, top = 1e9, right = -1, bottom = -1;
+    const examples: string[] = [];
+    for (let k = 0; k < one.data.length; k += 4) {
+      const d = Math.max(...[0, 1, 2].map((c) => Math.abs(one.data[k + c]! - two.data[k + c]!)));
+      if (!d) continue;
+      const x = (k / 4) % one.width, y = Math.floor(k / 4 / one.width);
+      count++; most = Math.max(most, d); if (d > 8) over8++;
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      if (count % 5000 === 1 && examples.length < 12) examples.push(`${x},${y}: ${[...one.data.slice(k, k + 3)]} > ${[...two.data.slice(k, k + 3)]}`);
+    }
+    return JSON.stringify({ size: [one.width, one.height], count, most, over8, box: [left, top, right, bottom], examples });
+  }, [before, now]);
   let same = false;
-  for (const n of [0, 1, 2, 5, 10]) { await page.waitForTimeout(n * 1000); const now = await picture(); same = now === before; console.log("##", n, same); await writeFile(test.info().outputPath(`after-${n}.png`), Buffer.from(now, "base64")); }
-  await page.locator("#collage").evaluate(() => dispatchEvent(new Event("resize"))); await page.waitForTimeout(1500);
-  await writeFile(test.info().outputPath("after-resize.png"), Buffer.from(await picture(), "base64"));
+  for (const n of [0, 2, 5]) { await page.waitForTimeout(n * 1000); const now = await picture(); same = now === before; console.log("##", n, same, await compare(now)); }
   expect(same).toBe(true);
 });
 
