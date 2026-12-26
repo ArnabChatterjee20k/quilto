@@ -2,6 +2,7 @@ import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments
 import { wholeCanvas } from "@quilto/engine";
 import type { CaptionSize } from "./collage-choices.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
+import type { LightAndShadow } from "./light-and-shadow.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
@@ -20,6 +21,8 @@ export interface Picture {
   readonly collage: Collage;
   /** Around the whole collage. Its place is in `collage.within`. */
   readonly frame?: DrawnFrame | undefined;
+  /** Over everything else. */
+  readonly light?: LightAndShadow | null | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
