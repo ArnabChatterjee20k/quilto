@@ -224,7 +224,7 @@ for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
     await expect(note).toBeVisible();
     await page.locator("#dismiss-pages-note").click();
     await expect(note).toBeHidden();
-    expect((await collage.boundingBox())!.height).toBeGreaterThan(area.height);
+    await expect.poll(async () => (await collage.boundingBox())!.height).toBeGreaterThan(area.height + 40); // In the next frame.
   });
 
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {

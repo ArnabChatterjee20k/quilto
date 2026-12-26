@@ -4790,7 +4790,7 @@ body[data-keyboard] {
 
   /* Both stay in sight, Edit at the end. */
   #edit-look:not([hidden]) ~ #own-letters {
-    right: 72px;
+    right: 64px; /* So close that nothing of the row shows between them. */
   }
 
   #presets:has(#own-letters:not([hidden])) #edit-look {
