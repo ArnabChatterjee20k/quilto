@@ -1,3 +1,4 @@
+import { chosenIn } from "./picture.ts";
 import type { Picture, PhotoToDraw } from "./picture.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
 import { canReadSoon, readableOnes } from "./silent-files.ts";
@@ -47,7 +48,7 @@ export function whenReadable(chosen: File, read: (file: File) => void): void {
  */
 export async function withReadableFiles(picture: Picture): Promise<Picture> {
   const { photos, backgroundPhoto } = picture;
-  const chosen = [...new Set([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file))];
+  const chosen = [...new Set(chosenIn(picture))];
   const asked = chosen.filter((file) => !inPlaceOf.has(file));
   const kept = (await findKept?.(asked, false)) ?? new Map<File, File>();
   // One without a kept copy gets more time.

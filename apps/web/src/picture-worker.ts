@@ -1,13 +1,13 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
-import { drawPicture } from "./picture-drawing.ts";
+import { drawPicture, whenSilent } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
-import { pictureSize } from "./picture.ts";
+import { chosenIn, pictureSize } from "./picture.ts";
 import { savingMemory } from "./saving-memory.ts";
 import { loadStickers } from "./later-stickers.ts";
 import { readFontFiles } from "./text-fonts.ts";
@@ -29,6 +29,8 @@ export type PictureNews =
   /** Complete. Without a `file`, it is on disk. */
   | { readonly file: Blob | undefined }
   | { readonly problem: PictureProblem }
+  /** The place of a photo whose file doesn't answer any more, as in `chosenIn`. */
+  | { readonly silentAt: number }
   /** This worker has no WebGL2. The page draws the tiles that are asked for here. */
   | { readonly tilesPort: MessagePort };
 
@@ -42,6 +44,10 @@ const openTilesElsewhere: OpenTiles = (request) => {
 
 /** Each worker saves one picture, so all its memory goes away with it. */
 addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
+  whenSilent((file) => {
+    const silentAt = chosenIn(data.picture).indexOf(file);
+    if (silentAt >= 0) tell({ silentAt });
+  });
   try {
     tell({ file: await writePicture(data) });
   } catch (error) {

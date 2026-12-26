@@ -1,8 +1,8 @@
-import { withReadableFiles } from "./kept-originals.ts";
+import { readKeptInsteadOf, withReadableFiles } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
-import { pictureSize } from "./picture.ts";
+import { chosenIn, pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
 import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
@@ -82,6 +82,7 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
       if (stopping.signal.aborted) return;
       if ("progress" in data) onProgress((progress = data.progress));
       else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
+      else if ("silentAt" in data) void readKeptInsteadOf([chosenIn(picture)[data.silentAt]!]);
       else if ("file" in data) {
         stopWorker();
         void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
