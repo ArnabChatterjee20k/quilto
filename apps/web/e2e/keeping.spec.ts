@@ -3079,12 +3079,24 @@ test("removing the only photo that can be shown leaves the others kept", async (
 });
 
 test("what was arranged by hand is back in its first size also after a reload in another one", async ({ page }) => {
-  await choose(page, await photos(page, 9));
+  const typed = async (field: Locator, value: string) => {
+    await nextFrame(page); // The fields follow the picked photo then.
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await choose(page, await generatePhotos(page, Array.from({ length: 9 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color: colors[i % colors.length]! }))));
   await page.getByRole("radio", { name: "Scatter" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
   for (let i = 0; i < 2; i++) await page.keyboard.press("Enter"); // The second one lies behind others.
-  for (let i = 0; i < 4; i++) await page.locator("#tile-angle").press("PageUp");
+  await typed(page.locator(".typed-slider:has(#tile-angle) ui-number-input input"), "40");
+  await expect(page.locator("#tile-angle input[type=range]")).toHaveValue("40");
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await typed(page.locator(".typed-slider:has(#tile-width) ui-number-input input"), "45");
+  await expect(page.locator("#tile-width input[type=range]")).toHaveValue("45");
+  await page.getByRole("button", { name: "Lock place" }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
   await section(page, "Size");
