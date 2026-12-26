@@ -319,7 +319,9 @@ export function createPhotoLibrary(
   function startedFaceWorker(): Worker {
     if (faceWorker) return faceWorker;
     faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
+    let hasAnswered = false;
     faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto | PhotoMatches>) => {
+      hasAnswered = true;
       if ("matches" in data) return noteMatches?.(data.matches);
       isFindingFaces = false;
       noteFaces(data);
@@ -327,9 +329,9 @@ export function createPhotoLibrary(
       if (!isFindingFaces && unsearched.size === 0) onSearched();
     };
     faceWorker.addEventListener("error", () => {
-      if (!noteMatches) return;
-      faceWorker = undefined; // The next request gets another one.
-      noteMatches(undefined);
+      if (!noteMatches && hasAnswered) return; // It goes on, and still has what it measured.
+      faceWorker = undefined; // The next request gets another one. This one would never answer, also when it failed before anything was to match.
+      noteMatches?.(undefined);
     });
     return faceWorker;
   }

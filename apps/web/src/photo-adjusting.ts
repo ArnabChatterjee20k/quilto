@@ -11,6 +11,8 @@ const STRIPS_PER_WORKER = 2;
 const MOST_WORKERS = 4;
 /** A smaller picture takes about as long as starting the workers. */
 const FEWEST_PIXELS = 8_000_000;
+/** An effect takes about four times as long as a filter. */
+const FEWEST_PIXELS_WITH_EFFECTS = 2_000_000;
 
 export interface PhotoAdjusting {
   /** Changes the colors of a whole canvas and lays an effect over it. `left` and `top` say where it is in the picture, and `place` where the photo is. */
@@ -18,9 +20,9 @@ export interface PhotoAdjusting {
   dispose(): void;
 }
 
-export function adjustingWorkersFor({ width, height }: PictureSize): number {
+export function adjustingWorkersFor({ width, height }: PictureSize, hasEffects: boolean): number {
   const cores = Math.min(MOST_WORKERS, navigator.hardwareConcurrency || 1);
-  return width * height < FEWEST_PIXELS || cores === 1 ? 0 : cores;
+  return width * height < (hasEffects ? FEWEST_PIXELS_WITH_EFFECTS : FEWEST_PIXELS) || cores === 1 ? 0 : cores;
 }
 
 /** Changes colors in this many workers with this script, which start with the first photo that needs it. The pixels are the same without any, also when there is no script. */
@@ -46,7 +48,9 @@ export function createPhotoAdjusting(workerCount: number, workerUrl: string | un
           context.putImageData(strip, 0, row);
         }
       };
-      await Promise.all(workers.length > 0 ? workers.flatMap((worker) => Array.from({ length: STRIPS_PER_WORKER }, () => adjustRows(worker))) : [adjustRows()]);
+      // Each worker gets a first strip before any gets its second, or a small photo would leave some without work.
+      const turns = Array.from({ length: STRIPS_PER_WORKER }, () => workers!).flat();
+      await Promise.all(turns.length > 0 ? turns.map((worker) => adjustRows(worker)) : [adjustRows()]);
     },
     dispose() {
       for (const worker of workers ?? []) worker.stop();

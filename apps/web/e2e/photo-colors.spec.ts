@@ -19,13 +19,13 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
-test("a closed Adjust says which sliders were moved, but not again what a look sets", async ({ page }) => {
+test("a closed Fine-tune says which sliders were moved, but not again what a look sets", async ({ page }) => {
   const adjust = page.locator("#photo-adjustments > summary");
   await adjust.press("Enter");
   await expect(slider(page, "Fade")).toBeHidden();
   await choose(page, "Warm");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Warm");
-  await expect(adjust).toHaveText("Adjust");
+  await expect(adjust).toHaveText("Fine-tune");
   await look(page, "Original").click();
   await adjust.press("Enter");
   for (const [name, said] of [["Fade", "Fade 1"], ["Contrast", "Contrast 1, Fade 1"], ["Warmth", "3 changed"]] as const) {
@@ -586,7 +586,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   const collage = () => page.locator("#stage").boundingBox();
   await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
   await tab("Settings").click();
-  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Background/]);
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Adjust/, /^Layout/, /^Frame/, /^Light and shadow/, /^Background/]);
   const before = await collage();
   await tab("Filters").click();
   expect(await collage()).toEqual(before);
@@ -597,7 +597,7 @@ test("on a phone, Filters has the filters, effects, frames and colors, each in s
   await effect(page, "Two colors").click();
   await part(page, "Frames").click();
   await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 1 });
-  await part(page, "Adjust").click();
+  await part(page, "Fine-tune").click();
   await expect(slider(page, "Brightness")).toBeVisible();
   await part(page, "Effects").click();
   await expect(effect(page, "Two colors")).toBeInViewport({ ratio: 0.99 });
@@ -734,10 +734,10 @@ test("a picture saved right after switching on, or after a reload, waits until t
 
 test("a picture is saved all the same when the photos can't be measured", async ({ page }) => {
   test.slow();
-  await useGreys(page);
   await page.route(/face-worker/, (route) => route.abort());
-  await page.reload();
-  await open(page);
+  const failed = page.waitForEvent("requestfailed", { predicate: (request) => /face-worker/.test(request.url()), timeout: 30_000 });
+  await useGreys(page);
+  await failed; // While looking for faces, before anything is to match.
   await page.getByRole("checkbox", { name: "Match photos" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "Save image" }).click()]);
