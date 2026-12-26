@@ -111,8 +111,9 @@ for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters
     // What is behind a picture's end makes each file another one.
     await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 }); // The page can stand still until then (#409).
-    await page.locator("aside > details > summary", { hasText: "Layout" }).click();
-    await page.getByRole("radio", { name: "Shape", exact: true }).click({ timeout: 20_000 });
+    const shape = page.getByRole("radio", { name: "Shape", exact: true });
+    if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+    await shape.click({ timeout: 20_000 });
     await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
     await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });

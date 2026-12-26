@@ -92,7 +92,8 @@ test("outside of the shape nothing is there to pick", async ({ page }) => {
 const form = (page: Page, name: string) => page.locator("#shape-form").getByRole("radio", { name });
 
 async function section(page: Page, name: string): Promise<void> {
-  await page.locator("aside > details > summary", { hasText: name }).first().click();
+  const part = page.locator("aside > details", { has: page.locator("summary", { hasText: name }) }).first();
+  if (!(await part.evaluate((details: HTMLDetailsElement) => details.open))) await part.locator("summary").first().click();
 }
 
 async function start(page: Page, count: number): Promise<void> {

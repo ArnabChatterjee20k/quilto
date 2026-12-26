@@ -2300,7 +2300,7 @@ ui-checkbox svg {
     --between: 1px;
     display: grid;
     font-size: 12px;
-    grid-template-columns: repeat(5, max-content);
+    grid-template-columns: repeat(6, max-content);
     gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;

@@ -28,6 +28,7 @@ export const patternChoices: readonly BackgroundChoice[] = [
   pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
   pattern("Snow", "dots", 46, 0.1, 27, "#dfe9d8", "#17483a"),
   pattern("Midnight dots", "dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
+  pattern("Festive dots", "dots", 74, 0.17, 24, "#ffd166", "#24635f"),
   pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
   pattern("Deckchair", "lines", 60, 0.5, 90, "#b5d0d3", "#f5f1e7"),
   pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
