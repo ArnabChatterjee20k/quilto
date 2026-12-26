@@ -279,7 +279,7 @@ function loadPartsSoon(): void {
     const { texts } = editing.choices;
     if (hasAskedForFonts || texts.length === 0) return;
     hasAskedForFonts = true;
-    loadShownFonts(true, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
+    loadShownFonts(false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
   });
 }
 let hasAskedForFonts = false;

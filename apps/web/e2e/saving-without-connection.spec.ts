@@ -159,6 +159,6 @@ test("a font that can't come without a connection says so, until it is there", a
   await expect(note).toBeVisible();
   await context.unroute(/\.woff2/);
   await context.setOffline(false);
+  await expect.poll(() => isFontThere(page, "anton")).toBe(true);
   await expect(note).toBeHidden();
-  expect(await isFontThere(page, "anton")).toBe(true);
 });
