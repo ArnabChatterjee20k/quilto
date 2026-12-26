@@ -1,0 +1,49 @@
+import type { CollageText } from "@quilto/engine";
+import { colorOf } from "./background-choices.ts";
+
+/** What is under a text: the collage's background, when it is in its own strip, or photos, which can have any color. */
+export type TextGround = "light" | "dark" | "photo";
+
+/** What a look sets. The words, the size, the place and the lines stay. */
+export type LookOfText = Pick<CollageText, "font" | "color" | "backing">;
+
+export interface TextLook {
+  readonly name: string;
+  on(ground: TextGround): LookOfText;
+}
+
+const [WHITE, INK] = ["#ffffff", "#1b1b1c"];
+const none = { kind: "none" } as const;
+const shadow = (hex: string, opacity = 0.8) => ({ kind: "shadow", color: seeThrough(hex, opacity) }) as const;
+const hardShadow = (hex: string) => ({ kind: "shadow", color: colorOf(hex), isHard: true }) as const;
+const outline = (hex: string) => ({ kind: "outline", color: colorOf(hex) }) as const;
+const box = (hex: string, opacity = 1) => ({ kind: "box", color: seeThrough(hex, opacity) }) as const;
+const squareBox = (hex: string) => ({ ...box(hex), isSquare: true }) as const;
+const seeThrough = (hex: string, opacity: number) => [...colorOf(hex).slice(0, 3), opacity] as unknown as CollageText["color"];
+const look = (name: string, on: (ground: TextGround) => readonly [font: CollageText["font"], hex: string, backing: CollageText["backing"]]): TextLook => ({
+  name,
+  on(ground) {
+    const [font, hex, backing] = on(ground);
+    return { font, color: colorOf(hex), backing };
+  },
+});
+
+/** In the order they are offered. Each can be read on every ground. */
+export const textLooks = {
+  soft: look("Soft shadow", (ground) => (ground === "light" ? ["montserrat", INK, shadow("#9aa3b5", 0.45)] : ["montserrat", WHITE, shadow("#000000")])),
+  label: look("Label", () => ["montserrat", WHITE, box("#d2402f")]),
+  handwritten: look("Handwritten", (ground) => (ground === "light" ? ["kalam", "#1f3a6e", none] : ["kalam", WHITE, ground === "dark" ? none : shadow("#000000", 1)])),
+  bold: look("Bold outline", () => ["anton", WHITE, outline(INK)]),
+  elegant: look("Elegant", (ground) => (ground === "light" ? ["dancing-script", "#7a2f45", none] : ["dancing-script", "#fff3e6", ground === "dark" ? none : shadow("#1c060e", 1)])),
+  typewriter: look("Typewriter", (ground) => ["courier-prime", INK, squareBox(ground === "light" ? "#e6d3a8" : "#f4ecd8")]),
+  neon: look("Neon", (ground) => (ground === "light" ? ["righteous", "#d1127f", shadow("#ff8ad0", 0.7)] : ["righteous", "#ffe9f7", ground === "dark" ? shadow("#ff2fa8", 1) : outline("#b3006e")])),
+  gold: look("Gold", () => ["abril-fatface", "#f0c765", box("#17130c")]),
+  poster: look("Poster", () => ["anton", "#ffd23f", hardShadow("#b3261e")]),
+  sticker: look("Sticker", () => ["pacifico", "#e0447c", outline(WHITE)]),
+  marker: look("Marker", () => ["shantell-sans", INK, squareBox("#ffe14d")]),
+  film: look("Film", () => ["bebas-neue", WHITE, squareBox("#111111")]),
+  retro: look("Retro", () => ["righteous", "#fff1d0", hardShadow("#1f6f78")]),
+  magazine: look("Magazine", () => ["abril-fatface", INK, squareBox(WHITE)]),
+  glass: look("Glass", () => ["oswald", WHITE, box("#1b1b1c", 0.55)]),
+  pastel: look("Pastel", () => ["fraunces", "#6b2440", box("#ffd6e0")]),
+} satisfies Record<string, TextLook>;

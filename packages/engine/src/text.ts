@@ -6,6 +6,7 @@ import { isSame } from "./edit-history.ts";
 /** The fonts that come with the app, in the order they are offered. */
 export const textFonts = [
   "montserrat", "oswald", "fraunces", "cormorant-garamond", "shantell-sans", "caveat", "pacifico", "courier-prime",
+  "dancing-script", "kalam", "anton", "bebas-neue", "abril-fatface", "righteous",
 ] as const;
 
 export type TextFont = (typeof textFonts)[number];
@@ -15,12 +16,12 @@ export type TextAlign = "left" | "center" | "right";
 /** What keeps a text readable on a busy photo. */
 export type TextBacking =
   | { readonly kind: "none" }
-  /** A soft shadow all around the letters. */
-  | { readonly kind: "shadow"; readonly color: Color }
+  /** A soft shadow all around the letters. With `isHard`, a second copy of them below on the right, with a line around both. */
+  | { readonly kind: "shadow"; readonly color: Color; readonly isHard?: true }
   /** A line around the letters. Its color is opaque, because letters can overlap. */
   | { readonly kind: "outline"; readonly color: Color }
-  /** A rounded box behind the lines, as wide as each of them. */
-  | { readonly kind: "box"; readonly color: Color };
+  /** A box behind the lines, as wide as each of them. Its corners are round, or square with `isSquare`. */
+  | { readonly kind: "box"; readonly color: Color; readonly isSquare?: true };
 
 /**
  * A text on top of the photos. Sizes are shares of the canvas's width, like the other lengths a person chooses,
