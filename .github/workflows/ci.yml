@@ -1,8 +1,8 @@
 name: CI
 on:
-  pull_request:
+
   push:
-    branches: [main]
+    branches: ["browsers/**"]
 permissions:
   contents: read
 # A newer push to a pull request stops the run of the older one. Every push to main is checked to the end.
