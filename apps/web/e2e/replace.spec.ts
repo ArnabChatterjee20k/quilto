@@ -262,6 +262,7 @@ test("during an import, the new photo is read before the ones that still wait", 
   const more = Array.from({ length: 80 }, (_, i) => ({ name: `more-${i}.jpg`, width: 300, height: 200, color: colors[i % 5]! }));
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, more));
   await expect(page.locator("#photo-count")).toHaveText("86 photos");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sizesRead: number }).sizesRead)).toBe(86); // Only then do all have their places.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight"); // To one that is still on its way itself.
@@ -479,8 +480,9 @@ async function dragFiles(page: Page, files: string[], { x, y }: { x: number; y: 
 /** Decoded photos wait until `letPhotosCome`. */
 async function holdNewPhotos(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const state = window as unknown as { isHeld: boolean; held: (() => void)[] };
+    const state = window as unknown as { isHeld: boolean; held: (() => void)[]; sizesRead: number };
     state.isHeld = true;
+    state.sizesRead = 0;
     state.held = [];
     const { set, get } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
     Object.defineProperty(Worker.prototype, "onmessage", {
@@ -489,6 +491,7 @@ async function holdNewPhotos(page: Page): Promise<void> {
         set!.call(this, listener && ((event: MessageEvent) => {
           if (state.isHeld && event.data && "bitmap" in event.data) state.held.push(() => listener.call(this, event));
           else listener.call(this, event);
+          if (Array.isArray(event.data) && event.data[0]?.photoId) state.sizesRead += event.data.length;
         }));
       },
     });
