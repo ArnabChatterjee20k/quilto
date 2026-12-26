@@ -334,3 +334,31 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   await expect(page.locator("#continue-hint")).toHaveText("Photos go on to the next page with rows, columns and grids");
   await expect(goOn).toBeHidden();
 });
+
+test("the small picture of a page that isn't open has its title in the same lines, though the font comes late", async ({ page }) => {
+  await start(page, [2, 2], { width: 390, height: 844 });
+  await spread(page, 2);
+  await page.locator("#panel-choice [value=text]").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("हमारी शादी की यादें");
+  await page.keyboard.press("Escape");
+  await pagesOf(page).nth(1).click();
+  const picture = () => pagesOf(page).nth(0).locator("img").evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    const context = new OffscreenCanvas(image.naturalWidth, image.naturalHeight).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, image.naturalWidth, image.naturalHeight).data);
+  });
+  await page.waitForTimeout(2500); // Small pictures and what is kept come after a pause.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  const before = await picture();
+  await page.context().route(/\.woff2/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(pagesOf(page).nth(0).locator("img")).toBeVisible({ timeout: 20_000 });
+  const after = await picture();
+  expect(after).toHaveLength(before.length);
+  expect(after.reduce((sum, value, i) => sum + Math.abs(value - before[i]!), 0) / before.length).toBeLessThan(1);
+});

@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, KEPT_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, NEAT_LETTERS_FORMAT, OVER_CUT_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -63,6 +63,14 @@ describe("a kept collage with several pages", () => {
     expect(withPhotoOnPage(choices, "photo-5", 0).matching).toEqual(matching);
     expect(withoutPhotos(choices, new Set(["photo-5"])).matching).toEqual({ strength: 60, photoId: null });
     expect(read(keptAs({ ...choices, matching: { strength: 60, photoId: "photo-9" } })).choices.matching.photoId).toBe(null);
+  });
+
+  it("has the format of letters with neat rows, or of strips in rows, on any page", () => {
+    for (const [layout, format] of [
+      [{ kind: "shape", form: "letters", words: "A", isNeat: true }, NEAT_LETTERS_FORMAT],
+      [{ kind: "grid", columns: "auto", strips: "rows" }, IN_ROWS_FORMAT],
+    ] as const) for (const open of [0, 1, 2]) expect(formatFor(withPageOpen({ ...three(), layout } as unknown as CollageChoices, open)), `${format}, page ${open} open`).toBe(format);
+    for (const pages of [{ before: "many", after: null }, { before: [null], after: [{ layout: "none" }] }]) expect(formatFor({ ...three(), pages } as never)).toBe(PAGES_FORMAT);
   });
 
   // A Quilto that knows these letters but no pages would keep only the open page. All that know pages know the letters.

@@ -27,7 +27,8 @@ const withEdges: ReadonlySet<string> = new Set(["grid", "justified", "masonry", 
 const MOST_WITH_TWO = 0.31;
 
 /** In Freeform, photos are where somebody put them. */
-export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean => !isFreeform && withEdges.has(layout.kind);
+export const hasEdges = ({ isFreeform, layout }: Pick<Page, "isFreeform" | "layout">): boolean =>
+  !isFreeform && withEdges.has(layout.kind) && !(layout.kind === "grid" && layout.strips); // Strips run into the edges themselves.
 
 const goesOn = (page: OfPage | undefined, next: OfPage | undefined): boolean =>
   Boolean(page?.goesOver && next?.photoIds.length && hasEdges(page) && hasEdges(next) && page.photoIds.includes(page.goesOver.photoId));

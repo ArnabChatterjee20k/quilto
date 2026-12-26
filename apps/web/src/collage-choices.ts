@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -380,9 +380,12 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
+  const shape = shapeIn(choices);
+  // Rounded up, so that the widest gap in letters is drawn as wide as they allow.
+  const inShape = shape && widestGapIn(shape, { x: 0, y: 0, ...area });
   return {
     margin: mostMargin(choices),
-    gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
+    gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3), Math.ceil(inShape ?? Infinity))),
     corners: Math.max(1, Math.min(roundestCorners, Math.floor(averageCell))),
   };
 }
@@ -427,9 +430,20 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
   };
 }
 
-/** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
-export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
-  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : !isFreeform && layout.kind === "shape" && layout.form === "heart" ? { ...layout, isTall: true } : layout);
+/** The layout when all photos move anyway: they then go where new collages have them, also in one from before. In Freeform nothing moves. */
+export function layoutAnew({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout {
+  if (isFreeform) return layout;
+  switch (layout.kind) {
+    case "circles": case "honeycomb": return { ...layout, isCentered: true };
+    case "shape": return { ...layout, ...newestShape(layout.form) };
+    case "grid": return layout.strips === "columns" ? { ...layout, strips: "rows" } : layout.strips === "film" ? { ...layout, strips: "reels" } : layout;
+    default: return layout;
+  }
+}
+
+/** How new collages place photos in this shape. */
+export const newestShape = (form: ShapeLayout["form"]): Pick<ShapeLayout, "isTall" | "isNeat"> =>
+  (form === "heart" ? { isTall: true } : form === "letters" ? { isTall: true, isNeat: true } : {});
 
 /** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {

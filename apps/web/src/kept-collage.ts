@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
+import { arrangementOf, canStandInRows, collagePresets, colorCountOf, topPatterns, fontForOlder, hasTones, isSame, keptFont, largeSizeLimits, lettersIn, mostLarge, noAdjustments, overCutLimits, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, spacesOf, stickerDrawings, usableCaption, charactersIn, needsDrawing, parseWordDrawing } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip, ShapeLayout } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -65,11 +65,15 @@ export const GLOW_FORMAT = 24;
 export const EFFECT_COLORS_FORMAT = 23;
 /** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
 export const CALM_ROWS_FORMAT = 26;
+/** Has letters whose rows of photos end where the strokes do. Older versions would move its photos. */
+export const NEAT_LETTERS_FORMAT = 27;
+/** Has letters or strips in several rows. Older versions would move its photos, or show no strips. */
+export const IN_ROWS_FORMAT = 30;
 /** Has a photo that goes over from one page to the next. An older version would have it on its own page only. */
 export const OVER_CUT_FORMAT = 33;
 export const NEWEST_FORMAT = OVER_CUT_FORMAT;
 /** Lower ones for things that this version doesn't know: surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [19, 25, 27, 28, 29, 30, 31, 32];
+const OTHERS_FORMATS: readonly number[] = [19, 25, 28, 29, 31, 32];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -100,6 +104,9 @@ export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | 
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching, pages } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
   if (pages && [choices!, ...pages.before, ...pages.after].some(({ goesOver }) => goesOver)) return OVER_CUT_FORMAT;
+  const layouts = [layout, ...[pages?.before, pages?.after].flatMap((some) => (Array.isArray(some) ? some.map((page: Partial<Page> | null) => page?.layout) : []))];
+  if (layouts.some((one) => (one?.kind === "shape" && [one.words, one.example].every((words) => words === undefined || typeof words === "string") && canStandInRows(one)) || (one?.kind === "grid" && (one.strips === "rows" || one.strips === "reels")))) return IN_ROWS_FORMAT;
+  if (layouts.some((one) => one?.kind === "shape" && one.form === "letters" && one.isNeat)) return NEAT_LETTERS_FORMAT;
   if (pages) return PAGES_FORMAT; // Whatever is on them. What comes later goes above this line, whether all pages share it or each has its own. The latter is looked for on every page.
   if (layout?.kind === "shape" && layout.form === "letters" && layout.drawn) return SCRIPTS_FORMAT;
   if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
@@ -661,12 +668,12 @@ function fit(value: unknown): { readonly fit?: Fit } {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, fit: made, drawn } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, isNeat, fit: made, drawn } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...(Array.isArray(wide) && wide.length <= MOST_WIDE && { wide: Array.from(wide, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }), ...fitting };
+    case "grid": return { kind, columns: count(columns), ...((strips === "rows" || strips === "reels" || strips === "columns" || strips === "film") && { strips }), ...(Array.isArray(wide) && wide.length <= MOST_WIDE && { wide: Array.from(wide, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }), ...fitting };
     case "masonry": return { kind, columns: count(columns), ...fitting };
     case "justified": return { kind, rows: count(rows), ...fitting };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), ...fitting };
@@ -687,7 +694,7 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...wordsFrom(words, drawn), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...(isTall === true && { isTall }), ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...(isNeat === true && { isNeat }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind, ...fitting };

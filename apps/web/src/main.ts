@@ -107,7 +107,7 @@ import type { FaceInLight } from "./shade-place.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
 import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
-import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
+import { listenForFontFiles, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
@@ -1647,7 +1647,8 @@ function keepPictureOfCollage(): Promise<void> {
 }
 
 /** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
-function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
+async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
+  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, page.photoIds))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
   const photos = photosInPlaces(library.photosOf(photoIdsOnPage(page)), page);
   const places = createLayoutPlaces();
   const { before = [], after = [] } = editing.choices.pages ?? {};
