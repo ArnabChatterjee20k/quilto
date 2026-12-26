@@ -1,3 +1,4 @@
+import { stage } from "./stage-log.ts";
 import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, speckSize, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
@@ -34,6 +35,7 @@ export async function drawPicture(
   openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   const picture = await withReadableFiles(wanted);
+  stage("files readable");
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
@@ -59,6 +61,7 @@ export async function drawPicture(
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   }, openTiles, memory.mostBackgroundPixels);
+  stage("background made");
   const adjusting = createPhotoAdjusting(adjustingWorkers);
   const { levels } = background;
   const captions = placeCaptions(picture);
@@ -71,6 +74,7 @@ export async function drawPicture(
   try {
     for (const { top, bottom, indexes } of bands) {
       await background.draw(context, top, 0);
+      stage(`band ${top}`);
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {
         while (level < nextLevel) await background.draw(context, top, ++level);

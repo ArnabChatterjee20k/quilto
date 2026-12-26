@@ -1,3 +1,4 @@
+import { stage } from "./stage-log.ts";
 import { adjustPixels } from "@quilto/engine";
 import type { AdjustmentAmounts, PhotoPlace } from "@quilto/engine";
 import type { RowsToAdjust } from "./adjusting-worker.ts";
@@ -30,6 +31,7 @@ export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
     async adjust(context, left, top, amounts, place) {
       const { width, height } = context.canvas;
       workers ??= Array.from({ length: workerCount }, startWorker);
+      stage(`adjust ${width} x ${height}, ${workers.length} workers`);
       let nextRow = 0;
       const adjustRows = async (worker?: AdjustingWorker) => {
         while (nextRow < height) {
@@ -47,6 +49,7 @@ export function createPhotoAdjusting(workerCount: number): PhotoAdjusting {
         }
       };
       await Promise.all(workers.length > 0 ? workers.flatMap((worker) => Array.from({ length: STRIPS_PER_WORKER }, () => adjustRows(worker))) : [adjustRows()]);
+      stage("adjusted");
     },
     dispose() {
       for (const worker of workers ?? []) worker.stop();
