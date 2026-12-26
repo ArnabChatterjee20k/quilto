@@ -103,6 +103,36 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
   await expect.poll(() => marksOf(page)).toEqual([true, true, true, true]);
   bringFaceFinder();
   await expect.poll(() => marksOf(page), { timeout: 30_000 }).toEqual([false, true, true, true]);
+  // The saved picture has no mark on the face either.
+  await page.locator("#export").click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  expect(await cornersWithMarks(page, await readFile(await download.path()))).toEqual([false, true, true, true]);
+});
+
+test("the calendar page has every month with its year in a story, also beside words", async ({ page }) => {
+  await page.addInitScript(() => {
+    const drawn = ((window as unknown as { drawnWords: string[] }).drawnWords = []) as string[];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...given) {
+      if (this.canvas instanceof HTMLCanvasElement && this.canvas.id === "collage-frame") drawn.push(given[0]);
+      return fillText.apply(this, given);
+    };
+  });
+  await start(page);
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await openSection(page);
+  await kind(page, "Calendar page").click();
+  const month = page.locator("#collage-frame-month");
+  const written = () => page.evaluate(() => (window as unknown as { drawnWords: string[] }).drawnWords.findLast((words) => /[A-Z]/.test(words) && !words.includes("Lisbon")));
+  for (const beside of [false, true]) {
+    if (beside) await page.getByLabel("Words beside the month").fill("In Lisbon");
+    for (const [number, name] of [["05", "May"], ["09", "September"], ["12", "December"]] as const) {
+      await month.selectOption(number);
+      const wanted = new RegExp(`^(${name}|${name.slice(0, 3)}) \\d{4}$`);
+      await expect.poll(written).toMatch(beside ? wanted : new RegExp(`^${name} \\d{4}$`));
+    }
+  }
 });
 
 for (const isPhone of [false, true])
@@ -218,6 +248,27 @@ async function placeOfWords(page: Page): Promise<{ x: number; y: number }> {
   }
   throw new Error("There are no words on the frame");
 }
+
+/** The same as `marksOf`, for the viewfinder in a saved picture: whether a white line begins at each corner of a photo in one color. */
+const cornersWithMarks = (page: Page, picture: Buffer) => page.evaluate(async (picture) => {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+  const { width, height } = bitmap;
+  const context = new OffscreenCanvas(width, height).getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const isNear = (x: number, y: number, color: ArrayLike<number>) => [0, 1, 2].every((channel) => Math.abs(data[(y * width + x) * 4 + channel]! - color[channel]!) < 30);
+  const [startX, startY] = [width * 0.75, height * 0.75].map(Math.round) as [number, number], photo = context.getImageData(startX, startY, 1, 1).data;
+  let [left, right, top, bottom] = [startX, startX, startY, startY];
+  while (left > 0 && isNear(left - 1, startY, photo)) left--;
+  while (right < width - 1 && isNear(right + 1, startY, photo)) right++;
+  while (top > 0 && isNear(startX, top - 1, photo)) top--;
+  while (bottom < height - 1 && isNear(startX, bottom + 1, photo)) bottom++;
+  const reach = Math.round(Math.min(width, height) * 0.1), length = reach * 0.4;
+  return [[left, top], [right - reach, top], [left, bottom - reach], [right - reach, bottom - reach]].map(([fromX, fromY]) => {
+    for (let y = fromY!; y < fromY! + reach; y++) for (let x = fromX!, run = 0; x < fromX! + reach; x++) if ((run = isNear(x, y, [255, 255, 255]) ? run + 1 : 0) > length) return true;
+    return false;
+  });
+}, picture.toString("base64"));
 
 const countNear = (page: Page, picture: Buffer, color: readonly number[]) => page.evaluate(async ([picture, color]) => {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));

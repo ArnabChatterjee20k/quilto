@@ -22,7 +22,6 @@ const SPARE = 6;
 export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => { readonly width: number; readonly height: number }): CollageFrameLayer {
   let shown: DrawnFrame | undefined;
   let drawnFor = "";
-  let words: DrawnFrame["words"] | undefined;
   /** Where the words are, in pixels of the whole canvas, and how that is seen now. */
   let areas: { readonly id: FrameWords["id"]; readonly area: Rectangle }[] = [];
   let toWindow = { scale: 1, x: 0, y: 0 };
@@ -41,7 +40,7 @@ export function createCollageFrameLayer(canvas: HTMLCanvasElement, size: () => {
       shown = frame;
       canvas.hidden = !frame;
       if (!frame) {
-        [drawnFor, letters, words, areas] = ["", undefined, undefined, []];
+        [drawnFor, letters, areas] = ["", undefined, []];
         canvas.width = canvas.height = 0; // Frees its memory.
         return;
       }

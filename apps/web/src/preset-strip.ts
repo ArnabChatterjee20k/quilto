@@ -6,13 +6,12 @@ import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
-import { canvasOf, collageFrom, frameIn, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withArrowByDate } from "./collage-choices.ts";
+import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
-import { createPhotoDates } from "./photo-dates.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { cutToShape } from "./shape-cutting.ts";
@@ -85,7 +84,6 @@ export function createPresetStrip(
   onColors: () => void,
   titles: TitleCommands,
   writeLetters: () => void,
-  photosWithFaces: (choices: CollageChoices) => readonly Photo[],
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -184,21 +182,6 @@ export function createPresetStrip(
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
 
-  /** The choices that the arrow came with. Anything else by the time the dates are read, and the photos stay where they are. */
-  let isForDates: CollageChoices | undefined;
-  const dates = createPhotoDates(library.fileOf, sortArrow);
-  function sortArrow(): void {
-    const sorting = isForDates;
-    if (!sorting || dates.isReading) return;
-    isForDates = undefined;
-    const takenAt = (photoId: string) => {
-      const date = dates.of(photoId);
-      return date && !date.isOfFile ? date.at : undefined; // Copying changes the dates of files.
-    };
-    // Part of choosing the preset, so undo has one step.
-    if (editing.choices === sorting) editing.correct((choices) => withArrowByDate(choices, takenAt, photosWithFaces));
-  }
-
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
@@ -209,16 +192,11 @@ export function createPresetStrip(
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
       const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
-      if (!isJustChosen(presetId) && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+      if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
     editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
     lastChosen = { presetId, at: performance.now() };
-    if (shapeIn(editing.choices)?.form === "arrow" && !editing.choices.keepLayout && !library.isImporting) {
-      isForDates = editing.choices;
-      dates.find(isForDates.photoIds);
-      sortArrow();
-    }
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
@@ -274,7 +252,7 @@ export function createPresetStrip(
     // A look can differ in what nobody sees, like the corners of hexagons.
     let isNew = mosaic !== undefined || isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
-    if (!isNew) return sayNothingNew(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
+    if (!isNew) return sayBeside(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
     if (!keepsPlaces && !mosaic) {
       next = withAlikeApart(next, staying, isSeen, end);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
@@ -283,9 +261,11 @@ export function createPresetStrip(
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
     editing.change("Shuffle", next);
+    const isDateOrderOff = isByDate(choices) && choices.keepLayout && !isByDate(editing.choices);
     onLook();
     if (!keep.background) onBackground();
-    announce("Shuffled");
+    if (isDateOrderOff) sayBeside(DATE_ORDER_OFF);
+    else announce("Shuffled");
   });
 
   /** Photos that look alike get others between them. Without any, or before they are known, it stays as it is. */
@@ -331,7 +311,7 @@ export function createPresetStrip(
     return seeThrough.get(sample)!;
   }
 
-  function sayNothingNew(text: string): void {
+  function sayBeside(text: string): void {
     note.textContent = text;
     note.hidden = false;
     clearTimeout(noteTimer);

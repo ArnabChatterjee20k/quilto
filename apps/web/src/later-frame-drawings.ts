@@ -284,8 +284,8 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       const { ink } = inksOn(frame.color), red = clearOn(frame.color, "#cf3b2b", "#ff8a78");
       const above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top, { x: left, width } = inside;
       wire(context, outside, 62 * unit, above * 0.42, above * 0.12, above * 0.32);
-      const isRow = below < above * 3, head = top + below * (isRow ? 0.21 : 0.13), size = below * (isRow ? 0.25 : 0.155), { name, first, days } = monthOf(frame.words);
-      print(name, "fraunces", { x: left, y: head, size, room: width * 0.55, color: red }, "month");
+      const isRow = below < above * 3, head = top + below * (isRow ? 0.21 : 0.13), size = below * (isRow ? 0.25 : 0.155), { name, shortName, first, days } = monthOf(frame.words);
+      print(name, "fraunces", { x: left, y: head, size, leastSize: size * 0.8, shorter: shortName, room: width * (frame.words.title ? 0.55 : 1), color: red }, "month");
       write("title", { x: left + width, y: head, size: size * 0.95, room: width * 0.42, align: "right", color: ink });
       // Weeks begin on Monday. There is no room for the names of the days.
       const before = isRow ? 0 : first, columns = isRow ? 16 : 7, rows = Math.ceil((before + days) / columns), start = top + below * (isRow ? 0.36 : 0.24);

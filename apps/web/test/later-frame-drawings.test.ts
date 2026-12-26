@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Color } from "@quilto/engine";
 import { colorOf, contrast, solid } from "../src/background-choices.ts";
-import { drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame, withoutMarksOn } from "../src/collage-frame.ts";
+import { createMarksBesideFaces, drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFrame } from "../src/collage-frame.ts";
 import type { CollageFrame, Context, DrawnFrame, Rectangle } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
 import { fontShapes } from "../src/text-fonts.ts";
 import { laterFrameDrawings } from "../src/later-frame-drawings.ts";
+import type { Area } from "../src/text-place.ts";
 
 const later = Object.entries<FrameKind>(collageFrameKinds).filter(([, { isLater }]) => isLater).map(([kind]) => kind as CollageFrame["kind"]);
 const white = solid("#ffffff");
@@ -91,16 +92,43 @@ describe("the frames whose drawings come later", () => {
     };
     const inMiddle = { left: width * 0.4, right: width * 0.6, top: height * 0.4, bottom: height * 0.6 };
     const inCorner = { left: width - 90, right: width - 10, top: 10, bottom: 90 };
-    expect(withoutMarksOn(() => [inMiddle], viewfinder, portrait)).toBe(viewfinder);
-    expect(withoutMarksOn(() => [inCorner], viewfinder, portrait).hiddenMarks).toEqual([1]);
-    expect(withoutMarksOn(() => [inMiddle, { ...inCorner, left: 0, right: 60 }], viewfinder, portrait).hiddenMarks).toEqual([0]);
-    expect(withoutMarksOn(() => [inMiddle], stamp, portrait)).toBe(stamp);
-    expect(strokesOf(withoutMarksOn(() => [inCorner], stamp, portrait))).toBeLessThan(strokesOf(stamp));
+    const withFace = (frame: DrawnFrame, ...faces: Area[]) => createMarksBesideFaces({ count: 1, tileAt: () => ({ left: 0, top: 0, right: width, bottom: height }), facesAt: () => faces, madeFrom: [] })(frame, portrait);
+    expect(withFace(viewfinder, inMiddle)).toBe(viewfinder);
+    expect(withFace(viewfinder, inCorner).hiddenMarks).toEqual([1]);
+    expect(withFace(viewfinder, inMiddle, { ...inCorner, left: 0, right: 60 }).hiddenMarks).toEqual([0]);
+    expect(withFace(stamp, inMiddle)).toBe(stamp);
+    expect(strokesOf(withFace(stamp, inCorner))).toBeLessThan(strokesOf(stamp));
+  });
+
+  it("look for faces only below their marks, and only again when something has moved", () => {
+    const viewfinder = frameWith("viewfinder"), { width, height } = placeOf(viewfinder, portrait).inside;
+    const columns = 25, rows = 40, asked: number[] = [];
+    let [tilesAsked, face, drawn] = [0, 0, {}];
+    const tileAt = (index: number) => {
+      tilesAsked++;
+      const [column, row] = [index % columns, Math.floor(index / columns)];
+      return { left: (column / columns) * width, right: ((column + 1) / columns) * width, top: (row / rows) * height, bottom: ((row + 1) / rows) * height };
+    };
+    const without = createMarksBesideFaces({
+      count: columns * rows, tileAt, facesAt: (index) => (asked.push(index), index === face ? [tileAt(index)] : []),
+      get madeFrom() {
+        return [drawn];
+      },
+    });
+    expect(without(viewfinder, portrait).hiddenMarks).toEqual([0]);
+    expect(asked.length).toBeGreaterThan(3);
+    expect(asked.length).toBeLessThan(100);
+    const before = [tilesAsked, asked.length];
+    // As while a slider of the frame moves, or the view.
+    for (let step = 0; step < 100; step++) expect(without({ ...viewfinder, corners: viewfinder.corners, color: [step / 100, 0, 0, 1] }, portrait).hiddenMarks).toEqual([0]);
+    expect([tilesAsked, asked.length]).toEqual(before);
+    [face, drawn] = [columns - 1, {}];
+    expect(without(viewfinder, portrait).hiddenMarks).toEqual([1]);
   });
 
   it("have a calendar page with every day of the month", () => {
-    expect(monthOf({ month: "2028-02" })).toEqual({ name: "February 2028", first: 1, days: 29 });
-    expect(monthOf({ month: "2026-12" })).toEqual({ name: "December 2026", first: 1, days: 31 });
+    expect(monthOf({ month: "2028-02" })).toEqual({ name: "February 2028", shortName: "Feb 2028", first: 1, days: 29 });
+    expect(monthOf({ month: "2026-12" })).toEqual({ name: "December 2026", shortName: "Dec 2026", first: 1, days: 31 });
     for (const canvas of canvases) {
       const { context, words } = recording();
       drawCollageFrame(context, frameWith("calendar", { month: "2027-08" }), canvas, 1); // Begins on a Sunday, so it needs six rows.

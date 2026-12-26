@@ -65,9 +65,10 @@ export const frameInWords = (frame: DrawnFrame | undefined) => (frame && kindOf(
 export const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** The month on a calendar page. `first` is the weekday that it begins on, from Monday as 0. */
-export function monthOf({ month = "2026-07" }: WordsOnFrame): { readonly name: string; readonly first: number; readonly days: number } {
+export function monthOf({ month = "2026-07" }: WordsOnFrame): { readonly name: string; readonly shortName: string; readonly first: number; readonly days: number } {
   const [year, number] = month.split("-").map(Number) as [number, number];
-  return { name: `${monthNames[number - 1]} ${year}`, first: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7, days: new Date(Date.UTC(year, number, 0)).getUTCDate() };
+  const name = monthNames[number - 1]!;
+  return { name: `${name} ${year}`, shortName: `${name.slice(0, 3)} ${year}`, first: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7, days: new Date(Date.UTC(year, number, 0)).getUTCDate() };
 }
 
 export interface Rectangle {
@@ -265,6 +266,8 @@ export interface WordsPlace {
   readonly align?: "left" | "center" | "right";
   /** Longer words are drawn smaller, down to this size, before anything of them is left out. */
   readonly leastSize?: number;
+  /** Written instead when they are too wide even then. */
+  readonly shorter?: string;
   /** They only take the second one when they need it. */
   readonly mostLines?: 1 | 2;
 }
@@ -307,16 +310,43 @@ export async function loadLaterFrames(load = readLaterDrawings): Promise<void> {
 export const isFrameDrawable = (frame: CollageFrame) => drawingOf(frame) !== undefined;
 const drawingOf = ({ kind }: CollageFrame): FrameDrawing | undefined => (frameDrawings as Drawings)[kind] ?? laterDrawings?.[kind];
 
-/** The same frame, without its marks over these faces. They are in pixels of the collage's own canvas, like the photos. */
-export function withoutMarksOn(faces: () => readonly Area[], frame: DrawnFrame, canvas: CanvasSize): DrawnFrame {
-  const { marks } = drawingOf(frame) ?? {};
-  if (!marks) return frame;
-  const place = placeOf(frame, canvas), seen = faces();
-  const hiddenMarks = marks(place, Math.min(canvas.width, canvas.height) / 1000).flatMap((mark, i) => {
-    const [x, y] = [mark.x - place.inside.x, mark.y - place.inside.y];
-    return seen.some((face) => face.left < x + mark.width && face.right > x && face.top < y + mark.height && face.bottom > y) ? [i] : [];
-  });
-  return hiddenMarks.length > 0 ? { ...frame, hiddenMarks } : frame;
+/** Where photos and their faces are, in pixels of the collage's own canvas. */
+export interface PhotosBelowMarks {
+  readonly count: number;
+  tileAt(index: number): Area;
+  /** Takes long for all photos, so it is only asked about those below a mark. */
+  facesAt(index: number): readonly Area[];
+  /** As long as these are the same, tiles and faces are too. */
+  readonly madeFrom: readonly unknown[];
+}
+
+/**
+ * What it returns gives the same frame without its marks over faces. It can be called in every frame of the page: it looks at the photos
+ * again only when they or the marks have changed.
+ */
+export function createMarksBesideFaces(photos: PhotosBelowMarks): (frame: DrawnFrame, canvas: CanvasSize) => DrawnFrame {
+  let foundFor: readonly unknown[] = [];
+  let hiddenMarks: readonly number[] = [];
+  const meets = (one: Area, other: Area) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
+  return (frame, canvas) => {
+    const { marks } = drawingOf(frame) ?? {};
+    if (!marks) return frame;
+    const place = placeOf(frame, canvas);
+    const areas = marks(place, Math.min(canvas.width, canvas.height) / 1000).map(({ x, y, width, height }): Area => {
+      const [left, top] = [x - place.inside.x, y - place.inside.y];
+      return { left, top, right: left + width, bottom: top + height };
+    });
+    const next = [photos.count, ...photos.madeFrom, ...areas.flatMap(({ left, top, right, bottom }) => [left, top, right, bottom])];
+    if (next.length !== foundFor.length || next.some((value, i) => value !== foundFor[i])) {
+      const faces: Area[] = [];
+      for (let i = 0; i < photos.count; i++) {
+        const tile = photos.tileAt(i);
+        if (areas.some((area) => meets(area, tile))) faces.push(...photos.facesAt(i));
+      }
+      [foundFor, hiddenMarks] = [next, areas.flatMap((area, i) => (faces.some((face) => meets(area, face)) ? [i] : []))];
+    }
+    return hiddenMarks.length > 0 ? { ...frame, hiddenMarks } : frame;
+  };
 }
 
 /**
@@ -403,11 +433,12 @@ function onWholePixels(context: Context, place: FramePlace, end: number | undefi
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
-function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): Rectangle | undefined {
+function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, leastSize = wanted, shorter, room: width, color, align = "left", mostLines = 1 }: WordsPlace): Rectangle | undefined {
   const { size, baseline, lineHeight } = fontShapes[font];
   const fitting = ((width * 0.995) / size / lineOf(words, font).width) * EM;
   const letters = Math.min(wanted, Math.max(leastSize, fitting)) * size, room = (width / letters) * EM;
   if (!(room > 0)) return undefined;
+  if (shorter !== undefined && lineOf(words, font).width > room) return writeWords(context, shorter, font, { x, y, size: wanted, leastSize, room: width, color, align, mostLines });
   const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
   let lines = [fitted(words)];
   if (mostLines === 2 && lineOf(words, font).width > room) {
