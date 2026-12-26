@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, placeTiles } from "@quilto/engine";
-import type { FaceBox, Photo } from "@quilto/engine";
-import { photosInPlaces, collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageText, FaceBox, Photo } from "@quilto/engine";
+import { photosInPlaces, collageFrom, hasSameLook, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { peopleCutIn, showLess, shownFacesIn } from "../src/cut-faces.ts";
 import { createEditing } from "../src/editing.ts";
@@ -12,6 +12,7 @@ import type { PhotoLibrary } from "../src/photo-library.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const face = (x: number): FaceBox => ({ x: x - 0.07, y: 0.26, width: 0.14, height: 0.28 });
@@ -319,6 +320,34 @@ it("leaves the layout alone when nobody is cut, with many photos, without a marg
   same("sunday-lunch", "Square", sideBySide(10));
   for (const id of ["classic", "party", "baby", "sweetheart", "photo-booth", "film-strip"]) same(id, "Square", sideBySide(4));
   same("our-day", "Photo 3:2", portraits, { isFreeform: true });
+});
+
+it("works out the room again when a title comes, changes or goes, as if the preset was chosen again", () => {
+  // Every letter is half as wide as high.
+  const letters = { save() {}, restore() {}, measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }) };
+  vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } });
+  const { texts } = startingChoices, title: CollageText = {
+    id: "title", words: "Anna is 60", font: "montserrat", color: [0, 0, 0, 1], x: 0.5, y: 0.5, angle: 0, width: 0.9, size: 0.07, align: "center", backing: { kind: "none" }, titleAt: "top",
+  };
+  for (const presetId of ["birthday", "our-day", "taped-up"]) for (const shown of [closer.slice(0, 1), portraits.slice(0, 3), portraits]) {
+    const few: Photo[] = shown.map(([width, height], i) => ({ id: `${i}`, width, height })), ids = few.map(({ id }) => id);
+    const { fitted, fittedToTitles } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, (id) => ({ zoom: 1, faces: shown[Number(id)]!.slice(2) as FaceBox[] }));
+    const look: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids, colors: [] }), size: "Photo 3:2", photoIds: ids };
+    const before = { ...look, layout: fitted(look) };
+    let now = before;
+    const change = (texts: readonly CollageText[]) => (now = fittedToTitles({ ...now, texts }, now));
+    for (const next of [[title], [{ ...title, words: "Anna is 60\nand we are all there" }], [title, { ...title, id: "details", titleAt: "bottom" as const, size: 0.045 }]]) {
+      expect(change(next).layout, presetId).toEqual(fitted({ ...look, texts: next }));
+      expect(hasSameLook(now, look)).toBe(true);
+      if (shown.length > 1) continue;
+      const { missing, cut, withoutHair } = chosen(presetId, "Photo 3:2", shown, { texts: next }).lostIn(now.layout);
+      expect({ missing, cut }, `${presetId}, ${next.length}`).toEqual({ missing: 0, cut: 0 });
+      if (next.length === 1) expect(withoutHair, presetId).toBe(0);
+    }
+    expect(change(texts).layout).toEqual(before.layout);
+    // Other colors take no room.
+    expect(fittedToTitles({ ...now, texts: [...texts] }, now).layout).toBe(now.layout);
+  }
 });
 
 it("works out each fit once, though the previews ask for all of theirs in every frame, and none where nobody is", () => {

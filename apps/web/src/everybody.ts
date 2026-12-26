@@ -1,7 +1,7 @@
-import { areaForPhotos, outlineOf, placeTiles } from "@quilto/engine";
+import { areaForPhotos, isSame, outlineOf, placeTiles } from "@quilto/engine";
 import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
-import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, titlesIn, withoutFit, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { inOneGo, peopleCutIn, photosCuttingFaces, showLess, shownFacesIn, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
@@ -34,7 +34,7 @@ const MOST_FITTED = 9;
 /** What photos can leave of the width or the height of their space, a little less each time. */
 const FITS = [0.95, 0.9, 0.85, 0.8];
 /** A photo alone looks like a framed picture, also with much more room beside it. */
-const FITS_ALONE = [...FITS, 0.75, 0.7, 0.65, 0.6];
+const FITS_ALONE = [...FITS, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4]; // A title above and a text below leave only a low space.
 
 /** More than there are presets. */
 const MOST_FITS = 200;
@@ -50,7 +50,9 @@ export interface ShowingEverybody {
   readonly showEverybody: ShowEverybody;
   /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
-  /** The same together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
+  /** The choices with that room worked out again when titles leave another height for the photos than `before`. The same choices if nothing changes. */
+  fittedToTitles(choices: CollageChoices, before: CollageChoices): CollageChoices;
+  /** The same as `fitted` together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
   fittedForEverybody(choices: CollageChoices, mostMs?: number): CollageChoices;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
@@ -147,6 +149,12 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       if (fits.size >= MOST_FITS) fits.clear();
       fits.set(key, best);
       return best;
+    },
+    fittedToTitles(choices, before) {
+      const { layout, texts, margin } = choices;
+      if (texts === before.texts || layout !== before.layout || margin !== before.margin || isSame(titlesIn(choices)?.room, titlesIn(before)?.room)) return choices;
+      const next = everybody.fitted({ ...choices, layout: withoutFit(layout) });
+      return isSame(next, layout) ? choices : { ...choices, layout: next };
     },
     missingIn(choices, arrangement) {
       const placed = placedIn({ ...choices, captions: {} }, arrangement);

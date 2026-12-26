@@ -232,8 +232,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-/** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say, or the room that few photos leave so that heads stay whole. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : typeof layout === "object" && layout ? withoutFit(layout) : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -461,7 +461,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
 }
 
 /** The room that was left around photos goes once fewer than those `left` are there: others may not need it. */
-function withoutFit(layout: Layout, left: number): Layout {
+export function withoutFit(layout: Layout, left = 0): Layout {
   if (!("fit" in layout) || !layout.fit || left >= layout.fit.photos) return layout;
   const { fit: _, ...rest } = layout;
   return rest;

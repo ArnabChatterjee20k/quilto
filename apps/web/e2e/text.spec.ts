@@ -2071,3 +2071,31 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
   await send("touchStart", 100, tapAt);
   await send("touchEnd", 60);
 }
+
+test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
+  test.slow(); // Finding faces takes seconds.
+  await page.locator("#undo").click(); // The photos from before.
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "anna.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  const preset = page.locator("#preset-strip").getByRole("radio", { name: "Birthday", exact: true });
+  const wide = async () => parseFloat((await photoFrame(page))[1]!) / (await edge(page)).width;
+  await expect(async () => {
+    await page.locator("#preset-strip").getByRole("radio", { name: "Gallery", exact: true }).click();
+    await preset.click();
+    expect(await wide()).toBeLessThan(0.8);
+  }).toPass();
+  const before = await wide();
+  await startTitle(page);
+  await page.keyboard.type("Anna is 60");
+  await page.keyboard.press("Escape");
+  await expect(preset).toBeChecked();
+  const withTitle = await wide();
+  expect(withTitle).toBeLessThan(before - 0.05);
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+  expect(await wide()).toBe(before);
+  await page.locator("#redo").click();
+  await page.locator("#text-list button").first().click();
+  await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+  expect(await wide()).toBe(before);
+});
