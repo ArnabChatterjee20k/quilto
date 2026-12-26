@@ -200,9 +200,22 @@ export const WHITE: Color = [1, 1, 1, 1];
 /** As in a new text. */
 export const INK: Color = [0.106, 0.106, 0.11, 1];
 
+/** Shapes of a pattern that cover less of it than this take little from letters. */
+export const LITTLE_COVERED = 0.15;
+const singleShapes: readonly PatternShape[] = ["dots", "hearts", "stars", "confetti"];
+export const coveredPart = ({ shape, size }: Extract<Background, { kind: "pattern" }>): number => (singleShapes.includes(shape) ? size ** 2 : size);
+
+/** Its colors, but not that of shapes which cover little of it. */
+export function colorsPastSmallShapes(background: Background): readonly Color[] {
+  return background.kind === "pattern" && coveredPart(background) < LITTLE_COVERED ? [background.color] : colorsOf(background);
+}
+
 /** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
 export function clearestOn(background: Background): Color {
-  const behind = colorsOf(background);
+  return clearestOnColors(colorsOf(background));
+}
+
+export function clearestOnColors(behind: readonly Color[]): Color {
   const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
   return least(WHITE) > least(INK) ? WHITE : INK;
 }
