@@ -21,7 +21,7 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf, presetGroups, spacesOf } from "./collage-presets.ts";
+export { collagePresets, lookOf, presetGroups, presetsInOrder, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit, PresetGroup } from "./collage-presets.ts";
 export { arrangementOf, shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";
@@ -39,7 +39,7 @@ export type { EditHistory, EditStep } from "./edit-history.ts";
 export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "./photo-crop.ts";
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "./outline.ts";
 export type { PlacedTile } from "./outline.ts";
-export { EXAMPLE_LETTERS, figuresOf, lettersIn, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures } from "./shape-outline.ts";
+export { exampleOf, figuresOf, lettersIn, lettersOf, MOST_FIGURE_PARTS, MOST_LETTERS, outsideFigures } from "./shape-outline.ts";
 export type { Figure, FigurePart } from "./shape-outline.ts";
 export { orderInShape } from "./photo-shape.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";

@@ -1,11 +1,11 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
-import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
@@ -22,6 +22,8 @@ import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
+import { createTitleOffer } from "./title-offer.ts";
+import type { TitleCommands } from "./title-offer.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -79,11 +81,13 @@ export function createPresetStrip(
   mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
+  titles: TitleCommands,
+  writeLetters: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
   const [keepLayout, keepBackground] = ["keep-layout", "keep-background"].map((id) => element<HTMLElementTagNameMap["ui-checkbox"]>(id)) as [Checkbox, Checkbox];
-  const previews = collagePresets.map((preset) => {
+  const previews = presetsInOrder.map((preset) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = preset.id;
     const picture = document.createElement("canvas");
@@ -112,12 +116,15 @@ export function createPresetStrip(
     groupList.value = String(event.detail.value);
     showGroup(groupList.value);
   });
+  const bringIntoSight = (presetId: string | null) => previews.find(({ preset, item }) => preset.id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
   function showGroup(group: string): void {
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
     mark();
     strip.scrollLeft = 0;
+    // On a phone held sideways, all around the strip scrolls with it.
+    previews.find(({ item }) => !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
     [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
-    previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
+    bringIntoSight(strip.value);
     isOutdated = true;
     showBusy();
     requestFrame();
@@ -137,6 +144,7 @@ export function createPresetStrip(
     return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
   }
 
+  const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));
   const note = element("nothing-new-note");
   let noteTimer: number | undefined;
   let shown = editing.choices;
@@ -151,6 +159,8 @@ export function createPresetStrip(
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
   let isReading = false;
+  /** The mark went elsewhere without a press on the row, such as when a collage opens again or by Undo. Its place may not be known yet, so the next frame brings it into sight. */
+  let isMarkNew = false;
 
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
@@ -171,16 +181,20 @@ export function createPresetStrip(
   }
 
   let lastChosen = { presetId: "", at: 0 };
+  const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
+  let lastPressed = "";
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
+    const isPressedAgain = lastPressed === presetId;
+    lastPressed = presetId;
     const chosen = fittedPart(chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds)))));
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
-      const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
-      const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
-      if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+      // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
+      const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
+      if (!isJustChosen(presetId) && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
     editing.change("Preset", { ...chosen, ...(isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
@@ -188,6 +202,7 @@ export function createPresetStrip(
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
+    isMarkNew = false; // It stays under the pointer, so that a double click is one on the same preset.
     return true;
   }
   joinDrags(strip, "Preset");
@@ -197,7 +212,13 @@ export function createPresetStrip(
   // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
   const chooseAgain = (event: Event) => {
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
-    if (item && item.value === markedBefore) choose(item.value, event);
+    if (!item || item.value !== markedBefore) return;
+    const isForLetters = (layout: Layout | undefined) => layout?.kind === "shape" && layout.form === "letters";
+    if (!isForLetters(previews.find((preview) => preview.item === item)!.preset.layout) || !isForLetters(shapeIn(editing.choices))) choose(item.value, event);
+    else if (!isJustChosen(item.value)) {
+      event.preventDefault(); // Or a space would be written.
+      writeLetters();
+    }
   };
   // The strip marks another preset during the same click, and that one is chosen already.
   let markedBefore = strip.value;
@@ -310,7 +331,8 @@ export function createPresetStrip(
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
-    element("preset-name").textContent = collagePresets.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    element("preset-name").textContent = presetsInOrder.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
     isOutdated = true;
     showBusy();
@@ -320,19 +342,16 @@ export function createPresetStrip(
   /** The row can't mark a preset of another group, and would leave the mark where it was. */
   function mark(): void {
     const id = previews.find(({ preset, item }) => preset.id === shown.presetId && !item.hidden)?.preset.id ?? null;
-    if (strip.value !== id) strip.value = id;
+    if (strip.value === id) return;
+    strip.value = id;
+    isMarkNew = true;
   }
 
-  /** Previews that are still to come are as wide as they will be, so that the line stays where it is when they arrive. */
+  /** All previews have the shape of the collage at once, and their pictures follow one by one. So the row never moves under somebody who is about to press one. */
   function keepRoom({ size }: CollageChoices): void {
     const canvas = canvasOf(size);
     const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-    const width = Math.max(1, Math.round((height * canvas.width) / canvas.height));
-    for (const { picture, drawnFor } of previews) {
-      if (drawnFor !== "" || (picture.width === width && picture.height === height)) continue;
-      picture.width = width;
-      picture.height = height;
-    }
+    strip.style.setProperty("--preview-ratio", `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`);
   }
 
   function drawAllAgain(): void {
@@ -358,6 +377,8 @@ export function createPresetStrip(
       findColorsForTexts();
       return;
     }
+    if (isMarkNew) previews.find(({ item }) => item.value === strip.value)?.item.scrollIntoView({ inline: "center", block: "nearest" });
+    isMarkNew = false;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
