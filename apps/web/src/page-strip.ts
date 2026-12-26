@@ -1,5 +1,5 @@
 import { isSame } from "@quilto/engine";
-import { hasEdges } from "./over-cut.ts";
+import { edgesOf, hasEdges } from "./over-cut.ts";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
@@ -46,7 +46,8 @@ interface ShownPictures {
 }
 
 /** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])));
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => key === "edges" || one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])))
+  && isSame(edgesOf(one), edgesOf(other));
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
 export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, announce: (text: string) => void): PageStrip {
@@ -54,6 +55,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   const list = strip.querySelector("ol")!;
   const addButton = strip.querySelector<HTMLButtonElement>("#add-page")!;
   const continueButton = strip.querySelector<HTMLButtonElement>("#continue-photo")!;
+  const continueHint = strip.querySelector<HTMLElement>("#continue-hint")!;
   const moveButton = strip.querySelector<HTMLButtonElement>("#move-to-page")!;
   /** Beside the canvas, one below the other. As in style.css. */
   const isUpright = matchMedia("(height <= 520px)");
@@ -85,6 +87,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     if (choices !== shown) {
       shown = choices;
       showItems();
+      showContinue();
     }
     drawSoon();
   }
@@ -197,7 +200,13 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
 
   function showContinue(): void {
     const { choices } = editing;
-    continueButton.hidden = !picked || openPageIndex(choices) === pageCount(choices) - 1 || !hasEdges(choices);
+    const next = choices.pages?.after[0];
+    const isPossible = Boolean(picked && next);
+    const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
+    continueButton.hidden = !isPossible || reason !== "";
+    continueHint.hidden = reason === "";
+    setText(continueHint, reason);
     continueButton.ariaPressed = `${choices.goesOver?.photoId === picked}`;
   }
 

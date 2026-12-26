@@ -676,6 +676,13 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return drawn.photoCount;
   },
   idAt,
+  openPageOfPhoto(at) {
+    const index = indexAt(at), id = edgesOf(editing.choices).left?.photoId;
+    if (index === undefined || id === undefined || drawn.ids[index] !== id) return false;
+    openPage(openPageIndex(editing.choices) - 1);
+    picking.pick(id);
+    return true;
+  },
   boxOf,
   boxAt: tileOnScreen,
   pickCopy(at) {
@@ -2012,8 +2019,8 @@ function cropOf(photoId: string, chosen = editing.choices.crops, page = editing.
   const edge = left?.photoId === photoId ? left : right?.photoId === photoId ? right : undefined;
   const byPerson = edge === left && left ? left.crop : chosen[photoId];
   const crop = byPerson ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: page.hasRoomBelowFaces } : undefined);
-  const photo = edge && photoOf(photoId);
-  return photo ? cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop ?? crop : crop;
+  const photo = edge && library.has(photoId) ? library.photosOf([photoId])[0] : undefined; // It can be one of the page before.
+  return photo && edge ? cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop ?? crop : crop;
 }
 
 /** Whether the photo shows another part than it would without its faces. */

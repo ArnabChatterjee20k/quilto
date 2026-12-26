@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
@@ -289,4 +290,60 @@ test("what is wrong with added photos is said first, and only then a line offers
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(page.locator("#pages-note")).toBeVisible();
   expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
+});
+
+test("a photo goes on on the next page, and both files meet exactly", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const drawn = await generatePhotos(page, [0, 1, 2, 3].map((i) => ({ name: `${i}.jpg`, width: 1500, height: 1000, color: colors[i]!, topColor: colors[i + 1]!, scene: { place: i } })));
+  await page.setInputFiles("#choose-photos", drawn.map((photo, i) => taken(photo, `2026:07:1${i >> 1} 1${i}:00:00`)));
+  await expect(page.locator("#export")).toBeEnabled();
+  await spread(page, 2);
+  const canvas = page.locator("#collage"), goOn = page.getByRole("button", { name: "Continue on next page" });
+  const press = async (x: number) => {
+    const { x: left, y, width, height } = (await canvas.boundingBox())!;
+    await page.mouse.click(left + width * x, y + height / 2);
+  };
+  await expect(goOn).toBeHidden();
+  await press(0.5);
+  await goOn.click();
+  await expect(goOn).toHaveAttribute("aria-pressed", "true");
+  const ring = (await page.locator("#picked-ring").boundingBox())!;
+  const save = async () => {
+    await page.locator("#export").click();
+    await page.locator("#picture-type").getByRole("radio", { name: "PNG" }).click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+    return (await readFile(await file.path())).toString("base64");
+  };
+  const first = await save();
+  await pagesOf(page).nth(1).click();
+  await expect(goOn).toBeHidden(); // It is the last page.
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 2, 2 of 4 photos");
+  const second = await save();
+  const steps = await page.evaluate(async (files) => {
+    const [first, second] = await Promise.all(files.map(async (file) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context;
+    })) as [OffscreenCanvasRenderingContext2D, OffscreenCanvasRenderingContext2D];
+    const { width, height } = first.canvas;
+    const column = (context: OffscreenCanvasRenderingContext2D, x: number) => context.getImageData(x, height * 0.2, 1, height * 0.6).data;
+    const step = (one: Uint8ClampedArray, other: Uint8ClampedArray) => one.reduce((sum, value, i) => sum + Math.abs(value - other[i]!), 0) / one.length;
+    return { over: step(column(first, width - 1), column(second, 0)), inside: step(column(first, width - 2), column(first, width - 1)), three: step(column(first, width - 3), column(second, 0)) };
+  }, [first, second]);
+  expect(steps.inside).toBeGreaterThan(0.2); // There is something to see.
+  expect(steps.over).toBeLessThan(steps.inside * 1.6);
+  expect(steps.over).toBeLessThan(steps.three);
+  // A press on the half that comes over opens the page it belongs to, with the photo picked.
+  await press(0.03);
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 2, 2 of 4 photos");
+  await expect(goOn).toHaveAttribute("aria-pressed", "true");
+  expect(await page.locator("#picked-ring").boundingBox()).toEqual(ring);
+  await page.locator("#undo").click();
+  await expect(goOn).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart", exact: true }).click();
+  await press(0.5);
+  await expect(page.locator("#continue-hint")).toHaveText("Photos go on to the next page with rows, columns and grids");
+  await expect(goOn).toBeHidden();
 });

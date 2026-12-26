@@ -782,7 +782,7 @@ export function withEverybodyInShape(choices: CollageChoices, photosOf: (choices
 
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;
 
-export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds }: CollageChoices, first: string, second: string): PhotoOrder {
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds, goesOver }: CollageChoices, first: string, second: string): PhotoOrder & Partial<Pick<CollageChoices, "goesOver">> {
   if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, largePhotoIds };
   const traded = (ids: readonly string[]) => ids.map((id) => (id === first ? second : id === second ? first : id));
   const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
@@ -791,6 +791,7 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhot
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
     // Without the only one, any photo can be the large one after a Shuffle again.
     largePhotoIds: largePhotoIds.length > 1 ? traded(largePhotoIds) : largePhotoIds.filter((id) => id !== first && id !== second),
+    ...(goesOver && { goesOver: { ...goesOver, photoId: traded([goesOver.photoId])[0]! } }), // The one that comes to its place goes over from now on.
   };
 }
 

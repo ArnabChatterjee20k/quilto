@@ -6,6 +6,7 @@ import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
+import { edgesOf, photoIdsOnPage, withoutEdges } from "./over-cut.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -585,7 +586,7 @@ export function createPresetStrip(
     isMarkNew = false;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
-    const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
+    const photos = photosInPlaces(library.photosOf(photoIdsOnPage(shown)), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
     const isArranged = shown.isFreeform && shown.keepLayout;
@@ -593,7 +594,10 @@ export function createPresetStrip(
     const keepsPlaces = isArranged || keepsMosaic; // Then a preview has all photos.
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
-    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
+    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) {
+      const others = withoutEdges(photos, shown);
+      sample = [...others.slice(0, PHOTOS_IN_PREVIEW), ...(others === photos ? [] : photos.filter((photo) => !others.includes(photo)))];
+    }
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
     const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
@@ -628,10 +632,11 @@ export function createPresetStrip(
         upToDate.add(preview);
         continue;
       }
-      if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
+      const drawn = edgesOf(shown).left && !edgesOf(choices).left ? sample.filter(({ id }) => shown.photoIds.includes(id)) : sample; // The one that comes over isn't in other layouts.
+      if (!isArranged && !places.prepare(drawn, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
+      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(drawn, choices);
       drawAndRead(isNear, collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {

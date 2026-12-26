@@ -1,7 +1,7 @@
 import { spreadOverPages } from "@quilto/engine";
 import { inLookOf, largeInFront, layoutAnew, ownOf, photoIdsOfAllPages, startingChoices, withoutPhotos, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
-import { edgesBetween } from "./over-cut.ts";
+import { edgesAt } from "./over-cut.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
 /** More are neither made nor opened. */
@@ -20,7 +20,7 @@ export const pageCount = ({ pages }: CollageChoices): number => (pages ? pages.b
 export function choicesOfPage(choices: CollageChoices, index: number): CollageChoices {
   const all = pagesOf(choices);
   const alone = index === openPageIndex(choices) ? { ...choices, pages: null } : inLookOf(choices, all[index]!);
-  const edges = edgesBetween(all[index - 1], all[index]!, all[index + 1]);
+  const edges = edgesAt(all, index);
   return edges.left || edges.right ? { ...alone, edges } : alone;
 }
 
