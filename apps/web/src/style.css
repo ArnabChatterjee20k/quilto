@@ -1634,6 +1634,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+/* A hint about cropping comes to the same place. */
+#stage:has(#crop-frame:not([hidden])) #mosaic-failed {
+  display: none;
+}
+
 /* What was just asked for and failed is said in the place of saving, above any other. */
 #stage:has(:is(#saving, #saving-result):not([hidden])) #new-version[data-is-new],
 #stage:has(#new-version[data-is-new]:not([hidden])) #mosaic-failed {
