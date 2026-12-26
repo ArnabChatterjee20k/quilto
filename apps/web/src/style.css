@@ -423,6 +423,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-bottom: 26px;
@@ -3389,7 +3390,8 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
+  /* Those that wait behind the one about the kept collage aren't in sight. */
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)))) #collage-facts {
     display: none;
   }
 
@@ -3419,12 +3421,35 @@ body[data-keyboard] {
   }
 
   .dialog-buttons {
-    flex-wrap: wrap;
     gap: 6px;
   }
 
   #go-to-note {
     flex: 1 0 100%;
+  }
+}
+
+/* With large letters, a size and how many pixels it has don't fit beside each other. */
+@media (width < 16rem) or (480px <= width < 21rem) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale ui-segmented-control-item {
+    flex-wrap: wrap;
+    align-content: center;
+    padding-block: 6px;
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+}
+
+@media (480px <= width < 21rem) {
+  #go-to-note {
+    width: min-content; /* In two lines, so that it stays beside the others. */
+    white-space: normal;
   }
 }
 
@@ -3687,7 +3712,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets], #kept-note:not([hidden]) ~ *)):not([hidden]))) #presets {
     display: none;
   }
 
@@ -4090,7 +4115,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note) ~ #zoom,
+  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)) ~ #zoom,
   .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
