@@ -203,7 +203,9 @@ export function createPresetStrip(
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
     if (!item || item.value !== markedBefore) return;
     const isForLetters = (layout: Layout | undefined) => layout?.kind === "shape" && layout.form === "letters";
-    if (!isForLetters(previews.find((preview) => preview.item === item)!.preset.layout) || !isForLetters(shapeIn(editing.choices))) choose(item.value, event);
+    const { preset } = previews.find((preview) => preview.item === item)!;
+    const { background } = chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))); // It can have been kept until now.
+    if (!isForLetters(preset.layout) || !isForLetters(shapeIn(editing.choices)) || (background && !isSame(background, editing.choices.background))) choose(item.value, event);
     else if (!isJustChosen(item.value)) {
       event.preventDefault(); // Or a space would be written.
       writeLetters();

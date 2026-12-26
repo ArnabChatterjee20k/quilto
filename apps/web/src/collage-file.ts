@@ -1,4 +1,4 @@
-import { formatFor, isDate, pictureIdsOf, readCollage } from "./kept-collage.ts";
+import { formatFor, isDate, pictureIdsOf, readCollage, writtenDown } from "./kept-collage.ts";
 import type { KeptCollage } from "./kept-collage.ts";
 
 // A collage as one file, with its photos: the mark, the length of the text, the text, and then for each picture what
@@ -59,7 +59,7 @@ export function packCollageFile(collage: KeptCollage, pictures: readonly { reado
   const listed = pictures.map(({ id, picture, original }): PictureInFile => ({
     id, pictureBytes: picture?.size ?? 0, originalBytes: original?.size ?? 0, type: original?.type ?? "", lastModified: original instanceof File ? original.lastModified : 0,
   }));
-  const text = new TextEncoder().encode(JSON.stringify({ collage: { ...collage, format: formatFor(collage.choices) }, pictures: listed }));
+  const text = new TextEncoder().encode(JSON.stringify({ collage: { ...collage, choices: writtenDown(collage.choices), format: formatFor(collage.choices) }, pictures: listed }));
   const length = new DataView(new ArrayBuffer(4));
   length.setUint32(0, text.length, true);
   return new Blob([MARK, length.buffer, text, ...pictures.flatMap(({ picture, original }) => [picture ?? "", original ?? ""])]);
