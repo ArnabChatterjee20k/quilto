@@ -170,7 +170,7 @@ function generalFit(preset: CollagePreset, { count, withFaces, withGroups, light
   const { lab, chroma } = backdropOf(preset.background);
   if (!lab) return fit + 0.2;
   // Loud ones go with colors they share, and are too much next to others.
-  if (chroma > 0.06) fit += hue ? ((lab[1] * hue[1] + lab[2] * hue[2]) / chroma) * 0.45 - 0.15 : -0.25;
+  fit += Math.min(1, chroma / 0.07) * (hue && chroma > 0 ? ((lab[1] * hue[1] + lab[2] * hue[2]) / chroma) * 0.45 - 0.15 : -0.25);
   // Photos shine on a background that is darker, or much lighter, but dark ones look lost on white.
   if (lightness < 0.5) fit -= Math.max(0, lab[0] - 0.55) * 3;
   else fit -= Math.max(0, 0.12 - Math.abs(lab[0] - lightness)) * 2;
@@ -204,6 +204,7 @@ function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionRe
   if (count >= 4 && count <= 60 && form === "feature") add({ kind: "first-large" }, 0.6);
 
   const needed = occasionReasons[preset.id];
+  if (form === "letters") return []; // Which letters is up to the person.
   if (preset.group !== "Occasions") return found;
   return needed ? found.filter(({ reason }) => needed.includes(reason.kind)) : [];
 }
