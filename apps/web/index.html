@@ -850,6 +850,7 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
+          <button type="button" id="see-original">Hold to see the original</button>
           <button type="button" id="same-colors" hidden>Same as the collage</button>
           <details id="photo-adjustments" class="adjust">
             <summary>Adjust<span></span></summary>
@@ -924,6 +925,24 @@
                   <ui-slider-track>
                     <ui-slider-indicator></ui-slider-indicator>
                     <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="vignette" min="0" max="100" default-value="0">
+                <div class="row"><span>Vignette</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Vignette"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="photo-grain" min="0" max="100" default-value="0">
+                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
                   </ui-slider-track>
                 </ui-slider-control>
               </ui-slider>

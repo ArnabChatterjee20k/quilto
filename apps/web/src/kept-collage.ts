@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, hasTones, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -13,15 +13,16 @@ export const KEPT_FORMAT = 1;
 export const KEPT_AS_BYTES_FORMAT = 2;
 /** Has filters or changes of colors that older versions don't know, stored either way. They would show other colors without a word. */
 export const NEW_COLORS_FORMAT = 3;
-export const NEWEST_FORMAT = NEW_COLORS_FORMAT;
+/** Also has a vignette, grain, or colors in the shade and the light that skin takes like everything else. */
+export const VIGNETTE_FORMAT = 4;
+export const NEWEST_FORMAT = VIGNETTE_FORMAT;
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments } = choices ?? {};
-  const isNew = [adjustments, ...Object.values(ownAdjustments ?? {})].some((value) => {
-    const { brightness, contrast, saturation, warmth, fade, ...others } = parsePhotoAdjustments(value) ?? noAdjustments;
-    return !isSame({ ...noAdjustments, ...others }, noAdjustments);
-  });
+  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
+  if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0) || all.some((colors) => colors.skinKept < 100 && hasTones(colors))) return VIGNETTE_FORMAT;
+  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
   return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
 }
 
