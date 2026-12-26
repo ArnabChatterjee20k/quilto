@@ -3,8 +3,8 @@ import { fragmentShader, vertexShader } from "../src/shaders.ts";
 
 test("the photo's textures are looked up in one place of each shader, because every further one makes compiling much slower", () => {
   for (const isStyled of [false, true])
-    for (const [isAdjusted, isTinted] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-      const code = fragmentShader({ isStyled, isAdjusted, isTinted }).replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "");
+    for (const [isAdjusted, isTinted, hasEffects] of [[false, false, false], [true, false, false], [false, true, false], [true, true, false], [true, true, true]] as const) {
+      const code = fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects }).replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "");
       for (const name of ["thumbnailColor", "photoColor"]) {
         expect(code.match(new RegExp(`\\b${name}\\(`, "g")), name).toHaveLength(2); // The function and its call.
       }
@@ -34,8 +34,9 @@ function rowsFor(declarations: readonly string[]): number {
 
 test("no shader needs more than every WebGL 2 device has, or nothing would show there", () => {
   expect(rowsFor(["out vec2 a", "flat out vec3 b", "flat out float c", "flat out int d", "flat out vec2 e", "flat out vec2 f"])).toBe(4);
-  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) {
-    const parts = { isStyled, isAdjusted, isTinted };
+  for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true]) {
+    if (hasEffects && !(isStyled && isAdjusted && isTinted)) continue;
+    const parts = { isStyled, isAdjusted, isTinted, hasEffects };
     const declared = (code: string, wanted: RegExp) => {
       let isOff = false;
       const defined = new Set([...code.matchAll(/^#define (\w+)/gm)].map(([, name]) => name));
