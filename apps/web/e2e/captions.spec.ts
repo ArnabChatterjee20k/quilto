@@ -548,13 +548,18 @@ test.describe("above a phone's keyboard", () => {
         };
       });
       await page.keyboard.press("Enter");
-      await expect(photo).toHaveAttribute("title", "||"); // From the small copy, and then from the original.
+      // From the original. The small copy comes before it, or not at all when the graphics card is slower.
+      await expect.poll(() => photo.evaluate((canvas: HTMLCanvasElement) => {
+        const middle = canvas.getContext("2d")!.getImageData(canvas.width * 0.3, canvas.height / 2, canvas.width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
+        return canvas.title !== "" && Math.max(...middle) - Math.min(...middle) > 150;
+      })).toBe(true);
+      const drawings = (await photo.getAttribute("title"))!;
       const shape = () => photo.evaluate(({ width, height }: HTMLCanvasElement) => height / width);
       const before = await shape();
       await page.keyboard.type("M");
       await expect.poll(shape).toBeLessThan(before - 0.01);
       await page.waitForTimeout(1000);
-      await expect(photo).toHaveAttribute("title", "|||"); // Not from the small copy again.
+      await expect(photo).toHaveAttribute("title", `${drawings}|`); // Not from the small copy again.
     });
   });
 });
