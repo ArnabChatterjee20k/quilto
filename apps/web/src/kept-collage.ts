@@ -28,9 +28,11 @@ export const SHAPE_FORMAT = 8;
 export const CIRCLE_FORMAT = 9;
 /** Has a pattern or a layout that came with the presets from Diwali to Velvet: "lights", "paws", or a grid in strips. */
 export const MORE_PRESETS_FORMAT = 14;
-export const NEWEST_FORMAT = MORE_PRESETS_FORMAT;
+/** Has a surface behind the photos, such as wood or linen. */
+export const SURFACES_FORMAT = 19;
+export const NEWEST_FORMAT = SURFACES_FORMAT;
 /** Lower ones for things that this version doesn't know. */
-const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13];
+const OTHERS_FORMATS: readonly number[] = [10, 11, 12, 13, 15, 16, 17, 18];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -52,6 +54,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "layout">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, layout } = choices ?? {};
+  if (background?.kind === "surface") return SURFACES_FORMAT;
   if ((background?.kind === "pattern" && LATEST_PATTERNS.includes(background.shape)) || (layout?.kind === "grid" && layout.strips)) return MORE_PRESETS_FORMAT;
   if (layout?.kind === "shape") return layout.form === "circle" ? CIRCLE_FORMAT : SHAPE_FORMAT; // Also in Freeform, which can go back to it.
   if (background?.kind === "pattern" && !FORMER_PATTERNS.includes(background.shape)) return NEW_PATTERNS_FORMAT;

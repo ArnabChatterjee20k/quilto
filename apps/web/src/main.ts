@@ -1171,6 +1171,7 @@ function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
       showsCheckerboard: true,
+      onImproved: () => requestFrame(),
       onRestored() {
         library.bringBackThumbnails();
         isBringingBack = true;

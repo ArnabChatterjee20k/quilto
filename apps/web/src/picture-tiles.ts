@@ -47,6 +47,10 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
   canvas.addEventListener("webglcontextlost", () => {
     hasStopped = true;
   });
+  const { background } = collage;
+  /** Without it a surface would be only its color, so then nothing is saved. */
+  const surface = "kind" in background && background.kind === "surface" ? renderer.prepareSurface(background.surface) : undefined;
+  surface?.catch(() => {}); // The first tile says so.
   renderer.resize(width, height, 1);
   renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
   return {
@@ -54,7 +58,6 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     height,
     mostPixelsPerSide: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
     async setPicture({ bitmap, width: originalWidth, height: originalHeight }) {
-      const { background } = collage;
       if ("kind" in background && (background.kind === "photo" || background.kind === "image")) {
         const id = background.kind === "photo" ? background.photoId : background.imageId;
         renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id, bitmap, width: originalWidth, height: originalHeight });
@@ -64,6 +67,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (gl.getError() !== gl.NO_ERROR) throw new RangeError("No graphics memory for the background's picture");
     },
     async draw(context, { x, y, level }, toX, toY) {
+      await surface;
       renderer.setView({ scale, offsetX: -x, offsetY: -y });
       renderer.drawUnderPhotos(level);
       context.drawImage(canvas, toX, toY);

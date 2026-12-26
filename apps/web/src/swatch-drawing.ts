@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, Thumbnail } from "@quilto/engine";
+import type { Background, CanvasSize, SurfaceName, Thumbnail } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import { bitmapOf } from "./photo-sample.ts";
 
@@ -20,6 +20,9 @@ export interface Swatch {
 /** Pixels along each side of a swatch. */
 const SWATCH_SIZE = 96;
 const PIXELS_PER_CSS_PIXEL = 2;
+/** Of a surface: enough to tell boards and threads. */
+const SWATCH_CENTIMETERS: Partial<Record<SurfaceName, number>> = {};
+const USUAL_CENTIMETERS = 8;
 
 export interface SwatchDrawing {
   /** Builds what the graphics need for it, a part at a time. Without it, drawing holds up everything else on the screen while all of it is built. */
@@ -35,7 +38,8 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   function draw({ background, canvas, picture, size }: Swatch): void {
     // Pictures are shown as on the collage's canvas, patterns close enough to see, anything else on a square.
     const area = picture || size ? canvas : { width: side, height: side };
-    const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 } : background;
+    const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 }
+      : background.kind === "surface" && !size ? { ...background, centimeter: side / (SWATCH_CENTIMETERS[background.surface] ?? USUAL_CENTIMETERS) } : background;
     const scale = size ? size.width / canvas.width : side / Math.min(area.width, area.height);
     const fromCorner = size !== undefined || (background.kind === "image" && background.fit === "tile");
     if (size) renderer.resize(size.width, size.height, 1);
@@ -54,6 +58,7 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   return {
     async prepareFor({ background, picture }) {
       await renderer.prepareBackgrounds();
+      if (background.kind === "surface") await renderer.prepareSurface(background.surface);
       if (picture && (background.kind === "image" || background.kind === "photo") && background.blur > 0) await renderer.prepareBlur();
     },
     draw,

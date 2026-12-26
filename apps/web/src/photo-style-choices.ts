@@ -99,7 +99,8 @@ function lightnessOf(background: Background): number {
 /** None for pictures. */
 function colorsOf(background: Background): readonly Color[] {
   switch (background.kind) {
-    case "solid": return [background.color];
+    case "solid":
+    case "surface": return [background.color];
     case "pattern": return [background.color, background.shapeColor];
     case "linear-gradient":
     case "radial-gradient": return background.stops.map(({ color }) => color);
