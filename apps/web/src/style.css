@@ -1718,7 +1718,6 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 /* One at a time. These last, so they wait. */
 #stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note),
 #stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note),
-#stage:has(#everybody-note:not([hidden])) #covering-note,
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
@@ -3198,6 +3197,12 @@ ui-color-picker-swatch-item button[data-selected] {
   padding-top: 4px;
 }
 
+#pattern-on-top-controls {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 14px;
+}
+
 #background-adjustments > div {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 20px;
@@ -3355,6 +3360,52 @@ ui-color-picker-input input {
   opacity: 0;
   cursor: pointer;
   scroll-margin: 60px 0 160px; /* Clear of the sliders that stay at the bottom. */
+}
+
+/* With their names, because the one without a pattern looks like any color. */
+#patterns-on-top {
+  grid-template-columns: repeat(auto-fill, minmax(max(64px, 4.75rem), 1fr));
+}
+
+#patterns-on-top label {
+  height: auto;
+  background: none;
+  outline: none;
+}
+
+#patterns-on-top label::after {
+  content: none;
+}
+
+#patterns-on-top canvas {
+  height: 48px;
+  border-radius: 9px;
+  background: var(--tile);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 14%);
+}
+
+#patterns-on-top :checked + canvas {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#patterns-on-top :focus-visible + canvas {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 4px;
+}
+
+#patterns-on-top label > span {
+  position: static;
+  display: block;
+  margin-top: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+#patterns-on-top label:has(:checked) > span {
+  color: inherit;
 }
 
 /* Text */
@@ -4143,7 +4194,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches, #patterns-on-top) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -4165,7 +4216,8 @@ body[data-keyboard] {
   #photo-looks,
   #photo-effects,
   #frame,
-  #background-choices .swatch-group > .swatches {
+  #background-choices .swatch-group > .swatches,
+  #patterns-on-top {
     display: flex;
   }
 
@@ -4177,6 +4229,15 @@ body[data-keyboard] {
 
   #background-choices .swatch-group label {
     flex: 0 0 44px;
+  }
+
+  #pattern-on-top #patterns-on-top {
+    margin-bottom: -5px;
+    padding-block: 5px; /* Room for the ring of the chosen one. */
+  }
+
+  #patterns-on-top label {
+    flex: 0 0 max(64px, 4.75rem);
   }
 
   #frame ui-segmented-control-item {
