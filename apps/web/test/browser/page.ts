@@ -689,6 +689,10 @@ for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][])
       const { inside } = placeOf(atEdge, tall);
       const pixels = await drawn({ ...(await pictureOf({ background: clear, within: placeWithin(atEdge, tall), canvas: { width: inside.width, height: inside.height } })), frame: drawnFrame(atEdge, {}, clear) }, 0.9884);
       const lastRow = pixels.subarray(-988 * 4);
+      if (kind === "wood") {
+        const rowOf = (y: number) => Array.from({ length: 988 }, (_, x) => pixels[(y * 988 + x) * 4 + 3]!);
+        throw new Error(["", ...[0, 1, 2557, 2558, 2559].map((y) => `row ${y}: ${Object.entries(rowOf(y)).filter(([, value]) => value < 255).map(([x, value]) => `${x}=${value}`).slice(0, 30).join(" ")}`), `diagonal ${[1, 2, 3, 5, 8, 13].map((d) => rowOf(2559 - d)[d]).join(" ")}`].join("\n"));
+      }
       expect(pixels.length === 988 * 2560 * 4 && lastRow.every((value, i) => i % 4 !== 3 || value > 250), "the last row has no frame");
     }
     // At half the size, what is inside can start within a pixel. Photos that touch still leave no line.
