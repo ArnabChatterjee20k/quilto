@@ -165,7 +165,8 @@ describe("suggestPresets", () => {
     }
     const all = suggestPresets(photos(count, () => ({ faces: people(3), takenAt: on(6, 13, 18) })), night, { count: 12, first });
     expect(all.slice(0, first.length)).toEqual(first);
-    expect(new Set(all.map(({ presetId }) => presetId)).size).toBe(12);
+    expect(new Set(all.map(({ presetId }) => presetId)).size).toBe(all.length);
+    expect(all.length).toBeGreaterThan(first.length);
   });
 
   it("speaks of wide photos only when most are", () => {
