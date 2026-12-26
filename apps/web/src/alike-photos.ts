@@ -1,3 +1,4 @@
+import { NEARLY_SAME } from "@quilto/engine";
 import type { AlikeAnswer, AlikeRequest } from "./alike-worker.ts";
 import { noteFailures } from "./new-version.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
@@ -8,14 +9,17 @@ export interface AlikePhotos {
   goOn(): void;
   /** Also those that only look like one of them: the first and the last shot of a series can differ. Undefined when there are none, or while they aren't known yet. */
   to(photoId: string): ReadonlySet<string> | undefined;
+  /** Only those that are nearly the same picture as this one. */
+  nearlySameAs(photoId: string): readonly string[];
 }
 
 /** Longer series have others in between anyway. With hundreds of photos of the same thing, all of theirs would take Shuffle far too long. */
 const FEW_ALIKE = 20;
 
 /** `shownIds` gives the photos of the collage. While the page `isInUse`, nothing is compared. */
-export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean): AlikePhotos {
-  const alike = new Map<string, Set<string>>();
+export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean, onDone: () => void = () => {}): AlikePhotos {
+  /** How much each photo is like others. */
+  const alike = new Map<string, Map<string, number>>();
   /** What `to` found, until more is known. */
   const withTheirs = new Map<string, ReadonlySet<string>>();
   /** All photos to compare, in the order in which the worker has them. */
@@ -32,9 +36,9 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     withTheirs.clear();
     for (const others of found) {
       const id = photoIds[comparedCount++]!;
-      for (const other of others) {
-        add(id, photoIds[other]!);
-        add(photoIds[other]!, id);
+      for (const { other, likeness } of others) {
+        add(id, photoIds[other]!, likeness);
+        add(photoIds[other]!, id, likeness);
       }
     }
     if (isDone) {
@@ -42,13 +46,14 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
       worker?.terminate();
       worker = undefined;
       isUnderway = false;
+      if (uncompared().length === 0) onDone();
     }
     goOn();
   }
 
-  function add(id: string, other: string): void {
-    if (!alike.has(id)) alike.set(id, new Set());
-    alike.get(id)!.add(other);
+  function add(id: string, other: string, likeness: number): void {
+    if (!alike.has(id)) alike.set(id, new Map());
+    alike.get(id)!.set(other, likeness);
   }
 
   function goOn(): void {
@@ -63,16 +68,20 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     worker.postMessage(request satisfies AlikeRequest);
   }
 
+  function uncompared(): string[] {
+    const compared = new Set(photoIds.slice(0, comparedCount));
+    return shownIds().filter((id) => !compared.has(id) && library.pictureOf(id));
+  }
+
   /** Undefined when all are compared. */
   function nextRequest(): AlikeRequest | undefined {
-    const compared = new Set(photoIds.slice(0, comparedCount));
-    const others = shownIds().filter((id) => !compared.has(id) && library.pictureOf(id));
+    const others = uncompared();
     if (others.length === 0) return undefined;
     // Photos that are gone for good don't come back under their ids.
     const known = photoIds.slice(0, comparedCount).filter((id) => library.pictureOf(id));
     for (const [id, others] of alike) {
       if (library.pictureOf(id)) continue;
-      for (const other of others) alike.get(other)?.delete(id);
+      for (const other of others.keys()) alike.get(other)?.delete(id);
       alike.delete(id);
     }
     withTheirs.clear();
@@ -85,16 +94,16 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     if (!own?.size) return undefined;
     let all = withTheirs.get(photoId);
     if (!all) {
-      const found = new Set(own);
+      const found = new Set(own.keys());
       // One step further only. Whole chains can join photos that have nothing in common.
-      for (const other of own) {
+      for (const other of own.keys()) {
         const theirs = alike.get(other)!;
-        if (theirs.size <= FEW_ALIKE) for (const id of theirs) if (id !== photoId) found.add(id);
+        if (theirs.size <= FEW_ALIKE) for (const id of theirs.keys()) if (id !== photoId) found.add(id);
       }
       withTheirs.set(photoId, (all = found));
     }
     return all;
   }
 
-  return { goOn, to };
+  return { goOn, to, nearlySameAs: (photoId) => [...(alike.get(photoId) ?? [])].flatMap(([id, likeness]) => (likeness >= NEARLY_SAME ? [id] : [])) };
 }

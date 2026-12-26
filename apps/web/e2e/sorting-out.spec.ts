@@ -1,0 +1,189 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoFile } from "./generated-photos.ts";
+
+const note = (page: Page) => page.locator("#sorting-note");
+const list = (page: Page) => page.locator("#photo-list");
+const title = (page: Page) => page.locator("#all-photos-title");
+const count = (page: Page) => page.locator("#photo-count");
+const status = (page: Page) => page.locator("#status");
+const look = (page: Page) => page.getByRole("button", { name: "Look through them" }).click();
+
+/** The page is quiet for a while before it compares photos. */
+const LATER = { timeout: 45_000 };
+
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+test("one line after adding leads to alike, blurry and dark photos, and one Undo brings back all that were removed", async ({ page }) => {
+  test.slow();
+  const files = await photosToSort(page);
+  await add(page, files);
+  await expect(note(page)).toContainText("6 photos look alike, blurry or dark.", LATER);
+  await expect(count(page)).toHaveText("9 photos"); // Nothing goes by itself.
+
+  await look(page);
+  await expect(list(page)).toBeFocused();
+  await expect(note(page)).toBeHidden();
+  await expect(title(page)).toHaveText("Alike, blurry or dark");
+  await expect(page.locator("#sorting-hint")).toBeVisible();
+  for (const id of ["photo-order", "keep-ticked", "show-ticked", "tick-all"]) await expect(page.locator(`#${id}`)).toBeHidden();
+  // The blurred one of the three that are alike isn't the best. The others are ticked, and what is only blurry or dark isn't.
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.keyboard.press("ArrowDown");
+  await expect(status(page)).toHaveText(/^Photo 1 of 6: beach-\d\.jpg, the best of 3 alike/);
+  await expect(status(page)).not.toContainText("beach-2");
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toHaveText(/, 2 of 3 alike.*, ticked$/);
+  await page.keyboard.press("End");
+  await expect(status(page)).toHaveText(/^Photo 6 of 6: night\.jpg, very dark(?!.*ticked)/);
+  await page.keyboard.press("ArrowUp");
+  await expect(status(page)).toHaveText(/^Photo 4 of 6: soft-0\.jpg, blurry/);
+  await page.keyboard.press("Space");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 3 photos");
+
+  await page.locator("#remove-ticked").click();
+  await expect(count(page)).toHaveText("6 photos");
+  await expect(title(page)).toBeVisible(); // Those that are only blurry or dark are still to be looked at.
+  await page.locator("#removed button").click();
+  await expect(count(page)).toHaveText("9 photos");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 3 photos"); // As before.
+  await page.locator("#all-photos-done").click();
+  await expect(list(page)).toBeHidden();
+  await expect(note(page)).toBeHidden();
+});
+
+test("after Done or Dismiss the line stays away for these photos, also after a reload, and comes back for new ones", async ({ page }) => {
+  test.slow();
+  const [first, second, ...others] = await photosToSort(page);
+  await add(page, [first!, second!, ...others.slice(3, 6)]);
+  await expect(note(page)).toContainText("2 photos look alike.", LATER);
+  await look(page);
+  await page.locator("#all-photos-done").click();
+  await expect(note(page)).toBeHidden();
+  await expect(count(page)).toHaveText("5 photos");
+  await page.waitForTimeout(700); // Changes are written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", LATER);
+  await page.reload();
+  await expect(count(page)).toHaveText("5 photos", LATER);
+  await expect(page.locator("#stage")).not.toHaveAttribute("data-photos-coming-back", LATER);
+  // The way there is still in the list, and what is ticked there is a suggestion again.
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER); // It comes once the photos are compared.
+  await expect(title(page)).toHaveText("Alike");
+  await page.keyboard.press("Escape");
+  await expect(title(page)).toHaveText("All photos");
+  await expect(page.locator("#ticked-photos")).toBeHidden(); // As the list was before.
+  await page.locator("#all-photos-done").click();
+  await expect(note(page)).toBeHidden();
+
+  await add(page, [others[0]!], 6);
+  await expect(note(page)).toContainText("1 photo looks blurry.", LATER);
+  await page.locator("#dismiss-sorting-note").click();
+  await expect(note(page)).toBeHidden();
+});
+
+test("ticks from before come back, locked photos are never suggested, and a tap only ticks", async ({ page }) => {
+  test.slow();
+  const files = await photosToSort(page);
+  await add(page, files.slice(0, 2));
+  await expect(note(page)).toBeVisible(LATER);
+  await page.locator("#dismiss-sorting-note").click();
+  for (const x of [0.25, 0.75]) {
+    const { left, top, width, height } = await page.locator("#collage").evaluate((collage) => collage.getBoundingClientRect().toJSON() as DOMRect);
+    await page.mouse.click(left + width * x, top + height / 2);
+    await page.locator("#photo-toolbar").getByRole("button", { name: /^Lock/ }).click();
+    await page.keyboard.press("Escape");
+  }
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click();
+  await expect(title(page)).toHaveText("Alike");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  const { x, y } = (await list(page).boundingBox())!;
+  await page.mouse.click(x + 100, y + 160);
+  await expect(list(page)).toBeVisible();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  await page.keyboard.press("Escape");
+  await expect(title(page)).toHaveText("All photos");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+});
+
+test("photos of other things bring no line", async ({ page }) => {
+  const others = await generatePhotos(page, Array.from({ length: 8 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: "#4080c0", scene: { place: i + 20 } })));
+  await page.evaluate(() => {
+    const shown = ((window as unknown as { linesShown: number }).linesShown = 0);
+    new MutationObserver(() => (window as unknown as { linesShown: number }).linesShown++).observe(document.querySelector("#sorting-note")!, { attributes: true });
+    return shown;
+  });
+  await add(page, others);
+  await page.waitForTimeout(12_000); // Long enough to compare them.
+  await expect(note(page)).toBeHidden();
+  await page.locator("#show-all-photos").click();
+  await expect(page.locator("#sort-out")).toBeHidden();
+});
+
+for (const width of [320, 390])
+  test.describe(`${width} px wide`, () => {
+    test.use({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
+
+    test("on a phone, everything fits and a finger ticks and looks closer", async ({ page }) => {
+      test.slow();
+      await add(page, (await photosToSort(page)).slice(0, 5));
+      await expect(note(page)).toBeVisible(LATER);
+      expect(await page.evaluate(() => [...document.querySelectorAll("#sorting-note button")].every((button) => button.getBoundingClientRect().height >= 44))).toBe(true);
+      await page.getByRole("button", { name: "Look through them" }).tap();
+      await expect(title(page)).toBeVisible();
+      const buttons = await page.locator("#all-photos-bar button:visible").evaluateAll((all) => all.map((button) => button.getBoundingClientRect()).map(({ left, right }) => [left, right]));
+      for (const [left, right] of buttons) {
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const before = await page.locator("#remove-ticked").getAttribute("aria-label");
+      await page.waitForTimeout(500);
+      const { x, y } = (await list(page).boundingBox())!;
+      const hint = (await page.locator("#sorting-hint").boundingBox())!;
+      await page.touchscreen.tap(x + 40, y + hint.height + 8 + 40 + 35); // The best one.
+      await expect(page.locator("#remove-ticked")).not.toHaveAttribute("aria-label", before!);
+    });
+  });
+
+async function add(page: Page, files: readonly PhotoFile[], all = files.length): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles([...files]);
+  await expect(count(page)).toHaveText(`${all} photos`);
+  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 20_000 });
+}
+
+/** Three of a beach, where the last is blurred, one blurred one of something else, another one, one in the dark, and three of other things. */
+async function photosToSort(page: Page): Promise<PhotoFile[]> {
+  const size = { width: 900, height: 600, color: "#e0b020" };
+  const [beach0, beach1, soft, night, ...others] = await generatePhotos(page, [
+    { ...size, name: "beach-0.jpg", scene: { place: 1 } }, { ...size, name: "beach-1.jpg", scene: { place: 1, x: 0.01 } }, { ...size, name: "soft-0.jpg", color: "#2050d0", scene: { place: 5 } }, { ...size, name: "night.jpg", color: "#20a040", scene: { place: 9 } },
+    ...[12, 13, 14].map((place) => ({ ...size, color: "#8020c0", name: `other-${place}.jpg`, scene: { place } })),
+  ]);
+  const soft1 = (await generatePhotos(page, [{ ...size, name: "soft-1.jpg", color: "#c02020", scene: { place: 7 } }]))[0]!;
+  return [beach0!, beach1!, await changed(page, soft!, 12, 0), await changed(page, { ...beach0!, name: "beach-2.jpg" }, 12, 0), await changed(page, soft1, 12, 0), others[0]!, others[1]!, others[2]!, await changed(page, night!, 0, 0.96)];
+}
+
+/** The same photo out of focus by so many pixels, or with this part of its light gone. */
+async function changed(page: Page, { name, mimeType, buffer }: PhotoFile, blur: number, darker: number): Promise<PhotoFile> {
+  const base64 = await page.evaluate(async ([picture, blur, darker]) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [bitmap.width, bitmap.height];
+    const context = canvas.getContext("2d")!;
+    context.filter = `blur(${blur}px)`;
+    context.drawImage(bitmap, -blur * 3, -blur * 3, bitmap.width + blur * 6, bitmap.height + blur * 6);
+    context.filter = "none";
+    context.fillStyle = `rgb(0 0 0 / ${darker})`;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.9).split(",")[1]!;
+  }, [buffer.toString("base64"), blur, darker] as const);
+  return { name, mimeType, buffer: Buffer.from(base64, "base64") };
+}
