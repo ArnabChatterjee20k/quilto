@@ -350,7 +350,7 @@ describe("shuffledLook", () => {
     const framesFrom = (look: CollageLook) => Array.from({ length: 300 }, (_, i) => shuffledLook(look, photos(1), { layout: true, background: true }, () => i / 300).photoStyle.frame);
     const isTheSamePaper = (frame: CollageLook["photoStyle"]["frame"]) => (frame?.kind === "print" || frame?.kind === "tape") && frame.width === 11;
     expect(framesFrom(tape).filter(isTheSamePaper)).toEqual([]);
-    expect(framesFrom({ ...tape, layout: { kind: "justified" } }).some(isTheSamePaper)).toBe(true);
+    expect(framesFrom({ ...tape, layout: { kind: "justified", rows: "auto" } }).some(isTheSamePaper)).toBe(true);
   });
 
   it("copes with a background of the person's own and with the smallest and largest random numbers", () => {
