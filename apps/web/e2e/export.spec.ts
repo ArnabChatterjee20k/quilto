@@ -1082,7 +1082,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await beforePictureWorker(page, `{
     const { Worker } = self;
     self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); } };
-  }`);
+  }`, { saves: 1 });
   await page.evaluate(() => {
     const alive = Object.assign(window, { alive: new Set<number>() }).alive;
     new BroadcastChannel("alive").onmessage = ({ data }) => alive.add(data);
@@ -1100,7 +1100,6 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(workersAlive).toBe(0);
-  await page.unrouteAll();
   await exportPicture(page, "JPEG", "Large print");
 });
 
@@ -2136,9 +2135,13 @@ async function leaveNoRoomForOriginals(page: Page): Promise<void> {
   await page.reload();
 }
 
-/** Runs `script` at the start of every worker that saves a picture. */
-async function beforePictureWorker(page: Page, script: string): Promise<void> {
+/**
+ * Runs `script` at the start of every worker that saves a picture, or only for so many `saves`. After a save whose own workers were stopped, use
+ * `saves` instead of `unroute`: Chromium sometimes never tells Playwright that they are gone, and `unroute` then waits for them without end.
+ */
+async function beforePictureWorker(page: Page, script: string, { saves = Infinity } = {}): Promise<void> {
   await page.route(/picture-worker/, async (route) => {
+    if (saves-- <= 0) return route.continue();
     const response = await route.fetch();
     // WebKit would use this one again after `unroute`.
     await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `${script}\n${await response.text()}` });
