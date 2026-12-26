@@ -19,7 +19,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { lookNameOf, lookOn } from "./text-looks.ts";
+import { isBareByChoice, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
@@ -289,18 +289,12 @@ export function createTextPicking(
   function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
     if (!text) return changes;
     const next = { ...text, ...changes } as CollageText;
-    const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text));
+    const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text, backgroundBehind(text)));
     const look = isAsChosen ? undefined : lookNameOf(next);
     // A title gets its look anew for each background, so it only keeps the color that suits that one.
-    if (isAsChosen && next.titleAt && !text.followsBackground && isBareByChoice(next)) return { ...changes, followsBackground: true };
+    if (isAsChosen && next.titleAt && !text.followsBackground && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: true };
     const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
     return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, isLeavingStrip ? undefined : backgroundBehind(next))) };
-  }
-
-  /** Somebody took away what its look has here. */
-  function isBareByChoice(text: CollageText): boolean {
-    const look = lookNameOf(text);
-    return look !== undefined && text.backing.kind === "none" && lookOn(look, backgroundBehind(text)).backing.kind !== "none";
   }
 
   /** The text whose words a button has just put in, so what is typed first comes instead of them. */

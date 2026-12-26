@@ -132,9 +132,9 @@ test("Nothing takes away what a look has behind it on photos, until somebody cho
     await page.keyboard.press("Escape"); // Lets go of it.
     await page.locator("#text-list button").click();
     await expect(behind("Nothing"), name).toBeChecked();
+    await look(page, name).click();
+    await expect(behind("Nothing"), name).not.toBeChecked();
   }
-  await look(page, "Magazine").click();
-  await expect(behind("Box")).toBeChecked();
 });
 
 test("Nothing takes away what a look has behind a title, also after a reload and on other backgrounds", async ({ page }) => {
@@ -156,6 +156,12 @@ test("Nothing takes away what a look has behind a title, also after a reload and
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   await expect(behind("Nothing")).toBeChecked();
+  for (const preset of ["Gallery", "Daydream"]) { // The second one has a photo behind it, too.
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: preset }).click();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Preset");
+    await nextFrame(page);
+    await expect(behind("Nothing"), preset).toBeChecked();
+  }
   await look(page, "Magazine").click();
   await expect(behind("Box")).toBeChecked();
 });

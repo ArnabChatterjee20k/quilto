@@ -90,6 +90,12 @@ export function lookOn(name: TextLookName, background: Background | undefined): 
   return THIN.includes(look.font) && own < COMFORTABLE_CONTRAST && least(onPhotos.color) >= own ? onPhotos : look;
 }
 
+/** Somebody took away what the text's look has behind it here. */
+export function isBareByChoice(text: LookOfText, background: Background | undefined): boolean {
+  const look = text.backing.kind === "none" ? lookNameOf(text) : undefined;
+  return look !== undefined && lookOn(look, background).backing.kind !== "none";
+}
+
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */
 const MOST_LETTERS = 10;
 /** While there are no words yet. */
