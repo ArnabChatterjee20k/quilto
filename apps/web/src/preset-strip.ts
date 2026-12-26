@@ -188,7 +188,9 @@ export function createPresetStrip(
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
-    isMarkNew = false; // It stays under the pointer, so that a double click is one on the same preset.
+    isMarkNew = false;
+    // Under a pointer it stays where it is, so that a double click is one on the same preset.
+    if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
     return true;
   }
   joinDrags(strip, "Preset");
