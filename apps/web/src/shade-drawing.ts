@@ -6,8 +6,8 @@ import type { ShadeKind, ShadeSheet } from "./light-and-shadow.ts";
  * away it is from what its shadow falls on. Lengths are in units: a collage of 3:2 is one unit wide.
  */
 export function drawShade(kind: ShadeKind, side: number): ShadeSheet {
-  const sheet = new Sheet(side);
-  const [sharp, usual] = [0.45, 1].map((softness) => shades[kind](sheet, softness)) as [Cover, Cover];
+  const sheet = new Sheet(side), draw = shades[kind](sheet);
+  const [sharp, usual] = [draw(0.45), draw(1)];
   const levels = [sharp, usual, sheet.blurred(usual, 0.008), sheet.blurred(usual, 0.02)];
   return { side, levels: levels.map((cover) => Uint8Array.from(cover, (value) => Math.max(0, Math.min(255, Math.round(value * 255))))) };
 }
@@ -17,8 +17,8 @@ type Cover = Float32Array<ArrayBuffer>;
 type Context = OffscreenCanvasRenderingContext2D;
 type Pair = readonly [x: number, y: number];
 type Curve = readonly [Pair, Pair, Pair, Pair];
-/** `softness` multiplies how soft the edges are. */
-type Shade = (sheet: Sheet, softness: number) => Cover;
+/** Draws what is in the sun, and gives its shadow. `softness` multiplies how soft the edges are. */
+type Shade = (sheet: Sheet) => (softness: number) => Cover;
 
 class Sheet {
   readonly side: number;
@@ -47,12 +47,7 @@ class Sheet {
   }
 
   blurred(cover: Cover, radius: number): Cover {
-    const sigma = radius * this.scale;
-    const reach = Math.round((Math.sqrt(4 * sigma ** 2 + 1) - 1) / 2);
-    if (reach < 1) return cover;
-    let blurred = cover;
-    for (let i = 0; i < 3; i++) blurred = averaged(averaged(blurred, this.side, reach), this.side, reach); // Each turns it by a quarter, so both sides get their turn.
-    return blurred;
+    return blurred(cover, this.side, radius * this.scale);
   }
 
   /** Sharper where `distance` gives 0, softer where it gives 1. */
@@ -70,6 +65,7 @@ class Sheet {
   /** What falls through gaps far above: each point of light becomes a picture of the round sun. */
   throughGaps(cover: Cover, radius: number): Cover {
     const { side } = this, reach = radius * this.scale, rows = Math.ceil(reach);
+    if (reach >= 6 && side % 2 === 0) return doubled(new Sheet(side / 2).throughGaps(halved(cover, side), radius), side / 2);
     const halves = Array.from({ length: rows * 2 + 1 }, (_, i) => Math.floor(Math.sqrt(Math.max(0, reach ** 2 - (i - rows) ** 2))));
     const area = halves.reduce((sum, half) => sum + half * 2 + 1, 0);
     const result: Cover = new Float32Array(side ** 2), sums = new Float64Array(side + 1);
@@ -89,23 +85,66 @@ class Sheet {
   }
 }
 
-/** Each pixel is the average of its row from `reach` before to `reach` after it. The result is turned: its rows are the columns. */
-function averaged(cover: Cover, side: number, reach: number): Cover {
-  const result: Cover = new Float32Array(cover.length), count = reach * 2 + 1;
-  for (let y = 0; y < side; y++) {
-    const from = y * side, to = from + side - 1;
+/** `sigma` is in pixels. */
+function blurred(cover: Cover, side: number, sigma: number): Cover {
+  if (sigma >= 4 && side % 2 === 0) return doubled(blurred(halved(cover, side), side / 2, sigma / 2), side / 2); // Looks the same, and is much faster.
+  const reach = Math.round((Math.sqrt(4 * sigma ** 2 + 1) - 1) / 2);
+  if (reach < 1) return cover;
+  let [from, to]: [Cover, Cover] = [cover.slice(), new Float32Array(cover.length)];
+  for (const average of [averageRows, averageColumns]) for (let i = 0; i < 3; i++) {
+    average(from, to, side, reach);
+    [from, to] = [to, from];
+  }
+  return from;
+}
+
+/** Each pixel is the average of its row from `reach` before to `reach` after it. */
+function averageRows(cover: Cover, result: Cover, side: number, reach: number): void {
+  const part = 1 / (reach * 2 + 1);
+  for (let from = 0; from < cover.length; from += side) {
+    const to = from + side - 1;
     let sum = cover[from]! * reach;
     for (let x = 0; x <= reach; x++) sum += cover[Math.min(to, from + x)]!;
+    for (let i = from; i <= to; i++) {
+      result[i] = sum * part;
+      sum += cover[Math.min(to, i + reach + 1)]! - cover[Math.max(from, i - reach)]!;
+    }
+  }
+}
+
+/** The same for columns, but row by row, because memory next to each other is read faster. */
+function averageColumns(cover: Cover, result: Cover, side: number, reach: number): void {
+  const part = 1 / (reach * 2 + 1), sums = new Float64Array(side), last = side - 1;
+  for (let y = -reach; y <= reach; y++) for (let x = 0, from = Math.min(last, Math.max(0, y)) * side; x < side; x++) sums[x]! += cover[from + x]!;
+  for (let y = 0; y < side; y++) {
+    const row = y * side, enters = Math.min(last, y + reach + 1) * side, leaves = Math.max(0, y - reach) * side;
     for (let x = 0; x < side; x++) {
-      result[x * side + y] = sum / count;
-      sum += cover[Math.min(to, from + x + reach + 1)]! - cover[Math.max(from, from + x - reach)]!;
+      result[row + x] = sums[x]! * part;
+      sums[x]! += cover[enters + x]! - cover[leaves + x]!;
+    }
+  }
+}
+
+function halved(cover: Cover, side: number): Cover {
+  const half = side / 2, result: Cover = new Float32Array(half ** 2);
+  for (let y = 0; y < half; y++) for (let x = 0, i = y * 2 * side; x < half; x++, i += 2) result[y * half + x] = (cover[i]! + cover[i + 1]! + cover[i + side]! + cover[i + side + 1]!) / 4;
+  return result;
+}
+
+function doubled(cover: Cover, half: number): Cover {
+  const side = half * 2, result: Cover = new Float32Array(side ** 2);
+  for (let y = 0; y < side; y++) {
+    const near = (y >> 1) * half, far = Math.max(0, Math.min(half - 1, (y >> 1) + (y % 2 ? 1 : -1))) * half;
+    for (let x = 0; x < side; x++) {
+      const at = x >> 1, next = Math.max(0, Math.min(half - 1, at + (x % 2 ? 1 : -1)));
+      result[y * side + x] = (9 * cover[near + at]! + 3 * (cover[near + next]! + cover[far + at]!) + cover[far + next]!) / 16;
     }
   }
   return result;
 }
 
 /** What several things cover together. */
-const together = (...covers: Cover[]): Cover => covers[0]!.map((_, i) => 1 - covers.reduce((light, cover) => light * (1 - cover[i]!), 1));
+const together = (...covers: Cover[]): Cover => covers.reduce((all, cover) => all.map((covered, i) => 1 - (1 - covered) * (1 - cover[i]!)));
 /** Lets some light through. */
 const lighter = (cover: Cover, part: number): Cover => cover.map((covered) => covered * part);
 
@@ -271,28 +310,28 @@ function fillPoints(context: Context, points: readonly Pair[]): void {
 }
 
 const shades: Readonly<Record<ShadeKind, Shade>> = {
-  palm(sheet, softness) {
+  palm(sheet) {
     const near = sheet.shape(sheetCorner, (context) => drawPalmLeaf(context, [[0.05, -0.06], [-0.2, 0], [-0.46, 0.12], [-0.66, 0.42]], 0.3, 3, 38));
     const far = sheet.shape(sheetCorner, (context) => drawPalmLeaf(context, [[0.06, 0.1], [-0.06, 0.22], [-0.16, 0.42], [-0.2, 0.74]], 0.24, 9, 40));
-    return fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0034 * softness, 0.0105 * softness, fromCorner(0.85)), lighter(sheet.blurred(far, 0.012 * softness), 0.8)));
+    return (softness) => fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0034 * softness, 0.0105 * softness, fromCorner(0.85)), lighter(sheet.blurred(far, 0.012 * softness), 0.8)));
   },
-  branch(sheet, softness) {
+  branch(sheet) {
     const near = sheet.shape(sheetCorner, (context) => drawBranch(context, [[0.04, 0.02], [-0.22, 0.05], [-0.42, 0.2], [-0.7, 0.22]], 11, 15, 0.1));
     const far = sheet.shape(sheetCorner, (context) => {
       drawBranch(context, [[0.03, 0.3], [-0.12, 0.34], [-0.24, 0.46], [-0.34, 0.62]], 23, 12, 0.095);
       drawBranch(context, [[-0.42, -0.06], [-0.52, -0.02], [-0.66, 0.02], [-0.86, 0.02]], 5, 10, 0.085);
     });
-    return fadedAtEdge(sheet, together(sheet.penumbra(near, 0.003 * softness, 0.011 * softness, fromCorner(0.8)), lighter(sheet.blurred(far, 0.014 * softness), 0.8)));
+    return (softness) => fadedAtEdge(sheet, together(sheet.penumbra(near, 0.003 * softness, 0.011 * softness, fromCorner(0.8)), lighter(sheet.blurred(far, 0.014 * softness), 0.8)));
   },
-  fern(sheet, softness) {
+  fern(sheet) {
     const near = sheet.shape(sheetCorner, (context) => drawFern(context, [[0.05, -0.04], [-0.2, 0.02], [-0.45, 0.16], [-0.6, 0.46]], 0.19, 25));
     const far = sheet.shape(sheetCorner, (context) => {
       drawFern(context, [[0.04, 0.12], [-0.06, 0.24], [-0.2, 0.42], [-0.22, 0.68]], 0.15, 21);
       drawFern(context, [[-0.2, -0.08], [-0.42, -0.06], [-0.68, 0], [-0.86, 0.16]], 0.14, 21);
     });
-    return fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0026 * softness, 0.0062 * softness, fromCorner(0.85)), lighter(sheet.blurred(far, 0.0075 * softness), 0.8)));
+    return (softness) => fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0026 * softness, 0.0062 * softness, fromCorner(0.85)), lighter(sheet.blurred(far, 0.0075 * softness), 0.8)));
   },
-  monstera(sheet, softness) {
+  monstera(sheet) {
     const near = sheet.shape(sheetCorner, (context) => {
       drawStem(context, [[0.05, -0.1], [-0.02, 0], [-0.06, 0.02], [-0.1, 0.06]], 0.012, 0.009);
       drawMonstera(context, -0.1, 0.06, 2.62, 0.43, 0.9, 5);
@@ -302,9 +341,9 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
       drawMonstera(context, -0.03, 0.36, 2.1, 0.34, 0.8, 8);
       drawMonstera(context, -0.52, -0.08, 2.75, 0.3, 0.75, 2);
     });
-    return fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0045 * softness, 0.014 * softness, fromCorner(0.75)), lighter(sheet.blurred(far, 0.013 * softness), 0.8)));
+    return (softness) => fadedAtEdge(sheet, together(sheet.penumbra(near, 0.0045 * softness, 0.014 * softness, fromCorner(0.75)), lighter(sheet.blurred(far, 0.013 * softness), 0.8)));
   },
-  canopy(sheet, softness) {
+  canopy(sheet) {
     const next = numbersFrom(41);
     // Leaves nearly everywhere, with fewer around some places.
     const clearings = [[0.3, 0.21, 0.17], [0.64, 0.37, 0.2], [0.14, 0.52, 0.13], [0.88, 0.13, 0.13], [0.92, 0.59, 0.14], [0.42, 0.6, 0.12], [0.58, 0.05, 0.1], [0.06, 0.08, 0.08],
@@ -318,9 +357,7 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
         drawLeaf(context, x, y, next() * Math.PI * 2, long, long * (0.16 + next() * 0.2), (next() - 0.5) * 0.3);
       }
     });
-    // Spots of three sizes, by how high the gaps are.
-    const [wide, small, tiny] = [sheet.throughGaps(leaves(1820, 0.085, 0.92), 0.024 * softness), sheet.throughGaps(leaves(2880, 0.06, 0.55), 0.0105 * softness), sheet.throughGaps(leaves(4400, 0.045, 0.3), 0.006 * softness)];
-    const light = wide.map((_, i) => Math.exp(-1.25 * (2.9 * (1 - wide[i]!) ** 1.25 + 2.3 * (1 - small[i]!) ** 1.5 + 1.3 * (1 - tiny[i]!) ** 1.6)));
+    const [high, lower, lowest] = [leaves(1820, 0.085, 0.92), leaves(2880, 0.06, 0.55), leaves(4400, 0.045, 0.3)];
     // Twigs that hang lower reach into the light, and their leaves can be made out.
     const twigs = sheet.shape(room, (context) => {
       for (const [k, [x, y, size]] of clearings.entries()) for (let i = 0; i < 3; i++) {
@@ -329,10 +366,15 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
         drawBranch(context, [point(1.75, 0), point(1.35, 0.14), point(0.95, 0.2), point(0.62, 0.02)], 100 + k * 9 + i, 8, 0.052, false);
       }
     });
-    const hanging = sheet.penumbra(twigs, 0.0026 * softness, 0.0075 * softness, (x, y) => 0.5 + 0.5 * Math.sin(x * 9 + y * 6));
-    return lighter(together(sheet.blurred(light, 0.0032 * softness), lighter(hanging, 0.72)), 0.95);
+    return (softness) => {
+      // Spots of three sizes, by how high the gaps are.
+      const [wide, small, tiny] = [sheet.throughGaps(high, 0.024 * softness), sheet.throughGaps(lower, 0.0105 * softness), sheet.throughGaps(lowest, 0.006 * softness)];
+      const light = wide.map((_, i) => Math.exp(-1.25 * (2.9 * (1 - wide[i]!) ** 1.25 + 2.3 * (1 - small[i]!) ** 1.5 + 1.3 * (1 - tiny[i]!) ** 1.6)));
+      const hanging = sheet.penumbra(twigs, 0.0026 * softness, 0.0075 * softness, (x, y) => 0.5 + 0.5 * Math.sin(x * 9 + y * 6));
+      return lighter(together(sheet.blurred(light, 0.0032 * softness), lighter(hanging, 0.72)), 0.95);
+    };
   },
-  window(sheet, softness) {
+  window(sheet) {
     const at = slanted(0.27, -0.08, 0.72, 0.8, 0.24, 0.09);
     const wall = sheet.shape(room, (context) => {
       fillAround(context);
@@ -341,9 +383,9 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
         fillPoints(context, [at(left, top), at(right, top), at(right, bottom), at(left, bottom)]);
       }
     });
-    return inRoom(sheet, sheet.penumbra(wall, 0.004 * softness, 0.014 * softness, downTheWall(0.66)));
+    return (softness) => inRoom(sheet, sheet.penumbra(wall, 0.004 * softness, 0.014 * softness, downTheWall(0.66)));
   },
-  blinds(sheet, softness) {
+  blinds(sheet) {
     const at = slanted(0.27, -0.12, 0.86, 0.92, 0.27, 0.17), count = 16;
     const wall = sheet.shape(room, (context) => {
       fillAround(context);
@@ -351,24 +393,24 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
       context.globalCompositeOperation = "source-over";
       for (const across of [0.2, 0.8]) drawLine(context, ...at(across, 0), ...at(across, 1), 0.004);
     });
-    return inRoom(sheet, sheet.penumbra(wall, 0.0036 * softness, 0.0095 * softness, downTheWall(0.66)));
+    return (softness) => inRoom(sheet, sheet.penumbra(wall, 0.0036 * softness, 0.0095 * softness, downTheWall(0.66)));
   },
-  curtain(sheet, softness) {
+  curtain(sheet) {
     const at = slanted(0.17, -0.06, 0.92, 0.84, 0.14, 0.05);
-    const wall = sheet.penumbra(sheet.shape(room, (context) => {
+    const wall = sheet.shape(room, (context) => {
       fillAround(context);
       fillPoints(context, [at(0, 0), at(1, 0), at(1, 1), at(0, 1)]);
-    }), 0.006 * softness, 0.02 * softness, downTheWall(0.66));
+    });
     // Thin cloth in folds: it covers more of the sun where more of it is behind each other.
     const wave = (at: number) => 0.5 + 0.5 * Math.sin(2 * Math.PI * at + 1.1 * Math.sin(2 * Math.PI * at * 0.37 + 1));
-    const cloth = sheet.map(wall, (covered, x, y) => {
+    const folds = sheet.map(wall, (_, x, y) => {
       const down = y - room.y, across = 7.4 * (x - room.x + down * 0.2 + 0.018 * Math.sin(down * 5.2 + 0.6) + 0.03 * down ** 2);
       const fold = (0.62 * wave(across) ** 1.7 + 0.26 * wave(across * 2.13 + 0.3) ** 2 + 0.14 * wave(across * 0.41 + 0.2)) * (0.8 + 0.25 * down);
-      return 1 - (1 - covered) * (1 - Math.max(0, Math.min(0.92, fold)));
+      return Math.max(0, Math.min(0.92, fold));
     });
-    return inRoom(sheet, sheet.blurred(cloth, 0.006 * softness));
+    return (softness) => inRoom(sheet, sheet.blurred(together(sheet.penumbra(wall, 0.006 * softness, 0.02 * softness, downTheWall(0.66)), folds), 0.006 * softness));
   },
-  sill(sheet, softness) {
+  sill(sheet) {
     const at = slanted(0.2, -0.08, 0.78, 0.7, 0.17, 0.07);
     const wall = sheet.shape(room, (context) => {
       fillAround(context);
@@ -381,7 +423,7 @@ const shades: Readonly<Record<ShadeKind, Shade>> = {
       drawPot(context, 0.17);
       drawPlant(context, 0.17);
     });
-    return inRoom(sheet, together(sheet.penumbra(wall, 0.004 * softness, 0.013 * softness, downTheWall(0.6)), sheet.penumbra(plant, 0.004 * softness, 0.008 * softness, (_, y) => 1 - (y - room.y) / 0.6)));
+    return (softness) => inRoom(sheet, together(sheet.penumbra(wall, 0.004 * softness, 0.013 * softness, downTheWall(0.6)), sheet.penumbra(plant, 0.004 * softness, 0.008 * softness, (_, y) => 1 - (y - room.y) / 0.6)));
   },
 };
 

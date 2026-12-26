@@ -1,0 +1,182 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+import { edge } from "./picked-frame.ts";
+
+const shadows = ["Palm leaf", "Branch", "Fern", "Monstera", "Tree canopy", "Window", "Blinds", "Curtain", "Plant on a sill"];
+
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+test("every shadow lies on the collage, each as one step, with settings only while there is one", async ({ page }) => {
+  await start(page, 6);
+  await expect(summary(page)).toHaveText("None");
+  await openSection(page);
+  await expect(strength(page)).toBeHidden();
+  const layer = page.locator("#light-and-shadow");
+  await expect(layer).toBeHidden();
+  const plain = await seen(page);
+  for (const name of shadows) {
+    await choose(page, name);
+    await expect(strength(page)).toBeVisible();
+    await expect(layer).toBeVisible();
+    await expect.poll(async () => darker(plain, await seen(page)), name).toBeGreaterThan(0.05);
+  }
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(summary(page)).toHaveText("Curtain");
+  await choose(page, "None");
+  await expect(strength(page)).toBeHidden();
+  await expect(layer).toBeHidden();
+  expect(await seen(page)).toEqual(plain);
+});
+
+test("its settings are one step each, Reset brings back how it started, and it is there in the next visit", async ({ page }) => {
+  await start(page, 6);
+  await openSection(page);
+  await choose(page, "Branch");
+  const reset = page.locator("#light-reset"), from = page.locator("#light-from");
+  await expect(reset).toBeHidden();
+  await expect.poll(() => valueOf(strength(page))).toBe("35");
+  for (const [name, before] of [["Strength of the shadow", "35"], ["Softness of the shadow", "40"], ["Size of the shadow", "100"], ["Turn the shadow", "0"]] as const) {
+    const slider = page.getByRole("slider", { name, exact: true });
+    await slider.press("ArrowRight");
+    await expect.poll(() => valueOf(slider)).toBe(`${Number(before) + 1}`);
+    await expect(page.locator("#undo")).toHaveAttribute("title", `Undo: ${name}`);
+  }
+  await from.getByRole("radio", { name: "Bottom left" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(from.getByRole("radio", { name: "Top right" })).toBeChecked();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await kept(page);
+  await page.reload();
+  await expect(summary(page)).toHaveText("Branch", { timeout: 20_000 });
+  await expect(page.locator("#light-and-shadow")).toBeVisible({ timeout: 20_000 });
+  await openSection(page);
+  await expect.poll(() => valueOf(strength(page))).toBe("36");
+  await expect(from.getByRole("radio", { name: "Bottom left" })).toBeChecked();
+  await reset.click();
+  await expect(reset).toBeHidden();
+  await expect(page.locator("#light-section > summary")).toBeFocused();
+  await expect.poll(() => valueOf(strength(page))).toBe("35");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => valueOf(strength(page))).toBe("36");
+});
+
+test("presets and Shuffle leave it alone", async ({ page }) => {
+  await start(page, 6);
+  await openSection(page);
+  await choose(page, "Fern");
+  for (const i of [3, 5]) {
+    await page.locator("#preset-strip").getByRole("radio").nth(i).click();
+    await expect(summary(page)).toHaveText("Fern");
+  }
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(summary(page)).toHaveText("Fern");
+  await expect(page.locator("#light-and-shadow")).toBeVisible();
+});
+
+test("the saved picture has the same shadow as the screen, also over a frame", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 6);
+  await page.locator("#collage-frame-section > summary").click();
+  await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border", exact: true }).click();
+  await openSection(page);
+  await choose(page, "Monstera");
+  await strength(page).press("End");
+  await expect(page.locator("#light-summary")).toHaveText("Monstera");
+  await page.waitForTimeout(3000); // Until the finer drawing is there.
+  const onScreen = await seen(page);
+  const { greens: saved } = await save(page, "PNG");
+  const differences = onScreen.map((value, i) => Math.abs(value - saved[i]!));
+  expect(Math.max(...onScreen) - Math.min(...onScreen)).toBeGreaterThan(100);
+  expect(differences.reduce((sum, one) => sum + one, 0) / differences.length).toBeLessThan(3);
+  expect(differences.filter((one) => one > 20).length).toBeLessThan(differences.length * 0.01);
+});
+
+test("on a clear background it lies only on the photos", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 6);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("aside > details[open]").getByRole("radio", { name: "None", exact: true }).click();
+  const plain = await seen(page);
+  await openSection(page);
+  await choose(page, "Blinds");
+  await strength(page).press("End");
+  await expect.poll(async () => darker(plain, await seen(page))).toBeGreaterThan(0.05);
+  const shaded = await seen(page);
+  const clear = (await save(page, "PNG")).alphas.flatMap((alpha, i) => (alpha === 0 ? [i] : []));
+  expect(clear.length).toBeGreaterThan(50);
+  for (const i of clear) expect(Math.abs(shaded[i]! - plain[i]!)).toBeLessThan(2);
+});
+
+test("without its drawing it says so and changes nothing, and it can be chosen again", async ({ page, context }) => {
+  await start(page, 4);
+  await context.route(/shade-worker/, (route) => route.abort());
+  await openSection(page);
+  await page.locator("#light-kind").getByRole("radio", { name: "Palm leaf", exact: true }).click();
+  await expect(page.locator("#light-problem")).toBeVisible({ timeout: 20_000 });
+  await expect(summary(page)).toHaveText("None");
+  await expect(page.locator("#light-kind").getByRole("radio", { name: "None", exact: true })).toBeChecked();
+  await context.unroute(/shade-worker/);
+  await choose(page, "Palm leaf");
+  await expect(page.locator("#light-problem")).toBeHidden();
+});
+
+const summary = (page: Page) => page.locator("#light-summary");
+const strength = (page: Page) => page.getByRole("slider", { name: "Strength of the shadow", exact: true });
+const openSection = (page: Page) => page.locator("#light-section > summary").click();
+const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
+
+async function choose(page: Page, name: string): Promise<void> {
+  await page.locator("#light-kind").getByRole("radio", { name, exact: true }).click();
+  await expect(summary(page)).toHaveText(name, { timeout: 20_000 });
+}
+
+async function start(page: Page, count: number): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 70%)` }))));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
+}
+
+async function kept(page: Page): Promise<void> {
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+/** The green of 60 by 40 places all over the collage, as somebody sees it. */
+async function seen(page: Page): Promise<number[]> {
+  const picture = await page.screenshot({ clip: await edge(page) });
+  return (await small(page, picture.toString("base64"))).greens;
+}
+
+async function save(page: Page, format: string) {
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: format }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.locator("#save-picture").click()]);
+  return small(page, (await readFile(await download.path())).toString("base64"));
+}
+
+const small = (page: Page, picture: string) => page.evaluate(async (picture) => {
+  const image = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))]));
+  const [width, height] = [60, 40], count = image.width * image.height;
+  const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  const [greens, alphas, parts] = Array.from({ length: 3 }, () => new Array<number>(width * height).fill(0)) as [number[], number[], number[]];
+  for (let i = 0; i < count; i++) {
+    const place = Math.floor((Math.floor(i / image.width) * height) / image.height) * width + Math.floor(((i % image.width) * width) / image.width);
+    greens[place]! += data[i * 4 + 1]!;
+    alphas[place]! += data[i * 4 + 3]!;
+    parts[place]!++;
+  }
+  return { greens: greens.map((sum, i) => sum / parts[i]!), alphas: alphas.map((sum, i) => sum / parts[i]!) };
+}, picture);
+
+/** The part of the places that is clearly darker. */
+const darker = (before: readonly number[], after: readonly number[]) => after.filter((value, i) => value < before[i]! - 15).length / after.length;

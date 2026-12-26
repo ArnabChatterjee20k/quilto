@@ -93,6 +93,11 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
     return light && sheet ? lightFor(light.kind, sheet, collage.canvas, collage.faces) : undefined;
   }
 
+  function showReset(): void {
+    const start = usual();
+    reset.hidden = !start || isSame(start, current());
+  }
+
   const previews = (["none", ...shadeKinds] as const).map((kind) => {
     const item = document.createElement("ui-segmented-control-item"), picture = document.createElement("canvas");
     picture.ariaHidden = "true";
@@ -145,8 +150,8 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
       if (!light) return;
       for (const [name, control] of Object.entries(sliders) as [keyof typeof sliders, typeof sliders.size][]) if (control.value !== light[name]) control.value = light[name];
       if (from.value !== light.from) from.value = light.from;
-      const start = usual();
-      reset.hidden = !start || isSame(start, light);
+      showReset();
+      if (!shadeSheet(light.kind)) loadSmallShade(light.kind).then(showReset, () => {});
     },
   };
 }
