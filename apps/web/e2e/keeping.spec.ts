@@ -2919,7 +2919,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
   test.setTimeout(600_000);
   await choose(page, await photos(page, 40));
-  const sliders = page.locator("aside ui-slider");
+  const sliders = page.locator("aside ui-slider:not(#page-count)"); // That one only plans what "Spread" would do.
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
     .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
   const seen = new Set<string>();
@@ -4956,3 +4956,88 @@ async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
     await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${await answer.text()}` });
   });
 }
+
+/** Two photos on each page. */
+async function spreadOver(page: Page, pageCount: number): Promise<void> {
+  await section(page, "Size");
+  await page.locator("#page-count input").focus();
+  await page.keyboard.press("Home");
+  for (let i = 2; i < pageCount; i++) await page.keyboard.press("ArrowRight");
+  await page.locator("#spread-photos").click();
+  await expect(page.locator("#page-strip li")).toHaveCount(pageCount);
+}
+
+test("photos on all pages get their originals again, and none is added twice", async ({ page }) => {
+  const files = await photos(page, 6);
+  await writeFiles(files, test.info().outputPath("again"));
+  const paths = files.map(({ name }) => join(test.info().outputPath("again"), name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await page.locator("#page-strip li button").nth(1).click();
+  await kept(page);
+  await change(page, `for (const key of await ask(stores("originals").getAllKeys())) stores("originals").delete(key);`);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos");
+  await expect(page.locator("#kept-note")).toContainText("Of 6 photos only small copies are here.");
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#kept-note")).toContainText("6 photos are complete again.");
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 6 photos");
+  await expect.poll(async () => (await storedIds(page)).originals).toBe(6);
+});
+
+test("when no photo of the open page can be shown, another page is open and a message says why", async ({ page }) => {
+  await choose(page, await photos(page, 6));
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 2 of 4 photos");
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  await expect(page.locator("#kept-note")).toContainText("No photo on page 1 can be shown, so page 2 is open.");
+  await page.locator("#page-strip li button").first().click();
+  await expect(page.locator("#page-note")).toHaveText("The photos on this page can’t be shown now.");
+  await page.unroute(/keeping-worker/);
+  await kept(page);
+  await page.waitForTimeout(700);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos");
+});
+
+test("a copy of a collage has all its pages, and two tabs with one collage don't write over each other", async ({ page, context }) => {
+  test.slow();
+  await choose(page, await photos(page, 6));
+  await expectPhotos(page, 6);
+  await spreadOver(page, 3);
+  await kept(page);
+  await page.waitForTimeout(700);
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.locator("#kept-collages li:not(.coming)")).toContainText("Open in another tab");
+  await expect(second.locator("#page-strip")).toBeHidden();
+  await choose(second, await photos(second, 2, "second"));
+  await expectPhotos(second, 2);
+  await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 }); // Two tabs that draw are slow without a graphics card.
+  await kept(second);
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos");
+  await second.close();
+
+  await page.locator("#new-collage").click();
+  const inList = page.locator("#kept-collages li:not(.coming)");
+  await expect(inList).toHaveCount(2);
+  await page.getByRole("button", { name: /^Make a copy of .+3 pages/ }).click();
+  await expect(page.locator("#photo-count")).toHaveText("Page 1 of 3, 2 of 6 photos", { timeout: 20_000 });
+  // The copy goes its own way.
+  await page.locator("#page-strip li button").nth(1).click();
+  await page.locator("#collage").focus();
+  for (const key of ["Enter", "Delete", "Enter", "Delete"]) await page.keyboard.press(key);
+  await expect(page.locator("#photo-count")).toHaveText("Page 2 of 3, 0 of 4 photos");
+  await page.waitForTimeout(700);
+  await kept(page);
+  await page.locator("#new-collage").click();
+  await expect(inList).toHaveCount(3);
+  await expect(inList.filter({ hasText: "6 photos, 3 pages" })).toHaveCount(1);
+  await expect(inList.filter({ hasText: "4 photos, 3 pages" })).toHaveCount(1);
+});

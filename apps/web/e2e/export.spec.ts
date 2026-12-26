@@ -951,6 +951,24 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await expect(blur).toHaveValue("0"); // Export's blur was one step.
 });
 
+test("the note after saving names the page that was saved, also when another one is open by then", async ({ page }) => {
+  const letDraw = await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  await page.locator("#spread-photos").click();
+  const pages = page.locator("#page-strip li button");
+  await expect(pages.nth(1)).toBeVisible();
+  const count = await pages.count();
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await choosePicture(page, "PNG", "Quick share");
+  await page.locator("#save-picture").click();
+  await pages.nth(1).click();
+  await expect(page.locator("#photo-count")).toContainText(`Page 2 of ${count}`);
+  letDraw();
+  expect((await download).suggestedFilename()).toMatch(/ 1\.png$/);
+  await expect(page.locator("#saving-result-text")).toContainText(`The picture of page 1 of ${count} is now in`);
+});
+
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));

@@ -21,17 +21,29 @@ const bytes = new TextEncoder();
 
 /**
  * The name of a saved picture, without the ending: the title or else the largest text, and the size, or the size and the day,
- * such as "Quilto story 2026-12-24". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
+ * such as "Quilto story 2026-12-24". With several pages, their number comes behind the name: "Summer 2, story". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
  */
-export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date): string {
+export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
   const sizeInName = sizeOfFile(size, choice, scale).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
   const title = titleIn(texts);
-  return title ? `${title}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}`;
+  const number = numberOf(page);
+  return title ? `${title}${number}, ${sizeInName}` : `Quilto ${sizeInName} ${dayOf(now)}${number}`;
+}
+
+/** Counted from 1. */
+export interface PageOfPicture {
+  readonly number: number;
+  readonly count: number;
 }
 
 /** The same for a video, which has only one size. */
-export function videoName(texts: readonly CollageText[], now: Date): string {
-  return titleIn(texts) ?? `Quilto video ${dayOf(now)}`;
+export function videoName(texts: readonly CollageText[], now: Date, page?: PageOfPicture): string {
+  return `${titleIn(texts) ?? `Quilto video ${dayOf(now)}`}${numberOf(page)}`;
+}
+
+/** With zeros, so that folders show them in their order. */
+function numberOf(page: PageOfPicture | undefined): string {
+  return page ? ` ${`${page.number}`.padStart(`${page.count}`.length, "0")}` : "";
 }
 
 /** The same for a collage that is saved as a file, such as "Quilto 2026-12-24". */
