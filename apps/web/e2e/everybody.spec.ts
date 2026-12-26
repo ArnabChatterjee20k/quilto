@@ -73,6 +73,24 @@ function photosWithFaces(page: Page): Promise<number> {
   });
 }
 
+/** The photos of the kept collage, those in wide places, and those of a shape as they are read. */
+function keptPlaces(page: Page): Promise<{ photoIds: string[]; wide: string[]; inShape: string[] }> {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("quilto");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const all = await new Promise<{ data: Blob }[]>((resolve) => {
+      const request = database.transaction("collages").objectStore("collages").getAll();
+      request.onsuccess = () => resolve(request.result);
+    });
+    database.close();
+    const { photoIds, layout } = JSON.parse(await all[0]!.data.text()).choices as { photoIds: string[]; layout: { wide?: number[]; order?: number[]; kind: string } };
+    const named = (indexes: readonly number[]) => indexes.map((i) => photoIds[i]!);
+    return { photoIds, wide: named(layout.wide ?? []), inShape: layout.kind === "shape" ? named(layout.order ?? photoIds.map((_, i) => i)) : [] };
+  });
+}
+
 /** The room that the kept collage leaves around its photos. */
 function keptFit(page: Page): Promise<unknown> {
   return page.evaluate(async () => {
@@ -536,6 +554,36 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await page.keyboard.press("Escape");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "later.jpg", color: "#405060", width: 600, height: 800 }]));
   await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
+});
+
+test("when a photo is removed, the others only close the gap in a heart, and the same groups stay wide in a grid", async ({ page }) => {
+  await start(page, "Classic");
+  await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(photos.length);
+  const remove = async (id: string) => {
+    const { photoIds, inShape } = await keptPlaces(page);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < (inShape.length > 0 ? inShape : photoIds).indexOf(id); i++) await page.keyboard.press("ArrowRight"); // In a shape from place to place.
+    await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText(`${photoIds.length - 1} photos`);
+  };
+  await choosePreset(page, "Snapshots");
+  await choosePreset(page, "Classic"); // Now with the faces.
+  await expect.poll(async () => (await keptPlaces(page)).wide.length).toBe(2);
+  const { wide, photoIds } = await keptPlaces(page);
+  await remove(photoIds.find((id) => !wide.includes(id))!);
+  await expect.poll(async () => (await keptPlaces(page)).wide).toEqual(wide);
+
+  await choosePreset(page, "Sweetheart");
+  await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(11);
+  const { inShape } = await keptPlaces(page);
+  await remove(inShape[1]!);
+  const left = inShape.filter((_, i) => i !== 1);
+  await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(left);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("10 photos", { timeout: 15_000 });
+  await page.waitForTimeout(1500); // Looking at the faces again, and keeping.
+  expect((await keptPlaces(page)).inShape).toEqual(left);
 });
 
 test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {

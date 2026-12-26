@@ -470,6 +470,25 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   const { photoIds } = choices;
   const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
   const locked = new Set(lockedPhotoIds);
+  const left = withoutGaps(photoIds, goneIds, locked);
+  const large = largeInFront(photoIds, choices.largePhotoIds);
+  const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
+  const withSpaces = withSpacesFor(choices, withFirst(left, largePhotoIds), why === "removed" && left.length < photoIds.length);
+  let { layout } = withSpaces;
+  if (why === "removed" && locked.size > 0 && layout.kind === "shape" && layout.order) {
+    const before = usableOrder((choices.layout as ShapeLayout).order, photoIds.length).map((photo) => photoIds[photo]!);
+    layout = { ...layout, order: withoutGaps(before, goneIds, locked).map((id) => withSpaces.photoIds.indexOf(id)) };
+  }
+  return {
+    ...withSpaces, layout: withoutFit(layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
+    ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
+    matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
+  };
+}
+
+/** The photos that are left, in their order. Those that are locked keep their place. */
+function withoutGaps(photoIds: readonly string[], goneIds: ReadonlySet<string>, locked: ReadonlySet<string>): readonly string[] {
   const others = photoIds.filter((id) => !goneIds.has(id) && !locked.has(id));
   const left: string[] = [];
   // From the end, so a locked photo whose place no longer exists moves to the last free one.
@@ -481,15 +500,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  const large = largeInFront(photoIds, choices.largePhotoIds);
-  const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
-  const withSpaces = withSpacesFor(choices, withFirst(left, largePhotoIds), why === "removed" && left.length < photoIds.length);
-  return {
-    ...withSpaces, layout: withoutFit(withSpaces.layout, left.length), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
-    crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
-    ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
-    matching: choices.matching.photoId !== null && goneIds.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
-  };
+  return left;
 }
 
 /** The room that was left around photos goes once fewer than those `left` are there: others may not need it. */
@@ -600,8 +611,8 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 }
 
 /**
- * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, people go where nothing cuts them.
- * After that everybody stays. Only `withEverybodyInShape` changes something when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ * What a change means for which photo is where in a shape: once, when the shape or the canvas changes or photos come, people go where nothing cuts them.
+ * After that everybody stays, and when photos go, the others only close the gap. Only `withEverybodyInShape` changes something when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
@@ -610,6 +621,8 @@ export function withShapeOrder(after: CollageChoices, before: CollageChoices, ph
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
+  const known = new Set(before.photoIds);
+  if (isSameShape && !before.isFreeform && isSame(after.size, before.size) && after.photoIds.length < before.photoIds.length && after.photoIds.every((id) => known.has(id))) return after;
   const { order, ...unordered } = shape;
   if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
   return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
