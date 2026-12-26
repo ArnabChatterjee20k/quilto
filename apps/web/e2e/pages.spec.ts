@@ -397,7 +397,7 @@ test("the line that offers pages waits until all photos are there", async ({ pag
   await expect(page.locator("body")).toHaveAttribute("data-offered", "after");
 });
 
-test("after loading, the open page is in sight in the strip, and Export names it at once", async ({ page }) => {
+test("after loading, the open page is in sight in the strip, and Export says at once what it saves", async ({ page }) => {
   await page.addInitScript(() => {
     const ask = window.VideoEncoder?.isConfigSupported;
     if (ask) VideoEncoder.isConfigSupported = async (config) => {
@@ -414,7 +414,7 @@ test("after loading, the open page is in sight in the strip, and Export names it
   await expect(openPage(page)).toHaveText("8");
   await expect(pagesOf(page).nth(7)).toBeInViewport({ ratio: 1 });
   await page.locator("#export").click();
-  await expect(page.locator("#save-picture")).toHaveText("Save page 8", { timeout: 1500 });
+  await expect(page.locator("#save-picture")).toHaveText("Save 9 images…", { timeout: 1500 });
 });
 
 test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {
