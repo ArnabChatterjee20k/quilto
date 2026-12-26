@@ -35,6 +35,8 @@ const PREVIEW = { width: 102, height: 68 };
 const PREVIEW_PART = 0.72;
 /** The shadows have to be told from each other this small. */
 const PREVIEW_STRENGTH = 65;
+/** A choice shows at once, also where drawing is slow. Until it is known better, the collage is as dark as it last was. */
+const MOST_WAIT_MS = 400;
 /** How bright a collage is in the middle, from 0 to 255, below which a shadow hardly shows on it. */
 const DARK = 72;
 const TILE_SIZES: Readonly<Partial<Record<ShadeKind, number>>> = { fairy: 170, disco: 150, water: 130, spotlight: 75, lace: 140, arch: 90, porthole: 100 };
@@ -82,7 +84,7 @@ export function createLightAndShadowPanel(editing: Editing, joinDrags: JoinDrags
   function begin(kind: ShadeKind, label: string, time?: Partial<LightAndShadow>): void {
     const light = current(), changed = time ?? (light && times.find(({ set }) => isOfTime(light, set))?.set); // The time of day stays.
     awaited = kind;
-    Promise.all([loadSmallShade(kind), noteDarkness()]).then(([sheet]) => {
+    Promise.all([loadSmallShade(kind), Promise.race([noteDarkness(), new Promise((resolve) => setTimeout(resolve, MOST_WAIT_MS))])]).then(([sheet]) => {
       if (awaited !== kind) return;
       awaited = undefined;
       editing.change(label, { lightAndShadow: { ...earlier.get(kind) ?? lightFor(kind, sheet, collage.canvas, collage.faces, isDark, changed?.from ?? ownFrom), ...changed } });
