@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 
@@ -187,6 +188,53 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
   await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+});
+
+test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page, [3, 2]);
+  await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Your own" }).click();
+  for (const [name, side] of [["Width", "2000"], ["Height", "500"]] as const) { // Few pixels, so that software makes it soon.
+    await page.getByRole("textbox", { name }).fill(side);
+    await page.keyboard.press("Enter");
+  }
+  await page.locator("#size-section > summary").click();
+  await spread(page, 2);
+  await pagesOf(page).nth(1).click();
+  await page.locator("#export").click();
+  const [picture] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  await page.locator("#export").click();
+  await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+  await expect(page.locator("#save-picture")).toHaveText("Save page 2");
+  await page.locator("#video-look").getByRole("radio", { name: "Dealt out" }).click();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const saved = page.waitForEvent("download", { timeout: 180_000 });
+  await page.locator("#save-picture").click();
+  await expect(page.locator("#saving")).toContainText("Making your video");
+  await pagesOf(page).nth(0).click();
+  await expect(pagesOf(page).nth(0)).toHaveAttribute("aria-current", "page");
+  const video = await saved;
+  expect(video.suggestedFilename()).toMatch(/^Quilto .+ 2\.mp4$/);
+  await expect(page.locator("#saving-result-text")).toContainText("The video of page 2 of 2 is now in Downloads");
+  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
+  const difference = await page.evaluate(async ([still, moving]) => {
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
+    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
+    await Promise.all([image.decode(), new Promise((resolve) => (video.onloadeddata = resolve))]);
+    await new Promise((resolve) => {
+      video.requestVideoFrameCallback(() => resolve(undefined));
+      video.currentTime = 4.5;
+    });
+    const [one, other] = [image, video].map((source) => {
+      const context = new OffscreenCanvas(80, 20).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, 80, 20);
+      return context.getImageData(0, 0, 80, 20).data;
+    });
+    return one!.reduce((sum, value, i) => sum + Math.abs(value - other![i]!), 0) / one!.length;
+  }, [still, moving] as [string, string]);
+  expect(difference).toBeLessThan(4);
 });
 
 test("a preset shows in the small pictures of all pages, and then nothing is drawn any more", async ({ page }) => {

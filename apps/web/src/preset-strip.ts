@@ -28,6 +28,8 @@ import { reasonWhile, wordsFor } from "./suggestion-words.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
+import { loadSmallShade } from "./later-shades.ts";
+import { drawnLight, shadeCanvas } from "./light-and-shadow.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { createTitleOffer } from "./title-offer.ts";
@@ -35,6 +37,7 @@ import type { TitleCommands } from "./title-offer.ts";
 import { withTitlesFollowing } from "./title-strip.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
+import { turnWheelSideways } from "./wheel-sideways.ts";
 
 /** In CSS pixels. */
 const PREVIEW_HEIGHT = 84;
@@ -493,10 +496,8 @@ export function createPresetStrip(
 
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
   keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
-  // A mouse wheel only turns up and down.
-  for (const line of [strip, groups]) line.addEventListener("wheel", (event) => {
-    if (event.deltaX === 0 && !event.ctrlKey) line.scrollLeft += event.deltaY;
-  }, { passive: true });
+  turnWheelSideways(strip);
+  turnWheelSideways(groups);
 
   function show(choices: CollageChoices): void {
     if (choices !== shown && !isOnlyLaid(choices, shown)) hideNote();
@@ -623,7 +624,8 @@ export function createPresetStrip(
       const texts = textsOf(choices);
       const { stickers } = choices;
       const frame = frameIn(choices), whole = wholeCanvas(collage);
-      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
+      const light = preview.group === MINE ? choices.lightAndShadow : null; // A preset doesn't bring any.
+      const drawnFor = JSON.stringify([collage, frame, light, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
       if (preview.drawnFor === drawnFor) {
         upToDate.add(preview);
         continue;
@@ -648,7 +650,7 @@ export function createPresetStrip(
         preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
-        if (!frame && stickers.length === 0 && texts.length === 0) return;
+        if (!frame && !light && stickers.length === 0 && texts.length === 0) return;
         const view = viewIn(collage, image), context = preview.picture.getContext("2d")!;
         context.save();
         clipToCollage(context, collage, view);
@@ -656,6 +658,8 @@ export function createPresetStrip(
         drawTexts(context, texts, collage.canvas, view);
         context.restore();
         if (frame) drawFrameAround(context, frame, collage, view);
+        const sheet = light && (await loadSmallShade(light.kind).catch(() => undefined)); // It is shown without it then.
+        if (light && sheet && preview.drawnFor === drawnFor) shadeCanvas(context, drawnLight(light, sheet));
       });
       return;
     }
