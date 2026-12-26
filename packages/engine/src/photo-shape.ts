@@ -25,6 +25,9 @@ const MANY = 200, MOST_TRIES_FOR_MANY = 4;
 /** Two rows whose photos end nearer to each other than this, in photos, look like a grid beside all the others. */
 const LEAST_STAGGER = 0.12;
 const STAGGER = 0.25;
+/** With fewer photos for each letter, all of them are needed to read the letters. Then a mark shows a part of the photo beside it, and has none of its own. */
+const ENOUGH_FOR_MARKS = 5;
+const ACCENTED = /[^A-Z0-9&♥]/;
 
 /** A figure as a raster. */
 interface Raster {
@@ -34,7 +37,7 @@ interface Raster {
   /** For each line, and in it for each column, how many cells above are in the figure. */
   readonly above: Uint16Array;
   readonly area: number;
-  /** The line where a row has to end, between a letter and its mark. */
+  /** The line between a letter and its mark. */
   readonly seam?: number;
 }
 
@@ -84,10 +87,10 @@ function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, 
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
-  const searches: Search[] = [];
+  const searches: Search[] = [], sharesPhotos = form.form === "letters" && ACCENTED.test(lettersOf(form)) && count < figures.length * ENOUGH_FOR_MARKS;
   for (const raster of coarse) {
     const lines = Math.min(MOST_LINES, Math.round((raster.figure.box.height / rowHeight) * LINES_PER_ROW));
-    searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual));
+    searches.push(createSearch(lines > FEWEST_LINES ? yield* rasterOf(raster.figure, lines) : raster, usual, sharesPhotos));
   }
   // A letter can need more photos than its size gives it: one for each part of each row.
   const fewest = figures.map(() => 1);
@@ -142,14 +145,20 @@ function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> 
 
 interface Search {
   readonly raster: Raster;
+  /** Where a row has to end, because the mark there has photos of its own. */
+  readonly seam: number | undefined;
   /** The rows that cost least for photos that show this many cells. `perRun` counts against many of them. */
   rowsFor(size: number, perRun?: number): Generator<undefined, { readonly runs: readonly Run[]; readonly cost: number }>;
   /** What a run costs with this many photos. Fills `ends` when given. */
   costOf(run: Omit<Run, "count">, count: number, size: number, shift?: number, ends?: number[]): number;
 }
 
-function createSearch(raster: Raster, usual: number): Search {
-  const { columns, lines, above, seam } = raster;
+/** `sharesPhotos` is for a word with accents and few photos: a mark is in the same row as the part of the letter beside it. */
+function createSearch(raster: Raster, usual: number, sharesPhotos: boolean): Search {
+  const { columns, lines, above } = raster;
+  const seam = sharesPhotos ? undefined : raster.seam;
+  /** How many lines the mark then takes at the top or at the bottom. */
+  const [markAbove, markBelow] = !sharesPhotos || raster.seam === undefined ? [0, 0] : raster.seam < lines / 2 ? [raster.seam, 0] : [0, lines - raster.seam];
   /** Cells of a run up to each column. */
   const sums = new Float64Array(columns + 1);
 
@@ -228,6 +237,7 @@ function createSearch(raster: Raster, usual: number): Search {
 
   return {
     raster,
+    seam,
     costOf: (run, count, size, shift, ends) => costOf(run, count, size, shift, ends),
     *rowsFor(size, perRun = 0) {
       const height = Math.sqrt(size / usual);
@@ -239,7 +249,10 @@ function createSearch(raster: Raster, usual: number): Search {
         yield;
         // A mark can be lower than a row is elsewhere.
         const last = seam !== undefined && (bottom === seam || bottom === lines) ? bottom - 1 : Math.max(0, bottom - lowest);
-        for (let top = Math.max(0, bottom - highest); top <= last; top++) {
+        // With too few photos for these rows, one as high as the letter is better than a letter without any. Words without accents had none here before, and keep their places.
+        const reach = perRun > 0 && sharesPhotos ? lines : highest + (bottom <= highest + markAbove ? markAbove : 0) + (bottom === lines ? markBelow : 0);
+        for (let top = Math.max(0, bottom - reach); top <= last; top++) {
+          if ((top < markAbove && bottom < markAbove + lowest) || (bottom > lines - markBelow && top > lines - markBelow - lowest)) continue;
           if (seam !== undefined && ((top < seam && bottom > seam) || (bottom - top < lowest && !(top === 0 && bottom === seam) && !(top === seam && bottom === lines)))) continue;
           if (costs[top]! >= costs[bottom]!) continue;
           const cost = costs[top]! + bandCost(top, bottom, size, perRun);
@@ -299,10 +312,10 @@ function* runsFor({ raster, rowsFor, costOf }: Search, count: number): Generator
 }
 
 /** Each photo's piece of the raster. */
-function piecesOf({ raster, costOf }: Search, runs: readonly Run[]): Piece[] {
+function piecesOf({ raster, seam, costOf }: Search, runs: readonly Run[]): Piece[] {
   const rows = runs.map((run) => ({ run, pieces: [] as Piece[] }));
   const nextTo = ({ run }: (typeof rows)[number], side: "top" | "bottom") =>
-    rows.filter(({ run: other }) => run[side] !== raster.seam && (side === "top" ? other.bottom === run.top : other.top === run.bottom) && other.from < run.to && other.to > run.from);
+    rows.filter(({ run: other }) => (seam === undefined || run[side] !== seam) && (side === "top" ? other.bottom === run.top : other.top === run.bottom) && other.from < run.to && other.to > run.from);
   for (const row of rows) {
     const { run } = row;
     const above = nextTo(row, "top").flatMap(({ pieces }) => pieces.slice(0, -1).map(({ to }) => to));
