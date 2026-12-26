@@ -6,7 +6,7 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { hidesShadows, shadowStrength, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
+import { hidesShadows, lightness, shadowStrength, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
@@ -171,7 +171,9 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       showColor.ariaExpanded = `${!picker.hidden}`;
       showColor.ariaLabel = showColor.title = frame?.kind === "tape" ? "Color of the tape" : "Border color";
       if (color !== undefined) {
-        showColor.querySelector("i")!.style.background = color;
+        const dot = showColor.querySelector("i")!;
+        dot.style.background = color;
+        dot.style.color = frame && "color" in frame && lightness(frame.color) > 0.5 ? "#1b1b1c" : "#ffffff"; // The arrow in it.
         if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
       }
       noCorners.hidden = shape === undefined;

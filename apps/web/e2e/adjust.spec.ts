@@ -125,6 +125,40 @@ test("each layout shows only the sliders that do something there, and Reset is t
   }
 });
 
+test("everything in the settings that opens has an arrow in its row, which points up while it is open", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await start(page, 4);
+  await adjusting(page, "Border");
+  await page.getByLabel("Border as a number").fill("5");
+  await page.getByLabel("Border as a number").press("Enter");
+  const arrowOf = (opener: Element) => {
+    const { transform, width, borderRightWidth, transitionDuration } = getComputedStyle(opener, "::after");
+    return { points: parseFloat(width) > 5 && borderRightWidth === "2px" ? (new DOMMatrix(transform).b > 0 ? "down" : "up") : "nowhere", turns: transitionDuration.split(",").every((time) => parseFloat(time) === 0) ? "at once" : "slowly" };
+  };
+  const sections = page.locator("aside > details:visible");
+  expect(await sections.count()).toBeGreaterThan(7);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    if (width === 320) await showSettings(page);
+    for (const section of await sections.all()) {
+      const line = section.locator("> summary");
+      if (!(await line.isVisible())) continue; // Tabs open these on a phone.
+      for (const isOpen of [true, false]) {
+        await section.evaluate((details: HTMLDetailsElement, isOpen) => (details.open = isOpen), isOpen);
+        expect(await line.evaluate(arrowOf)).toEqual({ points: isOpen ? "up" : "down", turns: "at once" });
+      }
+      // What is chosen ends before the arrow.
+      expect(await line.evaluate((summary) => summary.getBoundingClientRect().right - summary.querySelector(".summary")!.getBoundingClientRect().right)).toBeGreaterThan(25);
+    }
+  }
+  await adjusting(page, "Border");
+  const color = page.locator("#show-frame-color");
+  expect((await color.locator("i").evaluate(arrowOf)).points).toBe("down");
+  await color.click();
+  expect((await color.locator("i").evaluate(arrowOf)).points).toBe("up");
+  expect((await page.locator("#show-size").evaluate(arrowOf)).points).toBe("down");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

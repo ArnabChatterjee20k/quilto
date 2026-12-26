@@ -203,11 +203,19 @@ header > strong {
 }
 
 #show-size {
+  position: relative;
   min-width: 44px;
+  padding-right: 30px !important; /* For the arrow, in every window. */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+#show-size::after {
+  position: absolute;
+  right: 12px;
+  bottom: calc(50% - 0.25rem);
 }
 
 #keeping {
@@ -2197,16 +2205,50 @@ summary::-webkit-details-marker {
   display: none;
 }
 
-aside > details > summary {
+summary {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+/* The arrow on everything that opens. It points up while that is open. */
+summary::after,
+#show-size::after,
+#show-frame-color i::after {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline: 2px;
+  border: solid;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s ease-out;
+  content: "";
+}
+
+details[open] > summary::after,
+#show-frame-color[aria-expanded="true"] i::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+aside > details > summary {
   justify-content: space-between;
-  gap: 12px;
   min-height: 54px;
   padding: 0 20px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+aside > details > summary::after {
+  color: var(--quiet);
+}
+
+@media (hover: hover) {
+  aside > details > summary:hover {
+    background: #ffffff0a;
+  }
 }
 
 aside > details > summary:focus-visible {
@@ -2219,6 +2261,7 @@ aside > details > summary:focus-visible {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  margin-left: auto;
   color: var(--quiet);
   font-weight: 400;
 }
@@ -2807,6 +2850,8 @@ ui-slider,
 }
 
 #show-frame-color i {
+  display: grid;
+  place-items: center;
   width: 24px;
   height: 24px;
   border-radius: 50%;
@@ -2917,10 +2962,6 @@ ui-color-picker-swatch-item button[data-selected] {
 
 /* Settings that few people need. Closed, it says which of them are set. */
 .adjust > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   min-height: 44px;
   color: var(--accent-text);
   font-weight: 500;
@@ -2928,6 +2969,7 @@ ui-color-picker-swatch-item button[data-selected] {
 }
 
 .adjust > summary > span {
+  margin-left: auto;
   overflow: hidden;
   color: var(--quiet);
   font-weight: 400;
@@ -3484,11 +3526,6 @@ body[data-keyboard] {
     text-align: start;
   }
 
-  #show-size::after {
-    content: " ›" / "";
-    color: var(--quiet);
-  }
-
   /* Those that wait behind the one about the kept collage aren't in sight. */
   body:is([data-all-photos], :has(.message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)))) #collage-facts {
     display: none;
@@ -3558,10 +3595,6 @@ body[data-keyboard] {
   header #show-size {
     padding-right: 10px;
     padding-left: 10px;
-  }
-
-  #show-size::after {
-    content: none;
   }
 
   .message .row > :first-child {
@@ -4515,7 +4548,8 @@ body[data-keyboard] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  ::after {
     transition: none !important;
   }
 }

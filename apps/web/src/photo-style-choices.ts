@@ -86,7 +86,7 @@ export function isLostOn(background: Background, { shadow, frame }: PhotoStyle):
 export const seenColorOf = (frame: PhotoFrame): Color => ("color" in frame && frame.kind !== "tape" ? frame.color : isPaper(frame.kind) ? WHITE : frameMaterial(frame).color);
 
 /** From 0 (black) to 1 (white), as the eye sees it at a glance. */
-function lightness([red, green, blue]: Color): number {
+export function lightness([red, green, blue]: Color): number {
   return Math.sqrt(0.2126 * red ** 2 + 0.7152 * green ** 2 + 0.0722 * blue ** 2);
 }
 
