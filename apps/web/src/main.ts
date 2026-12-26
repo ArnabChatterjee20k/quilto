@@ -318,6 +318,7 @@ function showChange(before: CollageChoices): void {
     return;
   }
   hideRemoved();
+  if (choices.background !== before.background) keepingNotes.noteBackground();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {

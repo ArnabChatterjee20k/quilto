@@ -1755,6 +1755,11 @@ ui-progress-indicator {
   padding: 4px 4px 4px 16px;
 }
 
+/* It can name a file. */
+#kept-note-text {
+  overflow-wrap: anywhere;
+}
+
 #skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;

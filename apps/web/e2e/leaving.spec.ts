@@ -518,6 +518,26 @@ test("an image of one's own that wasn't kept before the page went is named at th
   await expect(page.locator("#background-summary")).toHaveText("Your image");
   await expect(note).toBeHidden();
 
+  // The message goes once another image is chosen, and a long name doesn't push it out of sight.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await images("hold");
+  const [long] = await generatePhotos(page, [{ name: `${"long".repeat(28)}.jpg`, width: 900, height: 600, color: "#208040" }]);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(note).toContainText("couldn’t be brought back");
+  expect(await page.locator("#kept-note-text").evaluate((text) => {
+    const words = document.createRange();
+    words.selectNodeContents(text);
+    const [inner, outer] = [words.getBoundingClientRect(), text.closest(".message")!.getBoundingClientRect()];
+    return inner.left >= outer.left && inner.right <= outer.right;
+  })).toBe(true);
+  await page.locator("#background-file").setInputFiles(long!);
+  await expect(note).toBeHidden();
+  await kept(page, 4);
+  await page.setViewportSize({ width: 1200, height: 800 });
+
   // The image was given up for something else.
   await images("hold");
   await putImageBehind(page, "#806040");

@@ -37,6 +37,8 @@ export interface KeepingNotes {
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
+  /** Another background was chosen, so nothing more has to be said about the one that is missing. */
+  noteBackground(): void;
   /** The person changed the collage, so a message that only says that it is back has done its work. */
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
@@ -49,6 +51,8 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   const note = element("kept-note");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let problem = "";
+  /** What the message says about a missing background, and whether that is all of its news. */
+  let aboutBackground: { readonly text: string; readonly isAll: boolean } | undefined;
   /** A message that is only hidden while there are no photos. */
   let putAside = "";
   let hadPhotos = false;
@@ -118,12 +122,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} not here, because ${absent.length === 1 ? "it" : "they"} hadn’t arrived when the collage was saved. Add the same ${absent.length === 1 ? "file" : "files"} again, and ${absent.length === 1 ? "it takes its place" : "they take their places"}.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
-    if (lostBackground !== undefined) sentences.push(`The background image “${lostBackground}” couldn’t be brought back. Choose it again.`);
+    const lost = `The background image “${lostBackground}” couldn’t be brought back. Choose it again.`;
+    if (lostBackground !== undefined) sentences.push(lost);
     if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
     if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
     if (sentences.length === 0) return "";
     isAboutOpening = !hasFailed || otherCount > 0; // Otherwise it is also about the next collage.
     say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...absent, ...partly]);
+    if (lostBackground !== undefined) aboutBackground = { text: lost, isAll: sentences.length === allIsWell + 1 };
     if (sentences.length === allIsWell) {
       isOnlyBack = true;
       goAfter(BACK_MESSAGE_S);
@@ -233,6 +239,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     hideOpened() {
       if (isAboutOpening && !openLast) note.hidden = true;
       isAboutOpening = false;
+    },
+    noteBackground() {
+      const about = aboutBackground;
+      aboutBackground = undefined;
+      const text = element("kept-note-text");
+      if (!about || !text.textContent!.includes(about.text)) return; // It says something else by now.
+      if (about.isAll) goNow();
+      else text.textContent = text.textContent!.replace(about.text, () => "").replace("  ", " ").trim();
     },
     noteChange() {
       if (isOnlyBack) goNow();
