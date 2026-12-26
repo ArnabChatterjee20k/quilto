@@ -5,7 +5,7 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { matrix: { turn: [1, 2, 3] } }
+    strategy: { matrix: { turn: [1, 2] } }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -18,7 +18,4 @@ jobs:
           cp -r apps/web/bench /tmp/bench
           cd apps/web
           npx vite build --logLevel error --outDir /tmp/new
-          git checkout a0334916 -- src
-          npx vite build --logLevel error --outDir /tmp/main
-          for build in main new new main; do echo "== $build"; node bench/pictures.ts --phone --photos 130 --size "A3 portrait" --scale full-quality --build /tmp/$build; done
-          mkdir /tmp/pics; node make-pics.mjs; node busy.mjs /tmp/new /tmp/pics; node busy.mjs /tmp/main /tmp/pics
+          mkdir /tmp/pics; node make-pics.mjs; node busy.mjs /tmp/new /tmp/pics
