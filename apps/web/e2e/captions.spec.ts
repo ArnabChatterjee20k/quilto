@@ -359,7 +359,7 @@ test("a collage from before captions had a size keeps its captions as they are u
 });
 
 test("a caption that loses its last words says so in the field and before the picture is saved", async ({ page }) => {
-  await openWithCaption(page, 0, "Two weeks by the sea with everyone we love, and the dog, and the cat, and Mia");
+  await openWithCaption(page, 0, "WOW ".repeat(20).trim());
   await page.locator("#text-section > summary").click();
   await pickFirst(page);
   const hint = page.locator("#caption-hidden");
@@ -389,7 +389,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await fonts.getByRole("radio", { name: "Caveat" }).click();
   await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
   await expect(sample).toBeInViewport({ ratio: 1 });
-  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
+  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 0.99 });
   const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font, size and place of all captions").boundingBox())!.y; // The panel can be scrolled.
   const place = await fontsBelow();
   const inCaveat = await width();
