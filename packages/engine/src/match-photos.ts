@@ -13,6 +13,8 @@ export interface PhotoLight {
   readonly sureness: number;
   /** From 0 to 1. A night stays one. */
   readonly night: number;
+  /** How light its lightest parts are, such as a shirt or teeth. This tells a photo with too little light from one of dark skin. */
+  readonly lightest: number;
   /** The middle color of the faces, `a` and `b` as shares of the lightness. */
   readonly skin?: { readonly lightness: number; readonly a: number; readonly b: number } | undefined;
 }
@@ -27,6 +29,9 @@ const WAY = 0.9;
 
 /** How much darker something nearly white may get. */
 const MOST_OFF_WHITE = 0.11;
+
+/** How light the lightest parts are at least when there was enough light, and how many times lighter a face gets at most. More would bring out noise. */
+const ENOUGH_LIGHT = 0.7, MOST_LIFTED = 1.5;
 
 /** Measures a small copy of a photo, straight RGBA. */
 export function photoLight(pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, faces: readonly FaceBox[] = []): PhotoLight {
@@ -57,12 +62,14 @@ export function photoLight(pixels: Uint8Array | Uint8ClampedArray, width: number
       }
     }
   const count = withFaces.length;
-  if (count === 0) return { lights: PARTS.map(() => 0.5), castA: 0, castB: 0, sureness: 0, night: 0 };
+  if (count === 0) return { lights: PARTS.map(() => 0.5), castA: 0, castB: 0, sureness: 0, night: 0, lightest: 0.5 };
   const own = sorted(lights.length > 0 ? lights : withFaces);
-  const isGrey = colorfulness / count < 0.006;
+  const all = sorted(withFaces), isGrey = colorfulness / count < 0.006;
   // A face of a few pixels says nothing.
   const skin = skinLights.length >= 12 ? { lightness: at(sorted(skinLights), 0.5), a: at(sorted(skinA), 0.5), b: at(sorted(skinB), 0.5) } : undefined;
-  const measured = { lights: PARTS.map((part) => at(own, part)), night: skin ? 0 : between((0.56 - at(sorted(withFaces), 0.8)) / 0.1), skin: isGrey ? skin && { ...skin, a: 0, b: 0 } : skin };
+  const measured = { lights: PARTS.map((part) => at(own, part)), night: skin ? 0 : between((0.56 - at(all, 0.8)) / 0.1),
+    lightest: at(all, 0.98),
+    skin: isGrey ? skin && { ...skin, a: 0, b: 0 } : skin };
   if (isGrey) return { ...measured, castA: 0, castB: 0, sureness: 0 };
   if (skin) {
     const [castA, castB] = fromNaturalSkin(skin.a, skin.b);
@@ -87,7 +94,7 @@ export function middleLight(photos: readonly PhotoLight[]): PhotoLight | undefin
   return {
     lights: PARTS.map((_, part) => middle(among, ({ lights }) => lights[part]!, () => 1)),
     castA: middle(among, ({ castA }) => castA, ({ sureness }) => sureness), castB: middle(among, ({ castB }) => castB, ({ sureness }) => sureness),
-    sureness: 1, night: 0,
+    sureness: 1, night: 0, lightest: middle(among, ({ lightest }) => lightest, () => 1),
   };
 }
 
@@ -157,7 +164,8 @@ export function lightAfter(light: number, [brightness, contrast, highlights, sha
 }
 
 /** The amounts that bring the parts of the photo closest to those of the aim. Tries ever smaller steps from no change. */
-function lightTo({ lights, night, skin }: PhotoLight, aim: PhotoLight): Curve {
+function lightTo({ lights, night, skin, lightest }: PhotoLight, aim: PhotoLight): Curve {
+  const missingLight = Math.max(1, Math.min(MOST_LIFTED, Math.min(ENOUGH_LIGHT, aim.lightest) / Math.max(0.01, lightest)));
   const way = WAY * (1 - 0.9 * night);
   let moves = lights.map((light, part) => (aim.lights[part]! - light) * way);
   // Contrast that rises makes photos look hard, and faces first.
@@ -167,9 +175,12 @@ function lightTo({ lights, night, skin }: PhotoLight, aim: PhotoLight): Curve {
   const miss = (amounts: Curve) => {
     let sum = 0.002 * amounts.reduce((total, amount) => total + amount * amount, 0);
     wanted.forEach((light, part) => (sum += (lightAfter(lights[part]!, amounts) - light) ** 2 / 5));
-    if (skin) sum += 60 * Math.max(0, Math.abs(lightAfter(skin.lightness, amounts) - skin.lightness) - 0.015) ** 2;
+    if (skin) {
+      const light = lightAfter(skin.lightness, amounts); // It gets lighter only by the light that was missing.
+      sum += 60 * Math.max(0, light - skin.lightness * missingLight - 0.015, skin.lightness - light - 0.015) ** 2 + 3 * Math.max(0, skin.lightness * (1 + (missingLight - 1) * WAY) - light) ** 2;
+    }
     sum += 20 * Math.max(0, 0.9 - lightAfter(0.9, amounts) - MOST_OFF_WHITE) ** 2; // White stays white.
-    return sum + 20 * Math.max(0, lightAfter(0.12, amounts) - 0.165) ** 2; // Noise is in the darkest parts.
+    return sum + 20 * Math.max(0, lightAfter(0.12, amounts) - Math.max(0.165, 0.13 * missingLight)) ** 2; // Noise is in the darkest parts.
   };
   let best: Curve = [0, 0, 0, 0], least = miss(best);
   const most = [1, rise < 1 ? 0.8 * rise : 0.8, 1, 1];

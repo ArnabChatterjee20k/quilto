@@ -463,6 +463,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
 }, changesInDrags)), () => textPicking.letStickersFollow());
 const matchedPhotos = createMatchedPhotos(library, () => {
   cropsChanged = true;
+  exporting.noteChange();
   requestFrame();
 });
 const { showEverybody, layoutForEverybody, missingIn } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
@@ -679,6 +680,10 @@ const exporting = createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
   },
+  get isMatchingDue() {
+    return matchedPhotos.isDue(editing.choices.photoIds, editing.choices.matching);
+  },
+  allMatched: () => matchedPhotos.allMatched(() => editing.choices),
   get size() {
     return editing.choices.size;
   },
@@ -1308,7 +1313,7 @@ function whatIsLost(): string {
 /** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
 function keepPictureOfCollage(): Promise<void> {
   return keeping.keepPicture(async () => {
-    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue) return undefined;
+    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged || isMosaicDue || matchedPhotos.isDue(editing.choices.photoIds, editing.choices.matching)) return undefined;
     const { ids, placements, angles, tints } = drawn;
     const collage = collageNow();
     return collagePicture({ ...captionsNow(), collage, placements, angles }, editing.choices.stickers, textsOf(editing.choices), (width, height) =>

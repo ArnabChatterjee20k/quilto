@@ -83,6 +83,20 @@ test.each(skins)("skin of %i, %i, %i keeps its lightness and gets no further fro
   }
 });
 
+test("a portrait with too little light gets lighter by what is missing, and dark skin in enough light doesn't", () => {
+  const other = measured(photo(60, 240), []);
+  for (const skin of skins) {
+    const lit = photo(60, 240, [1, 1, 1], skin), dark = lit.map((value, i) => (i % 4 === 3 ? value : value * 0.5));
+    const [before, enough] = [dark, lit].map((pixels) => lab(pixels, IN_FACE)[0]) as [number, number];
+    const after = lab(matched(dark, measured(dark, [face]), other), IN_FACE)[0];
+    expect((after - before) / (enough - before)).toBeGreaterThan(0.3); // Up to enough light, not to as much as there could be.
+    expect(after).toBeLessThan(enough + 0.02);
+    expect(Math.abs(lab(matched(lit, measured(lit, [face]), other), IN_FACE)[0] - enough)).toBeLessThan(0.03);
+    // Among photos that are as dark, it stays with them.
+    expect(lab(matched(dark, measured(dark, [face]), measured(dark)), IN_FACE)[0]).toBeLessThan(before + 0.03);
+  }
+});
+
 test("white stays white, and the noise in the dark stays there", () => {
   const white = photo(200, 255), dark = photo(20, 150);
   const paler = matched(white, measured(white), measured(dark));

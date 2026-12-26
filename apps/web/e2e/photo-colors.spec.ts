@@ -698,6 +698,51 @@ test("the saved picture has the photos matched as on screen", async ({ page }) =
   saved.forEach((grey, i) => expect(Math.abs(grey - shown[i]!)).toBeLessThan(3));
 });
 
+test("a picture saved right after switching on, or after a reload, waits until the photos match", async ({ page }) => {
+  test.slow();
+  // Measuring takes long here.
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (message: unknown, ...others: []) {
+      const isMatching = typeof message === "object" && message !== null && "toMatch" in message;
+      setTimeout(() => postMessage.call(this, message, ...others), isMatching ? 3000 : 0);
+    };
+  });
+  await page.reload();
+  await useGreys(page);
+  const isOn = page.getByRole("checkbox", { name: "Match photos" });
+  const savedApart = async (isNew: boolean) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("radio", { name: "PNG" }).click();
+    const download = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Save image" }).click();
+    if (isNew) await expect(page.locator("#saving")).toBeVisible(); // Also while it only waits.
+    const found = await greysIn(page, (await readFile(await (await download).path())).toString("base64"));
+    await page.locator("#dismiss-saving-result").click();
+    return found.at(-1)! - found[0]!;
+  };
+  const before = await greysApart(page);
+  await isOn.click();
+  const first = await savedApart(true);
+  expect(first).toBeLessThan(before * 0.85);
+  expect(Math.abs((await savedApart(false)) - first)).toBeLessThan(2);
+  await expect(page.locator("#keeping")).toHaveText(/Kept/);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 20_000 });
+  expect(Math.abs((await savedApart(true)) - first)).toBeLessThan(2);
+});
+
+test("a picture is saved all the same when the photos can't be measured", async ({ page }) => {
+  test.slow();
+  await useGreys(page);
+  await page.route(/face-worker/, (route) => route.abort());
+  await page.reload();
+  await open(page);
+  await page.getByRole("checkbox", { name: "Match photos" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+});
+
 async function open(page: Page): Promise<void> {
   await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));

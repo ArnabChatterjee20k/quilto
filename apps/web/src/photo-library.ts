@@ -96,7 +96,8 @@ export interface PhotoLibrary {
    */
   knowFaces(photoId: string, faces: readonly FaceBox[]): "now" | "later" | undefined;
   /** Measures light and colors of photos and tells what brings them closer together. One at a time. */
-  matchPhotos(request: MatchRequest): Promise<PhotoMatches["matches"]>;
+  /** Undefined when the worker failed. */
+  matchPhotos(request: MatchRequest): Promise<PhotoMatches["matches"] | undefined>;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
   /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
@@ -319,16 +320,22 @@ export function createPhotoLibrary(
     if (faceWorker) return faceWorker;
     faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
     faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto | PhotoMatches>) => {
-      if ("matches" in data) return noteMatches!(data.matches);
+      if ("matches" in data) return noteMatches?.(data.matches);
       isFindingFaces = false;
       noteFaces(data);
       findFaces();
       if (!isFindingFaces && unsearched.size === 0) onSearched();
     };
+    faceWorker.addEventListener("error", () => {
+      if (!noteMatches) return;
+      faceWorker = undefined; // The next request gets another one.
+      noteMatches(undefined);
+    });
     return faceWorker;
   }
 
-  let noteMatches: ((matches: PhotoMatches["matches"]) => void) | undefined;
+  /** While it is asked. */
+  let noteMatches: ((matches: PhotoMatches["matches"] | undefined) => void) | undefined;
 
   /** Also when `takeFaces` hasn't taken them yet. */
   function hasFaces(photoId: string): boolean {
@@ -606,7 +613,10 @@ export function createPhotoLibrary(
       return "later";
     },
     matchPhotos: (request) => new Promise((resolve) => {
-      noteMatches = resolve;
+      noteMatches = (matches) => {
+        noteMatches = undefined;
+        resolve(matches);
+      };
       startedFaceWorker().postMessage(request);
     }),
     goOnFindingFaces: findFaces,
