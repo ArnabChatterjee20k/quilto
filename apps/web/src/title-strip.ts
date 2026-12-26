@@ -237,11 +237,12 @@ const colored = new WeakMap<CollageText, CollageText>();
  * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
  */
 export function coloredText(text: CollageText, background: Background): CollageText {
-  if (isLeftBare(text) && isReadableOn(text.color, background)) return text;
+  const isBare = isLeftBare(text);
+  if (isBare && (!text.followsBackground || isReadableOn(text.color, background) || isSame(text.color, clearLook(background).color))) return text;
   const look = text.followsBackground ? undefined : changingLookOf(text);
   if (!text.followsBackground && !look) return text;
   if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
-  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: clearestOn(background), backing: text.backing };
+  const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: isBare ? clearLook(background).color : clearestOn(background), backing: text.backing };
   const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
   const changed = { ...text, color, backing };

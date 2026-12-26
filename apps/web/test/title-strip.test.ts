@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isSame, textLimits } from "@quilto/engine";
 import type { Background, CanvasSize, CollageText, PatternBackground } from "@quilto/engine";
-import { colorOf, contrast, INK, patternChoices, solid, WHITE } from "../src/background-choices.ts";
+import { colorOf, colorsOf, contrast, INK, patternChoices, READABLE_CONTRAST, solid, WHITE } from "../src/background-choices.ts";
 import { canvasSizes, startingChoices } from "../src/collage-choices.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { SHADOW_OPACITY, textFrame, wordFrames } from "../src/text-drawing.ts";
@@ -330,6 +330,13 @@ describe("a text with nothing behind it by choice", () => {
         expect(placed.backing).toEqual({ kind: "none" });
         expect(withoutStrip(placed)).toMatchObject({ backing: { kind: "none" }, followsBackground: false, hasUsualColor: true });
       }
+    });
+
+    it(`has the color on patterns that Quilto chooses there itself in ${name}, and its own where that can be read`, () => {
+      const [dots, green] = [patternChoices.find((one) => one.name === "Party dots")!.background, solid("#123524")];
+      const shown = (color: CollageText["color"], on: Background) => coloredText({ ...bare, color, ...asTitle({ ...bare, color }, "top", on) }, on).color;
+      expect(colorsOf(dots).every((behind) => contrast(INK, behind) >= READABLE_CONTRAST)).toBe(true);
+      expect([shown(WHITE, dots), shown(INK, dots), shown(WHITE, green), shown(colorOf("#fff3e6"), green)]).toEqual([WHITE, INK, WHITE, colorOf("#fff3e6")]);
     });
 
     it(`keeps a color that was tapped in ${name}`, () => {
