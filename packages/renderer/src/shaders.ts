@@ -186,7 +186,6 @@ ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
 ${isTinted ? "#define TINTED" : ""}
 precision highp float;
-precision highp int; // Without this a graphics driver may keep only 16 bits of a whole number.
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
 uniform sampler2D sharperCopies;
