@@ -107,7 +107,7 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || problem);
     hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
       : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
-      : problem === "cut" ? `The last words don’t fit and are left out. Use fewer words${editing.choices.captionLook?.size === "small" ? "" : " or a smaller size"}.`
+      : problem === "cut" ? "The last words don’t fit and are left out. Fewer words or a larger photo help."
       : problem === "small" ? "This caption is too small to read in the picture. A larger photo helps."
       : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);

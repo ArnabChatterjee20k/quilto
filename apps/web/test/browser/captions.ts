@@ -1,6 +1,6 @@
 import { captionLimits, collagePresets, placeLayout, textFonts } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
-import type { CollageChoices } from "../../src/collage-choices.ts";
+import type { CaptionSize, CollageChoices } from "../../src/collage-choices.ts";
 import { createShowEverybody } from "../../src/everybody.ts";
 import type { Freeform } from "../../src/freeform.ts";
 import type { LayoutPlaces } from "../../src/layout-places.ts";
@@ -234,6 +234,84 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     for (const isUnder of [false, true]) {
       const photos = captioned({ captions: ["Mia"], placements: Float32Array.of(0, 0, 40, 40), hasOneSize: true });
       expect(placeCaptions(isUnder ? withStrips(photos) : photos)[0]!.size > 5, "letters are too small");
+    }
+  },
+  "captions: with a chosen size, photos of about the same size share it, and a small one changes nothing for a large one": async () => {
+    const least = 0.0165 * Math.sqrt(CANVAS.width * CANVAS.height);
+    const sizes = async (captionSize: CaptionSize, isUnder: boolean, withSmall = true) => {
+      const all = [[0, 0, 400, 400], [400, 0, 340, 400], [740, 0, 200, 200], [940, 0, 60, 60]].slice(0, withSmall ? 4 : 2);
+      const photos = captioned({ captions: ["Mia", "Tom", "Ida", "Bo"].slice(0, all.length), placements: Float32Array.from(all.flat()), hasOneSize: true, captionSize });
+      await placed(photos);
+      return placeCaptions(isUnder ? withStrips(photos) : photos).map(({ size }) => size);
+    };
+    for (const isUnder of [false, true]) {
+      const [small, medium, large] = [await sizes("small", isUnder), await sizes("medium", isUnder), await sizes("large", isUnder)];
+      for (const [one, other, little, tiny] of [small, medium, large]) {
+        expect(one === other && one! >= little! && little! >= least * 0.999 && tiny! < least, `${isUnder}: ${small}; ${medium}; ${large}`);
+      }
+      expect(small[0]! < medium[0]! && medium[0]! < large[0]!, `${small[0]}, ${medium[0]}, ${large[0]}`);
+      expect((await sizes("medium", isUnder, false))[0] === medium[0], "a small photo makes the letters on a large one smaller");
+    }
+  },
+  "captions: with a chosen size a long one takes two lines, then smaller letters, and ends in … only in the least ones": async () => {
+    const least = 0.0165 * Math.sqrt(CANVAS.width * CANVAS.height);
+    const on = async (words: string, changes: Partial<CaptionsOfPhotos> = {}, isUnder = false) => {
+      const photos = captioned({ captions: [words], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", ...changes });
+      await loadTextFonts([{ font: photos.captionFont, words }]);
+      return (await placed(isUnder ? withStrips(photos) : photos))[0]!;
+    };
+    const outlines = [undefined, "circle", "hexagon"] as const;
+    for (const isUnder of [false, true]) {
+      for (const outline of isUnder ? [undefined] : outlines) {
+        const shaped = { collage: { ...collage, ...(outline && { outline }) } };
+        const what = `${outline} ${isUnder}`;
+        const [short, two, long] = [await on("Mia", shaped, isUnder), await on("Two weeks by the sea", shaped, isUnder), await on("Two weeks by the sea with everyone we love, and the dog, and the cat, and Mia and all the others who came later", shaped, isUnder)];
+        expect(two.lines.length === 2 && !two.isCut && (outline !== undefined || two.size === short.size), `${what}: ${JSON.stringify(two)}`);
+        expect(long.lines.length === 2 && long.isCut && long.lines[1]!.words.endsWith("…") && Math.abs(long.size - least) < 0.01, `${what}: ${JSON.stringify(long)}`);
+        expect(two.width <= 300 && long.width <= 300, `${what} is wider than its photo`);
+        // Right to left, and without spaces.
+        for (const words of ["أسبوعان على البحر مع كل من نحب", "שבועיים ליד הים עם כולם", "海辺で過ごした二週間、みんなと犬"]) {
+          const other = await on(words, shaped, isUnder);
+          expect(other.lines.length === 2 && (other.isCut || other.lines.map((line) => line.words).join("").replaceAll(" ", "") === words.replaceAll(" ", "")), `${what}: ${JSON.stringify(other.lines)}`);
+        }
+      }
+      const word = await on("Sommerfest", { placements: Float32Array.of(100, 100, 108, 300) }, isUnder);
+      expect(!word.isCut && word.lines.length === 1 && word.size < least && word.size >= least * 0.78, `a long word is ${JSON.stringify(word)}`);
+    }
+    for (const captionFont of textFonts) {
+      const caption = await on("ĂẤỆ (Qyjg) and Ångström", { captionFont });
+      const { darkTop, darkBottom, darkWidth } = await drawn(captioned({ captions: ["ĂẤỆ (Qyjg) and Ångström"], placements: Float32Array.of(100, 100, 300, 300), hasOneSize: true, captionSize: "medium", captionFont }));
+      expect(darkTop > caption.y - caption.height / 2 && darkBottom < lowerEdge(caption) && darkWidth < caption.width, `in ${captionFont} the letters are from ${darkTop} to ${darkBottom}`);
+    }
+  },
+  "captions: resized in Freeform, one with a chosen size ends as large as it is after that": async () => {
+    for (const isUnder of [false, true]) {
+      const at = (width: number) => {
+        const photos = captioned({ captions: ["Mia", "Tom"], placements: Float32Array.of(0, 100, width, 300, 700, 100, 300, 300), hasOneSize: true, captionSize: "medium" });
+        return isUnder ? withStrips(photos) : photos;
+      };
+      await placed(at(300));
+      const [start] = placeCaptions(at(300));
+      const still = captionInDrag(at(300), start!, { x: 150, y: 250, width: 300, height: 300, angle: 0 })!;
+      expect(Math.abs(still.size - start!.size) < 0.01, `${isUnder}: it is ${still.size} at the start, not ${start!.size}`);
+      const small = captionInDrag(at(300), start!, { x: 90, y: 250, width: 180, height: 300, angle: 0 })!;
+      expect(Math.abs(small.size - placeCaptions(at(180))[0]!.size) < 0.01, `${isUnder}: it is ${small.size} at the end, and then ${placeCaptions(at(180))[0]!.size}`);
+    }
+  },
+  "captions: 1,000 with a chosen size are worked out in less than 50 ms": async () => {
+    for (const isUnder of [false, true]) {
+      const steps = Array.from({ length: 8 }, (_, step) => captioned({
+        captions: Array.from({ length: 1000 }, (_, i) => (i % 4 ? `Photo ${i}` : `Two weeks by the sea with everyone ${i}`)), hasOneSize: true, captionSize: "medium",
+        placements: Float32Array.from(Array.from({ length: 1000 }, (_, i) => [(i % 40) * 30, Math.floor(i / 40) * 32, 29 - step / 10, 31 - step / 10]).flat()),
+      }));
+      await placed(steps[0]!);
+      const times = steps.map((photos) => {
+        const start = performance.now();
+        placeCaptions(isUnder ? withStrips(photos) : photos);
+        return performance.now() - start;
+      }).sort((a, b) => a - b);
+      console.log(`1,000 captions ${isUnder ? "under" : "on"} photos: ${times.map((time) => time.toFixed(1))} ms`);
+      expect(times[0]! < 50, `${isUnder} takes ${times.map(Math.round)} ms`); // Other programs can only make it slower.
     }
   },
   "captions: under a photo they are in their strip, in every font": async () => {

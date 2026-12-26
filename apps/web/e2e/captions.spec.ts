@@ -319,6 +319,61 @@ test("all captions go under their photos at once, in one font, and presets leave
   await expect(page.locator("#caption-font")).not.toHaveAttribute("hidden");
 });
 
+test("all captions get another size at once, on the photos and under them, and Undo brings the one before back", async ({ page }) => {
+  await openWithCaption(page, 2, "Mia");
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const size = (name: string) => page.getByRole("radiogroup", { name: "Size of all captions" }).getByRole("radio", { name });
+  await expect(size("Medium")).toBeChecked();
+  const height = async () => (await ink(page))!.height;
+  for (const place of ["On the photo", "Under the photo"]) {
+    await page.getByRole("radio", { name: place, exact: true }).click();
+    await size("Medium").click();
+    await expect.poll(height).toBeGreaterThan(0);
+    const medium = await height();
+    await size("Large").click();
+    await expect.poll(height).toBeGreaterThan(medium * 1.2);
+    await size("Small").click();
+    await expect.poll(height).toBeLessThan(medium * 0.9);
+    await page.locator("#undo").click();
+    await page.locator("#undo").click();
+    await expect(size("Medium")).toBeChecked();
+    await expect.poll(height).toBeCloseTo(medium, 0);
+  }
+});
+
+test("a collage from before captions had a size keeps its captions as they are until somebody changes one", async ({ page }) => {
+  await openWithCaption(page, 2, "Grandma", undefined, true);
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Font, size and place of all captions").click();
+  const checked = page.getByRole("radiogroup", { name: "Size of all captions" }).getByRole("radio", { checked: true });
+  await expect(page.locator("#caption-size")).toBeVisible();
+  await expect(checked).toHaveCount(0);
+  await pickFirst(page);
+  await page.getByLabel("Caption of this photo").fill("Mia");
+  await page.keyboard.press("Tab");
+  await expect(checked).toHaveCount(1);
+  await expect(checked).toHaveAccessibleName("Medium");
+  await page.locator("#undo").click();
+  await expect(checked).toHaveCount(0);
+});
+
+test("a caption that loses its last words says so in the field and before the picture is saved", async ({ page }) => {
+  await openWithCaption(page, 0, "Two weeks by the sea with everyone we love, and the dog, and the cat, and Mia");
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  const hint = page.locator("#caption-hidden");
+  await expect(hint).toHaveText(/^The last words don’t fit and are left out/);
+  await page.locator("#export").click();
+  await expect(page.locator("#text-note")).toHaveText("1 caption doesn’t fit and ends in “…”.");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Caption of this photo").fill("Two weeks by the sea");
+  await expect(hint).toBeHidden();
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toBeVisible();
+  await expect(page.locator("#text-note")).toBeHidden();
+});
+
 test("on a phone a caption is written beside the fonts, because those on the collage are too small to read", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithCaption(page, 2, "Grandma");
@@ -660,16 +715,18 @@ async function pickFirst(page: Page): Promise<void> {
 }
 
 /** Writes it into the kept collage. */
-async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox): Promise<void> {
+/** `isOlder` for a collage from before the size of captions could be chosen. */
+async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox, isOlder = false): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
-  await page.evaluate(async ({ index, words, face }) => {
+  await page.evaluate(async ({ index, words, face, isOlder }) => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));
     const [key] = await ask(database.transaction("collages").objectStore("collages").getAllKeys());
     const collage = await ask(database.transaction("collages").objectStore("collages").get(key!)) as { data: Blob };
     const stored = JSON.parse(await collage.data.text());
     stored.choices.captions = { [stored.choices.photoIds[index]]: { words } };
+    if (isOlder) stored.choices.captionLook = {};
     await ask(database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(stored)]) }, key));
     if (face) {
       const id: IDBValidKey = [key!, stored.choices.photoIds[index]];
@@ -689,7 +746,7 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
       await ask(database.transaction("pictures", "readwrite").objectStore("pictures").put(new Blob([new Uint32Array([text.length]), text, picture.slice(textEnd)]), id));
     }
     database.close();
-  }, { index, words, face });
+  }, { index, words, face, isOlder });
   await page.reload();
   await expect(page.locator("#captions")).toBeVisible();
 }
@@ -710,15 +767,20 @@ async function expectAround(page: Page, around: (ink: { x: number; y: number; wi
     if (!at) return [];
     const points = around(at);
     const screen = (await page.screenshot()).toString("base64");
-    return page.evaluate(async ({ screen, points }) => {
+    const seen = await page.evaluate(async ({ screen, points }) => {
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d")!;
       context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob()), 0, 0, innerWidth, innerHeight);
-      return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`);
+      return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => value.toString(16).padStart(2, "0")).join("")}`);
     }, { screen, points });
-  }, { timeout: 15_000 }).toEqual(colors.map(rounded));
+    return seen.map((color, i) => (isAbout(color, colors[i]!) ? colors[i]! : color));
+  }, { timeout: 15_000 }).toEqual(colors);
 }
 
-const rounded = (color: string) => `#${[...Buffer.from(color.slice(1), "hex")].map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`;
+/** The shadow of another photo can lie on it. */
+function isAbout(color: string, other: string): boolean {
+  const [one, two] = [color, other].map((hex) => Buffer.from(hex.slice(1), "hex")) as [Buffer, Buffer];
+  return one.every((value, i) => Math.abs(value - two[i]!) <= 12);
+}
 
 test("a button keeps its text while it is pressed, or Safari would drop the click", async ({ page }) => {
   await openWithCaption(page, 0, "Mia");
