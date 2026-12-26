@@ -54,6 +54,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   const [panel, writing, note, few, offer] = [element("shape"), element("shape-writing"), element("shape-note"), element("shape-few"), element("shape-offer")];
   const form = element<HTMLElementTagNameMap["ui-segmented-control"]>("shape-form");
   const field = element<HTMLInputElement>("shape-words");
+  /** Beside the presets. While somebody writes there, the same field is in it. */
+  const beside = element("own-letters"), changeButton = element<HTMLButtonElement>("change-letters");
   field.placeholder = EXAMPLE_LETTERS;
   /** Something was typed that has no drawing. */
   let isLeftOut = false;
@@ -65,7 +67,9 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
     change("Shape", { form: chosen, words: chosen === "letters" ? lastWords : undefined });
-    if (chosen === "letters" && matchMedia("(hover: hover)").matches) setTimeout(() => field.focus()); // A phone's keyboard would hide the shape that was just chosen.
+    if (chosen !== "letters") return;
+    // A phone's keyboard would hide the shape that was just chosen.
+    setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));
   });
 
   function write(written: string): void {
@@ -82,7 +86,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   const showWritten = (words: string) => {
     if (field.value !== words) field.value = words;
     note.textContent = isLeftOut ? `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`
-      : words === "" ? `“${EXAMPLE_LETTERS}” is an example. Write your own number or letters.` : "";
+      : words === "" && !beside.contains(writing) ? `“${EXAMPLE_LETTERS}” is an example. Write your own number or letters.` : "";
     note.hidden = note.textContent === "";
   };
   field.addEventListener("input", (event) => {
@@ -98,6 +102,29 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     event.preventDefault();
     field.blur();
   });
+  changeButton.addEventListener("click", () => {
+    if (!isInSight(field)) {
+      beside.append(writing);
+      changeButton.hidden = true;
+    }
+    showWritten(shapeIn(editing.choices)?.words ?? "");
+    field.focus({ preventScroll: true });
+    field.select();
+  });
+  writing.addEventListener("focusout", ({ relatedTarget }) => {
+    if (!writing.contains(relatedTarget as Node | null)) putBack();
+  });
+  /** On a wide screen the settings are beside the presets, and often show it. */
+  function isInSight(part: HTMLElement): boolean {
+    const [{ top, bottom }, around] = [part.getBoundingClientRect(), part.closest("aside")!.getBoundingClientRect()];
+    return part.checkVisibility() && top >= around.top && bottom <= around.bottom;
+  }
+  function putBack(): void {
+    if (!beside.contains(writing)) return;
+    changeButton.hidden = false;
+    panel.insertBefore(writing, few);
+    showWritten(shapeIn(editing.choices)?.words ?? "");
+  }
   const heart = element<HTMLButtonElement>("add-heart");
   heart.addEventListener("pointerdown", (event) => event.preventDefault()); // The field stays in use, and the keyboard open.
   heart.addEventListener("click", () => {
@@ -117,9 +144,15 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
     show(choices, photoCount) {
       const shape = shapeIn(choices);
       panel.hidden = shape === undefined;
+      const isNew = beside.hidden && shape?.form === "letters";
+      beside.hidden = shape?.form !== "letters";
+      // The row has just got shorter.
+      if (isNew) requestAnimationFrame(() => document.querySelector("#preset-strip [data-checked]")?.scrollIntoView({ inline: "nearest", block: "nearest" }));
+      if (beside.hidden) putBack();
       if (!shape) return;
       if (form.value !== shape.form) form.value = shape.form;
       const words = shape.words ?? "";
+      changeButton.querySelector("b")!.textContent = words || EXAMPLE_LETTERS;
       writing.hidden = shape.form !== "letters";
       if (words !== field.value) isLeftOut = false;
       showWritten(words);

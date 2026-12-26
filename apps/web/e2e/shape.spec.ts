@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { openKeyboard } from "./phone-keyboard.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -101,3 +102,75 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#status")).toContainText(`Added ${count} photos`, { timeout: 20_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 }
+
+test("the button beside the presets takes the field in the settings when that is in sight", async ({ page }) => {
+  await start(page, 12);
+  await section(page, "Layout");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).click();
+  await page.locator("#change-letters").click();
+  await expect(page.locator("aside #shape-words")).toBeFocused();
+  await page.keyboard.type("70");
+  await expect(page.locator("#change-letters")).toHaveText("Change 70");
+  await section(page, "Size"); // The field goes with its section.
+  await page.locator("#change-letters").click();
+  await expect(page.locator("#own-letters #shape-words")).toBeFocused();
+  await page.keyboard.type("71");
+  await page.locator("#collage").focus();
+  await expect(page.locator("#change-letters")).toHaveText("Change 71");
+  await expect(page.locator("#own-letters #shape-words")).toHaveCount(0);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("a button beside the presets changes the number of a preset on the spot, also under a keyboard", async ({ page }) => {
+    await start(page, 12);
+    const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
+    await expect(change).toBeHidden();
+    await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).tap();
+    await expect(change).toHaveText("Change 50");
+    const preview = () => page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    await page.waitForTimeout(600);
+    const before = await preview();
+    await change.tap();
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await openKeyboard(page, 300);
+    await expect(page.locator("#preset-strip")).toBeHidden();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    expect((await field.boundingBox())!.y).toBeLessThan(544 - 40);
+    expect((await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(300);
+    await page.keyboard.type("70");
+    await page.keyboard.press("Enter");
+    await openKeyboard(page, 0);
+    await expect(change).toHaveText("Change 70");
+    await expect(page.locator("#preset-strip")).toBeVisible();
+    await expect(page.locator("#preset-name")).toHaveText("Big number");
+    await expect.poll(preview).not.toBe(before);
+    // The number that is there is chosen, so typing replaces it.
+    await change.tap();
+    await page.keyboard.type("8");
+    await expect(field).toHaveValue("8");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Undo" }).tap();
+    await expect(change).toHaveText("Change 70");
+    await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart" }).tap();
+    await expect(change).toBeHidden();
+  });
+
+  test("the field comes into sight when somebody chooses letters, and stays above a keyboard", async ({ page }) => {
+    await start(page, 12);
+    await page.getByRole("radio", { name: "Settings" }).tap();
+    await section(page, "Layout");
+    await page.getByRole("radio", { name: "Shape", exact: true }).tap();
+    await form(page, "Number or letters").tap();
+    const field = page.getByLabel("Your number or letters");
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await field.tap();
+    await openKeyboard(page, 300);
+    await expect(page.locator("#layout")).toBeHidden();
+    await expect(field).toBeFocused();
+    expect((await field.boundingBox())!.y).toBeLessThan(544 - 40);
+    expect((await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(300);
+  });
+});
