@@ -117,7 +117,7 @@ export async function drawPicture(
         next++;
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), picture.effects?.[i], adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
+        const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i], picture.matches?.[i]), picture.effects?.[i], adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
         if (cutOut) cutOuts.set(i, below(cutOut, bottom));
         else if (cutWhole.has(i)) seeThrough.add(i);
         context.resetTransform();

@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, Placements, TextFont, Thumbnail } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
@@ -26,6 +26,8 @@ export interface Picture {
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
+  /** What brings each photo closer to the others. */
+  readonly matches?: readonly (PhotoMatch | undefined)[] | undefined;
   /** What lies over each photo, and for a glow a very small copy of the photo. */
   readonly effects?: readonly (DrawnEffect | undefined)[];
   /** Those of a photomosaic, as in `TilePlacements`. */
