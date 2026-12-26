@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
@@ -364,13 +364,16 @@ export const roundestCorners = 80;
 /** About how much of the area a heart, a star or letters fill. */
 const FILLED_BY_SHAPE = 0.5;
 
+/** What the photos have, in thousandths of the width. */
+function spaceFor(choices: CollageChoices): { readonly width: number; readonly height: number } {
+  const margin = marginFor(choices), titles = titlesIn(choices);
+  const titleHeight = titles ? (heightOf(titles.room) / insideOf(choices).width) * 1000 : 0;
+  return { width: 1000 - margin * 2, height: heightInThousandths(choices) - margin * 2 - titleHeight };
+}
+
 /** How large the margin, gap and corners can get before more would only shrink the photos to slivers. */
 export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
-  const height = heightInThousandths(choices);
-  const margin = marginFor(choices);
-  const titles = titlesIn(choices);
-  const titleHeight = titles ? (heightOf(titles.room) / insideOf(choices).width) * 1000 : 0;
-  const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
+  const area = spaceFor(choices);
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
   const shape = shapeIn(choices);
@@ -748,6 +751,7 @@ function* withPeopleWhole(after: CollageChoices, photosOf: (choices: CollageChoi
   const photos = photosOf(after);
   if (photos.length < after.photoIds.length) return after; // Some are still on their way.
   const locked = new Set(after.lockedPhotoIds);
+  yield* widestGapInSteps(after.layout as ShapeLayout, { x: 0, y: 0, ...spaceFor(after) }); // The collage asks for it.
   const collage = collageFrom(after, photos.length);
   const places = yield* shapePlacesInSteps(photos, collage);
   yield;
