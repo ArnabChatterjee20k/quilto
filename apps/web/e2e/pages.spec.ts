@@ -296,6 +296,16 @@ test("the small things of a preset go from a closed page with the surface they l
   await expect(things).toHaveText("2 stickers"); // Undo opens the page that the preset was for.
   await pagesOf(page).nth(0).click();
   await expect(things).toHaveText("2 stickers");
+  // The same when only the background changes. What was moved is the person's own.
+  await page.locator("#sticker-section > summary").click();
+  await page.locator("#sticker-list button").first().click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("details:has(> summary #background-summary) > summary").click();
+  await page.getByRole("radio", { name: "Color", exact: true }).click();
+  await expect(things).toHaveText("1 sticker");
+  await pagesOf(page).nth(1).click();
+  await expect(things).toHaveText("None");
 });
 
 test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {

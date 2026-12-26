@@ -1,5 +1,5 @@
 import type { CanvasSize, FaceBox, Thumbnail } from "@quilto/engine";
-import { coveredAt, drawnLight, onSheet, repeats, shaded, startingLight } from "./light-and-shadow.ts";
+import { coveredAt, drawnLight, isStanding, onSheet, repeats, shaded, startingLight } from "./light-and-shadow.ts";
 import type { Corner, LightAndShadow, ShadeKind, ShadeSheet } from "./light-and-shadow.ts";
 import type { Area } from "./text-place.ts";
 
@@ -53,34 +53,42 @@ const leastKept = (difference: number) => 0.67 + 0.18 * Math.max(0, Math.min(1, 
 /** Points across and down a face that are looked at. */
 const POINTS = 5;
 const WEAKEST_START = 20;
+const WEAKEST_LIGHT = 25;
 
-/** Which part of the difference between skin, eyes and mouth is left in the darkest third of a face. */
-export function keptIn({ skin, features }: FaceTones, strength: number, covered: number): number {
+/** Which part of the difference between skin, eyes and mouth is left where so much of the light is covered. */
+export function keptIn({ skin, features }: FaceTones, light: Parameters<typeof shaded>[1], covered: number): number {
   const seen = (lightness: number) => {
-    const [red, green, blue] = shaded([grayOf(lightness), grayOf(lightness), grayOf(lightness), 1], strength, covered);
+    const [red, green, blue] = shaded([grayOf(lightness), grayOf(lightness), grayOf(lightness), 1], light, covered);
     return lightnessOf([red, green, blue]);
   };
   return Math.min(1, (seen(skin) - seen(features)) / Math.max(1, skin - features));
 }
 
 /** A new one on this collage: from the side where the faces stay clearest, and weaker when one of them would still lose too much. */
-export function lightFor(kind: ShadeKind, sheet: ShadeSheet, canvas: CanvasSize, faces: readonly FaceInLight[], from?: Corner): LightAndShadow {
-  const start = startingLight(kind);
-  const sides = (from ? [from] : (["top-right", "top-left", "bottom-right", "bottom-left"] as const)).map((from) => {
+export function lightFor(kind: ShadeKind, sheet: ShadeSheet, canvas: CanvasSize, faces: readonly FaceInLight[], isDark = false, from?: Corner): LightAndShadow {
+  const start = startingLight(kind, isDark);
+  if (from && isStanding(kind)) from = from.endsWith("left") ? "top-left" : "top-right";
+  const sides = (from ? [from] : isStanding(kind) ? (["top-right", "top-left"] as const) : (["top-right", "top-left", "bottom-right", "bottom-left"] as const)).map((from) => {
     const light = { ...start, from };
-    const { mask, side } = drawnLight(light, sheet), place = onSheet(light, canvas);
+    const drawn = drawnLight(light, sheet), place = onSheet(light, canvas);
     const covered = faces.map(({ area }) => {
-      const points = Array.from({ length: POINTS ** 2 }, (_, i) => coveredAt(mask, side, place, repeats(kind),
+      const points = Array.from({ length: POINTS ** 2 }, (_, i) => coveredAt(drawn, place, repeats(kind),
         (area.left + ((i % POINTS + 0.5) / POINTS) * (area.right - area.left)) / canvas.width, (area.top + ((Math.floor(i / POINTS) + 0.5) / POINTS) * (area.bottom - area.top)) / canvas.height)).sort((a, b) => b - a);
-      const darkest = points.slice(0, Math.ceil(points.length / 3));
-      return darkest.reduce((sum, one) => sum + one, 0) / darkest.length;
+      // Bright light washes a face out, as shade hides it.
+      return (light.brightness === undefined ? [points] : [points, points.toReversed()]).map((all) => {
+        const third = all.slice(0, Math.ceil(all.length / 3));
+        return third.reduce((sum, one) => sum + one, 0) / third.length;
+      });
     });
     // One dark face is worse than several that are a little darker. The sun mostly comes from above.
-    const lost = faces.map((face, i) => (1 - keptIn(face, start.strength, covered[i]!)) / (1 - leastKept(face.skin - face.features)));
+    const lost = faces.map((face, i) => (1 - leastIn(face, start, covered[i]!)) / (1 - leastKept(face.skin - face.features)));
     return { light, covered, cost: Math.max(0, ...lost) * 2 + lost.reduce((sum, one) => sum + one, 0) / Math.max(1, faces.length) + (from.startsWith("bottom") ? 0.5 : 0) };
   });
   const { light, covered } = sides.reduce((best, one) => (one.cost < best.cost - 1e-9 ? one : best));
-  let { strength } = light;
-  while (strength > WEAKEST_START && faces.some((face, i) => keptIn(face, strength, covered[i]!) < leastKept(face.skin - face.features))) strength -= 1;
-  return { ...light, strength };
+  let { strength, brightness } = light;
+  const isLost = (part: number) => faces.some((face, i) => covered[i]![part] !== undefined && keptIn(face, { ...light, strength, ...(brightness !== undefined && { brightness }) }, covered[i]![part]!) < leastKept(face.skin - face.features));
+  while (strength > WEAKEST_START && isLost(0)) strength -= 1;
+  while (brightness !== undefined && brightness > WEAKEST_LIGHT && isLost(1)) brightness -= 1;
+  return { ...light, strength, ...(brightness !== undefined && { brightness }) };
 }
+const leastIn = (face: FaceTones, light: LightAndShadow, covered: readonly number[]) => Math.min(...covered.map((one) => keptIn(face, light, one)));
