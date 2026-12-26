@@ -27,6 +27,8 @@ export interface PhotoList {
   /** Without the name below it. */
   readonly photoHeight: number;
   readonly rowHeight: number;
+  /** Of the names below the photos. */
+  readonly lineHeight: number;
   readonly left: number;
   readonly top: number;
   readonly gap: number;
@@ -42,7 +44,7 @@ export function placeList(count: number, width: number, top: number, bottom: num
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
   const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
   const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * lineHeight) + gap;
-  return { columns, cellWidth, photoHeight, rowHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
+  return { columns, cellWidth, photoHeight, rowHeight, lineHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
 }
 
 export function cellAt({ columns, cellWidth, rowHeight, left, top, gap }: PhotoList, index: number): { readonly x: number; readonly y: number } {
