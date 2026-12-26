@@ -2133,12 +2133,14 @@ aside > details > summary:focus-visible {
   padding: 4px 20px 22px;
 }
 
-#large-photo {
+#large-photo,
+#shape-writing {
   display: grid;
   gap: 8px;
 }
 
-#photomosaic {
+#photomosaic,
+#shape {
   display: grid;
   gap: 14px;
 }
@@ -2159,6 +2161,7 @@ aside > details > summary:focus-visible {
 
 #large-photo p,
 #photomosaic p,
+#shape p,
 #no-shadows-or-frames,
 #freeform-settings p {
   margin: 0;
@@ -2166,12 +2169,14 @@ aside > details > summary:focus-visible {
 }
 
 /* One line, and still as high as a finger needs. */
+#shape-offer:not([hidden]),
 #cut-by-shape:not([hidden]) {
   display: flex;
   align-items: center;
   margin: -10px 0;
 }
 
+#shape-offer button,
 #cut-by-shape button {
   padding: 0 8px;
 }
@@ -2983,6 +2988,7 @@ ui-color-picker-input input {
 
 #text-typing,
 #caption-typing,
+#shape-typing,
 #sticker-typing {
   display: flex;
   align-items: stretch;
@@ -2991,6 +2997,7 @@ ui-color-picker-input input {
 
 #text-words,
 #caption-words,
+#shape-words,
 #sticker-words {
   flex: 1;
   min-width: 0;
@@ -3002,6 +3009,15 @@ ui-color-picker-input input {
   font: inherit;
   font-size: 16px; /* A smaller one makes phones zoom in. */
   resize: none;
+}
+
+#shape-words {
+  letter-spacing: 0.06em;
+}
+
+#add-heart {
+  min-width: 48px;
+  font-size: 18px;
 }
 
 #next-caption {

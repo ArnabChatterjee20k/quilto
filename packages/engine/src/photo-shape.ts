@@ -1,6 +1,7 @@
-import type { Photo } from "./collage.ts";
+import type { Collage, Photo } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
-import { figuresIn } from "./shape-outline.ts";
+import { areaForPhotos } from "./place-photos.ts";
+import { figuresIn, outsideFigures } from "./shape-outline.ts";
 import type { Figure, ShapeForm } from "./shape-outline.ts";
 import { cellRatio } from "./slices.ts";
 
@@ -54,7 +55,8 @@ interface Piece {
 /** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. */
 export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): ShapePlace[] {
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
-  const usual = Math.exp(photos.reduce((sum, photo) => sum + Math.log(cellRatio(photo, 0.6, 1.8)), 0) / photos.length);
+  // Sorted, so that the same photos in another order give exactly the same number.
+  const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
   const figures = figuresIn(form, area);
   const sizes = figures.map((figure) => {
     const { area, lines, columns } = rasterOf(figure, FEWEST_LINES);
@@ -95,14 +97,14 @@ function shared(count: number, sizes: readonly number[], fewest: readonly number
 }
 
 function rasterOf(figure: Figure, lines: number): Raster {
-  const { box } = figure;
+  const { box } = figure, figures = [figure];
   const columns = Math.max(1, Math.round((box.width / box.height) * lines));
   const above = new Uint16Array(columns * (lines + 1));
   let area = 0;
   for (let line = 0; line < lines; line++) {
     const y = box.y + ((line + 0.5) * box.height) / lines;
     for (let column = 0; column < columns; column++) {
-      const isIn = figure.isIn(box.x + ((column + 0.5) * box.width) / columns, y) ? 1 : 0;
+      const isIn = outsideFigures(figures, box.x + ((column + 0.5) * box.width) / columns, y) <= 0 ? 1 : 0;
       area += isIn;
       above[(line + 1) * columns + column] = above[line * columns + column]! + isIn;
     }
@@ -357,19 +359,34 @@ function placeOf(raster: Raster, piece: Piece, gap: number): ShapePlace {
   };
 }
 
+/** Every photo once: those that are named, as far as there are such photos, and then the others. */
+export function usableOrder(order: readonly number[] | undefined, count: number): number[] {
+  const named = new Set((order ?? []).filter((photo) => Number.isInteger(photo) && photo >= 0 && photo < count));
+  for (let photo = 0; photo < count; photo++) named.add(photo);
+  return [...named];
+}
+
+/** The order for a layout in which people aren't cut, as far as that is possible. It begins with the layout's own, and photos in `staying` keep their place in that. */
+export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>): readonly number[] {
+  if (collage.layout.kind !== "shape") return photos.map((_, i) => i);
+  return placesForPeople(photos, placesInShape(photos, collage.layout, areaForPhotos(collage), collage.gap), collage.layout.order, staying);
+}
+
 /** People fit well in a place with at least this much of it in sight. Less counts for one that is narrower than `NARROW`. */
 const WHOLE = 0.97, NARROW = 0.7;
 
 /**
  * Which photo goes to which place, so that people aren't cut by the outline: photos with faces that would be, trade places
  * with the nearest one without, whose place is whole. When there is none left, with the one whose place shows most.
+ * It begins with `start`, and photos in `staying` keep their place in it.
  */
-export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[]): number[] {
-  const order = photos.map((_, i) => i);
+export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[], start?: readonly number[], staying?: ReadonlySet<number>): number[] {
+  const order = usableOrder(start, photos.length);
   const fits = places.map(({ seen, width, height }) => Math.min(WHOLE, seen * Math.min(1, width / height / NARROW)));
   const hasPeople = (at: number) => (photos[order[at]!]!.crop?.faces?.length ?? 0) > 0;
-  const free = new Set(order.filter((at) => !hasPeople(at)));
-  const cut = order.filter((at) => fits[at]! < WHOLE && hasPeople(at)).sort((one, other) => fits[one]! - fits[other]!);
+  const movable = photos.map((_, at) => at).filter((at) => at < places.length && !staying?.has(order[at]!));
+  const free = new Set(movable.filter((at) => !hasPeople(at)));
+  const cut = movable.filter((at) => fits[at]! < WHOLE && hasPeople(at)).sort((one, other) => fits[one]! - fits[other]!);
   for (const at of cut) {
     const [from, own] = [places[at]!, fits[at]!];
     let nearest = -1, least = Infinity, most = Math.min(WHOLE, own + 0.05);

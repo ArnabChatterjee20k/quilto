@@ -1,14 +1,15 @@
 import { expect, it } from "vitest";
-import type { Photo } from "../src/index.ts";
+import { figuresOf, orderInShape, outlineOf, placeLayout } from "../src/index.ts";
+import type { Collage, Photo } from "../src/index.ts";
 import { placesForPeople, placesInShape } from "../src/photo-shape.ts";
 import type { ShapePlace } from "../src/photo-shape.ts";
-import { figuresIn, lettersIn } from "../src/shape-outline.ts";
+import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/shape-outline.ts";
 import type { ShapeForm } from "../src/shape-outline.ts";
 
-const letters = (words: string): ShapeForm => ({ kind: "letters", words });
-const forms: readonly ShapeForm[] = [{ kind: "heart" }, { kind: "star" }, { kind: "circle" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
+const letters = (words: string): ShapeForm => ({ form: "letters", words });
+const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
 const areas = [{ x: 30, y: 30, width: 840, height: 540 }, { x: 0, y: 40, width: 720, height: 720 }, { x: 20, y: 10, width: 500, height: 940 }];
-const nameOf = (form: ShapeForm) => (form.kind === "letters" ? form.words : form.kind);
+const nameOf = (form: ShapeForm) => (form.form === "letters" ? form.words : form.form);
 const photos = (count: number, hasPeople = (_: number) => false): Photo[] => Array.from({ length: count }, (_, i) => ({
   id: `${i}`, width: [1500, 1000, 1333][i % 3]!, height: [1000, 1500, 1000][i % 3]!,
   ...(hasPeople(i) && { crop: { zoom: 1, faces: [{ x: 0.4, y: 0.3, width: 0.2, height: 0.2 }] } }),
@@ -42,7 +43,7 @@ it("fills the form, except for the space between photos", () => {
       const figures = figuresIn(form, area);
       let [inForm, filled] = [0, 0];
       for (let y = area.y; y < area.y + area.height; y += 4) for (let x = area.x; x < area.x + area.width; x += 4) {
-        if (!figures.some((figure) => figure.isIn(x, y))) continue;
+        if (outsideFigures(figures, x, y) > 0) continue;
         inForm++;
         if (places.some((place) => x >= place.x - 1 && x <= place.x + place.width + 1 && y >= place.y - 1 && y <= place.y + place.height + 1)) filled++;
       }
@@ -82,8 +83,7 @@ it("puts photos with people where nothing is cut, as long as there is such a pla
 it("takes letters, digits, & and hearts, and nothing else", () => {
   for (const [written, drawn] of [["É Ü", "EU"], ["a♥m", "A♥M"], ["a❤️m", "A♥M"], ["straße", "STRA"], ["12345", "1234"], ["😀日本", ""], ["", ""]] as const)
     expect(lettersIn(written), written).toBe(drawn);
-  expect(figuresIn(letters("日本"), areas[0]!)).toEqual([]);
-  expect(placesInShape(photos(5), letters("?"), areas[0]!, 4)).toEqual([]);
+  for (const none of ["", "日本", "?"]) expect(figuresIn(letters(none), areas[0]!), none).toEqual(figuresIn(letters("50"), areas[0]!));
   for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥") expect(placesInShape(photos(24), letters(letter), areas[0]!, 4), letter).toHaveLength(24);
 });
 
@@ -92,4 +92,56 @@ it("gives the same again, and nothing without photos or room", () => {
   expect(placesInShape(all, form, area, 4)).toEqual(placesInShape(all, form, area, 4));
   expect(placesInShape([], form, area, 4)).toEqual([]);
   expect(placesInShape(all, form, { ...area, width: 0 }, 4)).toEqual([]);
+});
+
+it("measures how far a point is from the outline, so that edges can be smoothed and frames follow them", () => {
+  const plain = { x: 0, y: 0, width: 200, height: 200 };
+  for (const form of [...forms, ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"].map((form) => (typeof form === "string" ? letters(form) : form))) {
+    const figures = figuresIn(form, plain);
+    for (const { parts } of figures) expect(parts.length, nameOf(form)).toBeLessThanOrEqual(MOST_FIGURE_PARTS);
+    let inside = 0;
+    for (let y = 0; y < 200; y += 3) for (let x = 0; x < 200; x += 3) {
+      const here = outsideFigures(figures, x, y);
+      if (here < 0) inside++;
+      // Never more than it really is: one step can't change it by more than its length.
+      expect(Math.abs(outsideFigures(figures, x + 1, y) - here), nameOf(form)).toBeLessThan(1.0001);
+      expect(Math.abs(outsideFigures(figures, x, y + 1) - here), nameOf(form)).toBeLessThan(1.0001);
+    }
+    expect(inside, nameOf(form)).toBeGreaterThan(400);
+  }
+  // At a place without a corner: the left side of an I.
+  const [i] = figuresIn(letters("I"), plain);
+  expect(outsideFigures([i!], i!.box.x - 7, 100)).toBeCloseTo(7);
+  expect(outsideFigures([i!], i!.box.x + 7, 100)).toBeCloseTo(-7);
+});
+
+it("is a layout, in which only the order says who is where", () => {
+  const all = photos(60, (i) => i % 5 === 0);
+  const collage: Collage = { canvas: { width: 1080, height: 1350 }, layout: { kind: "shape", form: "heart" }, margin: 40, gap: 8, cornerRadius: 0, background: [1, 1, 1, 1] };
+  const placesOf = (collage: Collage, photos = all) => { const { placements } = placeLayout(photos, collage); return photos.map((_, i) => [...placements.subarray(i * 4, i * 4 + 4)].join()); };
+  const usual = placesOf(collage);
+  expect(new Set(usual).size).toBe(60);
+  expect(outlineOf(collage)).toBe("rectangle");
+  const order = orderInShape(all, collage);
+  const arranged = placesOf({ ...collage, layout: { kind: "shape", form: "heart", order } });
+  expect(arranged).not.toEqual(usual);
+  order.forEach((photo, place) => expect(arranged[photo]).toBe(usual[place]));
+  // Two photos that trade places in the collage's list trade them here, and nobody else moves.
+  const traded = all.map((photo, i) => all[i === 3 ? 40 : i === 40 ? 3 : i] ?? photo);
+  expect(placesOf(collage, traded)).toEqual(usual);
+  for (const strange of [[59, 59, -1, 60, 0.5, NaN], []]) expect(new Set(placesOf({ ...collage, layout: { kind: "shape", form: "heart", order: strange } })).size).toBe(60);
+  // Who stays, stays.
+  const cut = order.findIndex((photo, place) => photo !== place && all[place]!.crop);
+  expect(orderInShape(all, collage, new Set([cut]))[cut]).toBe(cut);
+  expect(figuresOf(collage)).toHaveLength(1);
+  expect(figuresOf({ ...collage, isFreeform: true })).toBeUndefined();
+  expect(figuresOf({ ...collage, layout: { kind: "circles" } })).toBeUndefined();
+});
+
+it("does with one photo and up what it can", () => {
+  for (const form of forms) for (let count = 1; count < 20; count++) {
+    const places = placesInShape(photos(count), form, areas[1]!, 8);
+    expect(places.length, `${nameOf(form)}, ${count}`).toBeGreaterThanOrEqual(count);
+    for (const { width, height } of places) expect(Math.min(width, height)).toBeGreaterThan(0);
+  }
 });

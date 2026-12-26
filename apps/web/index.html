@@ -554,6 +554,10 @@
               <circle cx="155" cy="282" r="57" />
               <circle cx="285" cy="282" r="57" />
             </svg>Circles</ui-segmented-control-item>
+            <ui-segmented-control-item value="shape"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <clipPath id="heart-of-photos"><path d="M220 330C170 278 50 215 50 105C50 48 92 8 142 8C178 8 206 28 220 60C234 28 262 8 298 8C348 8 390 48 390 105C390 215 270 278 220 330z" /></clipPath>
+              <path clip-path="url(#heart-of-photos)" d="M40 0H150V84H40zM162 0H275V84H162zM287 0H400V84H287zM40 96H118V180H40zM130 96H242V180H130zM254 96H400V180H254zM60 192H190V276H60zM202 192H380V276H202zM130 288H310V340H130z" />
+            </svg>Shape</ui-segmented-control-item>
             <ui-segmented-control-item value="freeform"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="20" y="40" width="200" height="150" rx="15" transform="rotate(-8 120 115)" />
               <rect x="235" y="10" width="180" height="130" rx="15" transform="rotate(6 325 75)" />
@@ -577,6 +581,23 @@
             </ui-slider>
             <p>More brings the photos’ colors closer to the picture. Less leaves them as they are.</p>
             <p id="photomosaic-note" hidden></p>
+          </div>
+          <div id="shape" hidden>
+            <ui-segmented-control id="shape-form" class="tabs" aria-label="What the photos form" default-value="heart">
+              <ui-segmented-control-item value="heart">Heart</ui-segmented-control-item>
+              <ui-segmented-control-item value="star">Star</ui-segmented-control-item>
+              <ui-segmented-control-item value="letters">Number or letters</ui-segmented-control-item>
+            </ui-segmented-control>
+            <div id="shape-writing" hidden>
+              <label for="shape-words">Your number or letters</label>
+              <div id="shape-typing">
+                <input type="text" id="shape-words" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="shape-note">
+                <button type="button" id="add-heart" aria-label="Add a heart">♥</button>
+              </div>
+              <p id="shape-note" role="status" hidden></p>
+            </div>
+            <p id="shape-few" hidden></p>
+            <p id="shape-offer" hidden>Much of this size stays empty. <button type="button" class="quiet accent">Use a square</button></p>
           </div>
           <div id="large-photo" hidden>
             <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
