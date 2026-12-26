@@ -1849,6 +1849,36 @@ test("Photo booth and Film strip join photos into strips, and stay so with anoth
   await expect(count).toHaveText("3");
 });
 
+test("two presses count as two, also when the collage is drawn again only after the second one", async ({ page }) => {
+  await page.evaluate(() => {
+    const { requestAnimationFrame } = window;
+    window.requestAnimationFrame = (draw) => requestAnimationFrame((time) => {
+      if (!document.documentElement.dataset.waits) return draw(time);
+      addEventListener("goon", () => draw(performance.now()), { once: true });
+    });
+  });
+  await choose(page, await solidPhotos(page, Array(7).fill([400, 400])));
+  await importFinished(page, "7 photos");
+  const count = page.locator("#count ui-slider-value");
+  for (const [preset, name] of [["Photo booth", "Strips"], ["Classic", "Columns"]] as const) {
+    await page.locator("#preset-strip").getByRole("radio", { name: preset, exact: true }).click();
+    await expect(count).toHaveText(/^Auto \(\d\)$/);
+    const slider = page.getByRole("slider", { name });
+    await slider.focus();
+    await page.evaluate(() => (document.documentElement.dataset.waits = "true"));
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("1");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("2");
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.waits;
+      dispatchEvent(new Event("goon"));
+    });
+    await expect(count).toHaveText("2");
+    await expect(slider).toHaveValue("2");
+  }
+});
+
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
   // Trading 6 and 7 in the order alone would fill the columns in the same way again.
   const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
