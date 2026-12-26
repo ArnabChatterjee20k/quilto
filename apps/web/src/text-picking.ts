@@ -1,5 +1,5 @@
-import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, isSame, drawingOf, hasRoomForWords, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Point, SnapGuide, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import { writeOnButton } from "./button-words.ts";
 import type { StickersOnFaces } from "./covering-note.ts";
@@ -125,7 +125,7 @@ export interface TextPicking extends PhotoCommands {
   /** Gives a title these words instead, and picks it. In a look that the person chose, it keeps its font. */
   changeTitle(textId: string, offered: Partial<OfferedTitle>): void;
   /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
-  addSticker(drawing: StickerDrawingId): void;
+  addSticker(sticker: Pick<CollageSticker, "drawing" | "svg">): void;
   /** Changes the picked sticker. One undo step with this label, or part of the open drag with the same one. */
   changeSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void;
   /** After a step that moves all photos. Once they are in their places, `finishStep` moves the stickers that nobody has put somewhere, if they cover something then, and texts that were beside the photos can be read where they are on them. */
@@ -203,7 +203,7 @@ export function createTextPicking(
 
   const pickedText = () => (draft ? wordless(draft) : drawnTexts().find(({ id }) => id === pickedId));
   const pickedSticker = () => (draft ? undefined : editing.choices.stickers.find(({ id }) => id === pickedId));
-  const hasRoom = (sticker: CollageSticker | undefined) => sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
+  const hasRoom = (sticker: CollageSticker | undefined) => sticker !== undefined && hasRoomForWords(sticker);
   const picked = (): Thing | undefined => pickedText() ?? pickedSticker();
   const seen = (text: CollageText): CollageText => (text.id === draft?.id ? seenDraft(text) : text);
 
@@ -279,7 +279,7 @@ export function createTextPicking(
     const thing = picked();
     if (thing) {
       photos.unpick();
-      announce(isSticker(thing) ? `Sticker: ${stickerDrawings[thing.drawing].name}${thing.words ? `, “${thing.words.text}”` : ""}` : `Text: ${thing.words}`);
+      announce(isSticker(thing) ? `Sticker: ${drawingOf(thing).name}${thing.words ? `, “${thing.words.text}”` : ""}` : `Text: ${thing.words}`);
     } else canvas.style.cursor = "";
     requestFrame();
   }
@@ -599,7 +599,7 @@ export function createTextPicking(
     return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
 
-  function startWithSticker(drawing: StickerDrawingId): void {
+  function startWithSticker(chosen: Pick<CollageSticker, "drawing" | "svg">): void {
     const { stickers } = editing.choices;
     if (stickers.length >= stickerLimits.stickers) return;
     pick(undefined);
@@ -608,14 +608,14 @@ export function createTextPicking(
     const [[left, right], [top, bottom]] = [inWindow(shown.windowWidth, view.offsetX, canvas.width), inWindow(shown.windowHeight, view.offsetY, canvas.height)];
     const isInView = right > left && bottom > top; // The collage can be moved out of the window.
     const seenArea = isInView ? { left, right, top, bottom } : { left: 0, right: canvas.width, top: 0, bottom: canvas.height };
-    const [wide, high] = stickerSides({ drawing, size: 1 });
+    const [wide, high] = stickerSides({ ...chosen, size: 1 });
     // A ribbon looks as large as a ball when it takes as much room.
     const side = (STICKER_SIZE * Math.sqrt(canvas.width * canvas.height)) / Math.max(Math.sqrt(wide * high), 0.6);
     const size = Math.min(side, STICKER_IN_VIEW * Math.min((seenArea.right - seenArea.left) / wide, (seenArea.bottom - seenArea.top) / high)) / canvas.width;
     const place = placeForSticker(wide * size * canvas.width, high * size * canvas.width, seenArea, { ...takenAreas, texts: takenByThings() }, EDGE_MARGIN * canvas.width);
     const id = crypto.randomUUID();
-    const color = colorOf(stickerDrawings[drawing].color);
-    editing.change("Add sticker", { stickers: addSticker(stickers, { id, drawing, x: place.x / canvas.width, y: place.y / canvas.height, size, angle: 0, color, hasEdge: true, findsPlace: true }) });
+    const color = colorOf(drawingOf(chosen).color);
+    editing.change("Add sticker", { stickers: addSticker(stickers, { id, ...chosen, x: place.x / canvas.width, y: place.y / canvas.height, size, angle: 0, color, hasEdge: true, findsPlace: true }) });
     followedIn = lastStep();
     pick(id);
     unfinished = { ...whenDone(), isAdded: true };

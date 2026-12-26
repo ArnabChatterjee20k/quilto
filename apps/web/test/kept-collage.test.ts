@@ -11,6 +11,7 @@ import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
 import { shadeNames, startingLight } from "../src/light-and-shadow.ts";
+import { kite } from "../../../packages/engine/test/kite.ts";
 import type { ShadeKind } from "../src/light-and-shadow.ts";
 import { ACCENTS_FORMAT, ARROW_FORMAT, CALM_ROWS_FORMAT, CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, EFFECT_COLORS_FORMAT, formatFor, isTooNew, GLOW_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, LIGHT_AND_SHADOW_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, SHAPE_FORMAT, UNUSUAL_FRAMES_FORMAT, VIGNETTE_FORMAT, WIDE_BORDER_FORMAT, withHiddenTiles, writtenDown, MAGNET_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
@@ -243,6 +244,17 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
+  it("keeps the drawing of a sticker from Get more with the collage, and says so to an older Quilto", async () => {
+    const more = { id: "k", drawing: "more", svg: kite, x: 0.2, y: 0.3, size: 0.2, angle: 0, color: [1, 0, 0, 1] } as const;
+    for (const isWebKit of [false, true]) {
+      const packed = packCollage({ ...stored, choices: { ...choices, stickers: [...choices.stickers, more] } }, isWebKit);
+      expect(packed.format).toBe(28);
+      expect(read(await unpackCollage(packed)).choices.stickers).toEqual([...choices.stickers, more]);
+    }
+    const damaged = read({ ...stored, choices: { ...choices, stickers: [{ ...more, svg: kite.replace("<title>", "<script>") }] } } as never);
+    expect([damaged.choices.stickers, damaged.isRepaired]).toEqual([[], true]);
+  });
+
   it("keeps a pattern on top, says so to an older Quilto, and reads older collages without one", () => {
     // The number itself: others that came later count on it, and collages are kept with it.
     expect(formatFor({ ...choices, patternOnTop })).toBe(11);
@@ -401,7 +413,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![18, 19, 21, 25].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![18, 19, 21, 25, 27].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
@@ -443,7 +455,7 @@ describe("readCollage", () => {
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
     // Also one that was given to something else, which can come after the newest of this version.
-    for (const format of [18, 19, 21, 25]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
+    for (const format of [18, 19, 21, 25, 27]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {

@@ -2,8 +2,10 @@ import { clamp, usualAngle } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 import { isSame } from "./edit-history.ts";
 import { oklabFromSrgb, srgbFromOklab } from "./oklab.ts";
+import { moreDrawingOf } from "./more-drawing.ts";
+import type { MoreDrawing } from "./more-drawing.ts";
 import { stickerDrawings } from "./sticker-drawing.ts";
-import type { StickerDrawingId, StickerTone } from "./sticker-drawing.ts";
+import type { StickerDrawing, StickerDrawingId, StickerTone } from "./sticker-drawing.ts";
 import { textLimits, usableCaption } from "./text.ts";
 import type { TextFont } from "./text.ts";
 
@@ -11,7 +13,10 @@ import type { TextFont } from "./text.ts";
 export interface CollageSticker {
   /** Never reused, so undo can bring a sticker back. */
   readonly id: string;
-  readonly drawing: StickerDrawingId;
+  /** With "more" it isn't one of Quilto's own, and `svg` has it. */
+  readonly drawing: StickerDrawingId | "more";
+  /** Only what `readMoreDrawing` can read. */
+  readonly svg?: string;
   /** The middle, as shares of the canvas's width and height. */
   readonly x: number;
   readonly y: number;
@@ -49,9 +54,14 @@ export function isStickerDrawing(value: unknown): value is StickerDrawingId {
   return typeof value === "string" && Object.hasOwn(stickerDrawings, value);
 }
 
+/** What a sticker shows. */
+export function drawingOf({ drawing, svg }: Pick<CollageSticker, "drawing" | "svg">): StickerDrawing | MoreDrawing {
+  return drawing === "more" ? moreDrawingOf(svg!)! : stickerDrawings[drawing];
+}
+
 /** The width and height of a sticker, as shares of the canvas's width. */
-export function stickerSides({ drawing, size }: Pick<CollageSticker, "drawing" | "size">): readonly [width: number, height: number] {
-  const [, , width, height] = stickerDrawings[drawing].box;
+export function stickerSides({ size, ...sticker }: Pick<CollageSticker, "drawing" | "svg" | "size">): readonly [width: number, height: number] {
+  const [, , width, height] = drawingOf(sticker).box;
   const scale = size / Math.max(width, height);
   return [width * scale, height * scale];
 }
@@ -75,9 +85,11 @@ export function changeSticker(stickers: readonly CollageSticker[], stickerId: st
   return isSame(sticker, changed) ? stickers : stickers.with(index, changed);
 }
 
+export const hasRoomForWords = ({ drawing }: Pick<CollageSticker, "drawing">) => drawing !== "more" && stickerDrawings[drawing].room !== undefined;
+
 /** Undefined when nothing can be read, or when the drawing has no room for words. */
-export function usableStickerWords(drawing: StickerDrawingId, words: StickerWords | undefined): StickerWords | undefined {
-  const text = stickerDrawings[drawing].room && words ? usableCaption(words.text) : "";
+export function usableStickerWords(drawing: CollageSticker["drawing"], words: StickerWords | undefined): StickerWords | undefined {
+  const text = hasRoomForWords({ drawing }) && words ? usableCaption(words.text) : "";
   return text ? { text, font: words!.font } : undefined;
 }
 
@@ -89,6 +101,7 @@ function withinLimits(sticker: CollageSticker, before: Pick<CollageSticker, "x" 
   return {
     id: sticker.id,
     drawing: sticker.drawing,
+    ...(sticker.svg !== undefined && { svg: sticker.svg }),
     x: number("x", 0, 1),
     y: number("y", 0, 1),
     size: number("size", stickerLimits.minSize, stickerLimits.maxSize),

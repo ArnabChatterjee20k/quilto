@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { captionLimits, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
+import { captionLimits, drawingOf, hasRoomForWords, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
 import type { CollageSticker, Color, PhotoColor, StickerDrawingId, TextFont } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -11,7 +11,7 @@ import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
-import { EDGE } from "./sticker-drawing.ts";
+import { EDGE, moreStickerPicture } from "./sticker-drawing.ts";
 import { isTyping, loadShownFonts, showFontsIn } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
@@ -109,7 +109,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
 
   function showWords(): void {
     const sticker = picking.pickedSticker;
-    const hasRoom = sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
+    const hasRoom = sticker !== undefined && hasRoomForWords(sticker);
     element("sticker-writing").hidden = !hasRoom;
     if (!hasRoom) return;
     const text = sticker.words?.text ?? "";
@@ -125,7 +125,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     const ids = (Object.keys(stickerDrawings) as StickerDrawingId[]).filter((id) => stickerDrawings[id].group === name);
     areMissing.hidden = true;
     loadStickers(ids.map((drawing) => ({ drawing }))).catch(() => (areMissing.hidden = false));
-    drawings.replaceChildren(...ids.map((id) => stickerButton(id, colorOf(stickerDrawings[id].color), true, `Add ${stickerDrawings[id].name.toLowerCase()}`, () => picking.addSticker(id))));
+    drawings.replaceChildren(...ids.map((id) => stickerButton({ drawing: id }, colorOf(stickerDrawings[id].color), true, `Add ${stickerDrawings[id].name.toLowerCase()}`, () => picking.addSticker({ drawing: id }))));
     showWhetherFull();
   }
 
@@ -146,7 +146,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   }
 
   /** Then the arrow keys move it. */
-  function stickerButton(drawing: StickerDrawingId, color: Color, hasEdge: boolean, label: string, onClick: () => void): HTMLButtonElement {
+  function stickerButton(drawing: Shown, color: Color, hasEdge: boolean, label: string, onClick: () => void): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.ariaLabel = button.title = label;
@@ -195,11 +195,11 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     }
     const wasListed = !list.hidden && stickers === shownStickers;
     [shownSticker, shownStickers] = [sticker, stickers];
-    summarize("sticker", stickers.length === 0 ? "None" : stickers.length === 1 ? stickerDrawings[stickers[0]!.drawing].name : `${stickers.length} stickers`);
+    summarize("sticker", stickers.length === 0 ? "None" : stickers.length === 1 ? drawingOf(stickers[0]!).name : `${stickers.length} stickers`);
     showWhetherFull();
     controls.hidden = sticker === undefined;
     list.hidden = sticker !== undefined || stickers.length === 0;
-    if (!list.hidden && !wasListed) list.lastElementChild!.replaceChildren(...stickers.map(({ id, drawing, color, hasEdge, words }) => stickerButton(drawing, color, hasEdge === true, `${stickerDrawings[drawing].name}${words ? `: ${words.text}` : ""}`, () => picking.pick(id))));
+    if (!list.hidden && !wasListed) list.lastElementChild!.replaceChildren(...stickers.map((sticker) => stickerButton(sticker, sticker.color, sticker.hasEdge === true, `${drawingOf(sticker).name}${sticker.words ? `: ${sticker.words.text}` : ""}`, () => picking.pick(sticker.id))));
     if (!sticker) return;
     showWords();
     swatches.show(hexOf(sticker.color));
@@ -233,7 +233,10 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   };
 }
 
-function pictureOf(drawing: StickerDrawingId, color: Color, hasEdge: boolean): SVGSVGElement {
+type Shown = Pick<CollageSticker, "drawing" | "svg">;
+
+function pictureOf({ drawing, svg }: Shown, color: Color, hasEdge: boolean): Element {
+  if (drawing === "more") return moreStickerPicture(svg!, color, hasEdge);
   const { box: [x, y, width, height] } = stickerDrawings[drawing];
   const parts = partsOfSticker(drawing);
   const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");

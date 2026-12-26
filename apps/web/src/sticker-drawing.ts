@@ -1,6 +1,7 @@
-import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
-import type { CanvasSize, CollageSticker, CollageText, Color, Point, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
+import { breakLines, drawingOf, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
+import type { CanvasSize, CollageSticker, CollageText, Color, Point, StickerDrawingId, MoreDrawing, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
 import { isDrawable, partsOfSticker } from "./later-stickers.ts";
+import { drawMoreSticker, pathsOf } from "./more-sticker-drawing.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
 import { kept, prepareLetters } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
@@ -11,6 +12,12 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 /** How far the white edge reaches out, in the units of the drawings. */
 export const EDGE = 4.5;
 
+/** The drawings of "Get more" have other units: Quilto's own are 90 high or wide, more or less. */
+export function edgeOf(sticker: Pick<CollageSticker, "drawing" | "svg">): number {
+  const [, , width, height] = drawingOf(sticker).box;
+  return sticker.drawing === "more" ? (EDGE * Math.max(width, height)) / 90 : EDGE;
+}
+
 /** Words are measured in this text size and then scaled, so they fill the same place at every size. */
 const EM = 100;
 const MOST_LINES = 3;
@@ -18,6 +25,8 @@ const MOST_LINES = 3;
 const WHITE_CONTRAST = 2.8;
 /** Of the line around letters that stand on photos or stripes, as a part of their size. */
 const OUTLINE = 0.16;
+
+const PICTURE_SIDE = 192;
 
 /** With their paths read. */
 const readParts = new Map<StickerDrawingId, readonly (Omit<StickerPart, "path"> & { readonly path: Path2D })[]>();
@@ -39,8 +48,17 @@ export function drawStickers(context: Context, stickers: readonly CollageSticker
   context.restore();
 }
 
+/** For a list of stickers, as large as it is shown on the sharpest screens. */
+export function moreStickerPicture(svg: string, color: Color, hasEdge: boolean): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = PICTURE_SIDE;
+  canvas.setAttribute("aria-hidden", "true");
+  drawSticker(canvas.getContext("2d")!, { id: "", drawing: "more", svg, x: 0.5, y: 0.5, size: hasEdge ? 0.9 : 1, angle: 0, color, ...(hasEdge && { hasEdge }) }, canvas);
+  return canvas;
+}
+
 function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSize): void {
-  const [x, y, width, height] = stickerDrawings[sticker.drawing].box;
+  const [x, y, width, height] = drawingOf(sticker).box;
   const scale = (sticker.size * canvas.width) / Math.max(width, height);
   context.save();
   context.translate(sticker.x * canvas.width, sticker.y * canvas.height);
@@ -48,6 +66,10 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
   context.scale(sticker.isMirrored ? -scale : scale, scale);
   context.translate(-x - width / 2, -y - height / 2);
   context.lineCap = context.lineJoin = "round";
+  if (sticker.drawing === "more") {
+    drawMoreSticker(context, sticker, edgeOf(sticker));
+    return context.restore();
+  }
   const parts = partsOf(sticker.drawing);
   const tones = stickerTones(sticker.color);
   if (sticker.hasEdge) {
@@ -74,7 +96,7 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
 /** Whether something of the sticker is drawn within `reach` canvas pixels of this point. Everywhere in its box while its drawing hasn't come. */
 export function isDrawnNear(sticker: CollageSticker, at: Point, canvas: CanvasSize, reach: number): boolean {
   if (!isDrawable(sticker.drawing)) return true;
-  const { box: [left, top, width, height], room } = stickerDrawings[sticker.drawing];
+  const { box: [left, top, width, height] } = drawingOf(sticker), room = sticker.drawing === "more" ? undefined : stickerDrawings[sticker.drawing].room;
   const scale = (sticker.size * canvas.width) / Math.max(width, height);
   const turn = (sticker.angle * Math.PI) / 180;
   const [right, down] = [at.x - sticker.x * canvas.width, at.y - sticker.y * canvas.height];
@@ -89,8 +111,10 @@ export function isDrawnNear(sticker: CollageSticker, at: Point, canvas: CanvasSi
   context.save();
   context.resetTransform();
   context.lineCap = context.lineJoin = "round";
-  const isNear = partsOf(sticker.drawing).some(({ path, line }) => {
-    context.lineWidth = (line ?? 0) + (sticker.hasEdge ? EDGE * 2 : 0) + by * 2;
+  const drawing = drawingOf(sticker);
+  const isNear = (sticker.drawing === "more" ? pathsOf(drawing as MoreDrawing).map(({ path }, i) => ({ path, line: drawing.parts[i]!.line })) : partsOf(sticker.drawing)).some(({ path, line }, i) => {
+    if ("within" in drawing.parts[i]!) return false; // It adds nothing to the part that it is in.
+    context.lineWidth = (line ?? 0) + (sticker.hasEdge ? edgeOf(sticker) * 2 : 0) + by * 2;
     return context.isPointInStroke(path, x, y) || (line === undefined && context.isPointInPath(path, x, y));
   });
   context.restore();
@@ -111,6 +135,7 @@ export function wordsOnStickers(stickers: readonly CollageSticker[]): readonly P
 }
 
 function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirrored }: CollageSticker, words: StickerWords, canvas: CanvasSize): void {
+  if (drawing === "more") return;
   const { box: [left, top, width, height], room } = stickerDrawings[drawing];
   if (!room || !isDrawable(drawing)) return; // Words alone would look like a mistake.
   const { lines, size: lettersSize } = fitted(drawing, words);

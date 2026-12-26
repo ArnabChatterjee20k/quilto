@@ -1,5 +1,6 @@
 import { usualAngle } from "./arrangement.ts";
 import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
+import { moreDrawingOf } from "./more-drawing.ts";
 import { isStickerDrawing, stickerLimits as limits, usableStickerWords } from "./sticker.ts";
 import type { CollageSticker, StickerWords } from "./sticker.ts";
 import { captionLimits, keptFont, textFonts } from "./text.ts";
@@ -45,13 +46,15 @@ export function parseStickers(value: unknown): ParsedStickers {
 function sticker(value: unknown, name: string): CollageSticker {
   const from = fields(value, name);
   const { drawing } = from;
-  if (!isStickerDrawing(drawing)) throw new InvalidValue(`${name}.drawing is not one that there is.`);
+  const svg = drawing === "more" && typeof from.svg === "string" && moreDrawingOf(from.svg) ? from.svg : undefined;
+  if (drawing === "more" ? svg === undefined : !isStickerDrawing(drawing)) throw new InvalidValue(`${name}.drawing is not one that there is.`);
   const [red, green, blue, alpha] = color(from.color, `${name}.color`);
   if (alpha !== 1) throw new InvalidValue(`${name}.color must be opaque.`);
-  const words = from.words === undefined ? undefined : usableStickerWords(drawing, wordsOf(from.words, `${name}.words`));
+  const words = from.words === undefined ? undefined : usableStickerWords(drawing as CollageSticker["drawing"], wordsOf(from.words, `${name}.words`));
   return {
     id: id(from.id, `${name}.id`, limits.idLength),
-    drawing,
+    drawing: drawing as CollageSticker["drawing"],
+    ...(svg !== undefined && { svg }),
     x: number(from.x, `${name}.x`, 0, 1),
     y: number(from.y, `${name}.y`, 0, 1),
     size: number(from.size, `${name}.size`, limits.minSize, limits.maxSize),

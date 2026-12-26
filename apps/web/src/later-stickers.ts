@@ -16,7 +16,7 @@ export const partsOfSticker = (drawing: StickerDrawingId): readonly StickerPart[
 export const hasLaterStickers = () => parts !== undefined;
 
 /** False for a later drawing whose file is not there yet. */
-export const isDrawable = (drawing: StickerDrawingId) => !stickerDrawings[drawing].isLater || hasLaterStickers();
+export const isDrawable = (drawing: CollageSticker["drawing"]) => drawing === "more" || !stickerDrawings[drawing].isLater || hasLaterStickers();
 
 /** `run` is called once the later drawings are there. `find` gives the address of their file. */
 export function listenForStickers(run: () => void, find: () => Promise<string>): void {
@@ -25,7 +25,7 @@ export function listenForStickers(run: () => void, find: () => Promise<string>):
 }
 
 /** Whether one of these has its parts in the file. */
-export const needsLaterStickers = (stickers: readonly Pick<CollageSticker, "drawing">[]) => stickers.some(({ drawing }) => stickerDrawings[drawing].isLater);
+export const needsLaterStickers = (stickers: readonly Pick<CollageSticker, "drawing">[]) => stickers.some(({ drawing }) => drawing !== "more" && stickerDrawings[drawing].isLater);
 
 /**
  * Reads the parts that these stickers need, on the page or in the worker that saves. Until then nothing of them is

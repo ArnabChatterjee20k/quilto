@@ -1,5 +1,6 @@
 import { stickerDrawings, textFonts } from "@quilto/engine";
 import type { CollageSticker, StickerDrawingId } from "@quilto/engine";
+import { kite } from "../../../../packages/engine/test/kite.ts";
 import { loadStickers } from "../../src/later-stickers.ts";
 import { drawStickers, drawStickerWords } from "../../src/sticker-drawing.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
@@ -30,6 +31,27 @@ function expect(holds: boolean, what: string): void {
 }
 
 export const stickerChecks: Record<string, () => Promise<void>> = {
+  "stickers: one from Get more has its colors, gaps where a crayon leaves them, a white edge, and is the same in bands": async () => {
+    const more = { ...plain, drawing: "more", svg: kite, color: [0, 0.5, 1, 1] } as const;
+    const whole = drawn([more], 2);
+    // Left of its middle, which has nothing but the main color and one line.
+    let [main, gaps, others] = [0, 0, 0];
+    for (let y = 740; y < 800; y++) for (let x = 800; x < 900; x++) {
+      const at = (y * CANVAS.width * 2 + x) * 4, [red, green, blue, alpha] = whole.slice(at, at + 4) as unknown as [number, number, number, number];
+      if (alpha < 100) gaps++;
+      else if (red < 4 && Math.abs(green - 128) < 4 && blue > 251) main++;
+      else others++;
+    }
+    expect(main > 3000 && gaps > 60 && gaps < 1800 && others < 1500, `${main} have the color, ${gaps} are gaps and ${others} are others`);
+    const { left, right, top, bottom } = inkOf(drawn([more])), edge = inkOf(drawn([{ ...more, hasEdge: true }]));
+    expect(Math.max(Math.abs(left + 294), Math.abs(right - 294), Math.abs(top + 297), Math.abs(bottom - 297)) < 16, `it goes from ${left} to ${right} and ${top} to ${bottom}`);
+    expect(Math.min(left - edge.left, edge.right - right, top - edge.top, edge.bottom - bottom) > 12, `the edge goes from ${edge.left} to ${edge.right} and ${edge.top} to ${edge.bottom}`);
+    let off = 0;
+    for (let row = 0; row < CANVAS.height * 2; row += 100) drawn([more], 2, { top: row, rows: 100 }).forEach((value, i) => {
+      if (i % 4 === 3) off = Math.max(off, Math.abs(value - whole[row * CANVAS.width * 8 + i]!)); // A clear pixel has no color to compare.
+    });
+    expect(off <= 40, `a band is ${off} off`);
+  },
   "stickers: a later one is drawn once its file is there": async () => {
     const candle = { ...plain, drawing: "candle" } as const;
     expect(drawn([candle]).every((value) => value === 0), "something is drawn before that");
