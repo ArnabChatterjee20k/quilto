@@ -115,3 +115,12 @@ test("the button that shows a photo large has room for a finger, and leaves the 
   expect([isOnTick(small, 118, 68, false), isOnLook(small, 118, 68)]).toEqual([true, false]);
   expect(isOnLook(small, 142, 92)).toBe(true);
 });
+
+test("larger letters below the photos move the rows apart, and nothing where there are none", () => {
+  const [usual, larger] = [placeList(1000, 390, 8, 80, 2), placeList(1000, 390, 8, 80, 2, false, 27)];
+  expect(larger.rowHeight - usual.rowHeight).toBe(2 * (27 - 18));
+  expect(larger.photoHeight).toBe(usual.photoHeight);
+  const { x, y } = cellAt(larger, 7);
+  expect(indexAt(larger, x + 1, y + larger.photoHeight + 6 + 2 * 27 - 1)).toBe(7);
+  expect(placeList(1000, 390, 8, 80, 2, true, 27).height).toBe(placeList(1000, 390, 8, 80, 2, true).height);
+});

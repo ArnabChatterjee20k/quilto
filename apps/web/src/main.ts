@@ -368,6 +368,7 @@ function showChange(before: CollageChoices): void {
     if (choices.photoIds.length === 0) backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
+  if (!choices.isFreeform && (before.isFreeform || choices.layout.kind !== before.layout.kind)) showNewLook();
   allPlacesAreNew ||= placesAllAnew(choices, before);
   layoutChanged = true;
   requestFrame();
@@ -447,7 +448,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -1327,6 +1328,11 @@ function fit(): void {
   requestFrame();
 }
 
+/** Photos are somewhere else then, so the part from before shows little of the new look. Whoever is at one photo stays there. */
+function showNewLook(): void {
+  if (!picking.pickedId) fit();
+}
+
 /**
  * Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage.
  * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
@@ -1726,11 +1732,19 @@ function drawCollageFrame(): void {
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    // The room for the collage can end within a pixel, because the bars are as high as their letters. Stretched to it, what is drawn would be
+    // blurry. A little is added, because browsers round down to parts of a pixel.
+    for (const side of ["width", "height"] as const) stage.style.setProperty(`--drawn-${side}`, `${(canvas[side] + 0.005) / devicePixelRatio}px`);
     captionLayer.noteResized();
     document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
     hasMoved = true;
     makeRoomForMessages(); // They can have more lines now. Before this frame is drawn, so that the collage doesn't move right after it.
+  }
+  // On a phone, messages make room for the zoom buttons then.
+  if (document.body.hasAttribute("data-view-moved") === viewIsFitted) {
+    document.body.toggleAttribute("data-view-moved", !viewIsFitted);
+    makeRoomForMessages();
   }
   const hasOtherRoom = savingRoomChanged && !isPressed;
   if (hasOtherRoom) savingRoomChanged = false;
@@ -2020,7 +2034,7 @@ function showProgress(): void {
   progress.max = total;
   progress.value = done;
   const count = element("import-count");
-  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.textContent = `${numbers.format(done)} of\u00a0${numbers.format(total)}`; // What doesn't fit goes as a whole.
   count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 

@@ -296,6 +296,61 @@ test("on a small phone, the note and the way through the photos fit, also held s
   expect(await fits("#photo-round")).toBe(true);
 });
 
+test("on a phone, another look shows the whole collage again, and the note leaves room for Fit", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  const zoom = page.locator("#zoom-level");
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const zoomIn = async () => {
+    const before = await zoom.textContent();
+    await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 3);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect(zoom).not.toHaveText(before!);
+    await expect.poll(isWhole).toBe(false);
+  };
+  const isWhole = () => page.evaluate(() => {
+    const [collage, stage] = ["#collage-edge", "#stage"].map((id) => {
+      const { transform, width, height } = document.querySelector<HTMLElement>(id)!.style;
+      const { e: x, f: y } = new DOMMatrix(transform);
+      const { clientWidth, clientHeight } = document.querySelector(id)!;
+      return { x, y, right: x + (parseFloat(width) || clientWidth), bottom: y + (parseFloat(height) || clientHeight) };
+    }) as [Record<"x" | "y" | "right" | "bottom", number>, Record<"x" | "y" | "right" | "bottom", number>];
+    return collage.x >= 0 && collage.y >= 0 && collage.right <= stage.right && collage.bottom <= stage.bottom;
+  });
+
+  await zoomIn();
+  await choosePreset(page, "Beehive");
+  await expect.poll(isWhole).toBe(true);
+  await expect(note(page)).toBeVisible(FACE_WAIT);
+  await zoomIn();
+  const fit = page.locator("#zoom").getByRole("button", { name: "Fit" });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await fit.click({ trial: true });
+    const [message, buttons] = [(await note(page).boundingBox())!, (await page.locator("#zoom").boundingBox())!];
+    expect(message.y + message.height).toBeLessThanOrEqual(buttons.y);
+  }
+  await fit.click();
+  await expect.poll(isWhole).toBe(true);
+
+  await zoomIn();
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect.poll(isWhole).toBe(true);
+
+  // Whoever is at one photo stays there.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await zoomIn();
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Shuffle");
+  await page.waitForTimeout(300);
+  expect(await isWhole()).toBe(false);
+});
+
 test("on a low window, the note leaves the presets to the keyboard, and the focus is never lost", async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
