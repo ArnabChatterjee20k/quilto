@@ -2348,9 +2348,9 @@ test("dropped files and folders that can't be read are listed by name", async ({
 const preset = (page: Page, name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
 const undoTitle = (page: Page) => page.locator("#undo").getAttribute("title");
 
-/** Counts every time a preview is drawn from now on. */
-async function countPreviews(page: Page): Promise<() => Promise<number>> {
-  await allPreviewsDrawn(page);
+/** Counts every time a preview is drawn from now on. During an import, `areDrawn` can only wait for those in sight. */
+async function countPreviews(page: Page, areDrawn = allPreviewsDrawn): Promise<() => Promise<number>> {
+  await areDrawn(page);
   await page.evaluate(() => {
     const counted = window as unknown as { previews: number };
     counted.previews = 0;
@@ -2358,7 +2358,7 @@ async function countPreviews(page: Page): Promise<() => Promise<number>> {
       .observe(document.querySelector("#preset-strip")!, { subtree: true, attributes: true, attributeFilter: ["height"] });
   });
   return async () => {
-    await allPreviewsDrawn(page);
+    await areDrawn(page);
     return page.evaluate(() => (window as unknown as { previews: number }).previews);
   };
 }
@@ -2838,13 +2838,13 @@ test("during an import, previews follow Shuffle, but not a photo that arrives am
   await page.mouse.click(second.x, second.y);
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("13 photos");
-  await allPreviewsDrawn(page);
+  await previewsDrawn(page);
   expect(await photoColorIn(page, "Gallery", 0.1, 0.2)).toBe(colors[0]);
 
   await page.locator("#undo").click();
   await expect(page.locator("#photo-count")).toHaveText("14 photos");
   await page.waitForTimeout(700); // Previews show the spaces for one more photo.
-  const drawn = await countPreviews(page);
+  const drawn = await countPreviews(page, previewsDrawn);
   await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
   await expect(page.locator("#import-count")).toContainText("13 of 14");
   expect(await previewsAfterPause(page)).toBe(0);
