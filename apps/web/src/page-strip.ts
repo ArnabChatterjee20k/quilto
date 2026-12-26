@@ -201,7 +201,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   function showContinue(): void {
     const { choices } = editing;
     const next = choices.pages?.after[0];
-    const isPossible = Boolean(picked && next);
+    const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
       : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
     continueButton.hidden = !isPossible || reason !== "";
@@ -221,6 +221,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     isChoosing = isOn;
     strip.toggleAttribute("data-choosing", isOn);
     moveButton.ariaPressed = `${isOn}`;
+    showContinue();
     writeOnButton(moveButton, isOn ? "To which page?" : "Move photo…");
   }
 
