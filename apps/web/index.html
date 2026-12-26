@@ -364,11 +364,6 @@
         <button type="button" id="dismiss-new-version" class="quiet">Dismiss</button>
       </div>
 
-      <div id="without-room" class="message" hidden>
-        <span></span>
-        <button type="button" class="quiet accent">Dismiss</button>
-      </div>
-
       <div id="added-twice" class="message" hidden>
         <span id="added-twice-text"></span>
         <details id="added-twice-names" class="names">
@@ -399,6 +394,11 @@
         </details>
         <button type="button" id="open-last" class="quiet accent" hidden>Open it</button>
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="without-room" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="everybody-note" class="message" hidden>
@@ -506,6 +506,7 @@
         <select id="preset-group" aria-label="Kind of presets"></select>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+      <button type="button" id="offered-title" hidden><span>Add title: </span><b></b></button>
       <div id="own-letters" hidden><button type="button" id="change-letters"><span>Change </span><b></b></button></div>
     </section>
 

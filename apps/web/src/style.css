@@ -423,6 +423,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-bottom: 26px;
@@ -2065,7 +2066,7 @@ ui-checkbox svg {
   scrollbar-width: thin;
   scrollbar-color: #59595c transparent;
   /* The last ones fade out, so it shows that there are more. */
-  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade, 48px)), transparent);
 }
 
 #preset-strip [hidden] {
@@ -2108,23 +2109,13 @@ ui-checkbox svg {
 }
 
 /* Next to the row, which only gets shorter, so nothing else moves when it comes and goes. */
-#own-letters:not([hidden]) {
-  display: grid;
-  align-items: center;
-  margin-right: 12px;
-}
-
-/* So the chosen one doesn't end where the row fades out. */
-#presets:has(#own-letters:not([hidden])) #preset-strip {
-  scroll-padding-right: 48px;
-}
-
+#offered-title,
 #change-letters {
   min-height: 44px;
   padding: 6px 12px;
   color: var(--soft);
   font-size: 0.875rem;
-  line-height: 19px;
+  line-height: 1.36;
 
   & span {
     display: block;
@@ -2134,6 +2125,39 @@ ui-checkbox svg {
   & b {
     font-weight: 500;
   }
+}
+
+#offered-title {
+  align-self: center;
+  max-width: 8.25rem;
+  margin-right: 12px;
+  padding-inline: 8px;
+  white-space: normal;
+}
+
+/* There is less room, and the chosen preset is all in sight. */
+#presets:has(#offered-title:not([hidden])) #preset-strip {
+  --fade: 20px;
+  scroll-padding-right: 20px;
+}
+
+@media (width < 360px) {
+  #offered-title {
+    max-width: 5.75rem;
+    margin-right: 8px;
+    padding-inline: 6px;
+  }
+}
+
+#own-letters:not([hidden]) {
+  display: grid;
+  align-items: center;
+  margin-right: 12px;
+}
+
+/* So the chosen one doesn't end where the row fades out. */
+#presets:has(#own-letters:not([hidden])) #preset-strip {
+  scroll-padding-right: 48px;
 }
 
 #own-letters #shape-writing {
@@ -3365,7 +3389,8 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
+  /* Those that wait behind the one about the kept collage aren't in sight. */
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)))) #collage-facts {
     display: none;
   }
 
@@ -3395,12 +3420,35 @@ body[data-keyboard] {
   }
 
   .dialog-buttons {
-    flex-wrap: wrap;
     gap: 6px;
   }
 
   #go-to-note {
     flex: 1 0 100%;
+  }
+}
+
+/* With large letters, a size and how many pixels it has don't fit beside each other. */
+@media (width < 16rem) or (480px <= width < 21rem) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale ui-segmented-control-item {
+    flex-wrap: wrap;
+    align-content: center;
+    padding-block: 6px;
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+}
+
+@media (480px <= width < 21rem) {
+  #go-to-note {
+    width: min-content; /* In two lines, so that it stays beside the others. */
+    white-space: normal;
   }
 }
 
@@ -3526,7 +3574,7 @@ body[data-keyboard] {
     gap: 12px;
     padding: 2px 16px;
     overflow-x: auto;
-    scroll-padding-left: 136px; /* So a preset that comes into sight isn't under that button. */
+    scroll-padding-left: 156px; /* So a preset that comes into sight isn't under that button. */
     scrollbar-width: none;
   }
 
@@ -3549,6 +3597,25 @@ body[data-keyboard] {
     position: sticky;
     z-index: 1;
     left: -8px; /* From inside the padding, so 8 px from the edge. */
+    box-shadow: 0 0 0 8px var(--stage);
+    font-size: 1rem; /* A smaller one makes phones zoom in. */
+  }
+
+  /* It lies over the end of the line, so the presets stay where they are. */
+  #presets:has(#offered-title:not([hidden])) {
+    scroll-padding-right: 154px;
+  }
+
+  #offered-title {
+    position: sticky;
+    z-index: 1;
+    right: -4px;
+    flex: none;
+    max-width: min(8.25rem, 146px);
+    margin: 0 0 0 auto;
+    padding-block: 2px;
+    font-size: min(0.875rem, 15px); /* Two presets stay in sight beside it. */
+    background: var(--stage);
     box-shadow: 0 0 0 8px var(--stage);
   }
 
@@ -3614,7 +3681,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets], #kept-note:not([hidden]) ~ *)):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3643,8 +3710,8 @@ body[data-keyboard] {
 
   #preset-group {
     left: -2px;
-    padding: 0 26px 0 10px;
-    background-position-x: right 8px;
+    padding: 0 24px 0 9px;
+    background-position-x: right 7px;
   }
 
   #shuffle {
@@ -4016,7 +4083,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note) ~ #zoom,
+  body:not([data-view-moved]) #stage:not(:has(#import-progress:not([hidden]))) .message:not([hidden], #kept-note, #kept-note:not([hidden]) ~ :is(#without-room, #everybody-note)) ~ #zoom,
   .message[role="toolbar"]:not([hidden]) ~ #zoom {
     display: none;
   }
