@@ -2931,6 +2931,14 @@ ui-checkbox svg {
   min-width: 60px;
 }
 
+#size small {
+  margin-top: -4px;
+  color: var(--quiet);
+  font-size: min(0.75rem, 15px);
+  line-height: 1rem; /* A whole number of pixels, like the rest. */
+  white-space: pre-line; /* Inches below centimeters. */
+}
+
 #size-hint {
   margin: 0;
   scroll-margin-bottom: 16px;
