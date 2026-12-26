@@ -171,9 +171,12 @@ export function wholeCanvas(canvas: CanvasSize, side: number): WholeCanvas {
 /** With fewer pixels in a centimeter, each is worked out four times. */
 export const samplesFor = (pixelsPerCentimeter: number) => (pixelsPerCentimeter < FINE_PIXELS_PER_CENTIMETER ? 4 : 1);
 
+/** The graphics started anew while something was drawn. Another drawing has to be created. */
+export class GraphicsLost extends Error {}
+
 /**
- * Draws surfaces for others, in a worker. There it can wait for the graphics, which would hold up a page. Throws without WebGL2.
- * A drawing that `isOver` says nobody needs any more gives nothing.
+ * Draws surfaces for others, in a worker. There it can wait for the graphics, which would hold up a page. Throws without WebGL2, and
+ * rejects with `GraphicsLost`. A drawing that `isOver` says nobody needs any more gives nothing.
  */
 export function createSheetDrawing(): (request: SheetRequest, isOver: () => boolean) => Promise<SurfaceSheet | undefined> {
   const gl = new OffscreenCanvas(1, 1).getContext("webgl2", { antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
@@ -188,10 +191,15 @@ export function createSheetDrawing(): (request: SheetRequest, isOver: () => bool
   }, WORKER_STRIP_MS);
   gl.bindVertexArray(gl.createVertexArray());
   return async ({ background, canvas, side, isQuick }, isOver) => {
+    const orLost = () => {
+      if (gl.isContextLost()) throw new GraphicsLost("The graphics stopped while a surface was drawn");
+    };
     await painting.prepare(background.surface);
-    if (isOver() || painting.isGone()) return undefined;
+    if (isOver()) return undefined;
+    orLost();
     const whole = wholeCanvas(canvas, side), { width, height } = whole.size;
     const texture = await painting.drawInStrips(background, canvas, whole, isQuick ? 1 : samplesFor(whole.place.scale * background.centimeter), false, isOver);
+    orLost();
     if (!texture) return undefined;
     const framebuffer = gl.createFramebuffer(), pixels = new Uint8Array(width * height * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -200,6 +208,7 @@ export function createSheetDrawing(): (request: SheetRequest, isOver: () => bool
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteTexture(texture);
-    return painting.isGone() ? undefined : { width, height, pixels };
+    orLost();
+    return { width, height, pixels };
   };
 }

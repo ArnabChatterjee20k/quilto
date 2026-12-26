@@ -282,6 +282,42 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
 });
 
+test("a surface is back as soon as the graphics are, on the page and in the worker that draws it, and so is another one", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds until it is good.
+  await page.route(/surface-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `{
+      const { getContext } = OffscreenCanvas.prototype;
+      OffscreenCanvas.prototype.getContext = function (...asked) {
+        return (self.lastContext = getContext.apply(this, asked));
+      };
+    }
+    ${await response.text()}` });
+  });
+  await start(page, ["#d02020"]);
+  await openTab(page, "Surface");
+  const uneven = async () => {
+    const pixels = await marginPixels(page, Array.from({ length: 300 }, (_, i) => [0.05 + i * 0.003, 0.04] as const));
+    return pixels.slice(1).reduce((sum, [red], i) => sum + Math.abs(red! - pixels[i]![0]!), 0) / pixels.length;
+  };
+  await choose(page, "Light oak");
+  await expect.poll(uneven, { message: "how uneven the wood is", timeout: 60_000 }).toBeGreaterThan(1.5);
+  await page.waitForFunction(() => document.querySelector("#preset-strip")!.ariaBusy === "false", undefined, { timeout: 60_000 }); // So nothing is asked for in between.
+  const drawsSurfaces = await Promise.all(page.workers().map((worker) => worker.evaluate(() => "lastContext" in self)));
+  const worker = page.workers()[drawsSurfaces.indexOf(true)]!;
+  await worker.evaluate(() => (self as unknown as { lastContext: WebGL2RenderingContext }).lastContext.getExtension("WEBGL_lose_context")!.loseContext());
+  await page.evaluate(async () => {
+    const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    lost.loseContext();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    lost.restoreContext();
+  });
+  await expect.poll(uneven, { message: "how uneven it is after the graphics started anew", timeout: 15_000 }).toBeGreaterThan(1.5);
+  // Nothing had to be drawn for that, so there the graphics are still the lost ones.
+  await choose(page, "Knitted wool");
+  await expect.poll(uneven, { message: "how uneven the wool is", timeout: 60_000 }).toBeGreaterThan(1.5);
+});
+
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
   await start(page, ["#d02020", "#d02020"]);
   await openTab(page, "From your photos");
