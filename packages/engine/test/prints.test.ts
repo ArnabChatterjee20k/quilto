@@ -85,6 +85,35 @@ test("small things cover nothing that is taken, and go off a face that comes lat
   }
 });
 
+test("what lies beside the photos is never on one, also when the size changes, and a single photo leaves room for all of it", () => {
+  const sizes = [[1080, 1350], [1080, 1920], [1920, 1080], [1080, 1080], [3000, 1000]] as const;
+  for (const { id, things: preset = [] } of collagePresets) {
+    if (preset.length === 0) continue;
+    for (let first = 0; first < shapes.length; first++) for (const count of first === 0 ? [1, 2, 4] : [1]) {
+      const some = photos(count + first).slice(first);
+      let things = preset.map(({ drawing }) => thing(drawing, drawing));
+      for (const [width, height] of [...sizes, sizes[0]]) {
+        const { placements, angles } = placeLayout(some, collage(width, height)), prints = printsOf(some, width, height);
+        const name = `${id}, ${count} from ${first} on ${width} x ${height}`;
+        const placed = placeThings(things, { canvas: { width, height }, placements, angles, taken: [] });
+        if (count === 1) expect(placed.map((one) => one.id), name).toEqual(preset.map(({ drawing }) => drawing));
+        for (const { drawing, x, y, size, angle } of placed) {
+          if (drawing === "paper-tape" || drawing === "paper-clip") continue;
+          const [, , boxWidth, boxHeight] = stickerDrawings[drawing].box, unit = (size * width) / Math.max(boxWidth, boxHeight);
+          const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+          let on = 0;
+          for (let i = 0; i <= 30; i++) for (let k = 0; k <= 30; k++) {
+            const [right, down] = [(i / 30 - 0.5) * boxWidth * unit, (k / 30 - 0.5) * boxHeight * unit];
+            if (prints.some((print) => isOn(print, x * width + right * cos - down * sin, y * height + right * sin + down * cos))) on++;
+          }
+          expect(on, `${drawing}, ${name}`).toBe(0);
+        }
+        if (count === 1) things = [...placed];
+      }
+    }
+  }
+});
+
 test("a thing beside the photos stays, and one that holds a photo goes along with it", () => {
   const { placements, angles } = placeLayout(photos(1), collage(1080, 1920));
   const around = { canvas: { width: 1080, height: 1920 }, placements, angles, taken: [] };
