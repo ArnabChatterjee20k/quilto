@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
-import { planks } from "../src/collage-presets.ts";
+import { comingYear, planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
 
@@ -108,7 +109,7 @@ describe("collagePresets", () => {
   it("differ from each other in at least two things that show, next to the colors", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [photoStyle.frame?.kind ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
     const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
@@ -332,6 +333,26 @@ describe("shuffledLook", () => {
     for (let seed = 1; seed <= 40; seed++) expect(shuffledLook(touching, photos(24), { layout: true, background: false }, randomFrom(seed)).corners).toBe(0);
   });
 
+  it("never brings only a wider edge that nothing but a shape shows", () => {
+    const byId = (id: string) => lookOf(collagePresets.find((preset) => preset.id === id)!, photos(1));
+    const [spotlight, brightStar] = [byId("spotlight"), byId("bright-star")];
+    const withoutEdge = ({ corners, photoStyle }: CollageLook) => ({ corners, ...photoStyle, frame: { ...photoStyle.frame, edge: undefined } });
+    expect(withoutEdge(brightStar)).toEqual(withoutEdge(spotlight));
+    const alike = (current: CollageLook) => Array.from({ length: 300 }, (_, i) => shuffledLook(current, photos(1), { layout: true, background: true }, () => i / 300))
+      .filter((next) => isDeepStrictEqual(withoutEdge(next), withoutEdge(current)));
+    expect(alike(spotlight)).toEqual([]);
+    expect(alike({ ...brightStar, layout: spotlight.layout })).toEqual([]);
+    expect(alike({ ...spotlight, layout: brightStar.layout })).not.toEqual([]); // There it shows.
+  });
+
+  it("never goes from tape to a print in circles, which have no room for tape", () => {
+    const tape: CollageLook = { ...lookOf(collagePresets[0]!, photos(1)), layout: { kind: "circles" }, photoStyle: { frame: { kind: "tape", width: 11, color: [1, 0, 0, 1] }, shadow: { strength: 0.35, softness: 14, distance: 4 } } };
+    const framesFrom = (look: CollageLook) => Array.from({ length: 300 }, (_, i) => shuffledLook(look, photos(1), { layout: true, background: true }, () => i / 300).photoStyle.frame);
+    const isTheSamePaper = (frame: CollageLook["photoStyle"]["frame"]) => (frame?.kind === "print" || frame?.kind === "tape") && frame.width === 11;
+    expect(framesFrom(tape).filter(isTheSamePaper)).toEqual([]);
+    expect(framesFrom({ ...tape, layout: { kind: "justified", rows: "auto" } }).some(isTheSamePaper)).toBe(true);
+  });
+
   it("copes with a background of the person's own and with the smallest and largest random numbers", () => {
     const own: CollageLook = { ...lookOf(collagePresets[0]!, photos(5)), background: { kind: "photo", photoId: "photo-1", blur: 0.4, color: [0, 0, 0, 1], grain: 0 } };
     for (const keep of everyKeep) {
@@ -408,4 +429,11 @@ describe("shuffledLook", () => {
       expect(background).not.toBe(planks);
     }
   });
+});
+
+it("gives New Year the year that people get ready for", () => {
+  expect(comingYear(new Date(2026, 11, 26))).toBe("2027");
+  expect(comingYear(new Date(2027, 0, 1))).toBe("2027");
+  expect(comingYear(new Date(2027, 5, 30))).toBe("2027");
+  expect(comingYear(new Date(2027, 6, 1))).toBe("2028");
 });

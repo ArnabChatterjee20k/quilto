@@ -306,6 +306,32 @@ test("messages have room for large letters on a small phone", async () => {
   });
 });
 
+for (const size of [sizes[0]!, sizes[1]!])
+  for (const percent of [100, 200])
+    test(`at ${size.width}x${size.height} with letters at ${percent} %, the longest message about files is there as a whole, above its buttons`, async () => {
+      await inBrowserWith((USUAL * percent) / 100, size, async (page) => {
+        await addPhotos(page);
+        await page.locator("#choose-photos").setInputFiles(["a", "b"].map((name) => ({ name: `${name}.txt`, mimeType: "text/plain", buffer: Buffer.from("words") })));
+        const summary = page.locator("#skipped-summary");
+        await expect(summary).toHaveText("2 files aren’t photos");
+        const long = "12 photos couldn’t be opened, 3 folders couldn’t be read, and 14 files aren’t photos. 110 photos haven’t arrived yet.";
+        await summary.evaluate((summary, long) => (summary.textContent = long), long);
+        expect(await summary.evaluate((summary) => {
+          const words = document.createRange();
+          words.selectNodeContents(summary);
+          const [{ bottom, top }, buttons] = [words.getBoundingClientRect(), document.getElementById("dismiss-skipped")!.getBoundingClientRect()];
+          return { isWhole: summary.scrollHeight <= summary.clientHeight + 1, isApart: bottom <= buttons.top, isInSight: top >= document.getElementById("stage")!.getBoundingClientRect().top };
+        })).toEqual({ isWhole: true, isApart: true, isInSight: true });
+        await page.screenshot({ path: test.info().outputPath("message.png") });
+        // Longer than any phone has room for: what is left can be scrolled to, and is never beside the buttons.
+        await summary.evaluate((summary, long) => (summary.textContent = `${long} `.repeat(4)), long);
+        expect(await summary.evaluate((summary) => {
+          summary.scrollTop = 1e4;
+          return summary.scrollTop > 0 && summary.getBoundingClientRect().bottom <= document.getElementById("dismiss-skipped")!.getBoundingClientRect().top;
+        })).toBe(true);
+      });
+    });
+
 test("the collage doesn't change with the size of the letters", async () => {
   test.setTimeout(120_000);
   const saved: Buffer[] = [];

@@ -758,10 +758,7 @@ test("photos that haven't arrived are named, and their places stay for the same 
       return part;
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
-    const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
-  });
+  await page.clock.install();
   await page.reload();
   const paths = await Promise.all((await photos(page, 5, "lake")).map(async ({ name, buffer }) => {
     const path = testInfo.outputPath(name);
@@ -769,6 +766,8 @@ test("photos that haven't arrived are named, and their places stay for the same 
     return path;
   }));
   await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#import-count")).toHaveText("3 of 5", { timeout: 40_000 });
+  await page.clock.fastForward(30_000); // Only now, so that a slow computer has time for the others.
   await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
   await kept(page);
   const willMiss = async (count: number, words: string) => {
@@ -783,8 +782,26 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li")).toHaveText(["lake-1.jpg", "lake-3.jpg"]);
 
-  await deleteAll(page);
+  // The kept collage loses their places when the page goes. The file has them, also in the same browser.
   const note = page.locator("#kept-note-text");
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#status")).toHaveText("This collage is open already");
+  await page.reload();
+  await expect(note).toContainText("2 photos couldn’t be brought back.");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device, not in your file");
+  const inList = page.locator("#kept-collages li:not(.coming)");
+  for (const isFirst of [true, false]) {
+    if (!isFirst) {
+      await page.getByRole("button", { name: "New collage" }).click();
+      await expect(inList).toHaveCount(2);
+    }
+    await page.locator("#choose-collage-file").setInputFiles(file);
+    await expect(note).toContainText("2 photos are not here, because they hadn’t arrived when the collage was saved.", { timeout: 20_000 });
+    await expect(page.locator("#kept-note li")).toHaveText(["lake-1.jpg", "lake-3.jpg"]);
+    await kept(page);
+  }
+
+  await deleteAll(page);
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await expect(note).toContainText("2 photos are not here, because they hadn’t arrived when the collage was saved. Add the same files again, and they take their places.");

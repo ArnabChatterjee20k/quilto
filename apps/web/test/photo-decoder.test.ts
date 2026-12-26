@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.stubGlobal("removeEventListener", leavingPage.removeEventListener.bind(leavingPage));
   vi.stubGlobal("navigator", { hardwareConcurrency: 4 }); // Three workers.
 });
+afterEach(() => void vi.unstubAllGlobals());
 const names = () => decoding.map(({ name }) => name);
 
 test("sharper copies leave a worker free, and thumbnails go before them", () => {
@@ -59,11 +60,52 @@ test("sharper copies leave a worker free, and thumbnails go before them", () => 
   expect(names()).toEqual(["copy 3"].concat("copy 4"));
 });
 
-test("with little memory, two photos at most are decoded at once", () => {
-  const decoder = createPhotoDecoder(undefined, undefined, true);
-  decoder.makeSharperCopies([sharper("1", 1), sharper("2", 2)], () => {});
-  decoder.makeThumbnails([..."abc"].map(thumbnail), () => {});
-  expect(names()).toEqual(["copy 1", "a"]);
+/** A browser whose decoder gives pictures of the size that was asked for, or always as large as they are. */
+function stubImageDecoder(givesSmaller: boolean): void {
+  vi.stubGlobal("OffscreenCanvas", class { getContext() {} convertToBlob = async () => new Blob(["jpeg"]); });
+  vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
+  vi.stubGlobal("ImageDecoder", class {
+    asked: { desiredWidth: number; desiredHeight: number };
+    constructor(asked: { desiredWidth: number; desiredHeight: number }) { this.asked = asked; }
+    decode = async () => ({ image: { displayWidth: givesSmaller ? this.asked.desiredWidth : 16, displayHeight: givesSmaller ? this.asked.desiredHeight : 16, close() {} } });
+    close() {}
+  });
+}
+
+describe("with little memory", () => {
+  /** What begins at once, and how many are being decoded a moment later. The modules are new each time, because they remember what the browser can do. */
+  async function decodingOnPhone(deviceMemory?: number, hasRunShort = false): Promise<[string[], number]> {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.resetModules();
+    if (hasRunShort) (await import("../src/save-picture.ts")).saveWithLeastMemory();
+    const decoder = (await import("../src/photo-decoder.ts")).createPhotoDecoder(undefined, undefined, true);
+    decoder.makeSharperCopies([sharper("1", 1), sharper("2", 2)], () => {});
+    decoder.makeThumbnails([..."abcde"].map(thumbnail), () => {});
+    const first = names();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return [first, names().length];
+  }
+
+  test("two photos at most are decoded at once", async () => {
+    expect(await decodingOnPhone()).toEqual([["copy 1", "a"], 2]);
+  });
+  test("four are, once the browser has shown that it reads them smaller", async () => {
+    stubImageDecoder(true);
+    expect(await decodingOnPhone()).toEqual([["copy 1", "a"], 4]);
+    decoding = [];
+    expect(await decodingOnPhone(4)).toEqual([["copy 1", "a"], 4]);
+  });
+  test("it stays at two where the decoder gives the full size", async () => {
+    stubImageDecoder(false);
+    expect((await decodingOnPhone())[1]).toBe(2);
+  });
+  test("it stays at two with 2 GB, and after a save that failed", async () => {
+    stubImageDecoder(true);
+    expect((await decodingOnPhone(2))[1]).toBe(2);
+    decoding = [];
+    expect((await decodingOnPhone(8, true))[1]).toBe(2);
+  });
 });
 
 test("a new list of copies replaces the waiting ones and doesn't start one twice", () => {

@@ -106,11 +106,22 @@ function withPhotosOf(page: CollageChoices, from: Page, photoIds: readonly strin
   return { ...ownOf(withSpacesFor(page, [...page.photoIds, ...photoIds])), ...joined([page, { ...from, ...belongingsOf(from, photoIds) }]) };
 }
 
+/** The same for other photos. The order in a shape was found for those of the old page, and with photos from the start, so was a number of rows or columns. */
+function layoutFor(layout: CollageChoices["layout"], hasPhotos: boolean): CollageChoices["layout"] {
+  if (layout.kind === "photomosaic") return startingChoices.layout;
+  if (layout.kind === "shape") {
+    const { order: _, ...shape } = layout;
+    return shape;
+  }
+  if (!hasPhotos) return layout;
+  return { ...layout, ...("columns" in layout && { columns: "auto" }), ...("rows" in layout && { rows: "auto" }) } as typeof layout;
+}
+
 /** A new page that looks like the open one. A photomosaic would need its picture, and many photos. */
 function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
   const { layout, keepLayout, keepsLayoutForFreeform } = choices;
   return ownOf({
-    ...withSpacesFor(choices, photoIds), layout: layout.kind === "photomosaic" ? startingChoices.layout : layout,
+    ...withSpacesFor(choices, photoIds), layout: layoutFor(layout, photoIds.length > 0),
     isFreeform: false, arrangement: null, keepLayout: keepLayout && !keepsLayoutForFreeform, keepsLayoutForFreeform: false,
     lockedPhotoIds: [], largePhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ownAdjustments: {}, captions: {}, texts: [], stickers: [],
   });

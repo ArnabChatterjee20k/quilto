@@ -26,6 +26,17 @@ export function photoShape(start: DataView): PhotoShape | undefined {
   }
 }
 
+/** PNG, JPEG, GIF, WebP, and what an iPhone takes: HEIC or AVIF. */
+const PICTURE_STARTS = [/^\x89PNG/, /^\xff\xd8/, /^GIF8/, /^RIFF.{4}WEBP/s, /^.{4}ftyp/s];
+
+/** Whether a file that begins like this can be a picture of that shape. True as well when it is a picture that doesn't tell its shape for certain. */
+export function canHaveShape(start: DataView, { width, height }: PhotoShape): boolean {
+  const shape = photoShape(start);
+  if (shape) return shape.width === width && shape.height === height;
+  const letters = String.fromCharCode(...new Uint8Array(start.buffer, start.byteOffset, Math.min(start.byteLength, 12)));
+  return PICTURE_STARTS.some((begins) => begins.test(letters));
+}
+
 function pngShape(start: DataView): PhotoShape | undefined {
   // Parts with a length, a name and a checksum, up to the picture. Chromium turns a PNG with an Exif part, WebKit doesn't.
   for (let at = 8, name = 0; name !== 0x49444154; at += 12 + start.getUint32(at)) {

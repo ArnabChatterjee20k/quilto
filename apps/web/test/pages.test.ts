@@ -31,6 +31,17 @@ describe("pages", () => {
     expect(pages.photoIds).toEqual(["photo-0", "photo-1"]);
   });
 
+  it("starts each page with its photos in order, and with rows for as many as it has", () => {
+    const layouts = (layout: CollageChoices["layout"]) => [0, 1, 2].map((i) => choicesOfPage(three({ layout }), i).layout);
+    const arrow = { kind: "shape", form: "arrow", order: [5, 4, 3, 2, 1, 0] } as CollageChoices["layout"];
+    for (const layout of layouts(arrow)) expect(layout).toEqual({ kind: "shape", form: "arrow" });
+    for (const layout of layouts({ kind: "justified", rows: 6 })) expect(layout).toEqual({ kind: "justified", rows: "auto" });
+    for (const layout of layouts({ kind: "grid", columns: 6 })) expect(layout).toEqual({ kind: "grid", columns: "auto" });
+    // An empty page has none that it could be wrong for.
+    expect(withPageAdded(single({ layout: { kind: "grid", columns: 6 } })).layout).toEqual({ kind: "grid", columns: 6 });
+    expect(withPageAdded(single({ layout: arrow })).layout).toEqual({ kind: "shape", form: "arrow" });
+  });
+
   it("takes along what belongs to a photo, also when it is spread again onto one page", () => {
     const own = {
       crops: { "photo-0": { zoom: 2 }, "photo-5": { zoom: 3 } }, captions: { "photo-4": { words: "Mia" } }, lockedPhotoIds: ["photo-3"],

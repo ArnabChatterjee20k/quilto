@@ -1,5 +1,6 @@
-import type { Background, CollageText, Point } from "@quilto/engine";
+import type { Background, CollageText, Color, Point } from "@quilto/engine";
 import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
+import { shaded } from "./light-and-shadow.ts";
 import type { Picture } from "./picture.ts";
 import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
@@ -14,10 +15,11 @@ const MOST_ON_BACKGROUND = 0.25;
  * Whether letters have nearly the color of the background that they are on. `words` is where each word is.
  * Only what is certain counts: not on a photo or a sticker, not on a background that is a photo, and only when no color of a gradient makes them clear.
  */
-export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers }: Pick<Picture, "collage" | "placements" | "angles" | "stickers">): boolean {
+export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers, light }: Pick<Picture, "collage" | "placements" | "angles" | "stickers" | "light">): boolean {
   const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
-  if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(color, one) >= READABLE_CONTRAST)) return false;
+  const inShade = (one: Color) => (light ? shaded(one, light.strength, 1) : one); // The words can be in it.
+  if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(inShade(color), inShade(one)) >= READABLE_CONTRAST)) return false;
   const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, beside] = [0, 0];
   for (const word of words)
