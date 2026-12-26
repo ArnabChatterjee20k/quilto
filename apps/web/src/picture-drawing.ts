@@ -10,7 +10,6 @@ import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
-import { readableOnes } from "./silent-files.ts";
 import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
@@ -30,10 +29,9 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  wanted: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
   openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
-  const picture = await withReadableFiles(wanted);
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
@@ -426,23 +424,4 @@ async function decodeFile({ photo, by }: PhotoToDecode): Promise<ImageBitmap | u
   if (bitmap.width === width && bitmap.height === height) return bitmap;
   bitmap.close();
   return undefined;
-}
-
-/**
- * Takes the kept file of each photo whose chosen one can't be read or doesn't answer soon. Before any work is done, so that all
- * photos of which there is neither can be named at once. A chosen file without a kept one gets more time.
- */
-async function withReadableFiles(picture: Picture): Promise<Picture> {
-  const { photos, backgroundPhoto } = picture;
-  const keptOf = new Map([...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file, kept }) => [file, kept]));
-  const chosen = [...keptOf.keys()];
-  const [answered, awaited] = await Promise.all([readableOnes(chosen.filter((file) => keptOf.get(file)), { hurries: true }), readableOnes(chosen.filter((file) => !keptOf.get(file)))]);
-  const gone = chosen.filter((file) => !answered.readable.has(file) && !awaited.readable.has(file));
-  if (gone.length === 0) return picture;
-  const { readable: readableKept } = await readableOnes(gone.flatMap((file) => keptOf.get(file) ?? []), { hurries: true, areStored: true });
-  const unreadable = gone.filter((file) => !readableKept.has(keptOf.get(file)!));
-  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable.map(({ name }) => name));
-  const areGone = new Set(gone);
-  const readable = (photo: PhotoToDraw): PhotoToDraw => (areGone.has(photo.file) ? { ...photo, file: photo.kept!, kept: undefined } : photo);
-  return { ...picture, photos: photos.map(readable), backgroundPhoto: backgroundPhoto && readable(backgroundPhoto) };
 }

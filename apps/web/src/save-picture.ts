@@ -1,4 +1,4 @@
-import { withKeptOriginals } from "./kept-originals.ts";
+import { withReadableFiles } from "./kept-originals.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
@@ -71,8 +71,9 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
     worker.terminate();
     stopTiles();
   };
+  let finish = (_outcome: FinishedPicture | PictureProblem) => {};
   const result = new Promise<FinishedPicture | PictureProblem>((resolve) => {
-    const finish = (outcome: FinishedPicture | PictureProblem) => {
+    finish = (outcome) => {
       if (stopping.signal.aborted) return;
       stopWorker();
       resolve(outcome);
@@ -97,7 +98,9 @@ function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, na
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
   const request: Omit<PictureRequest, "picture"> = { ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
-  void Promise.all([withKeptOriginals(picture), areFilesHeld]).then(([both]) => !stopping.signal.aborted && worker.postMessage({ picture: both, ...request } satisfies PictureRequest));
+  void Promise.all([withReadableFiles(picture), areFilesHeld])
+    .then(([readable]) => !stopping.signal.aborted && worker.postMessage({ picture: readable, ...request } satisfies PictureRequest))
+    .catch((error: unknown) => finish(problemHere(problemOf(error))));
   return {
     result,
     cancel() {

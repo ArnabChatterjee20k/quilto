@@ -86,7 +86,7 @@ test("behind 80 silent files, others are held up but not called silent, and are 
   const silent = files(300, "never");
   const { checks } = follow(silent);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(askedCount).toBeLessThanOrEqual(82);
+  expect(askedCount).toBeLessThanOrEqual(80 + 25);
   expect(silent.filter((one) => checks.isSilent(one))).toHaveLength(askedCount);
   expect(silent.filter((one) => checks.isHeldUp(one))).toHaveLength(300 - askedCount);
   while (answerLater.size > 0) {
@@ -114,7 +114,19 @@ test("files that can be read are found behind any number of silent ones, also wh
   }
 });
 
-test("never waits for more than 100, however many come and whoever asks", async () => {
+test("most good files between many silent ones are found, without a long wait", async () => {
+  const all = Array.from({ length: 130 }, (_, i) => file(i % 13 < 2 ? "at once" : "never"));
+  const { checks } = follow(all);
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(all.filter((one) => checks.check(one) === true).length).toBeGreaterThanOrEqual(18);
+  expect(all.some((one) => checks.isHeldUp(one))).toBe(true); // So nobody waits for the rest.
+  const added = file("at once");
+  checks.check(added);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(checks.check(added)).toBe(true);
+});
+
+test("never waits for more than 110, however many come and whoever asks", async () => {
   const all = files(200, "never");
   follow(all);
   for (let i = 0; i < 30; i++) {
@@ -122,7 +134,7 @@ test("never waits for more than 100, however many come and whoever asks", async 
     await vi.advanceTimersByTimeAsync(40_000);
     expect(checks.isHeldUp(all[150]!)).toBe(true);
   }
-  expect(askedCount).toBeLessThanOrEqual(100);
+  expect(askedCount).toBeLessThanOrEqual(110);
   const stored = files(50, "at once");
   const { checks } = follow(stored, { areStored: true });
   await vi.advanceTimersByTimeAsync(0);
@@ -137,7 +149,7 @@ test("the page and its worker count together, and neither takes all places from 
   const { checks } = follow([...silent, ...good]);
   await vi.advanceTimersByTimeAsync(20_000);
   expect(good.every((one) => checks.check(one) === true)).toBe(true);
-  expect(askedCount).toBeLessThanOrEqual(30 + 2);
+  expect(askedCount).toBeLessThanOrEqual(30 + 25);
   expect(tell).toHaveBeenLastCalledWith(askedCount - 30);
   noteOthers(0);
   await vi.advanceTimersByTimeAsync(60_000);

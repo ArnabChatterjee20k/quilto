@@ -1205,20 +1205,24 @@ for (const isKept of [true, false])
   test(`a photo whose file never answers is ${isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy"}`, async ({ page }, testInfo) => {
     test.slow();
     if (!isKept) await leaveNoRoomForOriginals(page);
-    await beforePictureWorker(page, `{
+    await addFromDisk(page, testInfo.outputPath(), isKept);
+    await page.evaluate(() => {
       const { slice } = Blob.prototype;
-      let silent;
-      Blob.prototype.slice = function (start, end) {
-        const part = slice.call(this, start, end);
+      const asked = Object.assign(window, { timesAsked: 0 });
+      let silent: Blob | undefined;
+      Blob.prototype.slice = function (start, end, type) {
+        const part = slice.call(this, start, end, type);
         if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
-        if (this === silent) part.arrayBuffer = () => new Promise(() => {});
+        if (this === silent) part.arrayBuffer = () => (asked.timesAsked++, new Promise(() => {}));
         return part;
       };
-      const create = createImageBitmap;
-      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? new Promise(() => {}) : create(file, ...rest));
-    }`);
-    await addFromDisk(page, testInfo.outputPath(), isKept);
-    if (isKept) return expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+    });
+    if (isKept) {
+      await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
+      await expectPhotosIn(page, await exportPicture(page, "JPEG", "Full quality"));
+      expect(await page.evaluate(() => (window as unknown as { timesAsked: number }).timesAsked)).toBe(1); // Each question takes a place of the browser for good.
+      return;
+    }
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.", { timeout: 45_000 });
   });

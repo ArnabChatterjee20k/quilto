@@ -14,7 +14,11 @@ const SLOW_MS = 1000;
  * adds photos, and its worker, which keeps them, count together, but each has its own single ones: neither can use up all places.
  */
 const MANY_UNANSWERED = 80;
-const MOST_SINGLES = 20;
+/** The worker needs few, because the page asks a file first. */
+const MOST_SINGLES = "WorkerGlobalScope" in globalThis ? 10 : 30;
+/** Good files can be anywhere between silent ones. So it goes on by itself, but leaves this many for files that come later. */
+const SINGLES_FOR_LATER = 5;
+const SINGLES_AT_ONCE = 5;
 const TELL_AFTER_MS = 100;
 
 /** All that are awaited here, whoever asked. A file is never asked again before it answers. */
@@ -89,7 +93,7 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
   const asked = new Map<Blob, number>();
   const seen = new WeakSet<Blob>();
   let silentCount = hurries ? FEW : 0;
-  /** One more behind many silent ones is worth asking after an answer, or when there is a new file. */
+  /** One of those left for later is worth asking after an answer, or when there is a new file. */
   let isWorthAsking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -133,7 +137,10 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
 
   function canAsk(file: Blob): boolean {
     if (unanswered.has(file)) return true;
-    if (!areStored && areMany()) return asked.size === 0 && isWorthAsking && singles.size < MOST_SINGLES;
+    if (!areStored && areMany()) {
+      if (asked.size === 0 && isWorthAsking) return singles.size < MOST_SINGLES;
+      return !hurries && asked.size < SINGLES_AT_ONCE && singles.size < MOST_SINGLES - SINGLES_FOR_LATER && isOnlySingles();
+    }
     const now = Date.now();
     return [...asked.values()].filter((since) => now - since < SLOW_MS).length < AT_ONCE;
   }
