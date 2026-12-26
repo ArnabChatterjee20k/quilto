@@ -1,5 +1,5 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
+import type { Arrangement, CollageText, EditHistory, EditStep, Layout, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
@@ -31,6 +31,8 @@ export interface Editing {
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
   /** Corrects the choices of now, as if they had been so from the start. No step of its own. The same choices if there is nothing to correct. */
   correct(corrected: (choices: CollageChoices) => CollageChoices): void;
+  /** Another layout for these photos in every step that has this very one, as if it had been so from the start. No step of its own. */
+  correctLayout(from: Layout, photoIds: readonly string[], to: Layout): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
   /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
@@ -116,6 +118,17 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     correct(corrected) {
       const current = corrected(history.current);
       if (current !== history.current) moveTo({ ...history, current });
+    },
+    correctLayout(from, photoIds, to) {
+      const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
+      const corrected = (choices: CollageChoices) => {
+        if (choices.layout !== from || choices.photoIds !== photoIds) return choices;
+        if (!known.has(choices)) known.set(choices, { ...choices, layout: to });
+        return known.get(choices)!;
+      };
+      const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
+      const { current, undoSteps, redoSteps, gesture } = history;
+      moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
     },
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
