@@ -237,6 +237,7 @@ const colored = new WeakMap<CollageText, CollageText>();
  * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
  */
 export function coloredText(text: CollageText, background: Background): CollageText {
+  if (isLeftBare(text) && isReadableOn(text.color, background)) return text;
   const look = text.followsBackground ? undefined : changingLookOf(text);
   if (!text.followsBackground && !look) return text;
   if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
@@ -266,25 +267,25 @@ function hasOwnLook(title: CollageText): boolean {
   return isOwnColor && (backing.kind === "none" || (isSame(color, WHITE) && isSame(backing, darkShadow)));
 }
 
-/** What changes when a text goes into a strip. On the background it needs no box, unless the person chose its colors. */
+/** What changes when a text goes into a strip. On the background it needs no box, unless the person chose it or its color. */
 export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
   const { color, backing } = text;
   const place = { titleAt: side, clearOfApps: true } as const;
   if (hasChosenColor(text)) return place;
-  if (isLeftBare(text)) return { ...place, followsBackground: true, hasUsualColor: true };
+  if (text.hasUsualColor) return { ...place, followsBackground: isLeftBare(text), hasUsualColor: true };
   const look = lookNameOf(text);
   if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
   if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, withShadow: true, backing: { kind: "none" } };
-  const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
+  const isReadable = backing.kind !== "none" || isReadableOn(color, background);
   return { ...place, ...(!isReadable && { followsBackground: true, withShadow: true }) };
 }
 
-/** A text from a strip as one on the photos. Letters that suited the background get a box, unless somebody chose that nothing is behind them. */
+/** A text from a strip as one on the photos. Letters that suited the background get a box, and what somebody chose behind them stays. */
 export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, hasUsualColor, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, ...(followsBackground === false && { followsBackground, ...(hasUsualColor && { hasUsualColor }) }), size: Math.max(textLimits.minSize, placed.size) };
-  if (hasUsualColor && text.backing.kind === "none") {
-    const look = lookNameOf(text);
+  if (hasUsualColor) {
+    const look = text.backing.kind === "none" ? lookNameOf(text) : undefined;
     return { ...text, ...(look && { color: lookOn(look, undefined).color }), followsBackground: false, hasUsualColor };
   }
   const look = changingLookOf(text);
@@ -292,4 +293,5 @@ export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, has
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }
 
+const isReadableOn = (color: CollageText["color"], background: Background) => colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
 const boxBehind = (color: CollageText["color"]): CollageText["backing"] => ({ kind: "box", color: color[0] > 0.5 ? INK : WHITE });

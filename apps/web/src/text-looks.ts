@@ -70,8 +70,8 @@ type Chosen = Pick<CollageText, "backing" | "followsBackground" | "hasUsualColor
 export const hasChosenColor = ({ followsBackground, hasUsualColor }: Chosen) => followsBackground === false && !hasUsualColor;
 /** Somebody chose that nothing is behind it. That stays, but the color was not chosen. */
 export const isLeftBare = ({ backing, hasUsualColor }: Chosen) => hasUsualColor === true && backing.kind === "none";
-/** The look that a text gets anew for each place and background. None once somebody chose its color or nothing behind it: that stays, even when a look has it too. */
-export const changingLookOf = (text: LookOfText & Chosen) => (hasChosenColor(text) || isLeftBare(text) ? undefined : lookNameOf(text));
+/** The look that a text gets anew for each place and background. None once somebody chose its color or what is behind it: that stays, even when a look has it too. */
+export const changingLookOf = (text: LookOfText & Chosen) => (text.hasUsualColor || hasChosenColor(text) ? undefined : lookNameOf(text));
 
 const bareFonts = new Set(names.flatMap((name) => grounds.map((ground) => textLooks[name].on(ground))).filter(({ backing }) => backing.kind === "none").map(({ font }) => font));
 /** Whether it can be a look with nothing behind it. A title that follows the background has another color by then, so only the font tells. */

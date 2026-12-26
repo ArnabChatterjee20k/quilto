@@ -214,6 +214,67 @@ test("Nothing behind a text on the photos stays, and its color too, when the bac
   await expect(behind("Nothing")).toBeChecked();
 });
 
+test("with Nothing behind it by choice, a text can be read beside the photos and has its own color on them", async ({ page }) => {
+  test.slow();
+  await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+  const nothing = page.locator("#text-backing").getByRole("radio", { name: "Nothing", exact: true });
+  const preset = (name: string) => page.locator("#preset-strip ui-segmented-control-item", { hasText: name }).click();
+  const letters = async () => {
+    await nextFrame(page);
+    return (await ink(page))!.colors;
+  };
+  await addText(page, "With love");
+  await look(page, "Handwritten").click();
+  await nothing.click();
+  expect(await letters()).toEqual(["#ffffff"]);
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp"); // Up to the edge of the collage.
+  await page.keyboard.up("ArrowUp");
+  await expect(nothing).toBeChecked();
+  expect(await letters()).toEqual(["#1b1b1c"]);
+  await preset("Spotlight"); // With a photo there.
+  await expect(nothing).toBeChecked();
+  expect(await letters()).toEqual(["#ffffff"]);
+  await page.locator("#undo").click();
+  expect(await letters()).toEqual(["#1b1b1c"]);
+  const text = await ring(page), { y, height } = await edge(page);
+  await drag(page, text, { x: text.x, y: y + height * 0.45 }); // Back onto a photo.
+  await expect(nothing).toBeChecked();
+  expect(await letters()).toEqual(["#ffffff"]);
+});
+
+for (const name of ["Box", "Shadow", "Outline", "Nothing"])
+  test(`what somebody chose behind a title stays wherever it goes, with ${name}`, async ({ page }) => {
+    test.slow();
+    const behind = page.locator("#text-backing").getByRole("radio", { name, exact: true }), place = (to: string) => page.locator("#title-place").getByRole("radio", { name: to, exact: true });
+    await startTitle(page);
+    await page.keyboard.type("SUMMER");
+    if (name === "Nothing") await page.locator("#text-backing").getByRole("radio", { name: "Box", exact: true }).click();
+    await behind.click();
+    await nextFrame(page);
+    const { colors } = (await ink(page))!;
+    const expectChosen = async (where: string) => {
+      await nextFrame(page);
+      await expect(behind, where).toBeChecked();
+      expect((await ink(page))!.colors, where).toEqual(colors);
+    };
+    for (const to of ["Bottom", "On the photos", "Top", "On the photos", "Bottom", "Top"]) {
+      await place(to).click();
+      await expectChosen(to);
+    }
+    const title = await ring(page);
+    await drag(page, title, { x: title.x, y: title.y + 200 });
+    await expectChosen("dragged onto the photos");
+    for (const preset of ["Darkroom", "Gallery"]) {
+      await page.locator("#preset-strip ui-segmented-control-item", { hasText: preset }).click();
+      await expect(behind, preset).toBeChecked();
+    }
+    await expectChosen("Gallery");
+    await page.locator("#shuffle").click();
+    await nextFrame(page);
+    await expect(behind, "Shuffle").toBeChecked(); // Without anything behind them, the letters can have another color on what Shuffle brought.
+  });
+
 test("a text with Nothing behind it can be read at the top and the bottom, also after a reload", async ({ page }) => {
   test.slow();
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
@@ -228,6 +289,9 @@ test("a text with Nothing behind it can be read at the top and the bottom, also 
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   for (const edge of ["Top", "Bottom"]) {
+    await page.locator("#title-place").getByRole("radio", { name: "On the photos", exact: true }).click();
+    await nextFrame(page);
+    expect((await ink(page))!.colors, "its own color").toEqual(onPhotos);
     await page.locator("#title-place").getByRole("radio", { name: edge, exact: true }).click();
     await nextFrame(page);
     await expect(behind("Nothing"), edge).toBeChecked();

@@ -59,7 +59,7 @@ function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
     patternOnTop: choices.patternOnTop,
     texts: samples.map(({ font, color, backing, titleAt, followsBackground, withShadow, hasUsualColor }, i): CollageText => ({
       id: `text-${i + 1}`, words: NO_WORDS, x: 0.5, y: 0.5, width: 0.5, size: 0.06, angle: 0, align: "center", font, color, backing,
-      ...(titleAt && { titleAt }), ...(followsBackground !== undefined && (titleAt || !followsBackground) && { followsBackground, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
+      ...(titleAt && { titleAt }), ...(followsBackground !== undefined && (titleAt || !followsBackground || hasUsualColor) && { followsBackground: followsBackground && titleAt !== undefined, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
     })),
   };
 }
