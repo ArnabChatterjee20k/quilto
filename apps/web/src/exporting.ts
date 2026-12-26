@@ -291,7 +291,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const showShare = () => (element("share-picture").hidden = !canShare(isForVideo() ? videoFile("collage", ["x"]) : pictureFile("collage", format.value as PictureFormat, ["x"])));
   const showKind = () => {
     content.toggleAttribute("data-video", isForVideo());
-    writeOnButton(element<HTMLButtonElement>("save-picture"), isForVideo() ? "Save video" : "Save image");
+    const { page } = collage;
+    writeOnButton(element<HTMLButtonElement>("save-picture"), page ? `Save page ${page.number}` : isForVideo() ? "Save video" : "Save image");
+    writeOnButton(element<HTMLButtonElement>("share-picture"), page ? `Share page ${page.number}` : "Share");
     showShare();
     const picture = collage.picture();
     if (!picture || !isForVideo() || !dialog.open) return preview.stop();
@@ -854,7 +856,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.${smallerSize === undefined ? "" : ` It is also smaller than ${isVideo ? "usual" : "you chose"}: ${smallerSize} pixels.`}`;
     const smaller = smallerThanChosen(smallerSize, isVideo);
     const what = isVideo ? "video" : "picture";
-    return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : `Your ${what}`} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
+    const { page } = collage;
+    return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : page ? `The ${what} of page ${page.number} of ${page.count}` : `Your ${what}`} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
   }
 
   function fileNewsOf({ where, sharing, names, absentCount, areStillComing }: CollageFileSaved): string {

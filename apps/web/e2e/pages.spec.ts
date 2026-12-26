@@ -176,6 +176,62 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await spread(page, 2);
   await pagesOf(page).nth(1).click();
   await page.locator("#export").click();
+  await expect(page.getByRole("dialog", { name: "Export page 2 of 2" })).toBeVisible();
+  await expect(page.locator("#export-page")).toHaveText("Saves page 2 of 2, not the other pages.");
+  await expect(page.locator("#save-picture")).toHaveText("Save page 2");
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+});
+
+test("a preset shows in the small pictures of all pages, and then nothing is drawn any more", async ({ page }) => {
+  await start(page, [2, 2, 2, 2]);
+  await spread(page, 4);
+  const sources = () => pagesOf(page).locator("img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src));
+  await expect.poll(async () => (await sources()).filter((source) => source !== "").length, { timeout: 30_000 }).toBe(4);
+  const before = await sources();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Darkroom", exact: true }).click();
+  await expect.poll(async () => (await sources()).filter((source, i) => source === before[i]).length, { timeout: 30_000 }).toBe(0);
+  await page.waitForTimeout(3000); // Faces can still be found.
+  const after = await sources();
+  await page.waitForTimeout(3000);
+  expect(await sources()).toEqual(after);
+});
+
+for (const [width, height] of [[390, 844], [320, 640], [1280, 800]] as const)
+  test(`with 48 photos at ${width} px, a line offers pages and covers nothing`, async ({ page }) => {
+    await start(page, [12, 12, 12, 12], { width, height });
+    const [note, collage] = [page.locator("#pages-note"), page.locator("#collage")];
+    await expect(note).toContainText("48 photos are small");
+    await expect(page.locator("#status")).toHaveText("Added 48 photos. 48 photos are small on one page. You can spread them over 5 pages");
+    const [line, area] = [(await note.boundingBox())!, (await collage.boundingBox())!];
+    expect(area.y + area.height).toBeLessThanOrEqual(line.y + 1);
+    for (const id of ["pages-note-text", "spread-many", "dismiss-pages-note"]) {
+      const { x, width: wide, y, height: high } = (await page.locator(`#${id}`).boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + wide).toBeLessThanOrEqual(width);
+      expect(y).toBeGreaterThanOrEqual(line.y);
+      expect(y + high).toBeLessThanOrEqual(line.y + line.height);
+    }
+    await page.locator("#show-all-photos").click();
+    await page.keyboard.press("Escape");
+    await page.locator("#dismiss-pages-note").click();
+    await expect(note).toBeHidden();
+    expect((await collage.boundingBox())!.height).toBeGreaterThan(area.height);
+  });
+
+test("a page that is carried to the edge of the strip scrolls it, so one drag goes from the first place to the last", async ({ page }) => {
+  await start(page, [2, 1, 1, 1, 1, 1, 1, 1], { width: 390, height: 844 });
+  await spread(page, 8);
+  const [first, list] = [await middleOf(pagesOf(page).nth(0)), (await page.locator("#page-strip ol").boundingBox())!];
+  const scrolled = () => page.locator("#page-strip ol").evaluate((element) => element.scrollLeft);
+  const most = await page.locator("#page-strip ol").evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(most).toBeGreaterThan(50);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(list.x + list.width - 8, first.y, { steps: 5 });
+  await expect.poll(scrolled).toBeGreaterThan(most - 2);
+  await page.mouse.move(list.x + list.width - 6, first.y);
+  await page.mouse.up();
+  expect((await labelsOf(page)).at(-1)).toBe("2 photos");
 });

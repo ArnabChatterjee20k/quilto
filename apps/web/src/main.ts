@@ -1134,7 +1134,7 @@ addEventListener("keydown", (event) => {
     else stepBack();
   } else if ((key === "pageup" || key === "pagedown") && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
     // Elsewhere they scroll or move a slider.
-    if (editing.choices.pages === null || allPhotos.isOpen || !(event.target === document.body || (event.target as HTMLElement).closest("#collage, #page-strip"))) return;
+    if (editing.choices.pages === null || allPhotos.isOpen || !(event.target === document.body || (event.target as HTMLElement).closest("#collage, #page-strip, #preset-strip, header"))) return;
     openPage(openPageIndex(editing.choices) + (key === "pageup" ? -1 : 1));
   } else return;
   event.preventDefault();
@@ -1456,6 +1456,7 @@ function addPhotos(files: readonly File[]): void {
   const isFirst = editing.choices.photoIds.length === 0;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   firstPlaced = isFirst ? editing.choices : undefined;
+  pageSpreading.offer(); // Now, so that the collage doesn't move once all are there.
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
@@ -2322,7 +2323,8 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (editing.choices.isFreeform && !isComingBack) editing.notePlaces(freeform.kept);
   keeping.notePlaces();
   pageStrip.show(editing.choices);
-  if (!isComingBack && openedCount > 0) pageSpreading.offer();
+  pageSpreading.show(editing.choices);
+  if (openedCount > 0 && !isComingBack && pageSpreading.offered) news.push(pageSpreading.offered);
   if (allPhotoIds().length === 0) {
     textPanel.stopTyping();
     textPicking.pick(undefined);
@@ -2466,6 +2468,9 @@ function showScreen(): void {
   const [first, last] = pages > 1
     ? [`Page ${openPageIndex(editing.choices) + 1} of ${pages}`, `, ${number} of ${photoCountText(library.photosOf(allPhotoIds()).length)}`]
     : [number, ` ${word}`];
+  setText(document.querySelector("#export-dialog ui-dialog-title")!, pages > 1 ? `Export page ${openPageIndex(editing.choices) + 1} of ${pages}` : "Export your collage");
+  element("export-page").hidden = pages === 1;
+  setText(element("export-page"), `Saves page ${openPageIndex(editing.choices) + 1} of ${pages}, not the other pages.`);
   setText(element("photo-count").firstElementChild!, first);
   setText(element("photo-count").lastElementChild!, last);
   const words = frameInWords(frameIn(editing.choices));

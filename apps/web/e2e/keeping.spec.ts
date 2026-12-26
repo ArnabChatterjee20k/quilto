@@ -2919,7 +2919,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
   test.setTimeout(600_000);
   await choose(page, await photos(page, 40));
-  const sliders = page.locator("aside ui-slider");
+  const sliders = page.locator("aside ui-slider:not(#page-count)"); // That one only plans what "Spread" would do.
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
     .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
   const seen = new Set<string>();

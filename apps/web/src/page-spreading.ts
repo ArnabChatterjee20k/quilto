@@ -4,7 +4,7 @@ import { photoIdsOfAllPages } from "./collage-choices.ts";
 import { setText } from "./set-text.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { pageCount, spreadByDate, withoutPage, openPageIndex } from "./pages.ts";
+import { choicesOfPage, pageCount, spreadByDate, withoutPage, openPageIndex } from "./pages.ts";
 import type { PhotoDates } from "./photo-dates.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 
@@ -17,6 +17,8 @@ export interface PageSpreading {
   show(choices: CollageChoices): void;
   /** Photos were added. Says that they are small on one page, if they are. */
   offer(): void;
+  /** What the line says, or nothing. */
+  readonly offered: string | undefined;
 }
 
 /** `onSpread` runs after all photos have another place. */
@@ -33,6 +35,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   /** Until the person chooses another number, it is the usual one. */
   let chosen: number | undefined;
   let hasAnswered = false;
+  let isOffering = false;
   /** Waits for the dates. */
   let isSpreading = false;
   /** Before that, nobody has to wait for the dates of all photos. */
@@ -51,7 +54,7 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
 
   function show(choices: CollageChoices): void {
     const photoCount = photosNow().length;
-    if (!note.hidden && (pageCount(choices) > 1 || photoCount < MANY_PHOTOS)) keepFocus(() => (note.hidden = true));
+    showOffer(choices, photoCount);
     if (!section.open) return;
     if (isInSight) dates.find(photosNow());
     const pages = pageCount(choices);
@@ -61,9 +64,24 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
     if (slider.max !== most) slider.max = most;
     if (slider.value !== count) slider.value = count;
     const isByDate = canSpreadByDate(photosNow().map(takenAt));
-    setText(plan, `${photoCountText(photoCount)}, ${count} pages ${dates.isReading ? "by date, reading dates…" : isByDate ? "by date" : "in the order they have now"}`);
+    const hasOwn = Array.from({ length: pages }, (_, i) => choicesOfPage(choices, i)).some(({ texts, stickers }) => texts.length + stickers.length > 0);
+    setText(plan, `${photoCountText(photoCount)}, ${count} pages ${dates.isReading ? "by date, reading dates…" : isByDate ? "by date" : "in the order they have now"}${pages > 1 ? `. All get the layout of this page${hasOwn ? ", and texts and stickers stay where they are" : ""}` : ""}`);
     setText(spreadButton, pages > 1 ? "Spread again" : `Spread over ${count} pages`);
     keepFocus(() => (joinButton.hidden = removeButton.hidden = pages === 1));
+  }
+
+  function showOffer({ layout, isFreeform, pages }: CollageChoices, photoCount: number): void {
+    // In these, many small photos are the point.
+    const isHelpful = isOffering && !hasAnswered && !pages && photoCount >= MANY_PHOTOS && !isFreeform && layout.kind !== "photomosaic" && layout.kind !== "shape";
+    if (isHelpful) {
+      setText(element("pages-note-text").firstElementChild!, `${photoCountText(photoCount)} are small`);
+      setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);
+    }
+    if (note.hidden === !isHelpful) return;
+    keepFocus(() => {
+      note.hidden = !isHelpful;
+      document.body.toggleAttribute("data-offers-pages", isHelpful);
+    });
   }
 
   async function spread(count: number): Promise<void> {
@@ -98,20 +116,17 @@ export function createPageSpreading(editing: Editing, choicesNow: () => CollageC
   element("spread-many").addEventListener("click", () => void spread(usualPageCount(photosNow().length)));
   element("dismiss-pages-note").addEventListener("click", () => {
     hasAnswered = true;
-    keepFocus(() => (note.hidden = true));
+    show(editing.choices);
   });
 
   return {
     show,
     offer() {
-      const { layout, isFreeform } = editing.choices;
-      const photoCount = photosNow().length;
-      // In these, many small photos are the point.
-      if (hasAnswered || pageCount(editing.choices) > 1 || photoCount < MANY_PHOTOS || isFreeform || layout.kind === "photomosaic" || layout.kind === "shape") return;
-      setText(element("pages-note-text"), `${photoCountText(photoCount)} are small on one page.`);
-      setText(element("spread-many"), `Spread over ${usualPageCount(photoCount)} pages`);
-      note.hidden = false;
-      announce(`${element("pages-note-text").textContent} You can spread them over ${usualPageCount(photoCount)} pages.`);
+      isOffering = true;
+      show(editing.choices);
+    },
+    get offered() {
+      return note.hidden ? undefined : `${note.firstElementChild!.textContent} You can spread them over ${usualPageCount(photosNow().length)} pages`;
     },
   };
 }

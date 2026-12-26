@@ -79,6 +79,7 @@
             <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
             <button type="button" id="save-collage-file">Save as a file…</button>
           </div>
+          <p id="export-page" class="note" hidden></p>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -443,12 +444,6 @@
         <button type="button" id="dismiss-covering-note" class="quiet">Dismiss</button>
       </div>
 
-      <div id="pages-note" class="message" hidden>
-        <span id="pages-note-text"></span>
-        <button type="button" id="spread-many" class="quiet accent"></button>
-        <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
-      </div>
-
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
         <button type="button" id="solve-round" class="quiet" hidden></button>
@@ -535,6 +530,12 @@
       <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
       <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
     </nav>
+
+    <div id="pages-note" hidden>
+      <span id="pages-note-text"><span></span><span> on one page</span>.</span>
+      <button type="button" id="spread-many" class="quiet accent"></button>
+      <button type="button" id="dismiss-pages-note" class="quiet">Dismiss</button>
+    </div>
 
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>

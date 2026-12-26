@@ -1,3 +1,4 @@
+import { isSame } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { photoCountText } from "./photo-list.ts";
 import { setText } from "./set-text.ts";
@@ -11,6 +12,9 @@ const PAUSE_MS = 400;
 const HOLD_MS = 350;
 /** More are kept only when there are more pages. */
 const MOST_PICTURES = 60;
+/** So near to the edge of the strip, a page that is carried scrolls it, by so many pixels each millisecond. */
+const EDGE = 36;
+const EDGE_SPEED = 0.4;
 /** With a mouse, a page moves along after so many pixels. */
 const DRAG_DISTANCE = 5;
 
@@ -36,8 +40,8 @@ interface ShownPictures {
   readonly isInUse: boolean;
 }
 
-/** Everything in it counts, so that nothing is forgotten. What is the same object is the same. */
-const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => one[key] === other[key]);
+/** Everything in it counts, so that nothing is forgotten. What is the same object is the same, only `usuals` are made anew for each page. */
+const isSamePage = (one: CollageChoices, other: CollageChoices) => (Object.keys(one) as (keyof CollageChoices)[]).every((key) => one[key] === other[key] || (key === "usuals" && isSame(one[key], other[key])));
 
 /** `choicesNow` has the choices with everything that a page needs when it isn't open any more. */
 export function createPageStrip(editing: Editing, choicesNow: () => CollageChoices, pictures: ShownPictures, openPage: (index: number) => void, addPage: () => void, announce: (text: string) => void): PageStrip {
@@ -58,7 +62,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   let shown: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isDrawing = false;
-  let drag: { readonly item: HTMLElement; readonly from: number; readonly startAt: number; readonly scrolledAt: number; to: number; isMoving: boolean; hold?: ReturnType<typeof setTimeout> | undefined } | undefined;
+  let drag: { readonly item: HTMLElement; readonly from: number; readonly startAt: number; readonly scrolledAt: number; readonly mostScrolled: number; at: number; to: number; isMoving: boolean; hold?: ReturnType<typeof setTimeout> | undefined } | undefined;
   /** The click that ends a drag opens nothing. */
   let hasJustMoved = false;
 
@@ -212,12 +216,13 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     hasJustMoved = false;
     const index = indexOf(event.target);
     if (index < 0 || !event.isPrimary || event.button !== 0) return;
-    drag = { item: list.children[index] as HTMLElement, from: index, to: index, startAt: along(event), scrolledAt: scrolled(), isMoving: false };
+    drag = { item: list.children[index] as HTMLElement, from: index, to: index, startAt: along(event), scrolledAt: scrolled(), mostScrolled: isUpright.matches ? list.scrollHeight - list.clientHeight : list.scrollWidth - list.clientWidth, at: along(event), isMoving: false };
     if (event.pointerType !== "mouse") drag.hold = setTimeout(startMoving, HOLD_MS);
   });
   addEventListener("pointermove", (event) => {
     if (!drag || !event.isPrimary) return;
-    const moved = along(event) - drag.startAt;
+    drag.at = along(event);
+    const moved = drag.at - drag.startAt;
     if (!drag.isMoving) {
       if (Math.abs(moved) < DRAG_DISTANCE) return;
       if (event.pointerType !== "mouse") return stopDrag(); // It scrolls.
@@ -249,6 +254,23 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     drag!.isMoving = true;
     drag!.item.setAttribute("data-carried", "");
     navigator.vibrate?.(10);
+    scrollAtEdge(performance.now());
+  }
+
+  /** While a page is held at the edge of the strip, those further along come. */
+  function scrollAtEdge(before: number): void {
+    requestAnimationFrame((now) => {
+      if (!drag?.isMoving) return;
+      const { left, top, right, bottom } = list.getBoundingClientRect();
+      const [start, end] = isUpright.matches ? [top, bottom] : [left, right];
+      const way = drag.at < start + EDGE ? -1 : drag.at > end - EDGE ? 1 : 0;
+      const next = Math.min(drag.mostScrolled, Math.max(0, scrolled() + way * EDGE_SPEED * Math.min(50, now - before)));
+      if (way !== 0 && next !== scrolled()) {
+        list[isUpright.matches ? "scrollTop" : "scrollLeft"] = next;
+        carry(drag.at - drag.startAt);
+      }
+      scrollAtEdge(now);
+    });
   }
 
   /** The others make room. */
@@ -283,6 +305,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       choose(false);
       moveButton.hidden = !picked;
       addButton.hidden = !moveButton.hidden; // A phone has no room for both.
+      scrollToOpen(); // There can be less room now.
     },
   };
 }
