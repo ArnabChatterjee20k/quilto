@@ -84,6 +84,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** The canvas size for which the small pictures were drawn. */
   let drawnSize: ChosenSize | undefined = "";
   let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
+  /** Whether the photos were searched and have no colors to offer. */
+  let hasNoPhotoColors = false;
   /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
@@ -217,6 +219,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const choices = samples.length > 0 ? photoColorChoices(await pictures.findColors(samples)) : [];
     if (photoColorsOf.photos !== asked) return;
     photoColorsOf = { photos: asked, choices };
+    hasNoPhotoColors = samples.length > 0 && choices.length === 0;
     if (tab === "photo-colors") builtFor = undefined;
     showControls();
   }
@@ -233,7 +236,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       element("suggested-backgrounds").replaceChildren(...grid.children);
       suggested = made;
     }
-    showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
+    // Also while the colors are being found, so that nothing below moves when they are.
+    showTab("photo-colors", (photos.ids.length > 0 && !hasNoPhotoColors) || tabOf(background) === "photo-colors");
     showTab("photo", photos.ids.length > 0 || background.kind === "photo");
     if (tabs.value !== tab) tabs.value = tab;
     const isOpening = tabInSight !== tab;

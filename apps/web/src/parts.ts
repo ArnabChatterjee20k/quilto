@@ -5,6 +5,7 @@ import shadeWorkerUrl from "./shade-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import encoderUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import videoWorkerUrl from "./video-worker.ts?worker&url";
+import { loadLaterFrames } from "./collage-frame.ts";
 import { laterStickersUrl } from "./later-stickers.ts";
 import { patternDrawingsUrl } from "./later-patterns.ts";
 import { MissingPart } from "./picture-problem.ts";
@@ -115,6 +116,7 @@ export async function loadPartsAhead(): Promise<void> {
   isLoadingAhead = true;
   try {
     for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
+    await loadLaterFrames();
   } catch {
     failedAt = performance.now(); // Whoever needs it is told then.
   }
