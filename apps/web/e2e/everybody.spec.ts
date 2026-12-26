@@ -5,7 +5,7 @@ import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
-import { edge, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -87,7 +87,7 @@ test.describe("on a phone, once faces are found", () => {
     await tab(page, "Stickers");
     await page.locator("#sticker-list button").first().tap();
     const [{ x, y }, collage] = [await ring(page), await edge(page)];
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     return [(x - collage.x) / collage.width, (y - collage.y) / collage.height].map((share) => Math.round(share * 1000) / 1000);
   };
 
@@ -107,7 +107,7 @@ test.describe("on a phone, once faces are found", () => {
   test("a sticker that nobody has moved keeps off faces after Shuffle, a preset and another layout, in the same step", async ({ page }) => {
     for (const name of ["Add star", "Add rose"]) {
       await page.getByRole("button", { name, exact: true }).tap();
-      await page.locator("[data-text=done]").tap();
+      await letGo(page);
     }
     expect(await skinCovered(page)).toBeLessThan(FEW);
     const first = await placeOf(page);
@@ -136,7 +136,7 @@ test.describe("on a phone, once faces are found", () => {
     await page.getByRole("button", { name: "Add star", exact: true }).tap();
     const start = await ring(page);
     await swipe(page, start, { x: start.x + 21, y: start.y + 37 });
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     const put = await placeOf(page);
     const asks = page.locator("#covering-note");
     for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
@@ -162,10 +162,10 @@ test.describe("on a phone, once faces are found", () => {
 
   test("a sticker with a name that somebody put on it stays below it, and both go off a face together", async ({ page }) => {
     await page.getByRole("button", { name: "Add star", exact: true }).tap();
-    await page.getByLabel("Sticker size").focus();
+    await focusSize(page);
     for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight"); // So that it covers a face sooner.
     const star = await ring(page);
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     await tab(page, "Text");
     await page.locator("#add-text").tap();
     await page.keyboard.type("Ann");
@@ -173,18 +173,18 @@ test.describe("on a phone, once faces are found", () => {
     await swipe(page, await ring(page), star);
     const name = await ring(page);
     expect(Math.hypot(name.x - star.x, name.y - star.y)).toBeLessThan(star.width / 2);
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     const both = async () => {
       const places = [await placeOf(page)];
       await tab(page, "Text");
       await page.locator("#text-list button").first().tap();
       const [{ x, y }, collage] = [await ring(page), await edge(page)];
-      await page.locator("[data-text=done]").tap();
+      await letGo(page);
       return [...places, [(x - collage.x) / collage.width, (y - collage.y) / collage.height]].flat() as [number, number, number, number];
     };
     const put = await both();
     const asks = page.locator("#covering-note");
-    const presets = page.locator("#preset-strip ui-segmented-control-item");
+    const presets = page.locator("#preset-strip ui-segmented-control-item").filter({ hasNotText: /number|letter|initials|Monogram|name|Year|way|star|heart/i }); // A shape leaves room beside it, where a star covers nobody.
     for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
       await (i % 2 ? shuffle(page) : presets.nth(i / 2 + 1).evaluate((item: HTMLElement) => item.click()));
       await page.waitForTimeout(400);
@@ -207,7 +207,7 @@ test.describe("on a phone, once faces are found", () => {
 
   test("a sticker that nobody has moved keeps off faces in another size, and when photos are added, once their faces are found", async ({ page }) => {
     await page.getByRole("button", { name: "Add star", exact: true }).tap();
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     const first = await placeOf(page);
     await tab(page, "Settings");
     const sizes = page.locator("#size ui-segmented-control-item");
@@ -234,9 +234,9 @@ test.describe("on a phone, once faces are found", () => {
 
   test("a Shuffle that is undone at once moves no sticker", async ({ page }) => {
     await page.getByRole("button", { name: "Add star", exact: true }).tap();
-    await page.getByLabel("Sticker size").focus();
+    await focusSize(page);
     for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight");
-    await page.locator("[data-text=done]").tap();
+    await letGo(page);
     const put = await placeOf(page);
     expect(await skinCovered(page)).toBeGreaterThan(FEW);
     await page.evaluate(() => {

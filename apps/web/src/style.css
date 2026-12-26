@@ -203,11 +203,22 @@ header > strong {
 }
 
 #show-size {
+  position: relative;
   min-width: 44px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+header #show-size {
+  padding-right: 30px;
+}
+
+#show-size::after {
+  position: absolute;
+  right: 12px;
+  bottom: calc(50% - 0.25rem);
 }
 
 #keeping {
@@ -2207,16 +2218,51 @@ summary::-webkit-details-marker {
   display: none;
 }
 
-aside > details > summary {
+summary {
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+
+/* The arrow on everything that opens. It points up while that is open. */
+summary::after,
+#show-size::after,
+#show-frame-color i::after {
+  flex: none;
+  box-sizing: border-box;
+  width: min(0.5rem, 9px);
+  height: min(0.5rem, 9px);
+  margin-right: 2px;
+  border: solid;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s ease-out;
+  content: "";
+}
+
+details[open] > summary::after,
+#show-frame-color[aria-expanded="true"] i::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+aside > details > summary {
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px; /* Large letters leave no more. */
   min-height: 54px;
   padding: 0 20px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+aside > details > summary::after {
+  color: var(--quiet);
+}
+
+@media (hover: hover) {
+  aside > details > summary:hover {
+    background: #ffffff0a;
+  }
 }
 
 aside > details > summary:focus-visible {
@@ -2229,6 +2275,7 @@ aside > details > summary:focus-visible {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  margin-left: auto;
   color: var(--quiet);
   font-weight: 400;
 }
@@ -2752,6 +2799,103 @@ ui-slider,
   text-underline-offset: 4px;
 }
 
+/* Name, slider and number in one line, so that all of them are in sight beside the collage. */
+.adjusted {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 10px;
+}
+
+/* So low that all of it is in sight on a phone. */
+#adjust-section > .controls {
+  container-type: inline-size;
+  gap: 0;
+}
+
+#reset-adjust {
+  align-self: end;
+  justify-self: end;
+}
+
+#adjust-section :is(#frame-color, p) {
+  margin: 4px 0 8px;
+}
+
+.adjusted .back {
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+/* Beside large letters there is no room for a slider, so it gets a line of its own. */
+@container (max-width: 14rem) {
+  .adjusted {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .adjusted ui-slider {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .adjusted ui-number-input {
+    grid-column: 3;
+  }
+}
+
+/* A tap brings back what the look had. */
+.adjusted .back[aria-disabled="false"] {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
+.adjusted .back[aria-disabled="true"] {
+  opacity: 1;
+  cursor: default;
+}
+
+/* Below each other, also where a color is in between. */
+.adjusted ui-number-input {
+  grid-column: 4;
+}
+
+.adjusted ui-slider-control {
+  height: 40px;
+}
+
+#show-frame-color {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 40px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#show-frame-color[hidden] {
+  display: none;
+}
+
+#show-frame-color i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #8d8b88;
+}
+
+#show-frame-color[aria-expanded="true"] i {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.adjusted ui-number-input input,
 #size-sides input,
 .typed-slider input {
   width: 84px;
@@ -2765,6 +2909,10 @@ ui-slider,
   font-size: 1rem; /* A smaller one makes phones zoom in. */
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.adjusted ui-number-input input {
+  width: 3.5rem;
 }
 
 #size-sides input {
@@ -2846,10 +2994,6 @@ ui-color-picker-swatch-item button[data-selected] {
 
 /* Settings that few people need. Closed, it says which of them are set. */
 .adjust > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   min-height: 44px;
   color: var(--accent-text);
   font-weight: 500;
@@ -2857,6 +3001,7 @@ ui-color-picker-swatch-item button[data-selected] {
 }
 
 .adjust > summary > span {
+  margin-left: auto;
   overflow: hidden;
   color: var(--quiet);
   font-weight: 400;
@@ -3394,7 +3539,7 @@ body[data-keyboard] {
   #photo-count,
   header #show-size {
     grid-area: 1 / 1;
-    padding: 0 12px;
+    padding: 0 30px 0 12px;
     font-size: 0.875rem;
     line-height: 1.25rem;
   }
@@ -3411,11 +3556,6 @@ body[data-keyboard] {
     border: 0;
     background: none;
     text-align: start;
-  }
-
-  #show-size::after {
-    content: " ›" / "";
-    color: var(--quiet);
   }
 
   /* Those that wait behind the one about the kept collage aren't in sight. */
@@ -3482,15 +3622,23 @@ body[data-keyboard] {
 }
 
 @media (width < 360px) {
-  /* So that the longest name fits. */
+  /* So that the longest name fits, the arrow is beside the number of photos. */
   #photo-count,
   header #show-size {
     padding-right: 10px;
     padding-left: 10px;
   }
 
+  #photo-count {
+    padding-right: 26px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   #show-size::after {
-    content: none;
+    top: calc(0.625rem - 1px);
+    right: 8px;
+    bottom: auto;
   }
 
   .message .row > :first-child {
@@ -4130,6 +4278,18 @@ body[data-keyboard] {
     padding-inline: 9px;
   }
 
+  :is(#added-twice, #kept-note) summary {
+    gap: 4px;
+    padding-right: 5px;
+  }
+
+  /* All three stay beside each other. */
+  @media (width < 375px) {
+    #added-twice :is(button, summary) {
+      padding-inline: 5px;
+    }
+  }
+
   /* One of the two is long enough there. This one waits. */
   #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
     display: none;
@@ -4460,7 +4620,8 @@ body[data-keyboard] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  ::after {
     transition: none !important;
   }
 }

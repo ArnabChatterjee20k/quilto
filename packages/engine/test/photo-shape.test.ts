@@ -136,7 +136,7 @@ it("measures no hidden end of a piece as an outline, so that no frame runs throu
 });
 
 it("draws some letters better than before and leaves the photos in them where they were", () => {
-  const sum = (form: ShapeLayout) => areas.map((area) => placesInShape(photos(30), form, area, 4).reduce((sum, { x, y, width, height }, i) => sum + (i + 1) * (x + 3 * y + 7 * width + 11 * height), 0).toFixed(2));
+  const sum = (form: ShapeForm) => areas.map((area) => placesInShape(photos(30), form, area, 4).reduce((sum, { x, y, width, height }, i) => sum + (i + 1) * (x + 3 * y + 7 * width + 11 * height), 0).toFixed(2));
   expect(Object.fromEntries([..."2457GJRU"].map((letter) => [letter, sum(letters(letter))]))).toMatchInlineSnapshot(`
     {
       "2": [

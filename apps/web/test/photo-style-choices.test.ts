@@ -3,19 +3,38 @@ import { collagePresets, frameKinds as kinds, lookOf, parsePhotoStyle, photoArea
 import type { Background, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { colorOf, solid } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, startingChoices } from "../src/collage-choices.ts";
-import { hidesShadows, isLostOn, shadowChoiceOf, shadows, styleInWords, widestUsefulFrame, withFrame, withShadow } from "../src/photo-style-choices.ts";
+import { hidesShadows, isLostOn, shadowStrength, widened, widestUsefulFrame, withFrame, withoutFrame, withStrength } from "../src/photo-style-choices.ts";
 
+// What Soft and Strong were before the shadow had a slider.
+const soft = { strength: 0.35, softness: 26, distance: 7 }, strong = { strength: 0.6, softness: 34, distance: 12 };
 const [light, dark] = [solid("#ffffff"), solid("#141416")];
 
 describe("shadows and frames", () => {
   it("are what was chosen, and changing one leaves the other alone", () => {
-    const framed = withFrame(withShadow({}, "strong"), "border", light);
-    expect(framed.shadow).toBe(shadows.strong);
-    expect(withShadow(framed, "soft")).toEqual({ shadow: shadows.soft, frame: framed.frame });
-    expect(withShadow(framed, "none")).toEqual({ frame: framed.frame });
-    expect(withFrame(framed, "none", light)).toEqual({ shadow: shadows.strong });
-    expect(withFrame(withShadow({}, "none"), "none", light)).toEqual({});
-    for (const choice of ["none", "soft", "strong"] as const) expect(shadowChoiceOf(withShadow({}, choice))).toBe(choice);
+    expect(withStrength({}, 0.35).shadow).toEqual(soft);
+    expect(withStrength({}, 0.6).shadow).toEqual(strong);
+    const framed = withFrame(withStrength({}, 0.6), "border", light);
+    expect(withStrength(framed, 0.35)).toEqual({ shadow: soft, frame: framed.frame });
+    expect(withStrength(framed, 0)).toEqual({ frame: framed.frame });
+    expect(withFrame(framed, "none", light)).toEqual({ shadow: strong });
+    expect(withFrame({}, "none", light)).toEqual({});
+    for (let percent = 0; percent <= 100; percent++) {
+      const style = withStrength({}, percent / 100);
+      expect(shadowStrength(style)).toBe(percent);
+      expect(parsePhotoStyle(style).ok).toBe(true);
+    }
+  });
+
+  it("of a preset keeps its softness and distance when it gets stronger", () => {
+    const own = { strength: 0.3, softness: 60, distance: 0 };
+    expect(withStrength({ shadow: own }, 0.8)).toEqual({ shadow: { ...own, strength: 0.8 } });
+    expect(withStrength({ shadow: soft }, 0.6)).toEqual({ shadow: strong });
+  });
+
+  it("go with the frame that brought them, and a chosen one stays", () => {
+    expect(withoutFrame(withFrame({}, "print", light))).toEqual({});
+    expect(withoutFrame(withFrame({ shadow: strong }, "print", light))).toEqual({ shadow: strong });
+    expect(withoutFrame(withStrength(withFrame({}, "print", light), 0.5)).shadow?.strength).toBe(0.5);
   });
 
   it("show at once on a light and on a dark background", () => {
@@ -26,9 +45,9 @@ describe("shadows and frames", () => {
     expect(colorOn(light)).toBeLessThan(0.2);
     expect(colorOn(dark)).toBe(1);
     for (const kind of ["print", "paper", "stamp", "tape", "torn"] as const) {
-      expect(withFrame({}, kind, light).shadow).toBe(shadows.soft);
+      expect(withFrame({}, kind, light).shadow).toEqual(soft);
       expect(withFrame({}, kind, dark).shadow).toBeUndefined();
-      expect(withFrame({ shadow: shadows.strong }, kind, light).shadow).toBe(shadows.strong);
+      expect(withFrame({ shadow: strong }, kind, light).shadow).toEqual(strong);
     }
     expect([hidesShadows(light), hidesShadows(dark), hidesShadows(solid("#e8b4a0"))]).toEqual([false, true, false]);
     for (const preset of collagePresets) expect(typeof hidesShadows(lookOf(preset, { ids: ["a"], colors: [] }).background)).toBe("boolean");
@@ -53,7 +72,7 @@ describe("shadows and frames", () => {
     expect(isLostOn(light, border("#ffffff"))).toBe(true);
     expect(isLostOn(light, border("#fbf9f2"))).toBe(true);
     expect(isLostOn(light, border("#e8b4a0"))).toBe(false);
-    expect(isLostOn(light, { ...border("#ffffff"), shadow: shadows.soft })).toBe(false);
+    expect(isLostOn(light, { ...border("#ffffff"), shadow: soft })).toBe(false);
     expect(isLostOn(light, {})).toBe(false);
     expect(isLostOn(light, { frame: { kind: "paper", width: 8 } })).toBe(true);
     expect(isLostOn(dark, border("#1b1b1c"))).toBe(true);
@@ -72,8 +91,8 @@ describe("shadows and frames", () => {
   });
 
   it("can be saved and read again", () => {
-    for (const kind of kinds) for (const shadow of ["none", "soft", "strong"] as const) {
-      const photoStyle = withFrame(withShadow({}, shadow), kind, dark);
+    for (const kind of kinds) for (const strength of [0, 0.35, 0.6]) {
+      const photoStyle = withFrame(withStrength({}, strength), kind, dark);
       expect(parsePhotoStyle(JSON.parse(JSON.stringify(photoStyle)))).toEqual({ ok: true, photoStyle });
     }
   });
@@ -83,9 +102,9 @@ describe("shadows and frames", () => {
     for (const [size, { width }] of Object.entries(canvasSizes)) {
       const { shadow, frame } = collageFrom({ ...startingChoices, size, photoStyle }, 4).photoStyle!;
       expect(frame!.width / width).toBeCloseTo(photoStyle.frame!.width / 1000);
-      expect(shadow!.softness / width).toBeCloseTo(shadows.soft.softness / 1000);
-      expect(shadow!.distance / width).toBeCloseTo(shadows.soft.distance / 1000);
-      expect(shadow!.strength).toBe(shadows.soft.strength);
+      expect(shadow!.softness / width).toBeCloseTo(soft.softness / 1000);
+      expect(shadow!.distance / width).toBeCloseTo(soft.distance / 1000);
+      expect(shadow!.strength).toBe(soft.strength);
     }
   });
 });
@@ -101,12 +120,15 @@ it("the width slider ends where a wider frame changes nothing", () => {
   }
 });
 
-it("says the style in one short line", () => {
-  const print = withFrame({}, "print", light);
-  const lines: [number | string, PhotoStyle, string][] = [
-    [0, {}, "Round corners 0"], [22, {}, "Round corners 22"], [22, withShadow({}, "soft"), "Round 22 · soft shadow"],
-    [0, withShadow({}, "strong"), "Strong shadow"], [0, print, "Shadow · print"], [80, print, "Round 80 · shadow · print"], [0, withShadow(print, "none"), "Print"],
-    ["Circles", {}, "Circles"], ["Circles", print, "Circles · shadow · print"],
-  ];
-  for (const [corners, photoStyle, line] of lines) expect(styleInWords(corners, photoStyle)).toBe(line);
+it("widens the edge along a shape together with the frame, and gets back to the same", () => {
+  const color = [1, 0, 0, 1] as const;
+  const edgeAt = (edge: number, from: number, ...widths: number[]) => {
+    const frame = widths.reduce(widened, { kind: "border", width: from, edge, color } as PhotoFrame);
+    return frame.kind === "border" ? frame.edge : undefined;
+  };
+  expect(edgeAt(12, 2, 0.5)).toBe(3);
+  expect(edgeAt(12, 2, 40)).toBe(240);
+  expect(edgeAt(900, 1, 40)).toBe(1000);
+  expect(edgeAt(10, 3, 2, 3.5, 7, 0.5, 3)).toBe(10);
+  expect(widened({ kind: "border", width: 2, color }, 9)).toEqual({ kind: "border", width: 9, color });
 });
