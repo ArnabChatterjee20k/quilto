@@ -70,7 +70,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
-  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap]);
+  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && (form.words ?? lettersOf(form)), area.x, area.y, area.width, area.height, gap]);
   if (last?.key === key) return last.places;
   const places = yield* findPlaces(photos.length, usual, form, area, gap);
   last = { key, places };

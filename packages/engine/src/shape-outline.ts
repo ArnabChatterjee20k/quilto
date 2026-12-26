@@ -3,7 +3,7 @@ import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example"> & { readonly map?: DistanceMap };
 
 const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
@@ -23,9 +23,18 @@ export interface FigurePart {
   readonly beginsGroup: boolean;
 }
 
+/** How far each point of a drawn word is outside its outline, negative inside, in lines. Its middle is the middle of a cell. */
+export interface DistanceMap {
+  readonly columns: number;
+  readonly lines: number;
+  readonly distances: Float32Array;
+}
+
 /** One heart, or one letter, and the box around it. */
 export interface Figure {
   readonly box: Area;
+  /** Of a word in a script that isn't drawn from parts. It covers the box. */
+  readonly map?: DistanceMap;
   readonly parts: readonly FigurePart[];
   /** Between a letter and its mark, where a row of photos has to end. */
   readonly seam?: number;
@@ -52,6 +61,10 @@ export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Fig
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form === "arrow") return [arrow(area)];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
+  if (form.map) {
+    const { columns, lines } = form.map, height = Math.min(area.height, (area.width * lines) / columns);
+    return [{ box: centered(area, (height * columns) / lines, height), map: form.map, parts: [] }];
+  }
   const letters = [...lettersOf(form)].map(glyphOf);
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
   // All letters are equally high and stand on one line, also when only one has a mark.
@@ -82,7 +95,8 @@ export function figuresIn(form: ShapeForm, area: Area, isForPlaces = false): Fig
 /** How far outside of all figures a point is. Negative inside. Never more than it really is, but near the outline exact. */
 export function outsideFigures(figures: readonly Figure[], x: number, y: number): number {
   let least = Infinity;
-  for (const { parts } of figures) {
+  for (const { box, map, parts } of figures) {
+    if (map) least = Math.min(least, outsideMap(map, box, x, y));
     let group = Infinity;
     for (const part of parts) {
       const outside = part.isHole ? -outsidePart(part, x, y) : outsidePart(part, x, y);
@@ -94,6 +108,17 @@ export function outsideFigures(figures: readonly Figure[], x: number, y: number)
     least = Math.min(least, group);
   }
   return least;
+}
+
+/** Between the four nearest cells. Outside of the map, the way to it comes on top. */
+function outsideMap({ columns, lines, distances }: DistanceMap, box: Area, x: number, y: number): number {
+  const size = box.height / lines;
+  const column = (x - box.x) / size - 0.5, line = (y - box.y) / size - 0.5;
+  const nearColumn = Math.min(columns - 1, Math.max(0, column)), nearLine = Math.min(lines - 1, Math.max(0, line));
+  const left = Math.min(columns - 2, Math.floor(nearColumn)), top = Math.min(lines - 2, Math.floor(nearLine));
+  const right = nearColumn - left, down = nearLine - top, at = top * columns + left;
+  const upper = distances[at]! * (1 - right) + distances[at + 1]! * right, lower = distances[at + columns]! * (1 - right) + distances[at + columns + 1]! * right;
+  return (upper * (1 - down) + lower * down + Math.hypot(column - nearColumn, line - nearLine)) * size;
 }
 
 function outsidePart({ kind, numbers }: FigurePart, x: number, y: number): number {
