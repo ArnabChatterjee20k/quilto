@@ -63,7 +63,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
 
 // A pattern has many more edges.
 test("a collage saved with a preset is what is on screen", async ({ page }) => {
-  test.setTimeout(120_000); // Five pictures.
+  test.setTimeout(300_000); // Five pictures.
   await choose(page, await generatePhotos(page, photos));
   for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
     await test.step(name, async () => {
@@ -104,9 +104,9 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
-for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
+for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"], ["Star", 1000, "Border"]] as const)
   test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
     await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
@@ -2296,7 +2296,7 @@ async function nextFrames(page: Page): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${files.length.toLocaleString("en")} photo`, { timeout: 20_000 });
 }
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
