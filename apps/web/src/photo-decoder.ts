@@ -7,7 +7,8 @@ import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
-const MOST_WITH_LITTLE_MEMORY = 2;
+/** On a phone. Where the browser reads photos smaller, one takes about 3 MB, and the workers read only two in full at once. */
+const MOST_WITH_LITTLE_MEMORY = "ImageDecoder" in globalThis ? 4 : 2;
 
 export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;

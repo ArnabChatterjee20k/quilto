@@ -43,6 +43,26 @@ export interface SmallCopy extends Omit<KeptCopy, "small"> {
 
 const ENCODE_TRIES = 3;
 
+/** A phone holds only two larger ones decoded at once, in all workers together. */
+const MOST_PIXELS_BESIDE_OTHERS = 4_000_000;
+const LARGE_AT_ONCE = 2;
+
+/** Waits until this worker may decode a large photo, and gives what ends its turn. */
+function takeTurn(): Promise<() => void> {
+  return new Promise((resolve) => {
+    if (!navigator.locks) return resolve(() => {});
+    // The first one that is free. The other request is withdrawn, or ends at once.
+    let isTaken = false;
+    const others = new AbortController();
+    for (let i = 0; i < LARGE_AT_ONCE; i++) void navigator.locks.request(`quilto-large-photo-${i}`, { signal: others.signal }, () => {
+      if (isTaken) return undefined;
+      isTaken = true;
+      others.abort();
+      return new Promise<void>((endTurn) => resolve(endTurn));
+    }).catch(() => {});
+  });
+}
+
 /**
  * WebKit on Linux sends a whole decoded photo to the graphics card and back to shrink it, so there it is shrunk while it is
  * decoded. Chromium is slower that way.
@@ -89,10 +109,12 @@ async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Pr
 /** Along with a thumbnail comes the larger copy that it was made from. */
 async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[DecodedPhoto, larger?: OffscreenCanvas]> {
   let decoded: ImageBitmap | undefined;
+  let endTurn = () => {};
   try {
     const shape = isLean || (shrinksWhileDecoding && !copy) ? await readPhotoShape(file) : undefined;
     const by = isLean && shape ? smallerBy({ file, ...shape }, copy ? Math.min(copy.width / copy.copyWidth, copy.height / copy.copyHeight) : Math.max(shape.width, shape.height) / FACE_PICTURE_SIZE) : 1;
     const smaller = shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined;
+    if (isLean && !smaller && !(shape && shape.width * shape.height <= MOST_PIXELS_BESIDE_OTHERS)) endTurn = await takeTurn();
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     decoded = smaller ?? await createImageBitmap(file, shrinksWhileDecoding && !copy && shape ? resizedTo(shape, FACE_PICTURE_SIZE) : undefined);
     const { width, height } = shape ?? decoded;
@@ -108,6 +130,7 @@ async function decode({ photoId, file, copy, isLean }: PhotoRequest): Promise<[D
     return [{ photoId, bitmap: null }];
   } finally {
     decoded?.close();
+    endTurn();
   }
 }
 
