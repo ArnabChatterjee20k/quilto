@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -1172,7 +1172,7 @@ button.kept-collage:hover {
 }
 
 /* They keep their size and place under it. */
-[data-photo-look] :is(#presets, #panel-choice, aside) {
+[data-photo-look] :is(#presets, #panel-choice, #filter-parts, aside) {
   visibility: hidden;
 }
 
@@ -1912,7 +1912,8 @@ details.names ul {
 
 /* Presets */
 
-#panel-choice {
+#panel-choice,
+#filter-parts {
   display: none;
 }
 
@@ -3135,7 +3136,7 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #presets),
+  & > :is(header, #panel-choice, #filter-parts, #presets),
   & :is(#photo-toolbar, #text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > p,
   & aside > details:not(:focus-within),
@@ -3362,16 +3363,22 @@ body[data-keyboard] {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
 
-  body:not([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
-  :is([data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
-  [data-panel="settings"] :is(#text-section, #sticker-section),
+  body:not([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
+  :is([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
+  [data-panel="filters"] aside > details:not(#photo-colors-section, #photo-style-section),
+  [data-panel="settings"] :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
-  :is(#text-section, #sticker-section) > summary {
+  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
+  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength),
+  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength),
+  #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
+  #photo-effects-label,
+  #photo-adjustments > summary {
     display: none;
   }
 
-  :is(#text-section, #sticker-section) > .controls {
+  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -3385,9 +3392,33 @@ body[data-keyboard] {
     border-top: 0;
   }
 
+  /* Close together, so that the filters are in sight also below the choice between all photos and one. */
+  #photo-colors-section > .controls {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  [data-panel="filters"] #filter-parts {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--panel);
+  }
+
+  /* The row above takes its place, so that the collage stays as large as with the other panels. A small phone needs a little more for a filter and its strength. */
+  [data-panel="filters"] aside {
+    height: calc(max(round(36dvh, 1px), 252px) - 44px);
+  }
+
+  #filter-parts ui-segmented-control-item {
+    padding: 0 8px;
+    font-size: min(0.875rem, 5cqw);
+  }
+
   #panel-choice {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, auto);
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
@@ -3412,7 +3443,7 @@ body[data-keyboard] {
   }
 
   /* They are for the collage, and the photos need the room. */
-  [data-all-photos] :is(#panel-choice, #presets, aside) {
+  [data-all-photos] :is(#panel-choice, #filter-parts, #presets, aside) {
     display: none !important;
   }
 

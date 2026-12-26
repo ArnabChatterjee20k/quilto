@@ -373,10 +373,12 @@ for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { 
   test(`at ${size.width}x${size.height}, every filter's name has room in its tile, and the marked one and Strength are in sight`, async ({ page }) => {
     test.slow();
     await resizeWindow(page, size);
-    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
-    const summary = page.locator("aside > details > summary", { hasText: "Photo colors" });
-    await summary.click();
-    await summary.click(); // Opening it moves it to the top.
+    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+    else {
+      const summary = page.locator("aside > details > summary", { hasText: "Filters and effects" });
+      await summary.click();
+      await summary.click(); // Opening it moves it to the top.
+    }
     for (const { name } of photoFilters.filter(({ group }) => group === "black and white" || group === "film")) {
       await choose(page, name);
       const tile = look(page, name);
@@ -550,7 +552,10 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
   test(`at ${size.width}x${size.height}, every effect can be reached and its strength is in sight`, async ({ page }) => {
     test.slow();
     await resizeWindow(page, size);
-    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    if (size.width < 500) {
+      await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
+      await part(page, "Effects").click();
+    }
     for (const { name } of photoEffects) {
       await effect(page, name).click();
       await expect(effect(page, name)).toBeInViewport({ ratio: 0.99 });
@@ -566,21 +571,49 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
   });
 
-test("on a phone, the effects are in sight as soon as the section is open", async ({ page }) => {
-  await resizeWindow(page, { width: 390, height: 844 });
-  await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
-  const summary = page.locator("#photo-colors-section > summary");
-  await summary.click();
-  await summary.click();
-  await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 0.5 });
+test("on a phone, Filters has the filters, effects, frames and colors, each in sight at once, and Settings has the rest", async ({ page }) => {
+  test.slow();
+  await resizeWindow(page, { width: 360, height: 740 });
+  const tab = (name: string) => page.locator("#panel-choice").getByRole("radio", { name });
+  const collage = () => page.locator("#stage").boundingBox();
+  await expect(tab("Filters")).toBeInViewport({ ratio: 1 });
+  await tab("Settings").click();
+  await expect(page.locator("aside > details > summary:visible")).toHaveText([/^Size/, /^Layout/, /^Background/]);
+  const before = await collage();
+  await tab("Filters").click();
+  expect(await collage()).toEqual(before);
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
+  await part(page, "Effects").click();
+  await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 1 });
+  await expect(look(page, "Bright")).toBeHidden();
+  await effect(page, "Two colors").click();
+  await part(page, "Frames").click();
+  await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 1 });
+  await part(page, "Adjust").click();
+  await expect(slider(page, "Brightness")).toBeVisible();
+  await part(page, "Effects").click();
+  await expect(effect(page, "Two colors")).toBeInViewport({ ratio: 0.99 });
+
+  // The other tabs open what they showed before, and so does this one.
+  await part(page, "Frames").click();
+  await tab("Text").click();
+  await tab("Filters").click();
+  await expect(page.locator("#frame")).toBeVisible();
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#frame")).toBeHidden();
+  await tab("Settings").click();
+  await expect(page.locator("aside > details[open] > summary")).toBeVisible();
 });
 
 /** With the sliders. */
 async function open(page: Page): Promise<void> {
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#photo-adjustments").evaluate((details: HTMLDetailsElement) => (details.open = true));
 }
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
+const part = (page: Page, name: string) => page.locator("#filter-parts").getByRole("radio", { name });
 const effect = (page: Page, name: string) => page.locator("#photo-effects").getByRole("radio", { name, exact: true });
 const group = (page: Page, name: string) => page.locator("#filter-groups").getByRole("radio", { name, exact: true });
 async function choose(page: Page, name: string): Promise<void> {
