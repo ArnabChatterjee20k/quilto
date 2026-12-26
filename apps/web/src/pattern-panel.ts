@@ -6,6 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { loadPattern } from "./later-patterns.ts";
 import { patternColors, patternFrom, patternName, startingPattern } from "./pattern-choices.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { scrollInRow, slider } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 
@@ -92,7 +93,7 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
     const hex = event.detail.value.slice(0, 7).toLowerCase();
     change({ colors: chosen.colors.with(partNow(chosen), hex) }, "Pattern color");
   });
-  part.addEventListener("toggle", () => {
+  onOpenOrClose(part, () => {
     if (part.open) void loadPattern({ pattern: "graffiti" }).then(() => sayLoaded(true), () => sayLoaded(false));
     show(editing.choices);
   });

@@ -1,12 +1,12 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/slider";
-import { arrangementOf, isSame, spacesOf } from "@quilto/engine";
+import { arrangementOf, isSame, magnetColors, spacesOf } from "@quilto/engine";
 import type { PhotoFrame, PhotoStyle, Placements } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { collageFrom, cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, shapeIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength } from "./photo-style-choices.ts";
+import { frameScaleFor, hidesShadows, lightness, shadowStrength, withFrame, withoutFrame, withStrength, hasColor, widestUsefulFrame } from "./photo-style-choices.ts";
 import { fieldOf, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
@@ -30,6 +30,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("frame-color");
   const reset = element<HTMLButtonElement>("reset-adjust");
   const showColor = element<HTMLButtonElement>("show-frame-color");
+  const mixed = element("magnet-mixed");
   const [noCorners, shadowNote] = [element("no-corners"), element("shadow-note")];
   const choices = () => editing.choices;
   let photoCount = 0;
@@ -83,13 +84,21 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
     const { photoStyle } = choices();
     const { frame } = photoStyle;
     const hex = event.detail.value.slice(0, 7).toLowerCase();
-    if (frame && "color" in frame && hexOf(frame.color) !== hex) editing.change("Border color", { photoStyle: { ...photoStyle, frame: { ...frame, color: colorOf(hex) } } });
+    if (frame && hasColor(frame) && (!frame.color || hexOf(frame.color) !== hex)) editing.change("Border color", { photoStyle: { ...photoStyle, frame: { ...frame, color: colorOf(hex) } } });
   });
   // The library has names of its own for these colors.
   for (const item of picker.querySelectorAll("ui-color-picker-swatch-item")) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
   showColor.addEventListener("click", () => {
     picker.hidden = !picker.hidden;
     showColor.ariaExpanded = `${!picker.hidden}`;
+    const { frame } = choices().photoStyle;
+    mixed.hidden = picker.hidden || frame?.kind !== "magnet" || !frame.color;
+  });
+
+  mixed.addEventListener("click", () => {
+    const { photoStyle } = choices();
+    showColor.focus(); // The button goes away.
+    if (photoStyle.frame?.kind === "magnet") editing.change("Border color", { photoStyle: { ...photoStyle, frame: { kind: "magnet", width: photoStyle.frame.width } } });
   });
 
   /** The slider, the field beside it and the name before it change the same number. */
@@ -175,15 +184,18 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       corners.show(drawnCorners, most.corners, usualCorners, drawnCorners === usualCorners);
       shadow.show(strength, 100, shadowStrength(usual.photoStyle), isSame(falling, usual.photoStyle.shadow));
 
-      const color = !mosaic && frame && "color" in frame ? hexOf(frame.color) : undefined;
+      const isMixed = frame?.kind === "magnet" && !frame.color;
+      const shownColor = !mosaic && frame && hasColor(frame) ? frame.color ?? magnetColors[0]! : undefined;
+      const color = shownColor && hexOf(shownColor);
       showColor.hidden = color === undefined;
       if (color === undefined) picker.hidden = true;
       showColor.ariaExpanded = `${!picker.hidden}`;
-      showColor.ariaLabel = showColor.title = frame?.kind === "tape" ? "Color of the tape" : "Border color";
-      if (color !== undefined) {
+      showColor.ariaLabel = showColor.title = frame?.kind === "tape" ? "Color of the tape" : frame?.kind === "magnet" ? "Color of the magnets" : "Border color";
+      mixed.hidden = picker.hidden || frame?.kind !== "magnet" || isMixed;
+      if (shownColor && color !== undefined) {
         const dot = showColor.querySelector("i")!;
-        dot.style.background = color;
-        dot.style.color = frame && "color" in frame && lightness(frame.color) > 0.5 ? "#1b1b1c" : "#ffffff"; // The arrow in it.
+        dot.style.background = isMixed ? `conic-gradient(${magnetColors.map((one, i) => `${hexOf(one)} ${i * 25}% ${i * 25 + 25}%`).join(", ")})` : color;
+        dot.style.color = !isMixed && lightness(shownColor) > 0.5 ? "#1b1b1c" : "#ffffff"; // The arrow in it.
         if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
       }
       noCorners.hidden = shape === undefined;

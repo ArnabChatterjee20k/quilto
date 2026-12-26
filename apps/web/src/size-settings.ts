@@ -6,6 +6,7 @@ import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import type { JoinDrags } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
@@ -43,7 +44,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
     focused?.focus();
   };
   putInPlace();
-  section.addEventListener("toggle", () => section.open && showFields(tiles.value === "own"));
+  onOpenOrClose(section, () => section.open && showFields(tiles.value === "own"));
   phone.addEventListener("change", putInPlace);
   /** The person's own size, to come back to after another one. */
   let lastOwn: OwnSize | undefined;

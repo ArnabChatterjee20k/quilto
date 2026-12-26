@@ -1,4 +1,4 @@
-import { frameRims, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
+import { frameRims, magnetColors, MOST_ALONG_SHAPE, MOST_FIGURE_PARTS, MOST_LETTERS } from "@quilto/engine";
 import { ADJUSTING } from "./photo-adjusting.ts";
 import { EFFECT_OF_PHOTO, EFFECTS, SOFT_PLACE } from "./photo-effects.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
@@ -13,7 +13,7 @@ import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas
 export const VERTICES = { plain: 4, styled: 10 };
 
 /** Frames that are more than one even color. The others are 0. */
-export const FRAME_SHAPES = { double: 1, framed: 2, film: 3, filmWithCaption: 4, tape: 5, stamp: 6, torn: 7 } as const;
+export const FRAME_SHAPES = { double: 1, framed: 2, film: 3, filmWithCaption: 4, tape: 5, magnet: 6, stamp: 7, torn: 8 } as const;
 
 /** Of all figures together. */
 export const MOST_SHAPE_PARTS = MOST_FIGURE_PARTS * MOST_LETTERS;
@@ -136,6 +136,7 @@ void main() {
   cellPoint = (cellPoint * cell.zw - photoPart.xy) / max(photoPart.zw, 1e-6);
   sizePx = photoPart.zw * viewPx.x;
   shadowPx = styling.xy * viewPx.x;
+  if (styling.x < 0.0) shadowPx.y = styling.y; // No length for a photo, but which color its magnet has.
 #endif
   atlasPoint = crop.xy + cellPoint * crop.zw;
   float thumbnailMipLevel = log2(crop.z / sizePx.x);
@@ -484,6 +485,21 @@ vec4 tapeAt(vec2 point, float edgePx) {
   return secondColor * 0.86 * clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
 }
 
+/** A round magnet on the paper's upper edge, with a rim, a shine and a little shadow below. */
+vec4 magnetAt(vec2 point, float edgePx) {
+  if (shadowPx.y < -1.5) return vec4(0);
+  const vec3 colors[${magnetColors.length}] = vec3[${magnetColors.length}](${magnetColors.map((color) => `vec3(${color.slice(0, 3).join(", ")})`).join(", ")});
+  vec3 color = shadowPx.y < 0.0 ? secondColor.rgb : colors[int(shadowPx.y)];
+  float radius = edgePx * 1.05, away; // With its shadow it ends above the photo.
+  vec2 fromMiddle = point - vec2(0, edgePx * 1.4 - halfSizePx.y);
+  away = length(fromMiddle);
+  float shade = 0.38 * (1.0 - smoothstep(radius * 0.8, radius * 1.25, length(fromMiddle - vec2(0.12, 0.25) * radius)));
+  vec3 lit = color * (away > radius * 0.72 ? 0.84 : 1.0);
+  lit = mix(lit, vec3(1), 0.55 * (1.0 - smoothstep(radius * 0.1, radius * 0.3, length(fromMiddle + vec2(0.28, 0.32) * radius))));
+  float disc = clamp(radius - away + 0.5, 0.0, 1.0);
+  return vec4(lit * disc, disc + shade * (1.0 - disc));
+}
+
 /** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
 vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
   float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
@@ -588,10 +604,10 @@ void drawPhoto() {
   }
 #endif
 #ifdef STYLED
-  float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} ? halfSizePx.x - photoAreaPx.z : 0.0;
+  float tapeEdgePx = frameShape == ${FRAME_SHAPES.tape} || frameShape == ${FRAME_SHAPES.magnet} ? halfSizePx.x - photoAreaPx.z : 0.0;
   if (tapeEdgePx > 0.0) {
     // The paper begins in the middle of the tape.
-    outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
+    if (frameShape == ${FRAME_SHAPES.tape}) outsidePx = max(outsidePx, tapeEdgePx - halfSizePx.y - tilePointPx.y);
     coverage = min(coverage, clamp(0.5 - outsidePx, 0.0, 1.0));
   }
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
@@ -600,7 +616,7 @@ void drawPhoto() {
   color = photo * coverage;
 #ifdef STYLED
   if (tapeEdgePx > 0.0) {
-    vec4 tape = tapeAt(tilePointPx, tapeEdgePx);
+    vec4 tape = frameShape == ${FRAME_SHAPES.tape} ? tapeAt(tilePointPx, tapeEdgePx) : magnetAt(tilePointPx, tapeEdgePx);
     color = tape + color * (1.0 - tape.a);
   }
 #endif

@@ -3533,6 +3533,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
+  test.setTimeout(60_000); // It goes through the presets one by one.
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   await previewsDrawn(page);
