@@ -1441,6 +1441,7 @@ async function copyDetails(page: Page): Promise<string> {
 test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
   const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
   let running = 0;
   page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
