@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { generatePhotos } from "./generated-photos.ts";
+import { generatePhotos, taken } from "./generated-photos.ts";
 import { placeList } from "../src/photo-list.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 
@@ -1335,23 +1335,6 @@ async function holdDates(page: Page): Promise<void> {
     });
   });
   await page.reload();
-}
-
-/** The photo with a date that a camera would have written. */
-function taken(photo: PhotoFile, date: string): PhotoFile {
-  const tag = (id: number, type: number, count: number, value: number) => {
-    const bytes = Buffer.alloc(18);
-    bytes.writeUInt16LE(1);
-    bytes.writeUInt16LE(id, 2);
-    bytes.writeUInt16LE(type, 4);
-    bytes.writeUInt32LE(count, 6);
-    bytes.writeUInt32LE(value, 10);
-    return bytes;
-  };
-  const exif = Buffer.concat([Buffer.from("Exif\0\0II*\0\x08\0\0\0", "latin1"), tag(0x8769, 4, 1, 26), tag(0x9003, 2, 20, 44), Buffer.from(`${date}\0`)]);
-  const head = Buffer.from([0xff, 0xe1, 0, 0]);
-  head.writeUInt16BE(exif.length + 2, 2);
-  return { ...photo, buffer: Buffer.concat([photo.buffer.subarray(0, 2), head, exif, photo.buffer.subarray(2)]) };
 }
 
 /** In the window, while the list isn't scrolled. It has 28 pixels at its sides and 20 between photos of 300 by 260. */
