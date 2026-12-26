@@ -489,7 +489,8 @@ ui-dialog-content:not([data-video]) > #video-choices {
 }
 
 #export-format {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three beside each other, or with less than 16rem one below the other, as with large letters on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(30%, (16rem - 100%) * 999, 100%), 1fr));
 }
 
 ui-dialog-content ui-segmented-control-item {

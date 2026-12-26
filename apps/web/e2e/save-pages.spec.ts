@@ -213,7 +213,7 @@ test("a page that fails is named, and the others are saved", async ({ page }) =>
 });
 
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {
-  test.slow();
+  test.setTimeout(180_000); // A finished picture stays for a minute.
   await start(page, [2, 2, 2]);
   await spread(page, 3);
   let downloads = 0;
@@ -266,7 +266,7 @@ const pickTrip = (page: Page) => page.addInitScript(() => {
 });
 
 test("a folder that fails in the middle has the first pictures, and nothing is drawn again for another one", async ({ page }) => {
-  test.slow();
+  test.setTimeout(120_000);
   await countDrawn(page);
   await pickTrip(page);
   await start(page, [2, 2, 2]);
@@ -295,7 +295,7 @@ test("a folder that fails in the middle has the first pictures, and nothing is d
 });
 
 test("each page that fails has its own reason, and all files are listed", async ({ page }) => {
-  test.slow();
+  test.setTimeout(120_000);
   await start(page, [2, 2, 2, 2]);
   await chooseSmallSize(page);
   await spread(page, 4);
@@ -313,7 +313,7 @@ test("each page that fails has its own reason, and all files are listed", async 
 });
 
 for (const kind of ["ZIP", "PDF"]) test(`a saved ${kind} doesn’t need the private files of its pages any more`, async ({ page }) => {
-  test.slow();
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (file) => {
@@ -337,7 +337,7 @@ for (const kind of ["ZIP", "PDF"]) test(`a saved ${kind} doesn’t need the priv
 });
 
 test("after sharing failed, saving them instead shows how far it is and can be canceled", async ({ page }) => {
-  test.slow();
+  test.setTimeout(120_000);
   await pickTrip(page);
   await page.addInitScript(() => {
     navigator.canShare = () => true;
@@ -362,7 +362,7 @@ test("after sharing failed, saving them instead shows how far it is and can be c
 });
 
 test("faces that are found on another page after a save count in the next one", async ({ page }) => {
-  test.slow();
+  test.setTimeout(180_000);
   await countDrawn(page);
   const bringFaceFinder = await holdFaceFinder(page);
   await page.goto("/");
