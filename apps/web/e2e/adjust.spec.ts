@@ -79,6 +79,29 @@ test("Reset and a tap on a name bring back what the preset had, also after a rel
   await expect(reset).toBeHidden();
 });
 
+test("after Reset or a tap on a name, the spaces follow the number of photos again", async ({ page }) => {
+  await start(page, 6);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Exhibition" }).click();
+  const [padding, gap] = [await adjusting(page, "Padding"), await adjusting(page, "Gap")];
+  const [first, change] = [await padding.number.inputValue(), async () => {
+    await gap.number.fill("3");
+    await gap.number.press("Enter");
+  }];
+  await change();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 54 }, (_, i) => ({ name: `more ${i}.jpg`, width: 90, height: 60, color: `hsl(${i * 7} 50% 40%)` }))));
+  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 20_000 });
+  await expect.poll(async () => Number(await padding.number.inputValue())).toBeLessThan(Number(first));
+  await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(padding.number).toHaveValue(first);
+  await page.getByRole("button", { name: "Undo" }).click(); // Before Reset, with a gap of the person's own.
+  await gap.back.click();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 54 }, (_, i) => ({ name: `other ${i}.jpg`, width: 60, height: 90, color: `hsl(${i * 7} 50% 60%)` }))));
+  await expect(page.locator("#photo-count")).toHaveText("60 photos", { timeout: 20_000 });
+  await expect.poll(async () => Number(await padding.number.inputValue())).toBeLessThan(Number(first));
+});
+
 test("a border at 0 is none, and the slider sets the width of the photo frame that is chosen", async ({ page }) => {
   await start(page, 4);
   await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
@@ -86,6 +109,13 @@ test("a border at 0 is none, and the slider sets the width of the photo frame th
   await paper.click();
   const { slider, track, number } = await adjusting(page, "Border");
   await expect(number).toHaveValue("8");
+  const { number: shadow } = await adjusting(page, "Shadow");
+  await expect(shadow).toHaveValue("35");
+  await number.fill("0");
+  await number.press("Enter");
+  await expect(shadow).toHaveValue("0"); // It came with the paper.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(shadow).toHaveValue("35");
   await slider.press("ArrowRight");
   await expect(number).toHaveValue("8.5");
   await expect(paper).toBeChecked();

@@ -127,7 +127,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
   function spacesAgain(changed: Partial<Record<"gap" | "margin", number>>): Partial<CollageChoices> {
     const { margin, gap } = { margin: choices().margin, gap: choices().gap === "auto" ? gapFor(choices(), photoCount) : choices().gap, ...changed };
     const isBack = margin === usual().margin && gap === usual().gap;
-    return { ...changed, ...(isBack && { spacesFrom: choices().usuals.spaces }) };
+    return { ...changed, ...(isBack ? { spacesFrom: choices().usuals.spaces } : "margin" in changed && { margin: usualPadding(choices(), photoCount) }) };
   }
 
   /** At 0 there is none. Within one drag the same frame comes back, also a wide one of paper. */
@@ -149,7 +149,7 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       const [most, usual] = [mostSpacing(shown, count), usualOf(shown, count)];
       const [drawnGap, drawnCorners] = [gapFor(shown, count), cornersFor(shown, count)];
       const strength = shadowStrength(photoStyle);
-      const usualGap = mosaic ? 0 : Math.min(usual.gap, most.gap), usualMargin = Math.min(usual.margin, most.margin);
+      const usualGap = mosaic ? 0 : Math.min(usual.gap, most.gap), usualMargin = usualPadding(shown, count);
       const usualCorners = mosaic ? 0 : cornersFor({ ...shown, corners: usual.corners }, count);
       padding.row.hidden = isFreeform;
       // Photos in Scatter overlap, so there is no space between them.
@@ -190,6 +190,11 @@ export function createAdjustPanel(editing: Editing, joinDrags: JoinDrags, change
       summarize("adjust", inOrder.map(([{ name }, value]) => `${name} ${value}`).join(" · ") || "Nothing");
     },
   };
+}
+
+/** As it is drawn when it comes from the look. */
+function usualPadding(choices: CollageChoices, photoCount: number): number {
+  return marginFor({ ...choices, margin: usualOf(choices, photoCount).margin, spacesFrom: choices.spacesFrom ?? choices.usuals.spaces });
 }
 
 /** What the look had that the collage got last, for this many photos. */
