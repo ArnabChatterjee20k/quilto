@@ -4928,31 +4928,77 @@ test("in Freeform the photo itself moves, not a copy, also after a swap in anoth
   await page.mouse.up();
 });
 
-test("moving a photo in Freeform puts no text in the page anew, because the browser would work out the style of all settings for each step", async ({ page }) => {
-  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
-  await importFinished(page, "4 photos");
-  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
-  await nextFrame(page);
-  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
-  const moves = (by: number) => page.mouse.move(x + width / 3 + by, y + height / 3 + by);
-  await moves(0);
-  await page.mouse.down();
-  for (const by of [5, 10, 15]) await moves(by);
-  await nextFrame(page);
-  const place = () => page.locator("#picked-ring").evaluate((ring) => ring.style.transform + ring.style.translate + ring.getBoundingClientRect().x);
-  const before = await place();
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    Object.assign(window, { seen });
-    new MutationObserver((changes) => seen.push(...changes.map(({ target }) => (target as HTMLElement).id || target.nodeName))).observe(document.body, { subtree: true, childList: true });
-  });
-  for (let by = 20; by < 60; by += 5) {
-    await moves(by);
-    await nextFrame(page);
+test.describe("puts nothing in the page anew that stays the same, because the browser would work out the style of all settings for each step", () => {
+  /** What was put in the page anew in 8 steps, after the first few, though it says the same. */
+  async function putAnewWhile(page: Page, step: (i: number) => Promise<void>): Promise<readonly string[]> {
+    const go = async (from: number, to: number) => {
+      for (let i = from; i < to; i++) {
+        await step(i);
+        await nextFrame(page);
+      }
+    };
+    await go(0, 4);
+    await page.waitForTimeout(700); // What only comes once after a pause is no part of a step.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      new MutationObserver((changes) => seen.push(...changes.flatMap(({ target, addedNodes, removedNodes }) => {
+        const [before, after] = [removedNodes, addedNodes].map((nodes) => [...nodes].map(({ textContent }) => textContent).join(""));
+        return before === after ? [`${(target as HTMLElement).id || target.parentElement?.id || target.nodeName}: ${after}`] : [];
+      }))).observe(document.body, { subtree: true, childList: true });
+    });
+    await go(4, 12);
+    return page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   }
-  expect(await place()).not.toBe(before); // It really moved.
-  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
-  await page.mouse.up();
+
+  test.beforeEach(async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+    await importFinished(page, "6 photos");
+    await previewsDrawn(page);
+  });
+
+  for (const layout of ["Freeform", "Grid"] as const) test(layout === "Grid" ? "swapping a photo" : "moving a photo in Freeform", async ({ page }) => {
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    await nextFrame(page);
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    const to = (by: number) => page.mouse.move(x + width / 3 + by, y + height / 3 + by);
+    await to(0);
+    await page.mouse.down();
+    await to(8);
+    expect(await putAnewWhile(page, (i) => to(8 + i * 6))).toEqual([]);
+    await expect(page.locator(layout === "Grid" ? "#carried-photo" : "#picked-ring")).toBeVisible(); // It really moves.
+    await page.mouse.up();
+  });
+
+  test("zooming and panning", async ({ page }) => {
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    const zoomLevel = page.locator("#zoom-level");
+    const before = await zoomLevel.textContent();
+    await page.keyboard.down("Control");
+    expect(await putAnewWhile(page, () => page.mouse.wheel(0, -40))).toEqual([]);
+    await page.keyboard.up("Control");
+    await expect(zoomLevel).not.toHaveText(before!);
+    expect(await putAnewWhile(page, () => page.mouse.wheel(6, 6))).toEqual([]);
+  });
+
+  for (const [name, id] of [["Gap", "gap"], ["Brightness", "brightness"]] as const) test(`the slider ${name}`, async ({ page }) => {
+    const row = page.locator(`#${id}`);
+    await row.evaluate((slider) => {
+      for (let part = slider.parentElement; part; part = part.parentElement) if (part.localName === "details") part.setAttribute("open", "");
+    });
+    const track = row.locator("ui-slider-control");
+    await track.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await track.boundingBox())!;
+    const value = row.getByRole("slider");
+    const to = (i: number) => page.mouse.move(x + width * (0.3 + i * 0.04), y + height / 2);
+    await to(0);
+    await page.mouse.down();
+    const before = await value.inputValue();
+    expect(await putAnewWhile(page, to)).toEqual([]);
+    expect(await value.inputValue()).not.toBe(before);
+    await page.mouse.up();
+  });
 });
 
 test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds corners also without a gap", async ({ page }) => {
