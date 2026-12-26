@@ -1062,6 +1062,18 @@ async function removeEmptied(): Promise<void> {
   for (const [id, taken] of await notedCollages()) if (taken === "all") await whileFree(id, () => removeCollage(id));
 }
 
+/** A larger photo could take too much memory on a phone. */
+const MOST_BYTES_AT_ONCE = 50_000_000;
+
+/**
+ * For WebKit, which reads a stored file from where it came from for as long as the file object that was stored is alive. Nobody knows
+ * how long that is, and the person can move or delete the chosen file meanwhile. What came from memory can be read at any time.
+ */
+async function bytesIn(file: File): Promise<ArrayBuffer | undefined> {
+  const read = () => file.arrayBuffer().catch(() => undefined);
+  return (await read()) ?? (await canReadSoon(file) ? read() : undefined); // While the page is about to go, no file can be read.
+}
+
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
   const owner = collageId;
@@ -1072,9 +1084,12 @@ async function keepOriginal(id: string): Promise<void> {
     lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
     return;
   }
+  const content = isWebKit && file.size <= MOST_BYTES_AT_ONCE ? await bytesIn(file) : file;
+  if (owner !== collageId) return;
+  if (!content) return void lost.add(id);
   try {
     // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
-    const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
+    const original = new File([content], "", { type: file.type, lastModified: file.lastModified });
     await keep("originals", [[[collageId, id], original]]);
     if (owner === collageId) storedOriginals.add(id);
   } catch (error) {
