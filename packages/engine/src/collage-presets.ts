@@ -79,7 +79,7 @@ const border = (width: number, hex: string): PhotoStyle["frame"] => ({ kind: "bo
 const shadow = (strength: number, softness: number, distance: number): PhotoStyle["shadow"] => ({ strength, softness, distance });
 
 /**
- * In the order they are shown: the first few already differ in every way. Kept collages have their ids.
+ * In the order they were made. `presetsInOrder` has them as they are shown. Kept collages have their ids.
  */
 export const collagePresets: readonly CollagePreset[] = [
   preset("gallery", "Gallery", "Calm", rows, 14, 56, 0, solid("#ffffff"), ["Neutral", "Dark", "From photos"]),
@@ -130,6 +130,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("love", "Love", "Occasions", oneLarge("corner", 35), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
   preset("sweetheart", "Sweetheart", "Occasions", { kind: "shape", form: "heart" }, 8, 44, 0, solid("#f6d5d3", 0.15), ["Soft"], { frame: border(3, "#ffffff") }),
   preset("big-number", "Big number", "Occasions", { kind: "shape", form: "letters" }, 8, 44, 0, pattern("dots", 74, 0.17, 24, "#ffd166", "#24635f"), ["Vivid", "Soft"], { frame: border(3, "#ffffff") }),
+  preset("big-letter", "Big letter", "Colorful", { kind: "shape", form: "letters", example: "A" }, 8, 52, 0, solid("#d8502f", 0.15), ["Vivid", "Warm"]),
   preset("party", "Party", "Occasions", { kind: "honeycomb" }, 24, 50, 0, pattern("confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"), ["Vivid", "Soft"], { frame: border(7, "#f7c948") }),
   preset("our-day", "Our day", "Occasions", rows, 22, 74, 0, pattern("linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"), ["Neutral", "Soft"], { frame: { kind: "double", width: 10, color: colorFromHex("#8f6d33") } }),
   preset("love-notes", "Love notes", "Occasions", mosaic(6), 20, 54, 0, pattern("hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"), ["Soft", "Neutral"], { frame: { kind: "torn", width: 12 }, shadow: shadow(0.35, 14, 4) }),
@@ -155,6 +156,20 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("living-room", "Living room", "Calm", mosaic(8), 34, 78, 0, solid("#c9d3cc", 0.2), ["Neutral", "Soft"], { frame: { kind: "framed", width: 18, color: colorFromHex("#4a3426") }, shadow: shadow(0.4, 20, 7) }),
   preset("sunday-lunch", "Sunday lunch", "Colorful", grid, 24, 64, 0, pattern("gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"), ["Warm", "Neutral"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.35, 16, 5) }),
 ];
+
+/**
+ * The first dozen are as different as can be, and louder ones come later. Neighbours have another layout and another
+ * background, also when only one group shows, where the best come first as well. A new preset gets its place here on purpose.
+ */
+const order = [
+  "gallery", "living-room", "spotlight", "our-day", "afterglow", "sweetheart", "snapshots", "postage", "year-in-review", "taped-up", "daydream", "big-number",
+  "blush", "big-letter", "beehive", "classic", "centerpiece", "photo-pile", "seaside", "edge-to-edge", "quiet", "theatre", "wedding", "sunday-lunch", "starry-night",
+  "magazine", "love-notes", "prints", "garden", "holidays", "love", "aurora", "travel", "scrapbook", "neon", "exhibition", "pebbles",
+  "notebook", "sunshine", "baby", "chalkboard", "sherbet", "darkroom", "birthday", "backdrop", "contact-sheet", "citrus", "picnic", "party",
+  "deckchair", "matinee", "carousel", "pop",
+];
+/** As they are shown. */
+export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
 
 function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
   return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle };

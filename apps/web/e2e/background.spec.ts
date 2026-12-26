@@ -601,7 +601,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   await openTab(page, "Color");
   await page.evaluate(() => {
     document.querySelector<HTMLInputElement>("#suggested-backgrounds input:last-of-type")!.click();
-    document.querySelector<HTMLElement>("ui-color-picker-swatch-item[value='#ffffff']")!.click();
+    document.querySelector<HTMLElement>("#background-color ui-color-picker-swatch-item[value='#ffffff']")!.click();
   });
   await expect(summary(page)).toHaveText("White");
   await page.waitForTimeout(500);
@@ -1033,7 +1033,7 @@ test.describe("a pattern on top", () => {
     await start(page, ["#d02020", "#2050d0"]);
     await page.locator("#pattern-on-top > summary").click();
     await pick(page, "Doodles");
-    const preset = (name: string) => page.locator("#preset-strip").getByRole("option", { name }).or(page.locator("#preset-strip").getByRole("button", { name })).or(page.locator("#preset-strip").getByRole("radio", { name })).first().click();
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
     await preset("Classic");
     await expect(chosen(page)).toHaveText("None");
     await undo(page).click();
@@ -1042,7 +1042,7 @@ test.describe("a pattern on top", () => {
     await preset("Classic");
     await page.getByRole("button", { name: "Shuffle" }).click();
     await expect(chosen(page)).toHaveText("Doodles");
-    await expect(page.locator("#kept-note, #keeping")).toContainText("Kept", { timeout: 30_000 }).catch(() => page.waitForTimeout(2000));
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText("2 photos");
     await openBackground(page);
