@@ -142,7 +142,6 @@ test.describe("on a phone, once faces are found", () => {
     for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
       await shuffle(page);
       await page.waitForTimeout(400); // Until the photos were looked at.
-      if (await note(page).isVisible()) await page.locator("#dismiss-everybody-note").tap(); // It comes first.
     }
     await expect(asks).toBeVisible();
     await expect(asks).toContainText("A sticker covers a face.");
@@ -188,7 +187,6 @@ test.describe("on a phone, once faces are found", () => {
     for (let i = 0; i < 25 && (await asks.isHidden()); i++) {
       await (i % 2 ? shuffle(page) : presets.nth(i / 2 + 1).evaluate((item: HTMLElement) => item.click()));
       await page.waitForTimeout(400);
-      if (await note(page).isVisible()) await page.locator("#dismiss-everybody-note").tap();
       const now = await both();
       for (const [j, at] of now.entries()) expect(at, `${i}`).toBeCloseTo(put[j]!, 2);
     }
@@ -636,6 +634,35 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
   await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
   await expect(note(page)).toContainText("3 photos", FACE_WAIT); // The same ones are cut as before.
   await expect(undo(page)).toBeDisabled();
+});
+
+test("a sticker over a face is said although nobody answered who is cut off, and that comes back afterwards", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await page.locator("aside > details > summary", { hasText: "Stickers" }).click();
+  await page.getByRole("button", { name: "Add star", exact: true }).click();
+  await page.getByLabel("Sticker size").press("End");
+  const { x, y } = await ring(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 12, { steps: 4 }); // Put there by the person.
+  await page.mouse.up();
+  await page.locator("[data-text=done]").click();
+
+  const asks = page.locator("#covering-note");
+  for (const preset of ["Gallery", "Snapshots"]) {
+    await choosePreset(page, preset);
+    await page.waitForTimeout(1_500); // Both have looked by then.
+  }
+  await expect(asks).toContainText("A sticker covers a face.");
+  await expect(note(page)).toBeHidden();
+  await asks.getByRole("button", { name: "Dismiss" }).click();
+  await expect(asks).toBeHidden();
+  await expect(note(page)).toContainText("3 photos");
+  await choosePreset(page, "Gallery");
+  await choosePreset(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos");
+  await expect(asks).toBeHidden();
 });
 
 test("Shuffle leaves nobody out who could be shown", async ({ page }) => {
