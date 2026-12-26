@@ -224,7 +224,7 @@ function clearLook(background: Background): Pick<CollageText, "color" | "backing
     const { color, shapeColor } = background;
     isWhite = contrast(WHITE, color) >= READABLE_CONTRAST || (coveredPart(background) >= LITTLE_COVERED && contrast(INK, shapeColor) < READABLE_CONTRAST);
   }
-  const isCalm = !["pattern", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
+  const isCalm = !["pattern", "surface", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
   return isWhite ? { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow } : { color: INK, backing: { kind: "none" } };
 }
 

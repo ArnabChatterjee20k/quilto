@@ -1,9 +1,9 @@
-import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
-import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PatternShape, PhotoColor, Thumbnail } from "@quilto/engine";
+import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds, surfaceColors } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PatternShape, PhotoColor, SurfaceName, Thumbnail } from "@quilto/engine";
 import { colorName } from "./color-name.ts";
 
 /** The kinds of background to choose from, as the panel groups them. */
-export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
+export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "surface" | "photo" | "image" | "none";
 
 export interface BackgroundChoice {
   readonly name: string;
@@ -80,6 +80,37 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
 ];
 export const patternChoices: readonly BackgroundChoice[] = patternGroups.flatMap(([, choices]) => choices);
 
+/** At size 100 %, the canvas is this many centimeters of the real thing wide. */
+const SURFACE_WIDTH = 20;
+/** Of 100 %, in thousandths of the canvas width. */
+export const USUAL_CENTIMETER = 1000 / SURFACE_WIDTH;
+
+/** The surfaces, group by group. `centimeter` is in thousandths of the canvas width. */
+export const surfaceGroups: readonly (readonly [string, readonly BackgroundChoice[]])[] = [
+  ["Wood and stone", [
+    surface("Light oak", "oak"),
+    surface("Dark walnut", "walnut"),
+    surface("Whitewashed boards", "whitewashed"),
+    surface("Herringbone floor", "herringbone"),
+    surface("White marble", "marble"),
+    surface("Black marble", "black-marble"),
+    surface("Concrete", "concrete"),
+    surface("Terrazzo", "terrazzo"),
+  ]],
+  ["Fabric", [
+    surface("Blue denim", "denim"),
+    surface("Canvas", "canvas"),
+    surface("Red velvet", "velvet"),
+    surface("Satin", "satin"),
+    surface("Knitted wool", "knit"),
+    surface("Bed linen", "linen"),
+    surface("Felt", "felt"),
+    surface("Tartan", "tartan"),
+  ]],
+];
+export const surfaceChoices: readonly BackgroundChoice[] = surfaceGroups.flatMap(([, choices]) => choices);
+const choiceOfSurface = (name: SurfaceName): BackgroundChoice => surfaceChoices.find(({ background }) => "surface" in background && background.surface === name)!;
+
 /** Lets an unblurred photo behind sharp ones never be the first thing a person sees. */
 export const startingBlur = 0.35;
 
@@ -116,6 +147,7 @@ function chosenPart(background: Background): string {
     case "radial-gradient": return JSON.stringify(["radial", background.x, background.y, background.stops]);
     case "mesh": return JSON.stringify(["mesh", background.points]);
     case "pattern": return JSON.stringify([background.shape, background.shapeColor, background.color]);
+    case "surface": return JSON.stringify([background.surface, background.color.map((channel) => Math.round(channel * 255))]);
     case "image": return `image ${background.imageId}`;
     case "photo": return `photo ${background.photoId}`;
     case "solid": return `solid ${hexOf(background.color)}`;
@@ -139,6 +171,7 @@ export function unadjusted(background: Background): Background {
     case "photo": return { ...background, blur: startingBlur, grain: 0 };
     case "image": return { ...background, blur: 0, grain: 0 };
     case "pattern": return (patternChoices.find((choice) => isSameChoice(choice.background, background)) ?? patternChoices.find(({ background: other }) => "shape" in other && other.shape === background.shape)!).background;
+    case "surface": return choiceOfSurface(background.surface).background;
     default: return { ...(presets.find((preset) => isSameChoice(preset.background, background))?.background ?? background), grain: 0 } as Background;
   }
 }
@@ -153,6 +186,7 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
     case "pattern":
       return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
         ?? shapeNames[background.shape];
+    case "surface": return choiceOfSurface(background.surface).name;
     default: return presets.find((preset) => isSameChoice(preset.background, background))?.name ?? "From your photos";
   }
 }
@@ -163,6 +197,7 @@ const shapeNames: Readonly<Record<PatternShape, string>> = {
 
 /** The background with its lengths in canvas pixels, for the engine and the renderer. Its lists stay the same ones. */
 export function inCanvasPixels(background: Background, canvas: CanvasSize): Background {
+  if (background.kind === "surface") return { ...background, centimeter: Math.max(backgroundLimits.minCentimeter, (background.centimeter * canvas.width) / 1000) };
   if (background.kind !== "pattern") return background;
   return { ...background, spacing: Math.max(backgroundLimits.minSpacing, (background.spacing * canvas.width) / 1000) };
 }
@@ -229,6 +264,7 @@ export function clearestOnColors(behind: readonly Color[]): Color {
 export function colorsOf(background: Background): readonly Color[] {
   switch (background.kind) {
     case "solid":
+    case "surface":
     case "photo":
     case "image": return [background.color];
     case "linear-gradient":
@@ -255,4 +291,8 @@ export function hexOf([red, green, blue]: Color): string {
 
 function pattern(name: string, shape: PatternBackground["shape"], spacing: number, size: number, angle: number, shapeHex: string, hex: string): BackgroundChoice {
   return { name, background: { kind: "pattern", shape, spacing, size, angle, shapeColor: colorOf(shapeHex), color: colorOf(hex), grain: 0 } };
+}
+
+function surface(name: string, surface: SurfaceName, angle = 0): BackgroundChoice {
+  return { name, background: { kind: "surface", surface, centimeter: USUAL_CENTIMETER, angle, color: surfaceColors[surface], grain: 0 } };
 }

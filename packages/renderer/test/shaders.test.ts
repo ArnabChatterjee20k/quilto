@@ -1,5 +1,7 @@
+import { surfaceNames } from "@quilto/engine";
 import { expect, test } from "vitest";
 import * as backgroundShaders from "../src/background-shaders.ts";
+import { surfaceFragmentShader } from "../src/surface-shaders.ts";
 import { fragmentShader, vertexShader } from "../src/shaders.ts";
 
 test("the photo's textures are looked up in one place of each shader, because every further one makes compiling much slower", () => {
@@ -15,6 +17,10 @@ test("the photo's textures are looked up in one place of each shader, because ev
 test("whole numbers have 32 bits in every shader, or a photo's place among the thumbnails is lost and it stays black", () => {
   for (const isStyled of [false, true]) for (const isAdjusted of [false, true]) for (const isTinted of [false, true]) for (const hasEffects of [false, true])
     expect(fragmentShader({ isStyled, isAdjusted, isTinted, hasEffects })).toMatch(/^precision highp int;/m);
+});
+
+test("surfaces are calculated with numbers of 32 bits", () => {
+  for (const name of surfaceNames) for (const type of ["float", "int"]) expect(surfaceFragmentShader(name), name).toMatch(new RegExp(`^precision highp ${type};`, "m"));
 });
 
 test("backgrounds are calculated with whole numbers of 32 bits, and read colors with more than 8", () => {

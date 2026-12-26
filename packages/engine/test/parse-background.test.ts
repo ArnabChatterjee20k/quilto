@@ -15,6 +15,7 @@ const examples: Background[] = [
   { kind: "pattern", shape: "dots", spacing: 40, size: 0.3, angle: 45, shapeColor: red, color: clear, grain: 0 },
   { kind: "image", imageId: "paper", fit: "contain", blur: 0, color: red, grain: 0 },
   { kind: "photo", photoId: "photo-1", blur: 0.5, color: red, grain: 0 },
+  { kind: "surface", surface: "black-marble", centimeter: 60, angle: 45, color: red, grain: 0 },
 ];
 
 /** Every copy of a value in which one nested part is removed or replaced. */
@@ -33,7 +34,7 @@ function* damaged(value: unknown, replacement: unknown): Generator<unknown> {
 function expectError(result: ReturnType<typeof parseBackground>): string {
   if (result.ok) return expect.fail(`accepted ${JSON.stringify(result.background)}`);
   expect(result.error).toMatch(/^[\w\s[\].,:-]+\.$/);
-  expect(result.error.length).toBeLessThan(160);
+  expect(result.error.length).toBeLessThan(200);
   return result.error;
 }
 
@@ -55,6 +56,10 @@ describe("parseBackground", () => {
         }
       }
     }
+  });
+
+  it("makes a surface opaque, because nothing can be seen through one", () => {
+    expect(parseBackground({ kind: "surface", surface: "oak", centimeter: 60, angle: 0, color: clear, grain: 0 })).toMatchObject({ ok: true, background: { color: [0, 0.5, 1, 1] } });
   });
 
   it("names the part that is wrong", () => {

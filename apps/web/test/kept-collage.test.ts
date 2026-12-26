@@ -6,7 +6,7 @@ import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin,
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, SURFACES_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -208,6 +208,15 @@ describe("readCollage", () => {
       const packed = packCollage({ ...stored, choices: patterned }, isWebKit);
       expect(packed.format, shape).toBe(["dots", "lines", "checks"].includes(shape) ? (isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT) : ["lights", "paws"].includes(shape) ? MORE_PRESETS_FORMAT : NEW_PATTERNS_FORMAT);
       expect(read(await unpackCollage(packed)).choices.background).toEqual(patterned.background);
+    }
+  });
+
+  it("keeps a surface, and tells an older Quilto that it is too old for one, which it would replace with white for good", async () => {
+    for (const isWebKit of [false, true]) {
+      const lying: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle" }, background: { kind: "surface", surface: "linen", centimeter: 50, angle: 12, color: [1, 0, 0, 1], grain: 0.2 } };
+      const packed = packCollage({ ...stored, choices: lying }, isWebKit);
+      expect(packed.format).toBe(SURFACES_FORMAT);
+      expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { background: lying.background } });
     }
   });
 

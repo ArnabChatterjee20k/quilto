@@ -1,6 +1,6 @@
 import {
-  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, type Background, type Color as Straight,
-  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
+  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, patternShapes, surfaceColors, surfaceNames, type Background, type Color as Straight,
+  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground, type SurfaceBackground,
 } from "@quilto/engine";
 import { createRenderer } from "../../src/index.ts";
 import {
@@ -22,6 +22,32 @@ const DOTS: PatternBackground = {
   kind: "pattern", shape: "dots", spacing: 40, size: 0.6, angle: 0, shapeColor: [1, 1, 1, 1], color: [0, 0, 0, 1], grain: 0,
 };
 const IMAGE: ImageBackground = { kind: "image", imageId: "sky", fit: "cover", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+
+const OAK: SurfaceBackground = { kind: "surface", surface: "oak", centimeter: 12, angle: 0, color: surfaceColors.oak, grain: 0 };
+
+/** As on the screen, where a surface gets better after a while. `drawn` counts what is drawn into its own targets. */
+async function openLastingStage() {
+  const stage = openStage(4, 4);
+  stage.renderer.dispose();
+  const element = document.createElement("canvas");
+  let improvedCount = 0;
+  const renderer = createRenderer(element, { onRestored() {}, onImproved: () => void improvedCount++ });
+  renderer.resize(200, 150, 1);
+  const gl = element.getContext("webgl2")!;
+  const lasting: Stage = { ...stage, element, renderer, gl, pixels() {
+    renderer.draw();
+    const pixels = new Uint8Array(200 * 150 * 4);
+    gl.readPixels(0, 0, 200, 150, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return pixels;
+  } };
+  return {
+    stage: lasting,
+    async improved() {
+      const before = improvedCount;
+      while (improvedCount === before) await new Promise((resolve) => setTimeout(resolve, 10));
+    },
+  };
+}
 
 /** The canvas drawn at a scale, from the element's corner. */
 function show(stage: Stage, background: Background, width: number, height: number, scale = 1, offsetX = 0, offsetY = 0): Uint8Array {
@@ -712,6 +738,65 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
         }
       }
     }
+  },
+
+  async "every surface is there in its own color or another one, and the same in tiles"() {
+    const [width, height] = [240, 160];
+    const drawAll = async (tileWidth: number, tileHeight: number, background: SurfaceBackground, stage: Stage) => {
+      await stage.renderer.prepareSurface(background.surface);
+      const picture = new Uint8Array(width * height * 4);
+      for (let top = 0; top < height; top += tileHeight) for (let left = 0; left < width; left += tileWidth) {
+        const pixels = show(stage, background, width, height, 1, -left, -top);
+        for (let y = 0; y < tileHeight; y++) picture.set(pixels.subarray(y * tileWidth * 4, (y + 1) * tileWidth * 4), ((top + y) * width + left) * 4);
+      }
+      return picture;
+    };
+    const pictures = new Map<SurfaceBackground, Uint8Array>();
+    let stage = openStage(width, height);
+    for (const surface of surfaceNames) for (const color of [surfaceColors[surface], [0.2, 0.35, 0.6, 1] as const]) {
+      const background: SurfaceBackground = { ...OAK, surface, color, angle: 25 };
+      const picture = await drawAll(width, height, background, stage);
+      pictures.set(background, picture);
+      // Stones and stripes of their own colors stay, so those are only about right.
+      const tolerance = surface === "terrazzo" ? 75 : surface === "tartan" ? 100 : 32;
+      for (const channel of [0, 1, 2] as const) expectNear(spread(picture, channel).mean, color[channel] * 255, tolerance, `${surface}, channel ${channel}`);
+      if (Math.max(...[0, 1, 2].map((channel) => spread(picture, channel).deviation)) < 1) throw new Error(`${surface} is only a color`);
+    }
+    stage = openStage(width / 2, height / 2);
+    for (const [background, whole] of pictures) {
+      const tiled = await drawAll(width / 2, height / 2, background, stage);
+      const most = tiled.reduce((most, value, i) => Math.max(most, Math.abs(value - whole[i]!)), 0);
+      if (most > 3) throw new Error(`${background.surface} is up to ${most} off in tiles`);
+    }
+  },
+
+  async "a surface on screen is its color, then roughly there, then as good as in a file, and another color draws nothing of it again"() {
+    const file = openStage(200, 150);
+    await file.renderer.prepareSurface("oak");
+    const good = show(file, OAK, 200, 150).slice();
+    const { stage, improved } = await openLastingStage();
+    // The screen's pixels are read from below.
+    const off = (pixels: Uint8Array) => pixels.reduce((sum, value, i) => sum + Math.abs(value - good[((149 - Math.floor(i / 800)) * 800) + (i % 800)]!), 0) / pixels.length;
+    const asked = improved();
+    expectNear(spread(show(stage, OAK, 200, 150)).deviation, 0, 0.6, "before it is built");
+    await asked;
+    const better = improved();
+    const rough = off(stage.pixels());
+    if (rough > 12) throw new Error(`roughly it is ${rough} off`);
+    await better;
+    const last = off(stage.pixels());
+    if (last > 6) throw new Error(`it stays ${last} off`);
+
+    const calls = countCalls(stage.gl, ["texStorage2D"]);
+    const blue = show(stage, { ...OAK, color: [0.2, 0.35, 0.6, 1], grain: 0.1 }, 200, 150, 0.9, 3, 4);
+    if (spread(blue, 2).mean < spread(blue, 0).mean) throw new Error("the other color doesn't show");
+    expectEqual(calls.texStorage2D, 0, "drawings for another color and view");
+    // A preview of the same surface in another collage leaves it as it is.
+    await stage.renderer.drawApart(60, 40, collageOf(300, 200, { background: { ...OAK, surface: "linen" } }), [], new Float32Array());
+    const before = calls.texStorage2D;
+    show(stage, OAK, 200, 150);
+    expectEqual(calls.texStorage2D, before, "drawings after a preview");
+    stage.renderer.dispose();
   },
 
   async "no background shows beside a photo at the canvas edge"() {

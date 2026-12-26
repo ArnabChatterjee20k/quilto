@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { backgroundLimits, collagePresets, parseBackground, photoColors } from "@quilto/engine";
+import { backgroundLimits, collagePresets, parseBackground, photoColors, surfaceNames } from "@quilto/engine";
 import type { Background, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
 import {
-  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
+  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, surfaceChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "../src/background-choices.ts";
 
 const gradients = gradientChoices.flatMap(([, choices]) => choices);
@@ -14,7 +14,7 @@ const nameOfColor = (hex: string) => (hex === "#ffffff" ? "White" : undefined);
 
 describe("the choices", () => {
   it("are all valid, named and different from each other", () => {
-    const all = [...gradients, ...patternChoices];
+    const all = [...gradients, ...patternChoices, ...surfaceChoices];
     for (const { background } of all) expect(parseBackground(inCanvasPixels(background, { width: 3000, height: 2000 }))).toMatchObject({ ok: true });
     expect(new Set(all.map(({ name }) => name)).size).toBe(all.length);
     for (const [i, one] of all.entries()) for (const other of all.slice(i + 1)) expect(isSameChoice(one.background, other.background), `${one.name}, ${other.name}`).toBe(false);
@@ -26,8 +26,21 @@ describe("the choices", () => {
       if (typeof background !== "string" && background.kind !== "solid") expect([...gradients, ...patternChoices].some((choice) => isSameChoice(choice.background, background)), name).toBe(true);
   });
 
+  it("have every surface once", () => {
+    expect(surfaceChoices.map(({ background }) => "surface" in background && background.surface)).toEqual(surfaceNames);
+  });
+
+  it("keep the name of a surface in the person's color, and offer its usual one again", () => {
+    const [oak] = surfaceChoices;
+    const blue = { ...oak!.background, color: colorOf("#263b5e") } as Background;
+    expect(nameOf(blue, nameOfColor)).toBe("Light oak");
+    expect(isSameChoice(blue, oak!.background)).toBe(false);
+    expect(unadjusted(blue)).toEqual(oak!.background);
+    expect(tabOf(blue)).toBe("surface");
+  });
+
   it("keep their names in a kept collage", () => {
-    for (const { name, background } of [...gradients, ...patternChoices]) expect(nameOf(JSON.parse(JSON.stringify(background)) as Background, nameOfColor)).toBe(name);
+    for (const { name, background } of [...gradients, ...patternChoices, ...surfaceChoices]) expect(nameOf(JSON.parse(JSON.stringify(background)) as Background, nameOfColor)).toBe(name);
     expect(nameOf(collagePresets.find(({ id }) => id === "birthday")!.background as Background, nameOfColor)).toBe("Party dots");
   });
 
@@ -40,9 +53,9 @@ describe("the choices", () => {
 
 describe("unadjusted", () => {
   it("is the choice before anybody moved a slider", () => {
-    for (const { background } of [...gradients, ...patternChoices]) {
+    for (const { background } of [...gradients, ...patternChoices, ...surfaceChoices]) {
       expect(unadjusted(background)).toEqual(background);
-      expect(unadjusted({ ...background, grain: 0.4, ...(background.kind === "pattern" && { spacing: 99, angle: 7 }) } as Background)).toEqual(background);
+      expect(unadjusted({ ...background, grain: 0.4, ...(background.kind === "pattern" && { spacing: 99, angle: 7 }), ...(background.kind === "surface" && { centimeter: 99, angle: 7 }) } as Background)).toEqual(background);
     }
     expect(unadjusted(photo)).toEqual({ ...photo, blur: 0.35 });
     expect(unadjusted(image)).toEqual({ ...image, blur: 0, grain: 0 });
@@ -55,9 +68,9 @@ describe("unadjusted", () => {
 describe("isSameChoice", () => {
   it("ignores what the sliders set, also in a copy", () => {
     const adjusted: Record<string, object> = {
-      "linear-gradient": { angle: 7 }, "radial-gradient": { radius: 1.7 }, mesh: {}, pattern: { angle: 7, spacing: 99, size: 0.7 },
+      "linear-gradient": { angle: 7 }, "radial-gradient": { radius: 1.7 }, mesh: {}, pattern: { angle: 7, spacing: 99, size: 0.7 }, surface: { angle: 7, centimeter: 99 },
     };
-    for (const { background } of [...gradients, ...patternChoices]) {
+    for (const { background } of [...gradients, ...patternChoices, ...surfaceChoices]) {
       const other = { ...structuredClone(background), grain: 0.9, ...adjusted[background.kind] } as Background;
       expect(isSameChoice(background, other)).toBe(true);
     }

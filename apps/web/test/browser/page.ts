@@ -167,6 +167,7 @@ const backgrounds: Record<string, Background> = {
   dots: { kind: "pattern", shape: "dots", spacing: 37, size: 0.6, angle: 20, shapeColor: [1, 1, 1, 1], color: [0.1, 0.2, 0.3, 1], grain: 0 },
   lines: { kind: "pattern", shape: "lines", spacing: 23, size: 0.4, angle: -33, shapeColor: [1, 0.8, 0, 1], color: [0.1, 0.2, 0.3, 0.5], grain: 0 },
   checks: { kind: "pattern", shape: "checks", spacing: 51, size: 1, angle: 10, shapeColor: [0.8, 0.2, 0.2, 1], color: [1, 1, 1, 1], grain: 0 },
+  "a surface": { kind: "surface", surface: "oak", centimeter: 60, angle: 25, color: [0.4, 0.5, 0.7, 1], grain: 0.2 },
   photo: PHOTO_BACKGROUND,
   "blurred photo": { ...PHOTO_BACKGROUND, blur: 0.4 },
   "image that fits inside": { ...IMAGE_BACKGROUND, fit: "contain", color: [0, 0, 1, 0.4] },
@@ -220,6 +221,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
+  if ("kind" in background && background.kind === "surface") await renderer.prepareSurface(background.surface);
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);

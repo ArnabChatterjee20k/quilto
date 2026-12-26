@@ -341,7 +341,7 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
 
 for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
-    test.setTimeout(180_000); // Six pictures.
+    test.setTimeout(210_000); // Seven pictures.
     await choose(page, await generatePhotos(page, photos));
     await page.getByRole("radio", { name: layout, exact: true }).click();
     await expect(page.locator("#layout-summary")).toContainText(layout);
@@ -355,14 +355,14 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
 
     await page.getByRole("option", { name: "Ink" }).click();
     await saveAs("Ink");
-    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"]] as const) {
       await tab(kind);
       await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
       await saveAs(name);
     }
     await tab("From your photos");
     await page.locator("#background-choices input").first().check();
-    await expect(summary).not.toHaveText("Picnic");
+    await expect(summary).not.toHaveText("Dark walnut");
     await expectSavedAsShown(page);
     await tab("Photo");
     await page.locator("#background-choices").getByRole("radio", { name: "a.jpg", exact: true }).check();

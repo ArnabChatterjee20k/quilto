@@ -4,7 +4,7 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
 }`;
 
-export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18, lights: 19, paws: 20 } as const;
+export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18, lights: 19, paws: 20, surface: 21 } as const;
 
 const PRECISION = `#version 300 es
 precision highp float;
@@ -43,15 +43,18 @@ uniform vec2 canvasSize;
 uniform int kind;
 uniform float grain;
 uniform float checkerPx; // side of one check, 0 for no checkerboard
-uniform sampler2D colors; // the gradient's ramp or the mesh
+uniform sampler2D colors; // the gradient's ramp, the mesh or the surface
 uniform sampler2D blurredPicture;
 uniform vec4 blurredArea; // scale and start of a canvas pixel in it
+uniform vec4 surfaceArea; // the same for the surface
+uniform vec3 surfaceTint; // what its linear light is multiplied by
 uniform vec4 gradientLine; // start and end; for a circle its center and radius
 uniform vec4 shapeColor;
 uniform vec2 patternTurn; // cosine and sine
 uniform float spacing;
 uniform float shapeSize;
 out vec4 result;
+${LINEAR_LIGHT}
 ${PICTURE}
 /** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
 vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
@@ -290,6 +293,14 @@ vec4 backgroundAt(vec2 point) {
     case ${SHAPE_KINDS.lights}:
     case ${SHAPE_KINDS.paws}: return over(shapeColor * patternCoverage(point), color);
     case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
+    case ${SHAPE_KINDS.surface}: {
+      vec4 there = texture(colors, point * surfaceArea.xy + surfaceArea.zw);
+      vec3 tinted = there.rgb * mix(vec3(1), surfaceTint, there.a);
+      // In a lighter color, what would be brighter than white still shows its shape.
+      vec3 soft = min(tinted, 0.7) + 0.3 * (1.0 - exp(-max(tinted - 0.7, 0.0) / 0.3));
+      float lighter = clamp(max(surfaceTint.r, max(surfaceTint.g, surfaceTint.b)) - 1.0, 0.0, 1.0);
+      return vec4(srgbFromLinear(min(mix(tinted, soft, lighter), 1.0)), 1);
+    }
     case ${SHAPE_KINDS.blurred}: return texture(blurredPicture, point * blurredArea.xy + blurredArea.zw);
   }
   return color;

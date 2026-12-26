@@ -3,7 +3,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Background, PatternShape, Thumbnail } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
+  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternGroups, photoColorChoices, solid, startingBlur, suggestedChoices, surfaceGroups, tabOf, unadjusted, USUAL_CENTIMETER, withAdjustmentsOf,
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -57,7 +57,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const choicesArea = element("background-choices");
   const file = element<HTMLInputElement>("background-file");
   const problem = element("background-problem");
-  const [angle, spread, spacing, shapeSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider];
+  const [angle, spread, spacing, shapeSize, surfaceSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "surface-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider, Slider];
   const adjustments = element<HTMLDetailsElement>("background-adjustments");
   const colorItems = [...picker.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
   const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
@@ -136,6 +136,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     switch (tab) {
       case "gradient": return gradientChoices;
       case "pattern": return patternGroups;
+      case "surface": return surfaceGroups;
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
       case "image": return [["", addedImages]];
@@ -261,10 +262,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function showColor(background: Background): void {
     if (background.kind === "solid") lastColor = hexOf(background.color);
     const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
-    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || showsColorBehind(background))));
+    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || tab === "surface" || showsColorBehind(background))));
     picker.toggleAttribute("data-unused", !isUsed);
     const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
-      : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
+      : (background.kind === "image" || background.kind === "surface") && tab === background.kind ? hexOf(background.color) : lastColor;
     if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
   }
 
@@ -287,6 +288,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function valuesOf(background: Background): readonly (readonly [Slider, number | undefined, number?])[] {
     const values: [Slider, number | undefined, number?][] = [
       [angle, "angle" in background ? background.angle : undefined, background.kind === "pattern" ? 180 : 360],
+      [surfaceSize, "centimeter" in background ? background.centimeter / USUAL_CENTIMETER * 100 : undefined],
       [spread, "radius" in background ? background.radius * 100 : undefined],
       [spacing, "spacing" in background ? background.spacing : undefined],
       [shapeSize, "size" in background ? background.size * 100 : undefined, background.kind === "pattern" && FILLING_SHAPES.has(background.shape) ? 90 : 100],
@@ -327,10 +329,11 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   adjustWith(spread, "Background spread", (value) => ({ radius: value / 100 }));
   adjustWith(spacing, "Pattern spacing", (value) => ({ spacing: value }));
   adjustWith(shapeSize, "Pattern size", (value) => ({ size: value / 100 }));
+  adjustWith(surfaceSize, "Surface size", (value) => ({ centimeter: value / 100 * USUAL_CENTIMETER }));
   adjustWith(blur, "Background blur", (value) => ({ blur: value / 100 }));
   adjustWith(grain, "Film grain", (value) => ({ grain: value / 100 }));
   angle.format = (value: number) => `${value}°`;
-  for (const control of [spread, shapeSize, blur, grain]) control.format = (value: number) => `${value}%`;
+  for (const control of [spread, shapeSize, surfaceSize, blur, grain]) control.format = (value: number) => `${value}%`;
 
   // The library calls Sand "light grayish yellow".
   for (const item of colorItems) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
@@ -344,7 +347,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function changeColor(hex: string): void {
     const background = current();
     if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) });
-    else if (tab === "image" && background.kind === "image") change({ ...background, color: colorOf(hex) });
+    else if ((tab === "image" || tab === "surface") && background.kind === tab) change({ ...background, color: colorOf(hex) });
     else choose(solid(hex), "color");
   }
 

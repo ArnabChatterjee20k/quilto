@@ -1,6 +1,6 @@
 import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, effectOf, figuresOf, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, paperArea, photoArea, photoInTile, photoShadow, SOFT_SIDE, softCopyOf, speckSize, stackLevels, stripUnder, tileCornerRadiusOf,
-  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type Thumbnail, type View,
+  type Background, type Collage, type Figure, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoEffect, type PhotoStyle, type Placements, type SurfaceName, type Thumbnail, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
@@ -116,6 +116,8 @@ export interface Renderer {
   prepareBlur(): Promise<void>;
   /** The same for a background that is more than one color. */
   prepareBackgrounds(): Promise<void>;
+  /** The same for one surface. Rejects when that part of the program can't be loaded. */
+  prepareSurface(surface: SurfaceName): Promise<void>;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
   readonly isUpToDate: boolean;
   /** Draws now. The caller decides when, once per animation frame at most. */
@@ -212,6 +214,11 @@ const CHECK_SIZE = 8;
 export function createRenderer(
   element: HTMLCanvasElement | OffscreenCanvas, options: {
     onRestored(): void; readonly showsCheckerboard?: boolean;
+    /**
+     * Called when drawing again would show a surface behind the photos better. With it, a surface is there within a moment and gets
+     * good over the next ones. Without it, as for a file, each drawing waits until it is as good as it can be, after `prepareSurface`.
+     */
+    onImproved?(): void;
     /** So that nothing is built for photos until there are some. */
     readonly startsWithoutPhotos?: boolean;
   },
@@ -285,7 +292,7 @@ export function createRenderer(
   const preparations = new Map<PhotoProgram, Promise<void>>();
   let blurPreparation: Promise<void> | undefined;
   let backgroundPreparation: Promise<void> | undefined;
-  let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
+  let backgroundDrawing = startBackgroundDrawing();
   const uploadBitmap = createBitmapUpload(gl);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -337,6 +344,14 @@ export function createRenderer(
   }
 
   /** Tells when the graphics have done all that they were asked for so far. */
+  function startBackgroundDrawing(): BackgroundDrawing {
+    const { onImproved } = options;
+    return createBackgroundDrawing(gl!, BACKGROUND_UNIT, { linked, finished }, onImproved && (() => {
+      isUpToDate = false;
+      onImproved();
+    }));
+  }
+
   function fence(): WebGLSync {
     const sync = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
     gl!.flush();
@@ -669,17 +684,16 @@ export function createRenderer(
     if (disposed) return;
     const startedAt = performance.now();
     drawCalls = 0;
-    if (collage) backgroundDrawing.prepare(background, collage.canvas, apart !== undefined);
     const { width: widthPx, height: heightPx } = apart ?? element;
+    const place = { scale: view.scale * pixelRatio, offsetX: view.offsetX * pixelRatio, offsetY: view.offsetY * pixelRatio };
+    if (collage && !levelToDraw) backgroundDrawing.prepare(background, collage.canvas, place, { width: widthPx, height: heightPx }, apart !== undefined);
     if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
     gl!.viewport(0, 0, widthPx, heightPx);
     gl!.disable(gl!.SCISSOR_TEST);
     gl!.clearColor(0, 0, 0, 0);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     if (collage) {
-      const scale = view.scale * pixelRatio;
-      const offsetX = view.offsetX * pixelRatio;
-      const offsetY = view.offsetY * pixelRatio;
+      const { scale, offsetX, offsetY } = place;
       const right = offsetX + collage.canvas.width * scale;
       const bottom = offsetY + collage.canvas.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
@@ -696,7 +710,7 @@ export function createRenderer(
         gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
         gl!.clear(gl!.COLOR_BUFFER_BIT);
       } else {
-        backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, heightPx, checkerPx);
+        backgroundDrawing.draw(background, collage.canvas, place, heightPx, checkerPx);
         drawCalls++;
       }
 
@@ -979,12 +993,15 @@ export function createRenderer(
     const before = { collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs };
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
     const program = programNeeded();
-    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
+    const surface = background.kind === "surface" ? background.surface : undefined;
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt && (!surface || backgroundDrawing.isSurfaceSettled(surface));
     const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
     ({ collage, background, outline, figures, cornerRadius, tileCornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, effects, tints, photoPlacements, view, isUpToDate, drawCalls, drawMs } = before);
     placementsChanged = cropsChanged = true; // The buffers hold the other collage.
     // Built together with the rest, the graphics could do nothing else for a second.
-    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => surface && backgroundDrawing.prepareSurface(surface).catch((error) => {
+      console.warn("A surface was not loaded:", error); // Its color shows instead.
+    })).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
   };
 
   function drawInto(width: number, height: number, { canvas }: Collage): Promise<ImageData | undefined> {
@@ -1006,6 +1023,7 @@ export function createRenderer(
 
   function onContextLost(event: Event): void {
     event.preventDefault(); // allows the browser to restore it
+    backgroundDrawing.stop();
   }
 
   function onContextRestored(): void {
@@ -1013,7 +1031,7 @@ export function createRenderer(
     started.clear();
     preparations.clear();
     blurPreparation = backgroundPreparation = undefined;
-    backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
+    backgroundDrawing = startBackgroundDrawing();
     chunks = [];
     isFull = false;
     thumbnails.clear();
@@ -1194,6 +1212,7 @@ export function createRenderer(
     prepareTints: () => prepare("tinted"),
     prepareBlur,
     prepareBackgrounds,
+    prepareSurface: (surface) => backgroundDrawing.prepareSurface(surface),
 
     get isUpToDate() {
       return isUpToDate;

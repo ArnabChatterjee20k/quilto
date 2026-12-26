@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { fitView, gradientExtent, gradientRamp } from "@quilto/engine";
 import type { Background, GradientBackground } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
-import { gradientChoices, patternChoices, patternGroups, suggestedChoices } from "../src/background-choices.ts";
+import { gradientChoices, patternChoices, patternGroups, suggestedChoices, surfaceChoices } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
@@ -180,6 +180,49 @@ test("patterns take the person's colors and size", async ({ page }) => {
   await page.locator("#background-adjustments > summary").click();
   await page.getByRole("slider", { name: "Size" }).press("Home");
   await expect.poll(async () => (await seen()).navy).toBeLessThan(20);
+});
+
+test("a surface lies behind the photos, in the person's color and size, step by step and after a reload", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds until it is good.
+  await start(page, ["#d02020"]);
+  await openTab(page, "Surface");
+  await expect(page.locator("#background-choices label")).toHaveCount(surfaceChoices.length);
+  const along = Array.from({ length: 300 }, (_, i) => [0.05 + i * 0.003, 0.04] as const);
+  /** Mean color, and how much neighbors differ. */
+  const seen = async () => {
+    const pixels = await marginPixels(page, along);
+    const mean = [0, 1, 2].map((channel) => pixels.reduce((sum, pixel) => sum + pixel[channel]!, 0) / pixels.length);
+    return { mean, uneven: pixels.slice(1).reduce((sum, [red], i) => sum + Math.abs(red! - pixels[i]![0]!), 0) / pixels.length };
+  };
+  const isNear = async (color: readonly number[]) => (await seen()).mean.every((value, i) => Math.abs(value - color[i]!) < 30);
+  await choose(page, "Light oak");
+  await expect(summary(page)).toHaveText("Light oak");
+  await expect.poll(() => isNear([209, 170, 123])).toBe(true);
+  await expect.poll(async () => (await seen()).uneven, "how uneven the wood is").toBeGreaterThan(1.5);
+
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect.poll(() => isNear([0x26, 0x3b, 0x5e])).toBe(true);
+  await expect(summary(page)).toHaveText("Light oak");
+  await page.locator("#background-adjustments > summary").click();
+  const size = page.getByRole("slider", { name: "Size" });
+  await expect(size).toHaveAttribute("aria-valuetext", "100%");
+  const before = await marginPixels(page, along);
+  await size.press("End");
+  await expect.poll(async () => (await marginPixels(page, along)).filter((pixel, i) => Math.abs(pixel[2]! - before[i]![2]!) > 3).length, "pixels that change with the size").toBeGreaterThan(60);
+  await expect(page.locator("#background-surface-size ui-slider-value")).toHaveText("300%");
+
+  for (const [undone, color] of [["Surface size", [0x26, 0x3b, 0x5e]], ["Background", [209, 170, 123]], ["Background", [255, 255, 255]]] as const) {
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", `Undo: ${undone}`);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => isNear(color), `after undoing ${undone}`).toBe(true);
+  }
+  await openTab(page, "Surface"); // Undoing went back to a plain color.
+  await choose(page, "Red velvet");
+  await expect.poll(() => isNear([125, 32, 57])).toBe(true);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expect(summary(page)).toHaveText("Red velvet");
+  await expect.poll(() => isNear([125, 32, 57])).toBe(true);
 });
 
 test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
@@ -899,7 +942,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
       await start(page, ["#d02020", "#2050d0"]);
       const heading = page.locator("aside > details > summary", { hasText: "Background" });
-      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["Surface", "Dark walnut"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
         await openTab(page, kind);
         const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
         await choice.click();

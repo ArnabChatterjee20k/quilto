@@ -885,6 +885,7 @@
             <ui-segmented-control-item value="color">Color</ui-segmented-control-item>
             <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
             <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
+            <ui-segmented-control-item value="surface">Surface</ui-segmented-control-item>
             <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
             <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
             <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
@@ -959,6 +960,15 @@
                 </ui-slider-control>
               </ui-slider>
               <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
+                <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+                <ui-slider-control>
+                  <ui-slider-track>
+                    <ui-slider-indicator></ui-slider-indicator>
+                    <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                  </ui-slider-track>
+                </ui-slider-control>
+              </ui-slider>
+              <ui-slider id="background-surface-size" min="30" max="300" default-value="100">
                 <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
                 <ui-slider-control>
                   <ui-slider-track>
