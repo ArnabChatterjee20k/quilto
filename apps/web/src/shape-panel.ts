@@ -61,8 +61,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   const field = element<HTMLInputElement>("shape-words");
   /** Beside the presets. While somebody writes there, the same field is in it. */
   const beside = element("own-letters"), changeButton = element<HTMLButtonElement>("change-letters");
-  /** Something was typed that has no drawing. */
-  let isLeftOut = false;
+  /** What to say about something typed that has no drawing, until the field is left. */
+  let leftOut = "";
 
   const change = (label: string, changed: Partial<ShapeLayout>) => {
     const shape = shapeIn(editing.choices);
@@ -78,20 +78,24 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
 
   function write(written: string): void {
     const words = lettersIn(written);
-    isLeftOut = lettersIn(written.replace(/\s/g, "")).length < [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")].length;
+    const characters = [...written.normalize("NFC").replace(/[\s\ufe0f]/g, "")];
+    const accented = characters.find((character) => /^[A-Z]\p{M}+$/u.test(character.toUpperCase().normalize("NFD")));
+    let said = leftOut;
+    if (lettersIn(characters.join("")).length < characters.length) said = `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`;
+    else if (accented) said = `${accented.toUpperCase()} becomes ${lettersIn(accented)}: no accents yet.`;
     if (words !== (shapeIn(editing.choices)?.words ?? "")) {
       const { gesture } = editing.history;
       const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
       if (gesture?.label !== label) editing.startDrag(label);
       change(label, { words });
     }
+    leftOut = said; // The change showed other letters than those in the field, which ends the note.
     showWritten(words);
   }
   const showWritten = (words: string) => {
     if (field.value !== words) field.value = words;
-    note.textContent = isLeftOut ? `Up to ${MOST_LETTERS} letters from A to Z, digits, & and ♥ can be drawn.`
-      : beside.contains(writing) ? ALL_THAT_WORK : words === "" ? `“${field.placeholder}” is an example. ${ALL_THAT_WORK} all work.` : "";
-    note.toggleAttribute("data-left-out", isLeftOut);
+    note.textContent = leftOut || (beside.contains(writing) ? ALL_THAT_WORK : words === "" ? `“${field.placeholder}” is an example. ${ALL_THAT_WORK} all work.` : "");
+    note.toggleAttribute("data-left-out", leftOut !== "");
     note.hidden = note.textContent === "";
   };
   field.addEventListener("input", (event) => {
@@ -99,7 +103,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
   });
   field.addEventListener("compositionend", () => write(field.value));
   field.addEventListener("blur", () => {
-    isLeftOut = false;
+    leftOut = "";
     if (editing.history.gesture && isTyping(editing.history.gesture.label)) editing.endDrag();
   });
   field.addEventListener("keydown", (event) => {
@@ -168,7 +172,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas): Sh
       written.hidden = words === "";
       field.placeholder = exampleOf(shape);
       writing.hidden = shape.form !== "letters";
-      if (words !== field.value) isLeftOut = false;
+      if (words !== field.value) leftOut = "";
       showWritten(words);
       heart.disabled = [...words].length >= MOST_LETTERS;
       const figures = shape.form === "letters" ? [...lettersOf(shape)].length : 1;

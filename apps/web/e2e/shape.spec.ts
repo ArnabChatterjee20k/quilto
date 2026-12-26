@@ -196,6 +196,22 @@ test.describe("on a phone", () => {
     await expect(field).toBeHidden();
   });
 
+  test("the field says at once what becomes of an accent", async ({ page }) => {
+    await start(page, 12);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Big letter" }).tap();
+    await page.locator("#change-letters").tap();
+    const [field, note] = [page.getByLabel("Your number or letters"), page.locator("#own-letters #shape-note")];
+    await page.keyboard.type("é");
+    await expect(field).toHaveValue("E");
+    await expect(note).toHaveText("É becomes E: no accents yet.");
+    await page.keyboard.type("v");
+    await expect(field).toHaveValue("EV");
+    await expect(note).toContainText("no accents"); // Somebody who types fast can still read it.
+    await page.keyboard.press("Enter");
+    await page.locator("#change-letters").tap();
+    await expect(note).toHaveText("Numbers, letters, & and ♥");
+  });
+
   test("a double tap on the button writes nothing, and Enter goes back to it", async ({ page }) => {
     await start(page, 12);
     await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).tap();
