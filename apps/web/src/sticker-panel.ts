@@ -7,6 +7,7 @@ import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { createPileButtons } from "./pile-buttons.ts";
 import { fittingStickers } from "./fitting-stickers.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
@@ -64,7 +65,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     showGroup(name);
     group.querySelector(`[value=${name}]`)!.scrollIntoView({ block: "nearest", inline: "center" }); // On a phone the row can hide a part of it.
   });
-  section.addEventListener("toggle", () => {
+  onOpenOrClose(section, () => {
     if (section.open && (drawings.childElementCount === 0 || !hasLaterStickers())) showGroup(group.value as (typeof stickerGroups)[number]);
   });
   joinDrags(size, "Resize sticker");

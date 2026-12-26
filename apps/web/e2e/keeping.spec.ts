@@ -2952,6 +2952,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     // Only an effect has a strength. One layout is enough, because it takes long to draw here.
     await page.locator("#photo-effects").getByRole("radio", { name: layout === "Grid" ? "Two colors" : "None" }).click();
     await expect(page.locator("#effect-strength")).toBeVisible({ visible: layout === "Grid" });
+    if (layout === "Grid") await page.getByRole("checkbox", { name: "Match photos" }).click(); // At 0 it is off again.
     await page.locator("#collage").focus();
     await page.keyboard.press("Escape"); // Lets go of the text or sticker.
     if (layout === "Freeform") await page.keyboard.press("Enter");
