@@ -12,7 +12,7 @@ export const CHANGE_SECONDS = 0.3;
 export const GO_CLOSE_SECONDS = 0.95;
 /** In this time the texts go, and only then does it get closer. They stand still, and would lie across faces. */
 const TEXTS_GO_SECONDS = 0.2;
-/** When that look is closest. */
+/** When the camera is closest, or nearly. */
 export const CLOSEST_AT = WHOLE_SECONDS + GO_CLOSE_SECONDS;
 
 /** At the end nothing moves for so long, so that people can look at the finished collage. */
@@ -44,6 +44,8 @@ const MOST_SPOTLIGHT_SECONDS = 1.7;
 const LEAVE_SECONDS = 0.55;
 /** Of the shorter side of the canvas, for a photo in the pile. */
 const PILE_SIZE = 0.45;
+/** For the next photo, when there are few. */
+const LONGEST_WAIT_SECONDS = 1.2;
 const FALL_SECONDS = 0.45;
 const SETTLE_SECONDS = 0.3;
 /** The camera of the tour: how long it stays, moves and goes back at the end, how much of the picture a photo takes, and how close it goes. */
@@ -51,7 +53,7 @@ const TOUR_STAYS_SECONDS = 0.6;
 const TOUR_MOVES_SECONDS = 0.8;
 const TOUR_ENDS_SECONDS = 1.4;
 const TOUR_SHARE = 0.86;
-const MOST_TOUR_ZOOM = 5;
+const MOST_TOUR_ZOOM = 7;
 /** 120 a minute. */
 const BEAT_SECONDS = 0.5;
 /** Of its width, for one that is seen from the side. */
@@ -125,8 +127,8 @@ export interface MovingCollage {
   readonly stops?: readonly Stop[];
   /** Those with a caption, which stands still. */
   readonly captioned?: ReadonlySet<number>;
-  /** Whether a plain card can look like a photo there. Hexagons and photos cut to letters can't be turned over. */
-  readonly hasCards?: boolean;
+  /** Photos in letters or a heart show only inside of it, so they can't be anywhere else for long. */
+  readonly isCut?: boolean;
 }
 
 type Look = (collage: MovingCollage) => (second: number) => VideoStill;
@@ -230,7 +232,7 @@ const videoLooks = {
     const longest = order.map((photo) => Math.max(placements[photo * 4 + 2]!, placements[photo * 4 + 3]!)).sort((a, b) => a - b)[count >> 1] ?? 1;
     const inPile = Math.min(8, (PILE_SIZE * Math.min(canvas.width, canvas.height)) / longest);
     const lies = order.map(() => ({ x: canvas.width / 2 + (random() - 0.5) * 0.03 * canvas.width, y: canvas.height / 2 + (random() - 0.5) * 0.03 * canvas.height, turn: (random() - 0.5) * 22 }));
-    const step = (textsFrom - FLIGHT_SECONDS - 0.15) / Math.max(1, count - 1);
+    const step = Math.min(LONGEST_WAIT_SECONDS, (textsFrom - FLIGHT_SECONDS - 0.15) / Math.max(1, count - 1));
     return (second) => {
       setRest(second);
       const [pile, flying]: [number[], number[]] = [[], []];
@@ -319,7 +321,7 @@ const videoLooks = {
     const { still, put, setRest, textsFrom } = start(collage);
     const away = Array.from({ length: placements.length / 4 }, (_, i) => Math.hypot((placements[i * 4]! + placements[i * 4 + 2]! / 2) / canvas.width - 0.5, (placements[i * 4 + 1]! + placements[i * 4 + 3]! / 2) / canvas.height - 0.5));
     const [nearest, farthest] = [Math.min(...away), Math.max(...away)];
-    const lasts = 0.9, spread = textsFrom - lasts;
+    const lasts = 0.9, spread = Math.min(textsFrom - lasts, LONGEST_WAIT_SECONDS * (away.length - 1));
     return (second) => {
       setRest(second);
       away.forEach((distance, photo) => {
@@ -394,7 +396,7 @@ const videoLooks = {
           const [x, y, width, height] = [0, 1, 2, 3].map((side) => placements[photo * 4 + side]!) as [number, number, number, number];
           const part = smooth((second - 0.1 - (row + between(x / canvas.width)) * rowSeconds) / lasts);
           const turned = Math.cos(Math.PI * (1 - part)), lift = 1 + 0.06 * Math.sin(Math.PI * part); // From -1, its back, to 1.
-          const isBack = turned <= 0 && collage.hasCards, across = Math.max(THINNEST_CARD, Math.abs(turned));
+          const isBack = turned <= 0, across = Math.max(THINNEST_CARD, Math.abs(turned));
           put(photo, { size: turned > 0 ? lift : 0, across });
           if (isBack) backs.push({ x: x + width / 2, y: y + height / 2, width: across * width * lift, height: height * lift, angle: collage.angles?.[photo] ?? 0 });
         }
@@ -536,9 +538,15 @@ function wandered(part: number): Swayed {
 
 export type VideoLook = keyof typeof videoLooks;
 
+/** These would cut faces, or show nothing in the gaps between letters. */
+export const notInShapes: ReadonlySet<VideoLook> = new Set(["spotlight", "dealt-out", "turn-over"]);
+/** Thousands of small photos have no one to show by itself. */
+export const notInPhotomosaics: ReadonlySet<VideoLook> = new Set(["spotlight", "tour"]);
+
 /** What a video shows at each second. It gives the same object each time. */
 export function movement(look: VideoLook, collage: MovingCollage): (second: number) => VideoStill {
   if (look === "light" && !collage.light) look = "fly-in"; // It was taken away since.
+  if (collage.isCut && notInShapes.has(look)) look = "fly-in";
   if (look === "trading-places" && collage.placements.length < 8) look = "gentle-float"; // Nobody to trade with.
   const goesClose = look === "slow-zoom" || look === "tour", beginsWhole = look === "light" || look === "trading-places" || look === "gentle-float";
   // These begin as the collage is, so nothing has to fade.
@@ -556,13 +564,6 @@ export function movement(look: VideoLook, collage: MovingCollage): (second: numb
     still.whole = beginsWhole ? Number(second <= WHOLE_SECONDS) : 1 - smooth((second - WHOLE_SECONDS) / CHANGE_SECONDS);
     return still;
   };
-}
-
-/** The largest zoom of a video. */
-export function closestIn(at: (second: number) => VideoStill, seconds: number): number {
-  let zoom = 1;
-  for (let second = 0; second <= seconds; second += 0.1) zoom = Math.max(zoom, at(second).zoom);
-  return Math.max(zoom, at(CLOSEST_AT).zoom);
 }
 
 function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage) {
@@ -590,8 +591,10 @@ function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage)
     const isThere = size > SMALLEST, shown = Math.max(SMALLEST, size);
     const x = place(0) + width / 2, y = place(1) + height / 2;
     const wide = width * shown * across, high = height * shown;
-    still.placements[photo * 4] = isThere ? x + (from ? (from.x - x) * away : 0) + (by?.x ?? 0) - wide / 2 : canvas.width * 9; // Not there yet: far outside.
-    still.placements[photo * 4 + 1] = y + (from ? (from.y - y) * away : 0) + (by?.y ?? 0) - high / 2;
+    // On its way to another place it stays on the canvas.
+    const inside = (at: number, side: number, all: number) => (inPlaceOf && side < all ? Math.min(all - side, Math.max(0, at)) : at);
+    still.placements[photo * 4] = isThere ? inside(x + (from ? (from.x - x) * away : 0) + (by?.x ?? 0) - wide / 2, wide, canvas.width) : canvas.width * 9; // Not there yet: far outside.
+    still.placements[photo * 4 + 1] = inside(y + (from ? (from.y - y) * away : 0) + (by?.y ?? 0) - high / 2, high, canvas.height);
     still.placements[photo * 4 + 2] = isThere ? wide : width * SMALLEST;
     still.placements[photo * 4 + 3] = high;
     still.angles[photo] = angle * (1 - straight) + turn;

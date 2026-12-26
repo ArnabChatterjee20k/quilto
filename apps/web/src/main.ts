@@ -826,7 +826,7 @@ const exporting = createExporting({
     const ordered = inDrawingOrder(ids, still);
     return renderer.drawApart(
       width, height, collageAt(collageNow(), still), ordered, numbersInDrawingOrder(placements, still, 4), numbersInDrawingOrder(angles, still, 1), ordered.map((id) => cropOf(id)), ordered.map(ownAdjustmentsOf),
-      tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf),
+      tints && numbersInDrawingOrder(tints, still, FLOATS_PER_TINT), ordered.map(matchedPhotos.matchOf), still,
     );
   },
   get isMatchingDue() {

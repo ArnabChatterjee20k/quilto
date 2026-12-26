@@ -15,7 +15,7 @@ import { createVideoEncoding, videoConfig } from "./video-encoding.ts";
 import type { VideoKind } from "./video-encoding.ts";
 import { collageAt, createVideoPictures, inDrawingOrder, movingCollage, numbersInDrawingOrder, viewFor } from "./video-frame.ts";
 import type { VideoPictures } from "./video-frame.ts";
-import { closestIn, movement } from "./video-looks.ts";
+import { CLOSEST_AT, movement } from "./video-looks.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
 
 export interface VideoRequest {
@@ -66,7 +66,7 @@ async function makeVideo({ picture, look, seconds, kinds, memory, parts }: Video
   await openPictureParts(picture, parts);
   tell({ progress: 0 });
   const at = movement(look, movingCollage(picture, seconds));
-  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, closestIn(at, seconds));
+  const drawing = await openDrawing(picture, kinds[0]!, memory, parts, at(CLOSEST_AT).zoom);
   try {
     for (const [i, kind] of kinds.entries()) {
       const config = await videoConfig(kind);

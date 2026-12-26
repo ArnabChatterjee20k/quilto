@@ -1,4 +1,4 @@
-import { cornerRadiusOf, outlineOf, wholeCanvas } from "@quilto/engine";
+import { cornerRadiusOf, hexagonCorners, outlineOf, wholeCanvas } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
@@ -17,7 +17,7 @@ const CARD_EDGE_COLOR = "#d9d0c0";
 const hasTextsAbove = ({ texts, stickers, captions }: Picture) => texts.length > 0 || stickers.length > 0 || captions.some(Boolean);
 
 export const movingCollage = (picture: Picture, seconds: number): MovingCollage => ({
-  stops: picture.stops ?? [], captioned: new Set(picture.captions.flatMap((caption, i) => (caption ? [i] : []))), hasCards: hasCards(picture.collage),
+  stops: picture.stops ?? [], captioned: new Set(picture.captions.flatMap((caption, i) => (caption ? [i] : []))), isCut: picture.collage.layout.kind === "shape",
   canvas: picture.collage.canvas, placements: picture.placements, angles: picture.angles, seconds, hasTexts: hasTextsAbove(picture),
   ...(picture.light && { light: picture.light.kind }),
   focus: picture.focus ?? { left: 0, top: 0, right: picture.collage.canvas.width, bottom: picture.collage.canvas.height },
@@ -35,8 +35,6 @@ export function viewFor(collage: Collage, size: PictureSize, { zoom, fixed }: Pi
 
 /** Of its pixels across, for a shadow that moves. It has about as many pixels itself, and is drawn again each time. */
 const MOVING_SHARE = 0.5;
-
-const hasCards = (collage: Collage) => outlineOf(collage) !== "hexagon" && collage.layout.kind !== "shape";
 
 /** What belongs to each photo, from the lowest to the topmost one of a moment. */
 export function inDrawingOrder<Item>(items: readonly Item[], { order }: Pick<VideoStill, "order">): readonly Item[] {
@@ -143,8 +141,12 @@ export async function createVideoPictures(
     context.rotate((angle * Math.PI) / 180);
     context.beginPath();
     const round = Math.min(cornerRadiusOf(collage) * scale, wide / 2, high / 2);
-    // A circle seen from the side is an ellipse.
-    if (outlineOf(collage) === "circle") context.ellipse(0, 0, wide / 2, high / 2, 0, 0, 2 * Math.PI);
+    const outline = outlineOf(collage);
+    if (outline === "hexagon") {
+      hexagonCorners.forEach(([right, down]) => context.lineTo((right * wide) / 2, (down * high) / 2));
+      context.closePath();
+    } else if (outline === "circle") // From the side, an ellipse.
+      context.ellipse(0, 0, wide / 2, high / 2, 0, 0, 2 * Math.PI);
     else context.roundRect(-wide / 2, -high / 2, wide, high, round);
     context.fillStyle = CARD_COLOR;
     context.fill();
