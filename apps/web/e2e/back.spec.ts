@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 // Playwright turns off that Back shows a page from the browser's memory, and the small Chromium for tests can't do it.
 const isChromium = !process.env["QUILTO_BROWSER"];
@@ -19,8 +20,7 @@ test("a photo removed before the page was left has its original when Back and Un
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
-  await page.waitForTimeout(1000);
-  await isKept();
+  await kept(page, 1000);
   const originals = () => page.evaluate(() => new Promise<number>((resolve) => {
     const opening = indexedDB.open("quilto");
     opening.onsuccess = () => {
@@ -44,8 +44,7 @@ test("a photo removed before the page was left has its original when Back and Un
   expect(await originals()).toBe(3);
   await page.locator("#undo").click();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
-  await page.waitForTimeout(1000);
-  await isKept();
+  await kept(page, 1000);
   expect(await originals()).toBe(3);
 });
 

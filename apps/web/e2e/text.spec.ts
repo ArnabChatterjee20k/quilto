@@ -5,6 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 
@@ -337,9 +338,8 @@ test("a word that was fitted to the device's font is whole when the font comes a
   await addText(page, "ПУТЕШЕСТВИЕ НА МОРЕ");
   await page.keyboard.press("Escape");
   const before = (await ring(page)).width / (await edge(page)).width;
-  await page.waitForTimeout(600); // It is written half a second after a change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  const kept = await keptTexts(page);
+  await kept(page);
+  const written = await keptTexts(page);
   await page.unroute(/montserrat-cyrillic/);
   await page.reload();
   await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
@@ -352,9 +352,8 @@ test("a word that was fitted to the device's font is whole when the font comes a
   // That is only how it is drawn.
   await page.getByRole("radio", { name: "Red", exact: true }).click();
   await page.locator("#undo").click();
-  await page.waitForTimeout(1200);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  expect(await keptTexts(page)).toEqual(kept);
+  await kept(page);
+  expect(await keptTexts(page)).toEqual(written);
 });
 
 test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
@@ -537,10 +536,7 @@ test("a kept text stays as it was made after a visit in which one of its font fi
     const { width, height } = await ring(page);
     return { size: await size.inputValue(), width: Math.round(width), height: Math.round(height) };
   };
-  const keep = async () => {
-    await page.waitForTimeout(1200); // It is written half a second after a change.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
-  };
+  const keep = () => kept(page, 1200); // Longer, as nothing may be written on the later visits.
   const visit = async (missing: string) => {
     await page.reload();
     await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family }) => family.includes("oswald")).map(({ status }) => status).sort().join(" "))).toContain(missing);
@@ -550,12 +546,12 @@ test("a kept text stays as it was made after a visit in which one of its font fi
   };
   const made = await now();
   await keep();
-  const kept = await keptTexts(page);
+  const written = await keptTexts(page);
   await page.route(/oswald-cyrillic-(?!ext)/, (route) => route.abort());
   await visit("error loaded");
   expect(await size.inputValue()).toBe(made.size);
   await keep();
-  expect(await keptTexts(page)).toEqual(kept);
+  expect(await keptTexts(page)).toEqual(written);
   await page.unroute(/oswald-cyrillic-(?!ext)/);
   await visit("loaded loaded");
   expect(await now()).toEqual(made);

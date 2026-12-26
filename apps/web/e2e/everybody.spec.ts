@@ -6,6 +6,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import { edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
+import { kept } from "./kept.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -691,8 +692,7 @@ for (const [what, doIt] of [
 
 /** What says which photo is where. */
 async function placesKept(page: Page) {
-  await page.waitForTimeout(1_000); // For the last change.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page, 1000);
   return page.evaluate(async () => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));
