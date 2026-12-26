@@ -1,7 +1,7 @@
 import { areaForPhotos, isSame, outlineOf, placeTiles } from "@quilto/engine";
-import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
+import type { Arrangement, FaceBox, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
-import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, titlesIn, withoutFit, withSwaps } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, insideOf, largeInFront, photomosaicIn, photosInPlaces, titlesIn, withoutFit, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { inOneGo, peopleCutIn, photosCuttingFaces, showLess, shownFacesIn, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
@@ -60,8 +60,8 @@ export interface ShowingEverybody {
   inWidePlaces(choices: CollageChoices): CollageChoices;
   /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
-  /** The choices with that room worked out again when titles leave another height for the photos than `before`. The same choices if nothing changes. */
-  fittedToTitles(choices: CollageChoices, before: CollageChoices): CollageChoices;
+  /** The choices with that room worked out again when the canvas has another size than `before`, or titles leave another height for the photos. The same choices if nothing changes. */
+  fittedToSpace(choices: CollageChoices, before: CollageChoices): CollageChoices;
   /** The same as `fitted` together with `showEverybody`. With other places those can be other swaps, or none. So when a face shows less after them than it would without the room, there is none. */
   fittedForEverybody(choices: CollageChoices, mostMs?: number): CollageChoices;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
@@ -83,9 +83,12 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     const byId = new Map(readable.map((photo) => [photo.id, photo]));
     return {
       collage: { ...collage, outline, ...(strips && { captionStrips: strips }) }, ids, placements, angles,
-      photos: ids.map((id) => byId.get(id)!), crops: ids.map((id) => cropOf(id, choices.crops)),
+      photos: ids.map((id) => byId.get(id)!), crops: ids.map((id) => cropOf(id, choices.crops)), facesByHand: ids.map((id) => facesByHand(id, choices)),
     };
   }
+
+  /** In a photo with a crop of the person's own. */
+  const facesByHand = (id: string, { crops }: CollageChoices): readonly FaceBox[] | undefined => (crops[id] ? library.facesOf(id) : undefined);
 
   function bestFit(choices: CollageChoices, count: number): Layout {
     const { layout } = choices;
@@ -151,8 +154,9 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind) || (layout.kind === "grid" && layout.strips)) return layout; // Strips hang from the edge or run into it.
       const { photoIds, largePhotoIds, texts, captions, captionLook, crops } = choices;
       const cropsNow = photoIds.map((id) => cropOf(id, crops));
-      if (!cropsNow.some((crop) => crop?.faces?.length)) return layout;
-      const key = JSON.stringify([collageFrom(choices, count), largePhotoIds, texts, captions, captionLook, photosInPlaces(library.photosOf(photoIds), choices), cropsNow]);
+      const byHand = photoIds.map((id) => facesByHand(id, choices));
+      if (![...byHand, ...cropsNow.map((crop) => crop?.faces)].some((faces) => faces?.length)) return layout;
+      const key = JSON.stringify([collageFrom(choices, count), largePhotoIds, texts, captions, captionLook, photosInPlaces(library.photosOf(photoIds), choices), cropsNow, byHand]);
       const known = fits.get(key);
       if (known) return known;
       const best = bestFit(choices, count);
@@ -161,9 +165,10 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       return best;
     },
     inWidePlaces: (choices) => withWidePlaces(choices, library.photosOf(choices.photoIds), (tried) => placedIn(tried, undefined)),
-    fittedToTitles(choices, before) {
-      const { layout, texts, margin } = choices;
-      if (texts === before.texts || layout !== before.layout || margin !== before.margin || isSame(titlesIn(choices)?.room, titlesIn(before)?.room)) return choices;
+    fittedToSpace(choices, before) {
+      const { layout, texts, margin, size, isFreeform } = choices;
+      if ((texts === before.texts && size === before.size) || isFreeform || layout !== before.layout || margin !== before.margin) return choices;
+      if (isSame([insideOf(choices), titlesIn(choices)?.room], [insideOf(before), titlesIn(before)?.room])) return choices;
       const next = everybody.fitted({ ...choices, layout: withoutFit(layout) });
       return isSame(next, layout) ? choices : { ...choices, layout: next };
     },

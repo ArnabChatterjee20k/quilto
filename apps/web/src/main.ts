@@ -367,7 +367,7 @@ const editing = createEditing(startingChoices, (before) => {
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
-  const written = withOwnLetters(fitting.fittedToTitles(after, before));
+  const written = withOwnLetters(fitting.fittedToSpace(after, before));
   const next = arrowDates.sorted(withShapeOrder(written, before, photosWithFaces));
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (next !== written || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
@@ -512,7 +512,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
 /** Also of a collage that isn't shown yet. */
 const otherCanvas = createOtherCanvas((choices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, choices);
+  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, fitting.fittedToSpace(choices, editing.choices)); // As they will be in the other size.
   return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, insideOf(choices));
 }, freeform);
 let backgroundPanel: BackgroundPanel;
@@ -1741,7 +1741,7 @@ function findEdge(): void {
 function shownChoices(): CollageChoices {
   const { waitingTitle } = textPicking;
   const { choices } = editing;
-  return waitingTitle ? fitting.fittedToTitles({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
+  return waitingTitle ? fitting.fittedToSpace({ ...choices, texts: [...choices.texts, waitingTitle] }, choices) : choices;
 }
 
 /** Its cells are too small for words. Until the first one is made, the layout from before is still drawn. */

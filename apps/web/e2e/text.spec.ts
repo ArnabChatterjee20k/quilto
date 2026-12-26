@@ -2310,6 +2310,61 @@ async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: 
   await send("touchEnd", 60);
 }
 
+for (const byHand of [false, true])
+  test(`another size keeps the head of the only photo${byHand ? ", moved by hand," : ""} whole as the preset does there, and so does a title`, async ({ page }) => {
+    test.slow(); // Finding faces takes seconds.
+    await page.locator("#undo").click(); // The photos from before.
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "anna.jpg", width: 900, height: 1200, color: "#a0c0e0", face: [0.5, 0.48, 0.24] }]));
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    const named = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+    const shape = async () => {
+      const [, width, height] = await photoFrame(page);
+      return parseFloat(width!) / parseFloat(height!);
+    };
+    const resize = async (name: string) => {
+      if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
+      await page.locator("#size").getByRole("radio", { name }).click();
+    };
+    await expect(async () => {
+      await named("Gallery").click();
+      await named("Birthday").click();
+      expect(await shape()).toBeLessThan(1.4);
+    }).toPass();
+    if (byHand) {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Crop", exact: true }).click();
+      await page.keyboard.press("+");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Escape");
+    }
+    const first = await shape();
+    await resize("Wide 16:9");
+    const wide = await shape();
+    expect(wide).toBeLessThan(1.4);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await page.locator("#undo").click();
+    expect(await shape()).toBe(first);
+    await page.locator("#redo").click();
+    expect(await shape()).toBe(wide);
+    await named("Gallery").click();
+    await named("Birthday").click();
+    expect(await shape()).toBeCloseTo(wide, 5);
+    await startTitle(page);
+    await page.keyboard.type("Anna is 60");
+    await page.keyboard.press("Escape");
+    const withTitle = await shape();
+    expect(withTitle).toBeLessThan(1.4);
+    // A kept collage opens as it was.
+    await page.waitForTimeout(600); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    expect(await shape()).toBeCloseTo(withTitle, 5);
+    await expect(page.locator("#undo")).toBeDisabled();
+  });
+
 test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
   test.slow(); // Finding faces takes seconds.
   await page.locator("#undo").click(); // The photos from before.
