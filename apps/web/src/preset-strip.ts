@@ -391,6 +391,7 @@ export function createPresetStrip(
       const { stickers } = choices;
       const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
+      if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);

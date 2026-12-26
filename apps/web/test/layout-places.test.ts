@@ -388,3 +388,25 @@ describe("layout places", () => {
     }
   });
 });
+
+it("prepares the places in a shape a little at a time, and they are the same ones", () => {
+  const places = createLayoutPlaces();
+  for (const form of ["heart", "letters"] as const) {
+    const shape: CollageChoices = { ...choices, layout: { kind: "shape", form } };
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1));
+    let [calls, longest] = [0, 0];
+    for (let isDone = false; !isDone; calls++) {
+      const before = now;
+      isDone = places.prepare(inPlaces(shape), shape);
+      longest = Math.max(longest, now - before);
+    }
+    expect(longest).toBeLessThan(12);
+    expect(calls).toBeGreaterThan(10);
+    now = 0;
+    expect(places.place(inPlaces(shape), shape)).toEqual(today(shape));
+    expect(now).toBe(0); // Nothing was left to calculate.
+    clock.mockRestore();
+  }
+  expect(places.prepare(inPlaces(choices), choices)).toBe(true);
+});
