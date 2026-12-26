@@ -301,7 +301,8 @@ export function createPresetStrip(
   /** Keys go past a disabled one. Each takes the row a moment, and there are more than a hundred, so it is a few in each frame, or all as soon as somebody touches the row. */
   function letKeysGoPastHidden(most = DISABLED_AT_ONCE): void {
     cancelAnimationFrame(disablingFrame);
-    const others = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.disabled !== item.hidden);
+    const others = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.disabled !== item.hidden)
+      .sort((one, other) => Number(other.id === shown.presetId) - Number(one.id === shown.presetId)); // A disabled one couldn't be marked.
     for (const { item } of others.slice(0, most)) item.disabled = item.hidden;
     if (others.length > most) disablingFrame = requestAnimationFrame(() => letKeysGoPastHidden());
   }
