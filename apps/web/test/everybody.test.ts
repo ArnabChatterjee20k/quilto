@@ -87,6 +87,19 @@ it("does the same after a photo was removed and after another was added", () => 
   expect(placeOf("0")).toEqual(wide);
 });
 
+it("shows everybody among hundreds of photos also when Shuffle has no time left, but not among a thousand", () => {
+  for (const [count, isFound] of [[130, true], [300, true], [1000, false]] as const) {
+    // Three people side by side in some photos, and all shapes mixed, so some of them don't have a wide place.
+    const many: Photo[] = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: [1200, 800, 1000, 1500, 600][i % 5]!, height: [800, 1200, 1000, 700, 1200][i % 5]! }));
+    const choices = { ...startingChoices, photoIds: many.map(({ id }) => id), layout: { kind: "scatter" } } as const;
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 0.1));
+    const { showEverybody } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: (ids) => ids.map((id) => many[Number(id)]!) } as Partial<PhotoLibrary> as PhotoLibrary, (id) => (Number(id) % 6 === 0 ? { zoom: 1, faces: [face(0.5), face(1 / 6), face(5 / 6)] } : undefined));
+    expect(showEverybody(choices, -1) !== choices, `${count} photos`).toBe(isFound);
+    vi.restoreAllMocks();
+  }
+});
+
 /** 40 photos in a grid. The clock only moves when it looks where the photos are, by a twentieth of a millisecond for each. */
 function inGrid(faces: readonly FaceBox[]) {
   const many: Photo[] = Array.from({ length: 40 }, (_, i) => ({ id: `${i}`, width: [1200, 800, 1000][i % 3]!, height: [800, 1200, 1000][i % 3]! }));

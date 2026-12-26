@@ -12,8 +12,10 @@ import type { PhotoLibrary } from "./photo-library.ts";
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
 const USUAL_MS = 100;
+/** So many photos get at least so long, also when a slow device used up the time before. More of them take that long alone to look at. */
+const [LEAST_MS, MANY_PHOTOS] = [25, 300];
 
-/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for about so long, `USUAL_MS` if not given, but gives few photos a fair chance. */
+/** Gives the choices with some photos swapped, so that more of them show everybody. The same choices if no swap helps. Photos that are locked, large or cropped by the person stay. Looks for about so long, `USUAL_MS` if not given, but gives up to 300 photos a fair chance. */
 export type ShowEverybody = (choices: CollageChoices, mostMs?: number) => CollageChoices;
 
 /** Layouts that can be better, with the ones first that cut off least. */
@@ -77,7 +79,8 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
 
   return {
     showEverybody(choices, mostMs = USUAL_MS) {
-      if (mostMs <= 0 && choices.photoIds.length > FEW_PHOTOS) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
+      if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
+      if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
       const start = performance.now();
       let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
       return inOneGo(searchSwaps(choices, () => performance.now() - start < (triesLeft-- > 0 ? Math.max(mostMs, USUAL_MS) : mostMs)));
