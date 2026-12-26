@@ -66,8 +66,12 @@ test("a calendar page begins with this month, and another can be chosen and undo
 
 test("without the drawings it says so, saves the rest, and they come with the connection", async ({ page, context }) => {
   test.slow();
+  const t0 = Date.now(), log = (what: string) => console.log(`LOG ${Date.now() - t0} ${what}`);
+  for (const name of ["request", "requestfailed", "requestfinished"] as const) page.on(name as "request", (r) => DRAWINGS.test(r.url()) && log(name));
+  page.on("console", (m) => log(m.text()));
   await context.route(DRAWINGS, (route) => route.abort());
   await start(page);
+  log("started");
   await openSection(page);
   const missing = page.locator("#collage-frame-missing");
   await expect(missing).toBeVisible();
@@ -79,8 +83,10 @@ test("without the drawings it says so, saves the rest, and they come with the co
     await route.abort();
   }, { times: 1 });
   const asked = page.waitForRequest(DRAWINGS);
-  await kind(page, "Ticket").click();
-  await asked;
+  log("tap");
+  const tapped = kind(page, "Ticket").click().then(() => log("tapped"), (e) => log(String(e)));
+  await asked.catch(async () => { log(`none: missing ${await missing.isVisible()}, ink ${await inkOf(page)}, ${await page.locator("#collage-frame-summary").textContent()}`); throw new Error("none"); });
+  await tapped;
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await page.waitForTimeout(300);
   fail();
