@@ -47,6 +47,19 @@ export interface CanvasSize {
   readonly height: number;
 }
 
+/**
+ * With few photos, a layout can leave some of its room empty, so that its places suit them better. It is made for a number of photos in a space
+ * of about one shape, and means nothing in any other.
+ */
+export interface Fit {
+  readonly photos: number;
+  /** Width over height of the space that it was made for. */
+  readonly shape: number;
+  /** The parts of that space's width and height that the photos take. */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface GridLayout {
   readonly kind: "grid";
   /** Photos join into strips, `columns` of them, and the gap is only between those. "columns" hang from above, and "film" runs whichever way suits the photos. */
@@ -55,6 +68,7 @@ export interface GridLayout {
   readonly columns: number | "auto";
   /** Which photos, counted in their order, have two places side by side: wide ones with several people, who would be cut in one. Not with `strips`. */
   readonly wide?: readonly number[];
+  readonly fit?: Fit;
 }
 
 /** Photos in a row share a height, and widths follow each photo's shape. */
@@ -62,6 +76,7 @@ export interface JustifiedLayout {
   readonly kind: "justified";
   /** "auto" weighs little cropping against equally tall rows. */
   readonly rows: number | "auto";
+  readonly fit?: Fit;
 }
 
 /** Columns of equal width, each filled with photos of different heights. After a swap, widths can differ a little. */
@@ -69,6 +84,7 @@ export interface MasonryLayout {
   readonly kind: "masonry";
   /** "auto" picks the count that crops least. */
   readonly columns: number | "auto";
+  readonly fit?: Fit;
 }
 
 /** Large and small cells mixed. */
@@ -76,6 +92,7 @@ export interface MosaicLayout {
   readonly kind: "mosaic";
   /** A whole number. Another seed gives another arrangement; the same seed always gives the same one. */
   readonly seed: number;
+  readonly fit?: Fit;
 }
 
 /**
@@ -94,6 +111,7 @@ export interface FeatureLayout {
   readonly large?: number;
   /** How large they are, from -100 to 100. Without it, or with 0, they have the usual size. At both ends they are still clearly larger than all others. */
   readonly size?: number;
+  readonly fit?: Fit;
 }
 
 /**
@@ -102,6 +120,7 @@ export interface FeatureLayout {
  */
 export interface ScatterLayout {
   readonly kind: "scatter";
+  readonly fit?: Fit;
 }
 
 /** Whole hexagons of one size that fit together, in the middle of the canvas. Nothing is cut off at its edge. */

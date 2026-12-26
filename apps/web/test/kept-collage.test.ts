@@ -458,6 +458,11 @@ describe("readCollage", () => {
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" }, shape: { kind: "shape", form: "letters", words: "A♥50", order: [2, 0, 1] },
       photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, known: 12, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
+    const fit = { photos: 4, shape: 1.5, width: 0.85, height: 1 };
+    for (const layout of [layouts.grid, layouts.justified, layouts.masonry, layouts.mosaic, layouts.feature, layouts.scatter]) {
+      expect(read({ ...stored, choices: { ...choices, layout: { ...layout, fit } } }).choices.layout).toEqual({ ...layout, fit });
+      for (const broken of [null, 3, {}, { ...fit, width: 0 }, { ...fit, height: 2 }, { ...fit, shape: "wide" }, { ...fit, photos: 1.5 }]) expect(read({ ...stored, choices: { ...choices, layout: { ...layout, fit: broken } } }).choices.layout).toEqual(layout);
+    }
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
