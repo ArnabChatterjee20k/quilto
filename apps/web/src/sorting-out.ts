@@ -4,11 +4,15 @@ import type { SwatchPicture } from "./swatch-drawing.ts";
 
 export type SortKind = "alike" | "blurry" | "dark";
 
+/** Why nothing is suggested in a group of alike photos: somebody could be missing without one of them, or nobody knows yet, or ever. */
+export type Doubt = "different people" | "faces to come" | "faces unknown";
+
 /** Photos that somebody may not want in the collage. */
 export interface SortGroup {
   readonly kind: SortKind;
   /** In a group of alike ones the best comes first. The others are in the order of the collage. */
   readonly photoIds: readonly string[];
+  readonly doubt?: Doubt;
 }
 
 /** What is known about the photos anyway. */
@@ -16,11 +20,13 @@ export interface MeasuredPhotos {
   pictureOf(photoId: string): SwatchPicture | undefined;
   /** "to come" while they are still to be looked for. */
   facesOf(photoId: string): readonly FaceBox[] | "to come" | undefined;
+  /** Whether two that are nearly the same picture show the same people. Asked only once faces are known. When in doubt, they don't. */
+  showSamePeople(photoId: string, otherId: string): boolean | "to come";
   /** Those that are nearly the same picture. */
   nearlySameAs(photoId: string): readonly string[];
   /** Its name and date stay the same wherever the photo is in the collage, also when it is added again. */
   fileOf(photoId: string): Pick<File, "name" | "lastModified">;
-  /** The person did something with it: locked it, made it large, chose what it shows, or put it somewhere. */
+  /** The person did something with it: locked it, made it large, chose what it shows, wrote words under it, or put it somewhere. */
   isChosen(photoId: string): boolean;
 }
 
@@ -90,7 +96,7 @@ function bestOf(photos: readonly MeasuredPhoto[]): MeasuredPhoto {
  * Groups of photos to look through: alike ones first, then blurry ones, then very dark ones. Each photo is in one group only.
  * Every photo of an alike group looks like the best one, so that many small changes don't join photos with nothing in common.
  */
-export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearlySameAs, fileOf, isChosen }: MeasuredPhotos): SortGroup[] {
+export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, showSamePeople, nearlySameAs, fileOf, isChosen }: MeasuredPhotos): SortGroup[] {
   const measured = photoIds.flatMap((id, place) => {
     const picture = pictureOf(id);
     if (!picture) return [];
@@ -104,6 +110,13 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearl
   const placeOf = new Map(measured.map(({ id, place }) => [id, place])), shapeOf = new Map(measured.map(({ id, shape }) => [id, shape]));
   // Someone who cut a photo or turned the phone wanted another picture.
   const hasShapeOf = (one: string, other: string) => Math.abs(Math.log(shapeOf.get(one)! / shapeOf.get(other)!)) < SAME_SHAPE;
+  const doubtAbout = (best: string, group: readonly string[]): Doubt | undefined => {
+    const faces = group.map(facesOf);
+    if (faces.includes("to come")) return "faces to come";
+    if (faces.includes(undefined)) return "faces unknown";
+    const answers = group.map((id) => showSamePeople(best, id));
+    return answers.includes(false) ? "different people" : answers.includes("to come") ? "faces to come" : undefined;
+  };
   const grouped = new Set<string>();
   const alike: SortGroup[] = [];
   for (const { id } of inTurn) {
@@ -125,7 +138,8 @@ export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearl
       }
       candidates = candidates.filter((one) => one !== candidate);
     }
-    alike.push({ kind: "alike", photoIds: [best, ...group.filter((one) => one !== best)] });
+    const doubt = doubtAbout(best, group);
+    alike.push({ kind: "alike", photoIds: [best, ...group.filter((one) => one !== best)], ...(doubt && { doubt }) });
   }
   const firstPlace = (group: SortGroup) => Math.min(...group.photoIds.map((id) => placeOf.get(id)!));
   alike.sort((one, other) => firstPlace(one) - firstPlace(other));
@@ -152,5 +166,5 @@ export function sortText(groups: readonly SortGroup[]): string {
 
 /** What is left of the groups when only these photos are there. One photo alone is like no other. */
 export function groupsWith(photoIds: ReadonlySet<string>, groups: readonly SortGroup[]): SortGroup[] {
-  return groups.map(({ kind, photoIds: ids }) => ({ kind, photoIds: ids.filter((id) => photoIds.has(id)) })).filter(({ kind, photoIds: ids }) => ids.length > (kind === "alike" ? 1 : 0));
+  return groups.map((group) => ({ ...group, photoIds: group.photoIds.filter((id) => photoIds.has(id)) })).filter(({ kind, photoIds: ids }) => ids.length > (kind === "alike" ? 1 : 0));
 }

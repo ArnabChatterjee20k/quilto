@@ -180,6 +180,78 @@ test("a photo that somebody made large isn't ticked", async ({ page }) => {
   await expect(page.locator("#remove-ticked")).toBeHidden();
 });
 
+test("a photo with a caption isn't ticked", async ({ page }) => {
+  test.slow();
+  await add(page, (await photosToSort(page)).slice(0, 2));
+  await expect(note(page)).toBeVisible(LATER);
+  for (let i = 0; i < 2; i++) {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    if (i === 1) await page.keyboard.press("ArrowRight");
+    await page.locator("#photo-toolbar").getByRole("button", { name: "Caption" }).click();
+    await page.locator("#caption-words").fill(`Beach ${i}`);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  }
+  await look(page);
+  await expect(title(page)).toHaveText("Alike");
+  await expect(page.locator("#remove-ticked")).toBeHidden();
+});
+
+test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  const size = { width: 1200, height: 800 }, two = [[0.2, 0.4, 0.05], [0.8, 0.4, 0.05]] as const;
+  await add(page, await generatePhotos(page, [
+    ...[0, 0.01].map((x, i): PhotoSpec => ({ ...size, name: `same-${i}.jpg`, color: "#e0b020", scene: { place: 1, x }, faces: two })),
+    { ...size, name: "taller-0.jpg", color: "#2050d0", scene: { place: 5 }, faces: two }, { ...size, name: "taller-1.jpg", color: "#2050d0", scene: { place: 5 }, faces: [two[0], [0.8, 0.27, 0.05]] },
+  ]));
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(title(page)).toHaveText("Alike");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText("the best of 2 alike. Looking at faces, nothing is ticked yet");
+
+  bringFaceFinder();
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo", LATER);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Home");
+  await expect(status(page)).toContainText(/Photo 1 of 4: same-\d.jpg, (the best|1) of 2 alike(, File|, ticked|$)/);
+  // Its photos may be compared a moment later. Each key says again which one it is at.
+  await expect.poll(async () => {
+    await page.keyboard.press("Home");
+    await expect(status(page)).toContainText("Photo 1 of 4");
+    for (let at = 2; at <= 3; at++) {
+      await page.keyboard.press("ArrowRight");
+      await expect(status(page)).toContainText(`Photo ${at} of 4`);
+    }
+    return status(page).textContent();
+  }, LATER).toContain("the best of 2 alike. Maybe different people, so nothing is ticked");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+});
+
+test("what somebody unticked stays so when the groups are opened again", async ({ page }) => {
+  test.slow();
+  await add(page, (await photosToSort(page)).slice(0, 4)); // Three are alike.
+  await expect(note(page)).toBeVisible(LATER);
+  await look(page);
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 2 photos");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  for (let i = 0; i < 2; i++) {
+    await page.locator("#all-photos-done").click();
+    await page.locator("#show-all-photos").click();
+    await page.locator("#sort-out").click();
+    await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  }
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toContainText(/2 of 3 alike(?!.*ticked)/);
+});
+
 test("photos of other things bring no line", async ({ page }) => {
   const others = await generatePhotos(page, Array.from({ length: 8 }, (_, i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: "#4080c0", scene: { place: i + 20 } })));
   await page.evaluate(() => {

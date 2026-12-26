@@ -8,6 +8,8 @@ interface Known {
   readonly light?: number | readonly [number, number];
   readonly sharpness?: number;
   readonly faces?: number | "to come";
+  /** The others that have other people in them, or aren't compared yet. */
+  readonly others?: Readonly<Record<string, false | "to come">>;
   readonly date?: number;
   readonly isChosen?: boolean;
   readonly like?: readonly string[];
@@ -17,7 +19,7 @@ interface Known {
 const face: FaceBox = { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
 
 /** `like` is true in both ways, as in the page. */
-function groupsOf(photos: Readonly<Record<string, Known>>) {
+function sorted(photos: Readonly<Record<string, Known>>) {
   const ids = Object.keys(photos);
   const measured: MeasuredPhotos = {
     pictureOf(id) {
@@ -29,12 +31,15 @@ function groupsOf(photos: Readonly<Record<string, Known>>) {
       const { faces } = photos[id]!;
       return typeof faces === "number" ? Array.from({ length: faces }, () => face) : faces;
     },
+    showSamePeople: (id, other) => photos[id]!.others?.[other] ?? photos[other]!.others?.[id] ?? true,
     fileOf: (id) => ({ name: `${id}.jpg`, lastModified: photos[id]!.date ?? 0 }),
     isChosen: (id) => photos[id]!.isChosen ?? false,
     nearlySameAs: (id) => ids.filter((other) => photos[id]!.like?.includes(other) || photos[other]!.like?.includes(id)),
   };
-  return sortOut(ids, measured).map(({ kind, photoIds }) => `${kind} ${photoIds.join("")}`);
+  return sortOut(ids, measured);
 }
+
+const groupsOf = (photos: Readonly<Record<string, Known>>) => sorted(photos).map(({ kind, photoIds }) => `${kind} ${photoIds.join("")}`);
 
 test("of alike photos, the best has everybody in it, then it is sharp, then not too bright", () => {
   expect(groupsOf({ a: { like: ["b", "c"] }, b: { like: ["c"] }, c: {} })).toEqual(["alike abc"]);
@@ -108,4 +113,19 @@ test("the line says what is there", () => {
   expect(sortText([dark])).toBe("1 photo looks dark.");
   expect(kindsText([alike, blurry, dark])).toBe("alike, blurry or dark");
   expect(groupsWith(new Set(["a", "c"]), [alike, blurry, dark])).toEqual([blurry]);
+});
+
+test("a group is in doubt when its photos may have other people, or as long as nobody knows", () => {
+  const doubtOf = (photos: Readonly<Record<string, Known>>) => sorted(photos)[0]!.doubt;
+  expect(doubtOf({ a: { faces: 2, like: ["b", "c"] }, b: { faces: 2, like: ["c"] }, c: { faces: 2 } })).toBeUndefined();
+  // One is enough. They are compared with the best one.
+  expect(doubtOf({ a: { faces: 2, sharpness: 0.7, like: ["b", "c"] }, b: { faces: 2, sharpness: 1, like: ["c"], others: { c: false } }, c: { faces: 2, sharpness: 0.7 } })).toBe("different people");
+  expect(doubtOf({ a: { faces: 2, like: ["b", "c"], others: { b: "to come" } }, b: { faces: 2, like: ["c"] }, c: { faces: 2 } })).toBe("faces to come");
+  expect(doubtOf({ a: { faces: 2, like: ["b"] }, b: { faces: "to come" } })).toBe("faces to come");
+  expect(doubtOf({ a: { like: ["b"] }, b: { faces: "to come" } })).toBe("faces to come");
+  expect(doubtOf({ a: { faces: 0, like: ["b"] }, b: {} })).toBe("faces unknown");
+});
+
+test("a doubt stays when a photo of the group goes", () => {
+  expect(groupsWith(new Set(["a", "b"]), [{ kind: "alike", photoIds: ["a", "b", "c"], doubt: "different people" }])).toEqual([{ kind: "alike", photoIds: ["a", "b"], doubt: "different people" }]);
 });

@@ -8,8 +8,9 @@ import { createPhotoLook } from "./photo-look.ts";
 import { USUAL_LINE, cellAt, HEADING_HEIGHT, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt, ungrouped } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
+import { smallPictureOf } from "./small-picture.ts";
 import { groupsWith, kindsText } from "./sorting-out.ts";
-import type { SortGroup } from "./sorting-out.ts";
+import type { Doubt, SortGroup } from "./sorting-out.ts";
 
 /** What it needs to know about the page. */
 export interface ListedPhotos {
@@ -26,8 +27,10 @@ export interface ListedPhotos {
   /** As one step. Returns what the message says. */
   remove(photoIds: readonly string[]): string;
   hideRemoved(): void;
-  /** Those that are alike, blurry or very dark. */
-  sortOut(): readonly SortGroup[];
+  /** Those of all photos, or of these, that are alike, blurry or very dark. */
+  sortOut(photoIds?: readonly string[]): readonly SortGroup[];
+  /** Whether faces are still to be looked for in one of them. */
+  areFacesToCome(photoIds: readonly string[]): boolean;
   /** The person looks through them now, so nothing has to lead there any more. */
   noteSorting(): void;
 }
@@ -42,13 +45,15 @@ export interface AllPhotos {
   readonly isLooking: boolean;
   /** Where it was scrolled to the last time. `photoId` is marked and in sight. */
   open(photoId: string | undefined): void;
-  /** Only these, in their groups. In a group of alike ones all but the best are ticked. */
+  /** Only these, in their groups. In a group of alike ones all but the best are ticked, unless there is a doubt. */
   openGroups(groups: readonly SortGroup[]): void;
   close(): void;
   /** Leaves the large photo, shows all, ticks none, or closes: the first of these that there is to do. */
   stepBack(): void;
   /** Call it once photos are compared, because the list can be open by then. */
   noteCompared(): void;
+  /** Call it when faces were looked for in a photo. Groups that waited for them can get their ticks. */
+  noteFaces(): void;
   /** Another photo has the place of one. */
   noteReplaced(goneId: string, newId: string): void;
   /** Photos came, went or changed, or the window did. */
@@ -68,8 +73,6 @@ const TOWARDS_EDGE = 12;
 const SCROLL_REACH = 70;
 /** At the very edge, in CSS pixels per millisecond. */
 const SCROLL_SPEED = 1.2;
-/** The longer side of the picture until the large one is there. The graphics card has no more of a photo. */
-const SMALL_PICTURE = 256;
 /** Two of them, that point away from each other. */
 const ARROWS = "M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5";
 /** In `localStorage`, while the person wants to see more photos at once. */
@@ -82,6 +85,8 @@ const PINCHED = 1.3;
 const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
+/** Beside it. */
+const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "faces to come": "Looking at faces, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
@@ -129,10 +134,12 @@ export function createAllPhotos(
   /** Only these are listed, also after one of them is no longer ticked. */
   let onlyIds: ReadonlySet<string> | undefined;
   /** While the person looks through groups: what is to come back afterwards. */
-  let sorting: { readonly groups: readonly SortGroup[]; readonly isFromList: boolean; readonly ticked: Set<string>; readonly tickedBefore: Set<string>; readonly onlyIds: ReadonlySet<string> | undefined; readonly scrollTop: number } | undefined;
+  let sorting: { groups: readonly SortGroup[]; readonly isFromList: boolean; readonly ticked: Set<string>; readonly tickedBefore: Set<string>; readonly onlyIds: ReadonlySet<string> | undefined; readonly scrollTop: number } | undefined;
   /** Those of them that are listed. */
   let groups: readonly SortGroup[] | undefined;
   let bestIds: ReadonlySet<string> = new Set();
+  /** Of each group that was looked through, the suggestions that the person didn't want. */
+  const untickedIn = new Map<string, ReadonlySet<string>>();
   /** Where the list was before it showed only these. */
   let scrollOfAll = 0;
   /** The next time that photos are placed. */
@@ -284,11 +291,33 @@ export function createAllPhotos(
     ticked = new Set(here);
   }
 
+  const keyOf = ({ photoIds }: SortGroup) => [...photoIds].sort().join(" ");
+  const suggestedIn = (group: SortGroup) => (group.kind === "alike" && !group.doubt ? group.photoIds.slice(1).filter((id) => !listed.isChosen(id) && !untickedIn.get(keyOf(group))?.has(id)) : []);
+
+  /** Photos stay where they are. In a group where something is ticked already, the person has chosen. */
+  function settleDoubts(): void {
+    if (!sorting || !groups) return;
+    const listedGroups = groups;
+    let hasChanged = false;
+    sorting.groups = sorting.groups.map((group) => {
+      const photoIds = listedGroups.find(({ photoIds }) => group.photoIds.includes(photoIds[0]!))?.photoIds;
+      if (group.doubt !== "faces to come" || !photoIds || listed.areFacesToCome(photoIds)) return group;
+      hasChanged = true;
+      const now = listed.sortOut(photoIds).find(({ kind }) => kind === "alike"), { doubt: _, ...settled } = group;
+      if (now?.doubt) return { ...settled, doubt: now.doubt };
+      if (now?.photoIds.length === photoIds.length && !photoIds.some((id) => ticked.has(id))) {
+        bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), now.photoIds[0]!]);
+        for (const id of suggestedIn(now)) ticked.add(id);
+      }
+      return settled;
+    });
+    if (hasChanged) placeAnew();
+  }
+
   function startSorting(all: readonly SortGroup[], isFromList: boolean): void {
     sorting = { groups: all, isFromList, ticked, tickedBefore, onlyIds, scrollTop: isFromList ? scroller.scrollTop : keptScroll };
-    const alike = all.filter(({ kind }) => kind === "alike");
-    bestIds = new Set(alike.map(({ photoIds }) => photoIds[0]!));
-    ticked = new Set(alike.flatMap(({ photoIds }) => photoIds.slice(1)).filter((id) => !listed.isChosen(id)));
+    bestIds = new Set(all.flatMap(({ kind, photoIds }) => (kind === "alike" ? [photoIds[0]!] : [])));
+    ticked = new Set(all.flatMap(suggestedIn));
     tickedBefore = new Set();
     onlyIds = currentId = marked = range = lastTicked = undefined;
     usesKeys = false;
@@ -303,6 +332,10 @@ export function createAllPhotos(
   /** The list is as it was before. What was ticked in the groups isn't any more. */
   function stopSorting(): void {
     if (!sorting) return;
+    for (const group of groups ?? []) {
+      const unwanted = [...suggestedIn(group).filter((id) => !ticked.has(id)), ...[...(untickedIn.get(keyOf(group)) ?? [])].filter((id) => !ticked.has(id))];
+      untickedIn.set(keyOf(group), new Set(unwanted));
+    }
     ({ ticked, tickedBefore, onlyIds, scrollTop: scrollTo } = sorting);
     sorting = groups = range = lastTicked = undefined;
     noteWhatIsThere();
@@ -350,7 +383,8 @@ export function createAllPhotos(
   function groupText(id: string): string | undefined {
     const group = groups?.find(({ photoIds }) => photoIds.includes(id));
     if (group?.kind !== "alike") return group && headings[group.kind].toLowerCase();
-    return bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
+    const place = bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
+    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubts[group.doubt]}` : place;
   }
 
   function bringIntoSight(index: number): void {
@@ -513,14 +547,22 @@ export function createAllPhotos(
     context.textAlign = "left";
     list.groups.forEach(({ top }, i) => {
       if (top < from || top - HEADING_HEIGHT > to) return;
-      const { kind, photoIds } = groups![i]!, y = top - 13;
-      context.font = `600 ${font.replace(/^\S+/, fontSize)}`;
+      const { kind, photoIds, doubt } = groups![i]!, count = photoCountText(photoIds.length), why = doubt && doubts[doubt];
+      const strong = `600 ${font.replace(/^\S+/, fontSize)}`, usual = font.replace(/^\S+/, fontSize);
+      const widthOf = (text: string, inFont: string) => {
+        context.font = inFont;
+        return context.measureText(text).width;
+      };
+      // On a narrow phone only the reason has room, or not even the heading before it.
+      const texts = why ? [[headings[kind], `${count} · ${why}`], [headings[kind], why], ["", why]] as const : [[headings[kind], count]] as const;
+      const [heading, after] = texts.find(([heading, after]) => widthOf(`${heading} `, strong) + widthOf(after, usual) <= scroller.clientWidth - list.left * 2) ?? texts.at(-1)!;
+      const y = top - 13, width = heading && widthOf(`${heading} `, strong);
       context.fillStyle = color;
-      context.fillText(headings[kind], list.left, y);
-      const { width } = context.measureText(`${headings[kind]} `);
-      context.font = font.replace(/^\S+/, fontSize);
+      context.font = strong;
+      context.fillText(heading, list.left, y);
+      context.font = usual;
       context.globalAlpha = 0.7;
-      context.fillText(photoCountText(photoIds.length), list.left + width, y);
+      context.fillText(after, list.left + (width || 0), y);
       context.globalAlpha = 1;
     });
     context.font = font;
@@ -532,11 +574,7 @@ export function createAllPhotos(
     sizeOf: (photoId) => photos[indexOf(photoId)] ?? { width: 1, height: 1 },
     async smallPictureOf(photoId) {
       const photo = photos[indexOf(photoId)];
-      if (!photo) return undefined;
-      const scale = SMALL_PICTURE / Math.max(photo.width, photo.height);
-      const [width, height] = [Math.max(1, Math.round(photo.width * scale)), Math.max(1, Math.round(photo.height * scale))];
-      const collage: Collage = { canvas: { width, height }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: listed.pageColor };
-      return renderer.drawApart(width, height, collage, [photoId], new Float32Array([0, 0, width, height]));
+      return photo && smallPictureOf(renderer, photo, listed.pageColor);
     },
     hasSmallPicture: listed.hasThumbnail,
     go(step) {
@@ -947,6 +985,7 @@ export function createAllPhotos(
     requestFrame();
   }
   return {
+    noteFaces: settleDoubts,
     noteCompared() {
       if (isOpen && !sorting) showWay();
     },
