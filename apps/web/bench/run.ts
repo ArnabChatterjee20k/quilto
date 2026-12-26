@@ -20,6 +20,7 @@ import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
 import { adjusting } from "../e2e/adjusting.ts";
 import { generatePhotos } from "../e2e/generated-photos.ts";
+import { calculateReference, drawReference } from "./reference.ts";
 import { timeNumber } from "./shape.ts";
 
 const PHOTO_COUNT = 1000;
@@ -111,12 +112,14 @@ try {
   layoutChanges.push(["Grid with Graffiti on top", [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]]);
   const layoutProcessorMs = processorMsBetween(await stopTracing(), "key-pressed", "change-drawn");
   const longLayoutChanges: number[] = []; // Their processor time.
+  let usualLayoutMs = 0; // Of the processor, for one change of each layout.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
   const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
     const processorMs = layoutProcessorMs.splice(0, wallMs.length);
     if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
     longLayoutChanges.push(...processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS));
     const times = summary(wallMs);
+    if (!layout.includes("Graffiti")) usualLayoutMs += summary(processorMs).median;
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
   const numberWithPeopleMs = summary(timeNumber("2026", PHOTO_COUNT));
@@ -128,8 +131,10 @@ try {
   await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.getByRole("button", { name: "Fit" }).click();
   await page.waitForTimeout(500);
+  const secondsBefore = (await processorSeconds()).graphics;
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
+  const graphicsMsPerFrame = (((await processorSeconds()).graphics - secondsBefore) * 1000) / (2 * MOVING_FRAMES);
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
   const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
@@ -138,7 +143,12 @@ try {
   await page.close();
   const blankPage = await openPage(BLANK_PAGE);
   const onBlankPage = await framesWhile(blankPage, "panning");
+  const beforeReference = (await processorSeconds()).graphics;
+  await drawReference(blankPage, 2 * MOVING_FRAMES);
+  const reference = { graphicsMsPerFrame: (((await processorSeconds()).graphics - beforeReference) * 1000) / (2 * MOVING_FRAMES), calculatingMs: await calculateReference(blankPage) };
   await blankPage.close();
+  /** In times of what the reference takes, which is about the same on every machine. */
+  const cost = { frame: graphicsMsPerFrame / reference.graphicsMsPerFrame, layoutChanges: usualLayoutMs / reference.calculatingMs };
 
   const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
   const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
@@ -172,6 +182,10 @@ try {
     layoutChangeMs,
     numberWithPeopleMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
+    graphicsMsPerFrame: round(graphicsMsPerFrame),
+    usualLayoutChangesMs: round(usualLayoutMs),
+    reference: { graphicsMsPerFrame: round(reference.graphicsMsPerFrame), calculatingMs: Math.round(reference.calculatingMs * 100) / 100 },
+    cost: { frame: Math.round(cost.frame * 100) / 100, layoutChanges: Math.round(cost.layoutChanges * 100) / 100 },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
     withGraffitiOnTop: { framesPerSecond: { panning: withGraffiti.panning.perSecond, zooming: withGraffiti.zooming.perSecond }, swappingMs: withGraffiti.swapping },
