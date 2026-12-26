@@ -4,7 +4,7 @@ import { isSame, largeSizeLimits } from "@quilto/engine";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { writeOnButton } from "./button-words.ts";
-import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, shapeIn, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -13,6 +13,7 @@ import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
+import { createShapePanel, shapeToStart } from "./shape-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
@@ -31,6 +32,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
   circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
+  shape: { name: "Shape", withCount: shapeToStart },
   // Which photo they form is up to the panel, which has the photos.
   photomosaic: { name: "Photomosaic", withCount: () => ({ kind: "photomosaic", photoId: "", seed: 1, likeness: 0, gap: 0, corners: 0, lockedAt: {} }) },
 };
@@ -116,6 +118,7 @@ export function createSettings(
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Round corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
+  const shapePanel = createShapePanel(editing, otherCanvas);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
@@ -249,10 +252,12 @@ export function createSettings(
       showWithin(corners, drawnCorners, most.corners);
       // Also in Freeform, where photos keep the shape of the layout it started from.
       const mosaic = photomosaicIn(choices);
+      const isCut = shapeIn(choices) !== undefined;
       const shape = outline === "hexagon" ? "Hexagons" : outline === "circle" ? "Circles" : undefined;
       corners.hidden = shape !== undefined;
       const noCorners = document.querySelector<HTMLElement>("#no-corners")!;
       noCorners.hidden = shape === undefined;
+      shapePanel.show(choices, photoCount);
       document.querySelector<HTMLElement>("#no-shadows-or-frames")!.hidden = !mosaic;
       for (const group of document.querySelectorAll<HTMLElement>(".style-group")) group.hidden = mosaic !== undefined;
       if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
@@ -261,8 +266,8 @@ export function createSettings(
       summarize("size", sizeName(choices.size));
       writeOnButton(showSizeButton, sizeName(choices.size));
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
-      summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : choices.photoStyle));
-      photoStylePanel.show(choices, placements, shape);
+      summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : isCut ? { ...choices.photoStyle, shadow: undefined } : choices.photoStyle));
+      photoStylePanel.show(choices, placements, shape, isCut);
       backgroundPanel.show(choices);
     },
   };

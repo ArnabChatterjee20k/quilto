@@ -5,7 +5,7 @@ import { writeOnButton } from "./button-words.ts";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
+import { USUAL_LINE, cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 
@@ -153,7 +153,9 @@ export function createAllPhotos(
   const indexOf = (photoId: string | undefined) => photos.findIndex(({ id }) => id === photoId);
   const isByDate = () => order.value === "date";
 
-  const placed = (count: number) => placeList(count, scroller.clientWidth, 8, listed.roomBelow, isByDate() ? 2 : 1, isSmall);
+  /** It grows with the letters in the browser's settings. */
+  const lineHeight = () => Math.round((USUAL_LINE * parseFloat(getComputedStyle(names).fontSize)) / 13);
+  const placed = (count: number) => placeList(count, scroller.clientWidth, 8, listed.roomBelow, isByDate() ? 2 : 1, isSmall, lineHeight());
 
   function placeAnew(): void {
     isDue = true;
@@ -873,6 +875,7 @@ export function createAllPhotos(
       const [width, height] = [scroller.clientWidth, scroller.offsetHeight].map((side) => Math.round(side * devicePixelRatio)) as [number, number];
       if (names.width !== width) names.width = width;
       if (names.height !== height) names.height = height;
+      for (const side of ["width", "height"] as const) names.style[side] = `${(names[side] + 0.005) / devicePixelRatio}px`; // As for the collage.
       const context = names.getContext("2d")!;
       const { color, fontFamily, fontSize } = getComputedStyle(names);
       const from = scroller.scrollTop;
@@ -894,11 +897,11 @@ export function createAllPhotos(
         let name = isSmall ? "" : shortNames.get(id);
         if (name === undefined) shortNames.set(id, name = shortNameOf(listed.fileOf(id).name, list.cellWidth, (text) => context.measureText(text).width));
         context.fillStyle = color;
-        if (name) context.fillText(name, middle, y + list.photoHeight + 19);
+        if (name) context.fillText(name, middle, y + list.photoHeight + list.lineHeight + 1);
         const date = isByDate() && !isSmall ? dateOf(id) : undefined;
         if (date) {
           context.globalAlpha = 0.75;
-          context.fillText(date, middle, y + list.photoHeight + 37);
+          context.fillText(date, middle, y + list.photoHeight + list.lineHeight * 2 + 1);
           context.globalAlpha = 1;
         }
         const placement = [0, 1, 2, 3].map((side) => placements[i * 4 + side]!) as [number, number, number, number];

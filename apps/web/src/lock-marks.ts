@@ -13,12 +13,11 @@ export const PADLOCK = "M8 11V8.5a4 4 0 0 1 8 0V11h.5A1.5 1.5 0 0 1 18 12.5v4a1.
  * Draws a padlock in the top right corner of each locked photo, or in another one if that is outside the collage or under another photo. They are on a canvas of their own, so they are never
  * part of the collage. Photos that overlap go bottom first, and hide the marks under them. Locked ones are enough otherwise.
  */
-export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photos: readonly { box: ScreenBox; isLocked: boolean }[], cornerRadius: number, outline: Outline, collage: ScreenBox): void {
+export function drawLockMarks(marks: HTMLCanvasElement, collageCanvas: HTMLCanvasElement, photos: readonly { box: ScreenBox; isLocked: boolean }[], cornerRadius: number, outline: Outline, collage: ScreenBox, isInShape: (at: Point) => boolean = () => true): void {
   const firstLocked = photos.findIndex(({ isLocked }) => isLocked);
   marks.hidden = firstLocked < 0;
   if (marks.hidden) return;
-  const width = Math.round(area.clientWidth * devicePixelRatio);
-  const height = Math.round(area.clientHeight * devicePixelRatio);
+  const { width, height } = collageCanvas;
   if (marks.width !== width) marks.width = width;
   if (marks.height !== height) marks.height = height;
   const context = marks.getContext("2d")!;
@@ -40,7 +39,8 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
     const size = Math.min(MARK_SIZE, side / 2.5);
     const inset = Math.min(6, side / 10) + Math.min(cornerRadius, side / 2) * 0.3; // Inside the rounded corner.
     const [fromSide, fromTop] = [width / 2 - inset - size / 2, (outline === "hexagon" ? height / 4 : height / 2 - inset) - size / 2];
-    const places = CORNERS.map(([sideX, sideY]) => ({ x: sideX * fromSide, y: sideY * fromTop })).map((mark) => ({
+    // Where a shape cuts all corners off, the middle is left.
+    const places = [...CORNERS, [0, 0] as const].map(([sideX, sideY]) => ({ x: sideX * fromSide, y: sideY * fromTop })).map((mark) => ({
       ...mark,
       middle: {
         x: x + width / 2 + mark.x * Math.cos(radians) - mark.y * Math.sin(radians),
@@ -48,7 +48,7 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
       },
     })).filter(({ middle }) => {
       const [left, top] = [middle.x - size / 2 - collage.x, middle.y - size / 2 - collage.y];
-      return left >= 0 && top >= 0 && left + size <= collage.width && top + size <= collage.height;
+      return left >= 0 && top >= 0 && left + size <= collage.width && top + size <= collage.height && [[0, 0], ...CORNERS].every(([across, down]) => isInShape({ x: middle.x + (across! * size) / 2, y: middle.y + (down! * size) / 2 }));
     });
     // Most photos are far away, and with many of them only this first look is quick enough for every frame.
     const { x: middleX, y: middleY, reach } = middles[i]!;

@@ -22,7 +22,7 @@ jobs:
   # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

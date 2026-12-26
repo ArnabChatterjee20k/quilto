@@ -5,7 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -18,7 +18,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, withShapeOrder, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -65,6 +65,7 @@ import { removeOwnPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
+import { noteShape, withOwnLetters } from "./shape-panel.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -308,13 +309,17 @@ const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints(
 const editing = createEditing(startingChoices, (before) => {
   stepSaid = undefined;
   noteLarge(editing.choices);
+  noteShape(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
     keepingNotes.noteChange();
   }
   showChange(before);
   noteChange();
-});
+}, (after, before) => withShapeOrder(withOwnLetters(after), before, (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
+  const crop = cropOf(photo.id, choices.crops);
+  return crop ? { ...photo, crop } : photo;
+})));
 
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
@@ -362,6 +367,7 @@ function showChange(before: CollageChoices): void {
     if (choices.photoIds.length === 0) backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
+  if (!choices.isFreeform && (before.isFreeform || choices.layout.kind !== before.layout.kind)) showNewLook();
   allPlacesAreNew ||= placesAllAnew(choices, before);
   layoutChanged = true;
   requestFrame();
@@ -442,7 +448,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {
@@ -502,6 +508,10 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   get outline() {
     return drawn.outline;
+  },
+  get isInShape() {
+    const outside = outsideShape();
+    return (at: Point) => outside(at) <= 0;
   },
   get isZoomedIn() {
     return view.scale > fittedView(0).scale * 1.001; // Those messages don't zoom in.
@@ -577,6 +587,9 @@ const captionField = createCaptionField(editing, {
   },
   get isMosaic() {
     return photomosaicIn(editing.choices) !== undefined;
+  },
+  get isInShape() {
+    return shapeIn(editing.choices) !== undefined;
   },
   isUnder: (photoId) => (captionStripsNow()?.sizes[drawn.indexes.get(photoId) ?? -1] ?? 0) > 0,
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
@@ -1340,6 +1353,11 @@ function fit(): void {
   requestFrame();
 }
 
+/** Photos are somewhere else then, so the part from before shows little of the new look. Whoever is at one photo stays there. */
+function showNewLook(): void {
+  if (!picking.pickedId) fit();
+}
+
 /**
  * Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage.
  * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
@@ -1417,27 +1435,29 @@ function shownChoices(): CollageChoices {
 
 /** Its cells are too small for words. Until the first one is made, the layout from before is still drawn. */
 const isMosaicDrawn = () => drawn.ids.length > drawn.photoCount;
+/** A shape cuts photos where their captions would be. */
+const showsCaptions = () => !isMosaicDrawn() && !shapeIn(shownChoices());
 
 function captionsNow() {
   const { captions } = editing.choices;
   return {
     ...captionsWithoutFaces(),
-    faces: drawn.ids.map((id, index) => (captions[id] && !isMosaicDrawn() ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
+    faces: drawn.ids.map((id, index) => (captions[id] && showsCaptions() ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
   };
 }
 
 function captionsWithoutFaces() {
   const choices = shownChoices();
-  return captionsIn(isMosaicDrawn() ? { ...choices, captions: {} } : choices, drawn.ids);
+  return captionsIn(showsCaptions() ? choices : { ...choices, captions: {} }, drawn.ids);
 }
 
 function captionFontNow() {
   return captionFont(editing.choices.captionLook?.font, textsOf(shownChoices()));
 }
 
-/** Whether captions can go under the photos: not in Circles, Honeycomb and a photomosaic. */
+/** Whether captions can go under the photos: not in Circles, Honeycomb, a shape and a photomosaic. */
 function canHaveStrips(): boolean {
-  return drawn.outline === "rectangle" && !isMosaicDrawn();
+  return drawn.outline === "rectangle" && showsCaptions();
 }
 
 /** A slider or a photo is dragged. */
@@ -1469,7 +1489,7 @@ function captionStripsNow(): CaptionStrips | undefined {
 /** The same object until something about them changes. None while a photo is cropped, which is over everything. */
 function shownCaptions(): ShownCaptions | undefined {
   const { captions, captionLook, crops } = editing.choices;
-  if (cropping.photoId !== undefined || isMosaicDrawn() || Object.keys(captions).length === 0) return (captionsShown = undefined);
+  if (cropping.photoId !== undefined || !showsCaptions() || Object.keys(captions).length === 0) return (captionsShown = undefined);
   const strips = captionStripsNow();
   const isSamePhotos = captionsShown?.ids.length === drawn.ids.length && drawn.ids.every((id, i) => id === captionsShown!.ids[i]);
   const isSameCaptions = captionsShown && isSamePhotos && captionsShown.madeFrom[0] === captions;
@@ -1501,8 +1521,15 @@ function idAt(point: Point): string | undefined {
   return index === undefined ? undefined : drawn.ids[index];
 }
 
+/** How far outside of the shape that cuts all photos a point is, in pixels of the screen. */
+function outsideShape(): (at: Point) => number {
+  const figures = figuresOf(collageNow());
+  return ({ x, y }) => figures ? outsideFigures(figures, (x - view.offsetX) / view.scale, (y - view.offsetY) / view.scale) * view.scale : -Infinity;
+}
+
 function indexAt({ x, y }: Point): number | undefined {
   const { canvas } = collageNow();
+  if (outsideShape()({ x, y }) > NEAR_PHOTO) return undefined;
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : null;
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
@@ -1730,11 +1757,19 @@ function drawCollageFrame(): void {
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    // The room for the collage can end within a pixel, because the bars are as high as their letters. Stretched to it, what is drawn would be
+    // blurry. A little is added, because browsers round down to parts of a pixel.
+    for (const side of ["width", "height"] as const) stage.style.setProperty(`--drawn-${side}`, `${(canvas[side] + 0.005) / devicePixelRatio}px`);
     captionLayer.noteResized();
     document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
     hasMoved = true;
     makeRoomForMessages(); // They can have more lines now. Before this frame is drawn, so that the collage doesn't move right after it.
+  }
+  // On a phone, messages make room for the zoom buttons then.
+  if (document.body.hasAttribute("data-view-moved") === viewIsFitted) {
+    document.body.toggleAttribute("data-view-moved", !viewIsFitted);
+    makeRoomForMessages();
   }
   const hasOtherRoom = savingRoomChanged && !isPressed;
   if (hasOtherRoom) savingRoomChanged = false;
@@ -2028,7 +2063,7 @@ function showProgress(): void {
   progress.max = total;
   progress.value = done;
   const count = element("import-count");
-  count.textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+  count.textContent = `${numbers.format(done)} of\u00a0${numbers.format(total)}`; // What doesn't fit goes as a whole.
   count.dataset.doing = isComingBack ? "Opening" : "Adding"; // Where there is no room for more words.
 }
 

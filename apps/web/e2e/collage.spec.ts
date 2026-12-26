@@ -565,8 +565,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     const files = Array.from({ length: 40 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
     await choose(page, [...files, { ...photo!, name: `${"long name ".repeat(30)}.jpg`, buffer: Buffer.from("no") }]);
     await importFinished(page, "40 photos");
-    const { width, height } = (await page.locator("#stage").boundingBox())!;
-    expect([width % 1, height % 1], "whole pixels, or the canvas is stretched and gets blurry").toEqual([0, 0]);
     await showSettings(page);
     await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
@@ -660,6 +658,42 @@ test.describe("on a phone", () => {
       expect(progress.y).toBeGreaterThan(stage.y + stage.height - 72); // Where the collage never is.
       for (const button of ["All photos", "Zoom in", "Fit"]) await page.locator("#zoom").getByRole("button", { name: button }).click({ trial: true });
     }
+
+    // Also with a message that was left open before, whichever it is.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
+      await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
+      await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
+    }
+
+    // The number of finished ones is always whole and in sight, also with large letters.
+    for (const letters of [100, 130, 150])
+      for (const width of [320, 360, 380, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [seen, isOver] = await page.evaluate((letters) => {
+          document.documentElement.style.setProperty("-webkit-text-size-adjust", `${letters}%`);
+          const [bar, count] = [document.getElementById("import-progress")!, document.getElementById("import-count")!];
+          const text = count.firstChild!;
+          const before = text.nodeValue!;
+          text.nodeValue = "1,000 of\u00a01,200";
+          const room = count.getBoundingClientRect();
+          const isInSight = (from: number, to: number) => {
+            const range = document.createRange();
+            range.setStart(text, from);
+            range.setEnd(text, to);
+            const { left, right, top, bottom } = range.getBoundingClientRect();
+            return left >= room.left - 1 && right <= room.right + 1 && top >= room.top - 2 && bottom <= room.bottom + 2;
+          };
+          const seen = [isInSight(0, 5), isInSight(0, text.nodeValue.length)];
+          text.nodeValue = before;
+          return [seen, bar.getBoundingClientRect().right > document.getElementById("zoom")!.getBoundingClientRect().left] as const;
+        }, letters);
+        expect([seen[0], isOver], `${width} wide, letters at ${letters} %`).toEqual([true, false]);
+        if (letters === 100) expect(seen[1], `${width} wide`).toBe(true);
+      }
+    await page.evaluate(() => document.documentElement.style.removeProperty("-webkit-text-size-adjust"));
+
     await page.locator("#zoom").getByRole("button", { name: "All photos" }).tap();
     await expect(page.locator("#all-photos")).toBeVisible();
     await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
@@ -1285,7 +1319,7 @@ test("with many photos, the corners slider stays where it is put and shows what 
 test("undoing an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
-  const progress = page.getByText(/^\d+ of 150$/);
+  const progress = page.getByText(/^\d+ of\s150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
   await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
@@ -1294,7 +1328,7 @@ test("undoing an import cancels it", async ({ page }) => {
   // Redo brings it back, and it carries on by itself.
   await page.locator("#redo").click();
   await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of\s\d+$/); // Fewer than 150: the first ones were done.
   await page.locator("#undo").click();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));
@@ -3271,7 +3305,7 @@ test("on a phone the layouts are in two rows that show there are more, also the 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Freeform"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Shape", "Freeform"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });

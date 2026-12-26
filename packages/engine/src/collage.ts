@@ -133,8 +133,21 @@ export interface PhotomosaicLayout {
   readonly lockedAt: Readonly<Record<string, Point>>;
 }
 
+/**
+ * Rows of photos that form a heart, a star or letters together. The outline cuts the ones at the edge, see `figuresOf`, but
+ * their placements are whole rectangles around what is left of them.
+ */
+export interface ShapeLayout {
+  readonly kind: "shape";
+  readonly form: "heart" | "star" | "letters";
+  /** For letters, as the person wrote it, see `lettersIn`. Without any, "50" stands there as an example. */
+  readonly words?: string;
+  /** For each place, from left to right and from top to bottom, which photo is there. Unset, they are in their order. */
+  readonly order?: readonly number[];
+}
+
 export type Layout =
-  | GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout | HoneycombLayout | CirclesLayout | PhotomosaicLayout;
+  | ShapeLayout | GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout | HoneycombLayout | CirclesLayout | PhotomosaicLayout;
 
 /**
  * How each tile is cut out of its rectangle. A hexagon stands on a corner and touches all four sides. In a rectangle
@@ -176,6 +189,8 @@ export interface Collage {
   readonly cornerRadius: number;
   /** Unset, the layout decides. In freeform, give the arrangement's. */
   readonly outline?: Outline;
+  /** The person placed the photos, so a shape that they formed before doesn't cut them any more. */
+  readonly isFreeform?: true;
   /** Shadows and frames. Without it photos have neither. */
   readonly photoStyle?: PhotoStyle;
   /** Unset, no photo has one. */
