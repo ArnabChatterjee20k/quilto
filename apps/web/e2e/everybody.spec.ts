@@ -647,6 +647,29 @@ test("on a small phone, the note and the way through the photos fit, also held s
   expect(await fits("#photo-round")).toBe(true);
 });
 
+test("on a phone, the buttons stay while the note about people waits behind the one about the kept collage", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
+  await choosePreset(page, "Beehive");
+  await expect(note(page)).toBeVisible(FACE_WAIT);
+  await expect(page.locator("#zoom")).toBeHidden(); // It takes their place.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const next = await page.context().newPage();
+  await next.setViewportSize({ width: 390, height: 844 });
+  await page.close();
+  await next.goto("/");
+  await expect(next.locator("#kept-note")).toContainText("Your last collage is back.", { timeout: 20_000 });
+  await expect(note(next)).toHaveJSProperty("hidden", false, FACE_WAIT);
+  await expect(next.locator("#kept-note")).toBeVisible();
+  await expect(note(next)).toBeHidden();
+  await expect(next.locator("#zoom")).toBeVisible();
+  await expect(next.locator("#collage-facts")).toBeVisible();
+  await next.screenshot({ path: test.info().outputPath("back.png") });
+  await next.locator("#dismiss-kept-note").click();
+  await expect(note(next)).toBeVisible();
+  await expect(next.locator("#zoom")).toBeHidden();
+});
+
 test("on a phone, another look shows the whole collage again, and the note leaves room for Fit", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));

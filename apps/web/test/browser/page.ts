@@ -1,5 +1,5 @@
 import adjustingWorkerUrl from "../../src/adjusting-worker.ts?worker&url";
-import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, effectOf, FLOATS_PER_TINT, frameKinds, frameMaterial, gradientPresets, meshPresets, noAdjustments, photoEffects, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
@@ -8,6 +8,7 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
+import { sampleOf } from "../../src/photo-sample.ts";
 import { drawShrunk, SHRINKING } from "../../src/picture-shrinking.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
@@ -200,7 +201,7 @@ async function drawn(picture: SimplePicture, scale: number, memory?: Partial<Sav
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints, effects }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -209,7 +210,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: SHRINKING });
-    renderer.setThumbnail(`${i}`, small, original);
+    renderer.setThumbnail(`${i}`, small, original, effects?.[i]?.sample);
   }
   renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
   const { background } = collage;
@@ -799,6 +800,19 @@ for (const layout of ["Grid", "Freeform"])
       expect(around.count <= (scale === 2 ? 0.8 : 0.3) * width && around.most <= 60, where(around));
     }
   };
+checks["looks like the preview: effects on turned, cropped and framed photos"] = async () => {
+  for (const { id: effect } of photoEffects) for (const [scale, photoStyle] of [[1, undefined], [2, styles["a print"]]] as const) {
+    const adjustments = { ...noAdjustments, warmth: 20, effect };
+    const picture = { ...(await freeformPicture({ cornerRadius: 0, adjustments, ...(photoStyle ? { photoStyle } : {}) })), crops: chosenCrops };
+    const effects = await Promise.all(picture.photos.map(async ({ file }, i) => ({ ...effectOf(adjustments, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+    const { width } = pictureSize(picture.collage, scale);
+    const [saved, shown] = [premultiplied(await drawn({ ...picture, effects }, scale, { bandPixels: width * 301 })), premultiplied(await preview({ ...picture, effects }, scale))];
+    const colors = compare(saved, shown, 8);
+    expect(colors.count <= (saved.length / 4) * 0.015, `${effect} at ${scale}: ${colors.count} pixels are off, most ${colors.most} at ${colors.at % width},${Math.floor(colors.at / width)}`);
+    const { count } = compare(saved, premultiplied(await drawn(picture, scale)), 8);
+    expect(count > saved.length / 4 * 0.02, `${effect}: only ${count} pixels changed`);
+  }
+};
 checks["adjusted colors are the same whatever the height of the bands"] = async () => {
   const picture = await pictureOf({ gap: 0, adjustments: film });
   const whole = await drawn(picture, 1);

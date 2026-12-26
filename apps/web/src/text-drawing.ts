@@ -22,9 +22,14 @@ const PADDING_X = 0.34 * EM;
 const PADDING_Y = 0.14 * EM;
 const BOX_RADIUS = 0.24 * EM;
 const OUTLINE_WIDTH = 0.12 * EM;
+/** Of a shadow's color when it is new. */
+export const SHADOW_OPACITY = 0.8;
 /** Two shadows: one close to the letters that keeps their edges clear, and a wide one that calms the photo. */
 const SHADOW_BLURS = [0.4 * EM, 0.14 * EM];
 const SHADOW_DOWN = 0.02 * EM;
+/** A hard shadow: how far it falls to the right and down, and the line around the letters and it. */
+const HARD_SHADOW_FALL = 0.065 * EM;
+const HARD_SHADOW_LINE = 0.07 * EM;
 /** How far the wide one can be seen. */
 const SHADOW_REACH = 0.7 * EM;
 const ROOM_STEP = EM / 200;
@@ -193,7 +198,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
     addBoxes(context, lines.map((line, i) => ({
       left: leftOf(line) - PADDING_X, right: leftOf(line) + line.width + PADDING_X,
       top: middleOf(i) - (lineHeight * EM) / 2 - PADDING_Y, bottom: middleOf(i) + (lineHeight * EM) / 2 + PADDING_Y, isEmpty: line.width === 0,
-    })));
+    })), backing.isSquare ? 0 : BOX_RADIUS);
     context.fill();
   } else if (backing.kind === "outline") {
     context.lineJoin = "round";
@@ -205,6 +210,11 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
       context.lineWidth = bolder * EM;
       eachLine(context, (words, x, y) => context.strokeText(words, x, y));
     }
+  } else if (backing.kind === "shadow" && backing.isHard) {
+    context.lineJoin = "round";
+    context.strokeStyle = cssColor([backing.color[0], backing.color[1], backing.color[2], 1]);
+    context.lineWidth = HARD_SHADOW_LINE + bolder * EM;
+    for (let part = 0; part <= 4; part++) eachLine(context, (words, x, y) => context.strokeText(words, x + (HARD_SHADOW_FALL * part) / 4, y + (HARD_SHADOW_FALL * part) / 4));
   } else if (backing.kind === "shadow") {
     const area = {
       left: Math.min(...lines.map(leftOf)) - SHADOW_REACH, right: Math.max(...lines.map((line) => leftOf(line) + line.width)) + SHADOW_REACH,
@@ -307,18 +317,18 @@ interface Box {
 }
 
 /** Joins the boxes of lines that touch into one shape with round corners. An empty line has no box. */
-function addBoxes(context: Context, boxes: readonly Box[]): void {
+function addBoxes(context: Context, boxes: readonly Box[], radius: number): void {
   let group: Box[] = [];
   for (const box of [...boxes, undefined]) {
     if (box && !box.isEmpty) group.push({ ...box });
     else if (group.length > 0) {
-      addShape(context, group);
+      addShape(context, group, radius);
       group = [];
     }
   }
 }
 
-function addShape(context: Context, boxes: Box[]): void {
+function addShape(context: Context, boxes: Box[], radius: number): void {
   for (let i = 1; i < boxes.length; i++) boxes[i]!.top = boxes[i - 1]!.bottom -= PADDING_Y;
   evenOut(boxes, "left", Math.min);
   evenOut(boxes, "right", Math.max);
@@ -335,7 +345,7 @@ function addShape(context: Context, boxes: Box[]): void {
   corners.forEach(([x, y], i) => {
     const [before, after] = [corners.at(i - 1)!, corners[(i + 1) % corners.length]!];
     const shortest = Math.min(Math.hypot(before[0] - x, before[1] - y), Math.hypot(after[0] - x, after[1] - y));
-    context.arcTo(x, y, after[0], after[1], Math.min(BOX_RADIUS, shortest / 2));
+    context.arcTo(x, y, after[0], after[1], Math.min(radius, shortest / 2));
   });
   context.closePath();
 }

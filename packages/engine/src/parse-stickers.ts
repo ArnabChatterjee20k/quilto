@@ -2,7 +2,7 @@ import { usualAngle } from "./arrangement.ts";
 import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
 import { isStickerDrawing, stickerLimits as limits, usableStickerWords } from "./sticker.ts";
 import type { CollageSticker, StickerWords } from "./sticker.ts";
-import { captionLimits, textFonts } from "./text.ts";
+import { captionLimits, keptFont, textFonts } from "./text.ts";
 
 export interface ParsedStickers {
   readonly stickers: readonly CollageSticker[];
@@ -65,7 +65,8 @@ function sticker(value: unknown, name: string): CollageSticker {
 }
 
 function wordsOf(value: unknown, name: string): StickerWords {
-  const { text, font } = fields(value, name);
+  const from = fields(value, name);
+  const { text } = from;
   if (typeof text !== "string" || text.length > captionLimits.length) throw new InvalidValue(`${name}.text must be text of at most ${captionLimits.length} characters.`);
-  return { text, font: oneOf(font, `${name}.font`, textFonts) };
+  return { text, font: oneOf(keptFont(from), `${name}.font`, textFonts) };
 }

@@ -2,6 +2,7 @@ import { noAdjustments, fitView, placePhotos, type Collage, type PhotoCrop } fro
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
 import { backgroundChecks } from "./backgrounds.ts";
 import { photoAdjustmentChecks } from "./photo-adjustments.ts";
+import { photoEffectChecks } from "./photo-effects.ts";
 import { photoStyleChecks } from "./photo-styles.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage,
@@ -1501,7 +1502,7 @@ const checks: Record<string, () => Promise<void>> = {
 
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks })) {
+  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
     let problem = "";
     try {
       await check();

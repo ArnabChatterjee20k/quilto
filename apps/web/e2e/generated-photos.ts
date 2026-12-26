@@ -128,3 +128,20 @@ function withOrientation(jpeg: Buffer, orientation: number): Buffer {
   exif.writeUInt16BE(orientation, 28);
   return Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2)]);
 }
+
+/** The photo with a date that a camera would have written. */
+export function taken(photo: PhotoFile, date: string): PhotoFile {
+  const tag = (id: number, type: number, count: number, value: number) => {
+    const bytes = Buffer.alloc(18);
+    bytes.writeUInt16LE(1);
+    bytes.writeUInt16LE(id, 2);
+    bytes.writeUInt16LE(type, 4);
+    bytes.writeUInt32LE(count, 6);
+    bytes.writeUInt32LE(value, 10);
+    return bytes;
+  };
+  const exif = Buffer.concat([Buffer.from("Exif\0\0II*\0\x08\0\0\0", "latin1"), tag(0x8769, 4, 1, 26), tag(0x9003, 2, 20, 44), Buffer.from(`${date}\0`)]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(exif.length + 2, 2);
+  return { ...photo, buffer: Buffer.concat([photo.buffer.subarray(0, 2), head, exif, photo.buffer.subarray(2)]) };
+}
