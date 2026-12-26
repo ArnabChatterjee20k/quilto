@@ -143,6 +143,42 @@ test("the progress of adding photos and the bar for cropping have room for large
   });
 });
 
+test("the buttons of a picked text or sticker, and of a crop, are in sight on a small phone held sideways", async () => {
+  test.setTimeout(240_000);
+  for (const percent of [100, 150, 200]) await inBrowserWith((USUAL * percent) / 100, sizes[0]!, async (page) => {
+    await addPhotos(page);
+    await page.setViewportSize({ width: 480, height: 320 });
+    const label = `with letters at ${percent} %`;
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-photo=crop]").click();
+    await expect(page.locator("#crop-done")).toBeInViewport({ ratio: 1 });
+    const inBar = (bar: string) => page.locator(bar).evaluate((bar) => {
+      const { left, right } = bar.getBoundingClientRect();
+      const stage = document.getElementById("stage")!.getBoundingClientRect();
+      return left >= stage.left && right <= stage.right && [...bar.querySelectorAll("button, ui-slider-control")].every((part) => {
+        const box = part.getBoundingClientRect();
+        return box.width >= 40 && box.left >= left && box.right <= right - 4;
+      });
+    });
+    expect.soft(await inBar("#crop-toolbar"), `the crop, ${label}`).toBe(true);
+    await page.locator("#crop-done").click();
+    await page.keyboard.press("Escape");
+
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type("Mira turns 40");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-toolbar")).toBeVisible();
+    for (const words of ["Edit text", "Write on it", "Edit sticker"]) {
+      await page.locator("[data-text=edit]").evaluate((button, words) => (button.textContent = words), words);
+      expect.soft(await inBar("#text-toolbar"), `${words}, ${label}`).toBe(true);
+    }
+    await page.locator("[data-text=done]").click();
+    await expect(page.locator("#text-toolbar")).toBeHidden();
+  });
+});
+
 test("messages have room for large letters on a small phone", async () => {
   test.setTimeout(120_000);
   await inBrowserWith(24, sizes[0]!, async (page) => {

@@ -4184,6 +4184,21 @@ body[data-keyboard] {
   }
 }
 
+/* Beside the settings of a small phone held sideways. */
+@container (width < 20rem) {
+  :is(#crop-toolbar, #text-toolbar) {
+    gap: 2px;
+  }
+
+  #crop-toolbar {
+    padding-left: 12px;
+  }
+
+  #text-toolbar button {
+    padding: 0 7px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
