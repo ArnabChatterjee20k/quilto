@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
-import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -80,6 +80,8 @@ const WIDE = 1.2;
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
+/** So long after somebody last scrolled the row, they may still be at it. */
+const STILL_SCROLLING_MS = 400;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
 const JUST_CHOSEN_MS = 1000;
 
@@ -184,7 +186,8 @@ export function createPresetStrip(
     announce("Six presets for your photos");
   });
   /** For each set of photos once, so they never change under a finger. Until then it says that it looks at the photos. */
-  function showSuggested(isChosen: boolean): readonly string[] {
+  function showSuggested(group: string): readonly string[] {
+    const isChosen = group === FOR_YOU;
     const suggested = isChosen ? suggestions.suggested : undefined;
     suggestions.noteWaiting(isChosen && !suggested);
     strip.toggleAttribute("data-for-you", isChosen);
@@ -199,13 +202,14 @@ export function createPresetStrip(
     const ids = suggested?.map(({ presetId }) => presetId) ?? [];
     // Keys go through them as they are seen.
     const itemOf = new Map(presetPreviews.map(({ id, item }) => [id, item]));
-    const inFront = [...ids, ...presetsInOrder.map(({ id }) => id).filter((id) => !ids.includes(id))].map((id) => itemOf.get(id)!);
+    const first = isChosen ? ids : group === ALL || group === MINE ? [] : presetsIn(group as PresetGroup).map(({ id }) => id);
+    const inFront = [...first, ...presetsInOrder.map(({ id }) => id).filter((id) => !first.includes(id))].map((id) => itemOf.get(id)!);
     const items = new Set<Element>(inFront);
     if ([...strip.children].filter((item) => items.has(item)).some((item, i) => item !== inFront[i])) myLooks.open.before(...inFront);
     return ids;
   }
   function showOnlyGroup(group: string): void {
-    const suggested = showSuggested(group === FOR_YOU);
+    const suggested = showSuggested(group);
     for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group; // Keys go past a disabled one.
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
@@ -225,6 +229,12 @@ export function createPresetStrip(
   const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
   groups.addEventListener("scroll", noteMore, { passive: true });
   new ResizeObserver(noteMore).observe(groups);
+  let [hasNewWidths, scrolledAt, broughtTo] = [false, -Infinity, -1];
+  let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  strip.addEventListener("scroll", () => {
+    if (strip.scrollLeft !== broughtTo) scrolledAt = performance.now(); // Else it was `keepInSight`.
+  }, { passive: true });
+  new ResizeObserver(keepInSight).observe(strip);
   /** Those in sight first, then the ones beside them. The others of a group follow while nobody does anything, so they are there when somebody scrolls. */
   function previewsInTurn(): { readonly preview: Preview; readonly isNear: boolean }[] {
     const shown = previews.filter((preview) => (preview === unsaved ? myLooks.isSaving : !preview.item.hidden));
@@ -488,7 +498,7 @@ export function createPresetStrip(
     if (choices !== shown) hideNote();
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
-    if (keepsOthers && groups.value === FOR_YOU) showSuggested(true); // The six stay, but not all reasons.
+    if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
     goOnSuggesting();
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
@@ -509,11 +519,30 @@ export function createPresetStrip(
     isMarkNew = true;
   }
 
+  /** The chosen one, once the others beside it are wider or narrower. On a phone, the row is hidden behind the sizes until then. It never moves under a finger, but once that is done. */
+  function keepInSight(): void {
+    clearTimeout(stillTimer);
+    if (!hasNewWidths || strip.clientWidth === 0) return;
+    const wait = scrolledAt + STILL_SCROLLING_MS - performance.now();
+    if (wait > 0) {
+      stillTimer = setTimeout(keepInSight, wait);
+      return;
+    }
+    hasNewWidths = false;
+    bringIntoSight(strip.value);
+    broughtTo = strip.scrollLeft;
+  }
+
   /** All previews have the shape of the collage at once, and their pictures follow one by one. So the row never moves under somebody who is about to press one. */
   function keepRoom({ size }: CollageChoices): void {
     const canvas = canvasOf(size);
     const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-    strip.parentElement!.style.setProperty("--preview-ratio", `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`);
+    const row = strip.parentElement!; // The picture beside the name of a look has that shape, too.
+    const [before, ratio] = [row.style.getPropertyValue("--preview-ratio"), `${Math.max(1, Math.round((height * canvas.width) / canvas.height))} / ${height}`];
+    if (ratio === before) return;
+    row.style.setProperty("--preview-ratio", ratio);
+    hasNewWidths = before !== "";
+    keepInSight();
   }
 
   function goOnSuggesting(): void {
