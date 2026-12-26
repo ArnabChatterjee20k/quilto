@@ -76,8 +76,9 @@ describe("with little memory", () => {
   /** What begins at once, and how many are being decoded a moment later. The modules are new each time, because they remember what the browser can do. */
   async function decodingOnPhone(deviceMemory?: number, hasRunShort = false): Promise<[string[], number]> {
     vi.stubGlobal("navigator", { hardwareConcurrency: 8, deviceMemory });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     vi.resetModules();
-    if (hasRunShort) (await import("../src/saving-memory.ts")).noteShortage();
+    if (hasRunShort) (await import("../src/save-picture.ts")).saveWithLeastMemory();
     const decoder = (await import("../src/photo-decoder.ts")).createPhotoDecoder(undefined, undefined, true);
     decoder.makeSharperCopies([sharper("1", 1), sharper("2", 2)], () => {});
     decoder.makeThumbnails([..."abcde"].map(thumbnail), () => {});
