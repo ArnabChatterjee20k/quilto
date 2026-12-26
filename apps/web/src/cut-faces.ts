@@ -20,6 +20,9 @@ const FACE_POINTS = Array.from({ length: ACROSS * DOWN }, (_, i) => ({ x: ((i % 
 /** About where the eyes are in the box around a face. Half a face has lost one, and then nobody would call it whole. */
 const EYES: readonly Point[] = [{ x: 0.3, y: 0.42 }, { x: 0.7, y: 0.42 }];
 
+/** Across the whole box at the height of the eyes. Someone who looks to the side has one close to its edge. */
+const EYE_LINE: readonly Point[] = Array.from({ length: 21 }, (_, i) => ({ x: i / 20, y: 0.42 }));
+
 /** Photos in their places. */
 export interface PhotosInPlaces {
   readonly collage: Collage;
@@ -173,7 +176,7 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
 }
 
 /** What is seen of each face, by its photo and which one it is there. */
-export type ShownFaces = ReadonlyMap<string, { readonly eyes: number; readonly points: number }>;
+export type ShownFaces = ReadonlyMap<string, { readonly eyeLine: number; readonly points: number }>;
 
 export function shownFacesIn({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces): ShownFaces {
   const { facesIn } = faceLooker(collage, placements, angles);
@@ -183,10 +186,10 @@ export function shownFacesIn({ collage, ids, photos, placements, angles, crops }
   }));
 }
 
-/** Whether any of these faces shows an eye less than before, or less of it in all. */
-export const showLess = (now: ShownFaces, before: ShownFaces): boolean => [...before].some(([face, { eyes, points }]) => {
+/** Whether any of these faces shows less than before at the height of its eyes, or in all. */
+export const showLess = (now: ShownFaces, before: ShownFaces): boolean => [...before].some(([face, { eyeLine, points }]) => {
   const next = now.get(face);
-  return !next || next.eyes < eyes || next.points < points;
+  return !next || next.eyeLine < eyeLine || next.points < points;
 });
 
 function faceLooker(collage: Collage, placements: Placements, angles: Float32Array | undefined) {
@@ -273,7 +276,7 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
         const at = placeOf(x, y);
         return isShown(at) && !near.some((other) => isCovered(at, other));
       })).length;
-      return { eyes: seenOf(eyes), eyeCount: eyes.length, points: seenOf(points), pointCount: points.length };
+      return { eyes: seenOf(eyes), eyeCount: eyes.length, eyeLine: seenOf(placesOf(EYE_LINE)), points: seenOf(points), pointCount: points.length };
     };
     return {
       faces: faces.filter((face) => lengthOf(face) >= largest * IN_BACKGROUND && lengthOf(face) * scale >= smallest),
