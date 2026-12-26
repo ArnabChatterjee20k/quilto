@@ -386,12 +386,12 @@ function showFoundPeopleInShape(): void {
   editing.correct((choices) => (laidInShape = withEverybodyInShape(choices, photosWithFaces)));
 }
 /** The layout of the photos that began this collage, until their faces were looked at. */
-let firstPlaced: Pick<CollageChoices, "layout" | "photoIds"> | undefined;
+let firstPlaced: (Pick<CollageChoices, "layout" | "photoIds"> & { readonly undoSteps: number }) | undefined;
 /** The first photos get the places that a tap on the marked preset would give them, once all their faces are known: they move once at most. Not after any change by the person. */
 function placeFirstPhotosWell(): void {
   if (!firstPlaced) return;
   const { choices, history } = editing;
-  if (choices.layout !== firstPlaced.layout || choices.photoIds !== firstPlaced.photoIds || history.undoSteps.length !== 1 || history.redoSteps.length > 0 || history.gesture) firstPlaced = undefined;
+  if (choices.layout !== firstPlaced.layout || choices.photoIds !== firstPlaced.photoIds || history.undoSteps.length !== firstPlaced.undoSteps || history.redoSteps.length > 0 || history.gesture) firstPlaced = undefined;
   else if (!library.isImporting && choices.photoIds.every((id) => library.facesOf(id))) {
     firstPlaced = undefined;
     const layout = fitting.fitted(fitting.inWidePlaces(choices));
@@ -1150,7 +1150,13 @@ window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
   return leave(then);
-}, goTo, announce);
+}, goTo, announce, async (file) => {
+  if (!isLookFile(file)) return false;
+  await comeBack;
+  if (editing.choices.photoIds.length > 0) return false; // Its own button is beside the presets.
+  await presetStrip.openLook(file);
+  return true;
+});
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1369,7 +1375,8 @@ function addPhotos(files: readonly File[]): void {
   photosAddedTwice.noteAdding(newIds);
   const isFirst = editing.choices.photoIds.length === 0;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
-  firstPlaced = isFirst ? editing.choices : undefined;
+  if (isFirst) presetStrip.useWaitingLook();
+  firstPlaced = isFirst ? { layout: editing.choices.layout, photoIds: editing.choices.photoIds, undoSteps: editing.history.undoSteps.length } : undefined;
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));

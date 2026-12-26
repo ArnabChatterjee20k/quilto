@@ -2,7 +2,7 @@ import { arrangementOf, collagePresets, colorCountOf, topPatterns, fontForOlder,
 import type { Arrangement, Background, CanvasSize, ChosenPattern, Color, FaceBox, Fit, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, partsFromLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { MOST_WIDE } from "./wide-places.ts";
 import { frameLimits } from "./collage-frame.ts";
@@ -278,6 +278,10 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
     return isSavedLookId(value) || collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+  },
+  fromLook: (value) => {
+    if (!Array.isArray(value)) throw new Unreadable();
+    return partsFromLook.filter((part) => value.includes(part));
   },
 };
 

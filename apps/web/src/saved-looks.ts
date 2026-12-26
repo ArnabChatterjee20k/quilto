@@ -1,6 +1,6 @@
 import { arrangementOf, isSame, spacesOf } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
-import { canvasOf, startingChoices } from "./collage-choices.ts";
+import { canvasOf, partsFromLook, startingChoices, withoutFormerLook } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { formatFor, isSavedLookId, isTooNew, readCollage, writtenDown } from "./kept-collage.ts";
 import { withFont } from "./text-fitting.ts";
@@ -152,6 +152,8 @@ export function changesFrom({ choices: look }: SavedLook, current: CollageChoice
   const spaces = { gap: look.gap ?? current.gap, margin: look.margin ?? current.margin, spacesFrom: spacesFrom ?? null };
   const followed = spacesOfLook && spacesOf(spacesOfLook, photoCount);
   return {
+    ...withoutFormerLook(current),
+    fromLook: partsFromLook.filter((part) => look[part] !== undefined && !isSame(look[part], startingChoices[part])),
     ...(look.corners !== undefined && { corners: cornersOfLook ? spacesOf(cornersOfLook, photoCount).corners : look.corners, cornersFrom: cornersFrom ?? null }),
     ...(look.photoStyle && { photoStyle: look.photoStyle }), ...(look.adjustments && { adjustments: look.adjustments }), ...(look.matching && { matching: look.matching }), ...(look.captionLook && { captionLook: look.captionLook }),
     ...(look.lightAndShadow !== undefined && { lightAndShadow: look.lightAndShadow }),

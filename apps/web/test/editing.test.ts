@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
-import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
@@ -10,6 +10,18 @@ import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyOverPho
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
 };
+test("remembers what a look brought until somebody changes that part, also with Undo", () => {
+  const brought = { ...startingChoices, photoIds: ["a"], matching: { strength: 30, photoId: null }, fromLook: ["lightAndShadow", "matching"] as const };
+  const editing = createEditing(brought, () => {});
+  editing.change("Gap", { gap: 3 });
+  expect(editing.choices.fromLook).toEqual(["lightAndShadow", "matching"]);
+  editing.change("Match photos", { matching: { strength: 50, photoId: null } });
+  expect(editing.choices.fromLook).toEqual(["lightAndShadow"]);
+  expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, fromLook: [] });
+  editing.undo();
+  expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, matching: startingChoices.matching, fromLook: [] });
+});
+
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
 test("a cancelled drag leaves no step, and the rest of it is ignored until it ends", () => {

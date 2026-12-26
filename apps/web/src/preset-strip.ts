@@ -6,7 +6,7 @@ import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
-import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
@@ -46,6 +46,8 @@ const IN_MEMORY: CanvasRenderingContext2DSettings = { willReadFrequently: true }
 export interface PresetStrip {
   /** Adds the look in this file to the person's own. */
   openLook(file: File): Promise<void>;
+  /** For the first photos after a look was opened on the start page. */
+  useWaitingLook(): void;
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
   show(choices: CollageChoices): void;
   /** The picture of the current background has arrived or got sharper. */
@@ -228,14 +230,15 @@ export function createPresetStrip(
     return [...shown.filter(isBetween), ...shown.filter((preview) => !isBetween(preview))];
   }
 
-  const myLooks = createMyLooks(editing, announce, showOwn, (id) => {
+  const myLooks = createMyLooks(editing, announce, showOwn, showInMine, (id) => previews.find((preview) => preview.id === id)?.picture);
+  function showInMine(id: string): void {
     if (groups.value !== MINE) {
       groups.value = groupList.value = MINE;
       showGroup(MINE);
     }
     show(editing.choices);
     previews.find((preview) => preview.id === id)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, (id) => previews.find((preview) => preview.id === id)?.picture);
+  }
   /** The collage as it is, beside the name that it gets. In Freeform, the look is that of the layout it started from. */
   const unsaved: Preview = { id: "", name: "", group: MINE, item: myLooks.picture, picture: myLooks.picture, drawnFor: "", wideFor: "", wideLayout: undefined, changes: () => ({ isFreeform: false }) };
   strip.prepend(myLooks.save, myLooks.hint);
@@ -280,7 +283,7 @@ export function createPresetStrip(
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
-    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null, patternOnTop: patternOnTop ?? null }) };
+    return { ...withoutFormerLook(editing.choices), corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null, patternOnTop: patternOnTop ?? null }) };
   }
 
   /** The same, with room left around few photos where that keeps faces and hair whole. */
@@ -315,7 +318,7 @@ export function createPresetStrip(
     const isPressedAgain = lastPressed === presetId;
     lastPressed = presetId;
     const look = widePart(preview.changes(library.photosOf(choices.photoIds))), chosen = fittedPart(look);
-    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom, fromLook: choices.fromLook }, choices)) {
       // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
       const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen(presetId) && !isDoubleClick) sayBeside("With Keep layout and Keep background on, this preset changes nothing.");
@@ -367,7 +370,7 @@ export function createPresetStrip(
     const staying = [...choices.lockedPhotoIds, ...large];
     const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
     // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
-    const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background, patternOnTop: null }) } : ({
+    const shuffled = (): Partial<CollageChoices> => mosaic ? { ...withoutFormerLook(choices), layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background, patternOnTop: null }) } : ({
       ...chosenPart(look()),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
@@ -645,6 +648,12 @@ export function createPresetStrip(
   return {
     show,
     openLook: myLooks.openFile,
+    useWaitingLook() {
+      const id = myLooks.takeWaiting();
+      if (!id) return;
+      showInMine(id);
+      choose(id, undefined);
+    },
     noteFaces: () => show(editing.choices),
     drawAllAgain,
     noteBackgroundPicture() {

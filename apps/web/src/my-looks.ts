@@ -21,7 +21,10 @@ export interface MyLooks {
   readonly picture: HTMLCanvasElement;
   /** Shows Edit for the look with this id, if it is one of these. */
   showChosen(id: string | null): void;
+  /** On the start page, the look waits for the first photos. */
   openFile(file: File): Promise<void>;
+  /** The look that waits for photos, if it is still there. It waits no longer. */
+  takeWaiting(): string | undefined;
 }
 
 /** The person's own looks: saving, naming, sharing and deleting them, beside the presets. `onChange` runs when there are others, `showMine` brings them into sight, `pictureOf` gives the preview of one. */
@@ -49,6 +52,8 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
   let task: { readonly kind: "saving" } | { readonly kind: "editing"; readonly look: SavedLook } | undefined;
   let deleted: { readonly look: SavedLook; readonly at: number } | undefined;
   let messageTimer: number | undefined;
+  let waitingId: string | undefined;
+  const startNote = element("before-start");
 
   /** Looks from another tab stay, as this always starts with what is stored. */
   function change(changed: (looks: readonly SavedLook[]) => readonly SavedLook[]): boolean {
@@ -60,6 +65,10 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
   }
 
   function say(text: string, canUndo = false): void {
+    if (editing.choices.photoIds.length === 0) { // The presets are not in sight.
+      startNote.textContent = text;
+      return announce(text);
+    }
     message.firstElementChild!.textContent = text;
     undo.hidden = !canUndo;
     if (!canUndo) deleted = undefined;
@@ -206,8 +215,13 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
     if (!look || Object.keys(look.choices).length === 0) return say(`“${file.name}” is no look that Quilto can open.`);
     if (savedLooks().length >= MOST_LOOKS) return say(`There is room for ${numbers.format(MOST_LOOKS)} looks. Delete one, then open this again.`);
     if (!change((all) => [look, ...all])) return say("This browser doesn’t let Quilto keep looks now.");
-    showMine(look.id);
     const { name, lost } = look;
+    if (editing.choices.photoIds.length === 0) {
+      waitingId = look.id;
+      say(`“${name}” is in your presets now${lost.length > 0 ? `, without its ${lists.format(namedOf(lost))}` : ""}. Choose photos to use it.`);
+      return document.querySelector<HTMLElement>("#empty [data-choose=photos]")!.focus();
+    }
+    showMine(look.id);
     say(lost.length > 0 ? `Added “${name}” to your looks. This Quilto can’t use its ${lists.format(namedOf(lost))}, so your collage keeps its own.`
       : isFromNewer(look) ? `Added “${name}” to your looks. It comes from a newer Quilto and can look a little different here.` : `Added “${name}” to your looks. Choose it to use it.`);
   }
@@ -220,6 +234,12 @@ export function createMyLooks(editing: Editing, announce: (text: string) => void
       return task?.kind === "saving";
     },
     save, hint, open, picture, openFile,
+    takeWaiting() {
+      const id = looks.find(({ id }) => id === waitingId)?.id;
+      waitingId = undefined;
+      startNote.textContent = "";
+      return id;
+    },
     showChosen(id) {
       chosen = looks.find((look) => look.id === id);
       if (edit.contains(document.activeElement) && !chosen) save.focus({ preventScroll: true });

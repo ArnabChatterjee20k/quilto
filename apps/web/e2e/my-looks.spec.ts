@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { startingChoices } from "../src/collage-choices.ts";
+import { startingLight } from "../src/light-and-shadow.ts";
+import { lookFile, lookToSave } from "../src/saved-looks.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
 
@@ -223,4 +226,63 @@ test("For you and Mine stay apart, and a saved look doesn't change what is sugge
   await group(page, "All").click();
   await expect(shown.first()).toHaveAccessibleName("Our week");
   await expect(shown.nth(1)).toHaveAccessibleName("Gallery");
+});
+
+/** A palm leaf, blue light and Match photos. */
+async function nightFile(): Promise<{ readonly name: string; readonly mimeType: string; readonly buffer: Buffer }> {
+  const file = lookFile(lookToSave({
+    ...startingChoices, lightAndShadow: startingLight("palm"), matching: { strength: 40, photoId: null }, adjustments: { ...startingChoices.adjustments, effect: "pink-light", effectColors: [[0.1, 0.3, 1, 1]] },
+  }, "Night"));
+  return { name: file.name, mimeType: "text/plain", buffer: Buffer.from(await file.text()) };
+}
+
+test("a look opened on the start page waits for photos, goes with the next preset, and leaves what somebody changed", async ({ browser, page: first }) => {
+  test.slow();
+  const page = await browser.newPage();
+  await page.goto(first.url());
+  await expect(page.getByRole("button", { name: "Open a collage file" })).toBeVisible();
+  const note = page.locator("#before-start");
+  await page.locator("#choose-collage-file").setInputFiles({ name: "Shopping.quilto-look.txt", mimeType: "text/plain", buffer: Buffer.from("milk") });
+  await expect(note).toHaveText("“Shopping.quilto-look.txt” is no look that Quilto can open.");
+  await page.locator("#choose-collage-file").setInputFiles(await nightFile());
+  await expect(note).toHaveText("“Night” is in your presets now. Choose photos to use it.");
+  await expect(note).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose photos", exact: true })).toBeFocused();
+  await expect(page.locator("#open-file-dialog")).toBeHidden();
+
+  await addPhotos(page, ["#c03030", "#30a050", "#3060d0"]);
+  await expect(look(page, "Night")).toBeChecked();
+  const leaf = page.locator("#light-and-shadow"), effect = (id: string) => page.locator(`#photo-effects [value=${id}]`), matching = page.locator("#match-on");
+  const expectLook = async (isThere: boolean) => {
+    await expect(leaf).toBeVisible({ visible: isThere });
+    await expect(effect("pink-light")).toBeChecked({ checked: isThere });
+    await expect(matching).toBeChecked({ checked: isThere });
+  };
+  await expectLook(true);
+  await group(page, "All").click();
+  await look(page, "Gallery").click();
+  await expectLook(false);
+  await undo(page).click();
+  await expectLook(true);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload();
+  await expectLook(true);
+
+  const filters = page.locator("details:has(#photo-effects) > summary");
+  if (!(await effect("warm-light").isVisible())) await filters.click();
+  await effect("warm-light").click();
+  await group(page, "All").click();
+  await look(page, "Gallery").click();
+  await expect(leaf).toBeHidden();
+  await expect(matching).not.toBeChecked();
+  await expect(effect("warm-light")).toBeChecked();
+  await page.close();
+});
+
+test("with photos, the button for collage files still only opens collages", async ({ page }) => {
+  await page.locator("#choose-collage-file").setInputFiles(await nightFile());
+  await expect(page.locator("#open-file-title")).toHaveText("Night.quilto-look.txt can’t be opened");
+  await expect(looks(page)).toHaveCount(0);
 });
