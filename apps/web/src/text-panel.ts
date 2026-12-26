@@ -26,7 +26,8 @@ export interface TextPanel {
   /** Puts the picked text in the controls, or lists the texts there are. */
   show(): void;
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
-  startTyping(): void;
+  /** With the words selected if what is typed comes `instead` of them. */
+  startTyping(instead: boolean): void;
   stopTyping(): void;
   /**
    * Makes room for another undo step while someone types: what was typed so far becomes its own, and the field stays in use.
@@ -91,12 +92,12 @@ export function createTextPanel(
   addEventListener("online", () => loadForButtons(true));
   showFontsIn(font);
 
-  function startTyping(): void {
+  function startTyping(instead = false): void {
     showPanel("text");
     section.open = true;
     show();
     words.focus({ preventScroll: true });
-    words.setSelectionRange(words.value.length, words.value.length);
+    words.setSelectionRange(instead ? 0 : words.value.length, words.value.length);
   }
 
   /**

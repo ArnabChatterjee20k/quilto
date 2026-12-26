@@ -61,11 +61,52 @@ test("a preset for an occasion offers a title, which comes with one tap and goes
 
   // The person's own words stay, and nothing is offered instead of them.
   await offer(page).click();
-  await page.keyboard.type(", Mia");
-  await expect(texts(page)).toContainText("With love, Mia");
+  await page.keyboard.type("Mia & Ben");
+  await expect(texts(page)).toHaveText(/^\s*Text\s*Mia & Ben\s*$/);
   await preset(page, "Birthday").click();
   await expect(offer(page)).toBeHidden();
-  await expect(texts(page)).toContainText("With love, Mia");
+  await expect(texts(page)).toContainText("Mia & Ben");
+});
+
+test("a double click chooses or adds one thing, and not what comes under the pointer", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await addPhotos(page, [2024, 2024]);
+  for (const name of ["Birthday", "Travel", "Baby"]) {
+    await preset(page, name).click();
+    await expect(offer(page)).toBeEnabled();
+    const { x, y, width, height } = (await offer(page).boundingBox())!;
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 90 });
+    await expect(offer(page)).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(preset(page, name)).toBeChecked();
+    await page.keyboard.press("Control+z");
+    await expect(texts(page)).toContainText("None");
+  }
+  // The other way round, the button comes under the pointer.
+  await preset(page, "Gallery").click();
+  await expect(offer(page)).toBeHidden();
+  await preset(page, "Love").scrollIntoViewIfNeeded();
+  const strip = (await page.locator("#presets").boundingBox())!;
+  await page.locator("#preset-strip").evaluate((strip) => {
+    const [love, all] = [[...strip.children].find(({ textContent }) => textContent!.includes("Love"))!.getBoundingClientRect(), strip.getBoundingClientRect()];
+    strip.scrollLeft += love.right - all.right + 4;
+  });
+  const love = (await preset(page, "Love").boundingBox())!;
+  expect(love.x + love.width).toBeGreaterThan(strip.x + strip.width - 40);
+  await page.mouse.dblclick(love.x + love.width - 30, love.y + love.height / 2, { delay: 90 });
+  await expect(offer(page)).toBeVisible();
+  await expect(texts(page)).toContainText("None");
+});
+
+test("Undo with the button in focus goes on to the collage when the button goes", async ({ page }) => {
+  await addPhotos(page, [2024, 2024]);
+  await preset(page, "Birthday").click();
+  await page.waitForTimeout(600);
+  await offer(page).focus();
+  await page.keyboard.press("Control+z");
+  await expect(offer(page)).toBeHidden();
+  await expect(page.locator("#collage")).toBeFocused();
 });
 
 test("an offered title looks readable on every preset, until its color is chosen by hand", async ({ page }) => {

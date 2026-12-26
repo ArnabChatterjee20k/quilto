@@ -103,6 +103,8 @@ export interface TextPicking extends PhotoCommands {
   add(): void;
   /** The same for the title, in a strip at the top. In Freeform photos make no room, so there it is a text at the top. An offered one is there at once, as one undo step. */
   addTitle(offered?: OfferedTitle): void;
+  /** Gives a title these words instead, and picks it. */
+  changeTitle(textId: string, offered: Partial<OfferedTitle>): void;
   /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
   addSticker(drawing: StickerDrawingId): void;
   /** Changes the picked sticker. One undo step with this label, or part of the open drag with the same one. */
@@ -126,9 +128,9 @@ export interface TextPicking extends PhotoCommands {
   drawAgain(): void;
 }
 
-/** `startTyping` opens the field for the picked text's words, `showStickers` what can be changed about a sticker, and `startWriting` the field for the words on one. */
+/** `startTyping` opens the field for the picked text's words, to go on with them or for others `instead`, `showStickers` what can be changed about a sticker, and `startWriting` the field for the words on one. */
 export function createTextPicking(
-  canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: () => void, showStickers: () => void, startWriting: () => void, announce: (text: string) => void, requestFrame: () => void,
+  canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: (instead: boolean) => void, showStickers: () => void, startWriting: () => void, announce: (text: string) => void, requestFrame: () => void,
 ): TextPicking {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const drawing = element<HTMLCanvasElement>("texts");
@@ -224,6 +226,7 @@ export function createTextPicking(
 
   function pick(id: string | undefined): void {
     if (id === pickedId) return;
+    justOffered = undefined;
     endKeyDrag();
     draft = undefined;
     pickedId = id;
@@ -247,6 +250,8 @@ export function createTextPicking(
     requestFrame();
   }
 
+  /** The text whose words a button has just put in, so what is typed first comes instead of them. */
+  let justOffered: string | undefined;
   const storedText = (textId: string | undefined) => (draft && draft.id === textId ? draft : editing.choices.texts.find(({ id }) => id === textId));
 
   /** From the panel, where nothing is about the place. */
@@ -461,6 +466,12 @@ export function createTextPicking(
     change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
   }
 
+  function changeTitle(textId: string, offered: Partial<OfferedTitle>): void {
+    pick(textId);
+    change("Change title", offered);
+    justOffered = textId;
+  }
+
   function startWith(kind: "text" | "title" | "text at the top", offered?: OfferedTitle): void {
     const { texts } = editing.choices;
     pick(undefined);
@@ -479,6 +490,7 @@ export function createTextPicking(
     }
     pickedId = id;
     if (offered) change("Add title", { words: offered.words });
+    justOffered = offered && id;
     requestFrame();
   }
 
@@ -601,7 +613,9 @@ export function createTextPicking(
     else if (event.key === "Delete" || event.key === "Backspace") remove();
     else if (event.key === "Enter") edit();
     else {
-      if (event.key.length === 1) startTyping(); // The letter goes on to the field.
+      if (event.key.length !== 1) return;
+      startTyping(justOffered !== undefined && justOffered === pickedId); // The letter goes on to the field.
+      justOffered = undefined;
       return;
     }
     event.preventDefault();
@@ -611,7 +625,7 @@ export function createTextPicking(
     typesOnClick = false;
   }, { capture: true });
   canvas.addEventListener("click", () => {
-    if (typesOnClick && pickedText()) startTyping();
+    if (typesOnClick && pickedText()) startTyping(false);
     else if (typesOnClick && hasRoom(pickedSticker())) startWriting();
     typesOnClick = false;
   });
@@ -639,7 +653,7 @@ export function createTextPicking(
   function edit(): void {
     if (hasRoom(pickedSticker())) startWriting();
     else if (pickedSticker()) showStickers();
-    else startTyping();
+    else startTyping(false);
   }
 
   /** The picked sticker, while one can see that it has room for words. */
@@ -746,6 +760,7 @@ export function createTextPicking(
     },
     add: () => startWith("text"),
     addTitle: (offered) => startWith(editing.choices.isFreeform ? "text at the top" : "title", offered),
+    changeTitle,
     addSticker: startWithSticker,
     changeSticker: changePickedSticker,
     moveTitle,

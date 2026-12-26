@@ -41,6 +41,14 @@ export interface TitleCommands {
   change(textId: string, title: Partial<OfferedTitle>): void;
 }
 
+/** The second press of a double click is not for what comes under the pointer. */
+const DOUBLE_CLICK_MS = 500;
+
+function ignorePresses(element: HTMLElement): void {
+  element.inert = true;
+  setTimeout(() => (element.inert = false), DOUBLE_CLICK_MS);
+}
+
 interface Offer {
   readonly title: OfferedTitle;
   /** The text that gets the words, or none for a new title. */
@@ -53,6 +61,8 @@ interface Offer {
  */
 export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands, onCome: () => void): { show(choices: CollageChoices): boolean } {
   const button = document.querySelector<HTMLButtonElement>("#offered-title")!;
+  const strip = document.querySelector<HTMLElement>("#preset-strip")!;
+  const canvas = document.querySelector<HTMLElement>("#collage")!;
   const [verb, words] = [button.querySelector("span")!, button.querySelector("b")!];
   const dates = createPhotoDates(library.fileOf, () => {
     if (shown && show(shown)) onCome();
@@ -87,6 +97,8 @@ export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands,
       verb.textContent = offer.instead ? "Change title to " : "Add title: ";
       words.textContent = offer.instead ? `“${offer.title.words}”` : offer.title.words;
     }
+    if (!offer && document.activeElement === button) canvas.focus({ preventScroll: true });
+    if (offer && wasHidden) ignorePresses(button);
     button.hidden = !offer;
     return offer !== undefined && (wasHidden || button.textContent !== before);
   }
@@ -95,12 +107,13 @@ export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands,
     const offer = shown && offerFor(shown);
     if (!offer) return;
     const { title, instead } = offer;
+    ignorePresses(strip);
     if (instead) {
       // A font of the person's own stays.
       const before = Object.values(presetTitles).find(({ words }) => words === instead.words) ?? presetTitles["year-in-review"]!;
       commands.change(instead.id, instead.font === before.font ? title : { words: title.words });
     } else commands.add(title);
-    document.querySelector<HTMLElement>("#collage")!.focus({ preventScroll: true }); // The button is gone, and typing changes the words.
+    canvas.focus({ preventScroll: true }); // The button is gone, and typing changes the words.
   });
   return { show };
 }
