@@ -68,6 +68,8 @@ export interface GridLayout {
   readonly strips?: "columns" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
+  /** Which photos, counted in their order, have two places side by side: wide ones with several people, who would be cut in one. Not with `strips`. */
+  readonly wide?: readonly number[];
   readonly fit?: Fit;
 }
 
@@ -126,11 +128,14 @@ export interface ScatterLayout {
 /** Whole hexagons of one size that fit together, in the middle of the canvas. Nothing is cut off at its edge. */
 export interface HoneycombLayout {
   readonly kind: "honeycomb";
+  /** Its rows change places so that it doesn't lean to one side. Unset in collages from before that, whose photos stay where they are. */
+  readonly isCentered?: true;
 }
 
 /** The same with circles. */
 export interface CirclesLayout {
   readonly kind: "circles";
+  readonly isCentered?: true;
 }
 
 /**
@@ -172,6 +177,8 @@ export interface ShapeLayout {
   readonly order?: readonly number[];
   /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
   readonly byDate?: "due" | "done";
+  /** A heart becomes taller where the space is tall. Unset in collages from before it could. */
+  readonly isTall?: true;
 }
 
 export type Layout =

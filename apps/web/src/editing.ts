@@ -130,7 +130,7 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
   const without = (choices: CollageChoices) => {
     if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
     if (!known.has(choices)) {
-      known.set(choices, clearedIfEmpty(withoutPhotos(choices, goneIds)));
+      known.set(choices, clearedIfEmpty(withoutPhotos(choices, goneIds, "lost")));
     }
     return known.get(choices)!;
   };

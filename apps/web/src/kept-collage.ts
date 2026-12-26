@@ -4,6 +4,7 @@ import { MOST_FIRSTS } from "./first-arrangements.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, captionSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import { MOST_WIDE } from "./wide-places.ts";
 import { frameLimits } from "./collage-frame.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind } from "./frame-kinds.ts";
@@ -57,9 +58,11 @@ export const ACCENTS_FORMAT = 20;
 export const GLOW_FORMAT = 24;
 /** An effect has a chosen color. Older versions would show its own instead, and keep the collage without the chosen one. */
 export const EFFECT_COLORS_FORMAT = 23;
-export const NEWEST_FORMAT = GLOW_FORMAT;
+/** Has circles or hexagons in rows with one middle, a grid with wide places, or a heart that can be tall. Older versions would move its photos. */
+export const CALM_ROWS_FORMAT = 26;
+export const NEWEST_FORMAT = CALM_ROWS_FORMAT;
 /** Lower ones for things that this version doesn't know: pages, surfaces, and more. */
-const OTHERS_FORMATS: readonly number[] = [18, 19, 21];
+const OTHERS_FORMATS: readonly number[] = [18, 19, 21, 25];
 /** This version would leave something out, and keep the collage without it. */
 export const isTooNew = (format: number) => format > NEWEST_FORMAT || OTHERS_FORMATS.includes(format);
 const FORMER_PATTERNS: readonly unknown[] = ["dots", "lines", "checks"];
@@ -83,6 +86,7 @@ export function writtenDown(choices: CollageChoices): CollageChoices {
 export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers" | "background" | "patternOnTop" | "layout" | "collageFrame" | "lightAndShadow" | "matching">> | undefined, isAsBytes = false): number {
   const { adjustments, ownAdjustments, photoStyle, stickers, background, patternOnTop, layout, collageFrame, lightAndShadow, matching } = choices ?? {};
   // What came to Quilto last is asked for first: whoever knows it knows the others too, also those with a higher number.
+  if (((layout?.kind === "circles" || layout?.kind === "honeycomb") && layout.isCentered) || (layout?.kind === "grid" && layout.wide) || (layout?.kind === "shape" && layout.isTall)) return CALM_ROWS_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ effectColors }) => effectColors)) return EFFECT_COLORS_FORMAT;
   if (layout?.kind === "shape" && layout.form === "letters" && [layout.words, layout.example].some((words) => typeof words === "string" && /[^A-Z0-9&♥]/.test(lettersIn(words)))) return ACCENTS_FORMAT;
@@ -570,12 +574,12 @@ function fit(value: unknown): { readonly fit?: Fit } {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, fit: made } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words: written, isExample, example: ownExample, order, strips, byDate, isCentered, wide, isTall, fit: made } = fieldsOf(value) ?? {};
   const [words, example] = isExample === true ? [undefined, written] : [written, ownExample];
   const fitting = fit(made);
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
-    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...fitting };
+    case "grid": return { kind, columns: count(columns), ...((strips === "columns" || strips === "film") && { strips }), ...(Array.isArray(wide) && wide.length <= MOST_WIDE && { wide: Array.from(wide, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }), ...fitting };
     case "masonry": return { kind, columns: count(columns), ...fitting };
     case "justified": return { kind, rows: count(rows), ...fitting };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), ...fitting };
@@ -596,11 +600,11 @@ function layout(value: unknown): Layout {
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "arrow" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
         kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
-        ...((byDate === "due" || byDate === "done") && { byDate }),
+        ...(isTall === true && { isTall }), ...((byDate === "due" || byDate === "done") && { byDate }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": return { kind, ...fitting };
-    case "honeycomb": case "circles": return { kind };
+    case "honeycomb": case "circles": return { kind, ...(isCentered === true && { isCentered }) };
     default: throw new Unreadable();
   }
 }

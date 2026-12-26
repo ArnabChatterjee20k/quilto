@@ -45,6 +45,28 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
 });
 
+test("undo brings a removed photo back to its place in a heart, a number and a grid with wide places, and photos that are lost later leave the others where they are", () => {
+  const photoIds = [..."abcdef"];
+  for (const [layout, removed, lost] of [
+    [{ kind: "shape", form: "heart", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0] }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "grid", columns: "auto", wide: [3, 5] }, { wide: [2, 4] }, { wide: [2, 4] }],
+  ] as const) {
+    const editing = startEditing();
+    editing.change("Layout", { photoIds, layout } as Partial<CollageChoices>);
+    editing.change("Remove photo", withoutPhotos(editing.choices, new Set(["a"])));
+    expect(editing.choices.layout).toEqual({ ...layout, ...removed });
+    editing.undo();
+    expect(editing.choices.layout).toEqual(layout);
+    expect(editing.choices.photoIds).toEqual(photoIds);
+    editing.forgetPhotos(["b"]);
+    expect(editing.choices.layout).toEqual({ ...layout, ...lost });
+    editing.redo();
+    expect(editing.choices.photoIds).toEqual([..."cdef"]);
+    expect(editing.choices.layout).toEqual({ ...layout, ...removed, ...("order" in layout ? { order: [3, 1, 2, 0] } : { wide: [1, 3] }) });
+  }
+});
+
 test("a correction is no step of its own, also while somebody types", () => {
   const editing = startEditing();
   editing.startDrag("Edit letters");
