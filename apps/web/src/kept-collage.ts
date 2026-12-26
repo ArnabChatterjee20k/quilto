@@ -432,7 +432,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, order } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt, form, words, example, order } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -455,7 +455,7 @@ function layout(value: unknown): Layout {
     case "shape":
       if ((form !== "heart" && form !== "star" && form !== "circle" && form !== "letters") || (order !== undefined && (!Array.isArray(order) || order.length > MOST_PHOTOS))) throw new Unreadable();
       return {
-        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }),
+        kind, form, ...(typeof words === "string" && lettersIn(words) && { words: lettersIn(words) }), ...(typeof example === "string" && lettersIn(example) && { example: lettersIn(example) }),
         ...(order && { order: Array.from(order, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) }),
       };
     case "scatter": case "honeycomb": case "circles": return { kind };

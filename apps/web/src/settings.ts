@@ -47,6 +47,8 @@ export interface Settings {
   readonly joinDrags: JoinDrags;
   /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
   show(choices: CollageChoices, drawn: DrawnLayout): void;
+  /** Opens the field for the number or letters that photos form. */
+  writeLetters(): void;
 }
 
 /** What the layout made of the choices. */
@@ -174,6 +176,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
+    writeLetters: () => shapePanel.write(),
     show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       const isSameCount = shownPhotoCount === photoCount;
       shownPhotoCount = photoCount;

@@ -1,11 +1,11 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
-import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
@@ -77,6 +77,7 @@ export function createPresetStrip(
   mosaicsMade: () => number, onLook: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
+  writeLetters: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -160,6 +161,7 @@ export function createPresetStrip(
   }
 
   let lastChosen = { presetId: "", at: 0 };
+  const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
@@ -167,9 +169,8 @@ export function createPresetStrip(
     const { choices } = editing;
     const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
-      const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
       const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
-      if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+      if (!isJustChosen(presetId) && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
     editing.change("Preset", { ...chosen, presetId });
@@ -186,7 +187,13 @@ export function createPresetStrip(
   // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
   const chooseAgain = (event: Event) => {
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
-    if (item && item.value === markedBefore) choose(item.value, event);
+    if (!item || item.value !== markedBefore) return;
+    const isForLetters = (layout: Layout | undefined) => layout?.kind === "shape" && layout.form === "letters";
+    if (!isForLetters(previews.find((preview) => preview.item === item)!.preset.layout) || !isForLetters(shapeIn(editing.choices))) choose(item.value, event);
+    else if (!isJustChosen(item.value)) {
+      event.preventDefault(); // Or a space would be written.
+      writeLetters();
+    }
   };
   // The strip marks another preset during the same click, and that one is chosen already.
   let markedBefore = strip.value;

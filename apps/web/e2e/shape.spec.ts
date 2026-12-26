@@ -131,7 +131,7 @@ test.describe("on a phone", () => {
     const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
     await expect(change).toBeHidden();
     await page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).tap();
-    await expect(change).toHaveText("Change 50");
+    await expect(change).toHaveText("Your number or letters");
     const preview = () => page.locator("#preset-strip").getByRole("radio", { name: "Big number" }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
     await page.waitForTimeout(600);
     const before = await preview();
@@ -159,6 +159,41 @@ test.describe("on a phone", () => {
     await expect(change).toHaveText("Change 70");
     await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart" }).tap();
     await expect(change).toBeHidden();
+  });
+
+  test("a tap on the chosen preset opens the field too, and what was written stays from Big number to Big letter", async ({ page }) => {
+    await start(page, 12);
+    const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name });
+    const [change, field] = [page.locator("#change-letters"), page.getByLabel("Your number or letters")];
+    await preset("Big letter").tap();
+    await expect(preset("Big letter")).toBeChecked();
+    await preset("Big letter").tap(); // The second of two quick taps.
+    await expect(field).toBeHidden();
+    await expect(change).toHaveText("Your number or letters");
+    await page.waitForTimeout(1100);
+    await preset("Big letter").tap();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("placeholder", "A");
+    await expect(page.locator("#own-letters #shape-note")).toHaveText("Numbers, letters, & and ♥");
+    await page.keyboard.type("mia");
+    await page.keyboard.press("Enter");
+    await expect(change).toHaveText("Change MIA");
+    await preset("Big number").tap();
+    await expect(preset("Big number")).toBeChecked();
+    await expect(change).toHaveText("Change MIA");
+    await expect(field).toBeHidden();
+    await page.waitForTimeout(1100);
+    await preset("Big number").press("Space");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("MIA");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
+    await page.getByRole("button", { name: "Undo" }).tap(); // Opening the field is no step.
+    await expect(preset("Big letter")).toBeChecked();
+    await preset("Sweetheart").tap();
+    await page.waitForTimeout(1100);
+    await preset("Sweetheart").tap();
+    await expect(field).toBeHidden();
   });
 
   test("a double tap on the button writes nothing, and Enter goes back to it", async ({ page }) => {

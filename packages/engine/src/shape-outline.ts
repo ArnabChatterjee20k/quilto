@@ -3,10 +3,13 @@ import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 
 /** What photos can form together. Letters are drawn here, because the engine has no fonts. */
-export type ShapeForm = Pick<ShapeLayout, "form" | "words">;
+export type ShapeForm = Pick<ShapeLayout, "form" | "words" | "example">;
 
+const EXAMPLE_LETTERS = "50";
 /** What stands there until the person writes something. */
-export const EXAMPLE_LETTERS = "50";
+export const exampleOf = ({ example }: Pick<ShapeLayout, "example">): string => lettersIn(example ?? "") || EXAMPLE_LETTERS;
+/** The letters that photos form, for the form "letters". */
+export const lettersOf = (form: Pick<ShapeLayout, "words" | "example">): string => lettersIn(form.words ?? "") || exampleOf(form);
 
 /**
  * A piece of an outline. A figure is all its groups together, and a group is where all its parts are: in every solid one
@@ -42,7 +45,7 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
 export function figuresIn(form: ShapeForm, area: Area): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
-  const letters = [...(lettersIn(form.words ?? "") || EXAMPLE_LETTERS)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
+  const letters = [...lettersOf(form)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
   const each = Math.min(area.height * WIDEST, area.width / total);
   const height = Math.min(area.height, each / NARROWEST);

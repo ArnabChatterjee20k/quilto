@@ -2134,6 +2134,13 @@ ui-checkbox svg {
   & b {
     font-weight: 500;
   }
+
+  &:has(b[hidden]) span {
+    width: min-content;
+    min-width: 11ch; /* "Your number", and the rest below it. */
+    color: inherit;
+    white-space: normal;
+  }
 }
 
 #own-letters #shape-writing {
@@ -3567,7 +3574,8 @@ body[data-keyboard] {
     box-shadow: 0 0 0 8px var(--stage);
   }
 
-  #own-letters #shape-writing label {
+  #own-letters #shape-writing label,
+  #own-letters #shape-note:not([data-left-out]) {
     display: none;
   }
 
