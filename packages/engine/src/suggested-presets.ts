@@ -165,6 +165,8 @@ function colorsIn(background: Background): (readonly [color: readonly [number, n
   }
 }
 
+/** Each form of a shape needs many photos to be seen. */
+const goodCountOf = (preset: CollagePreset) => goodCounts[formOf(preset)] ?? goodCounts[preset.layout.kind];
 const formOf = ({ layout }: CollagePreset) => layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind;
 const cutsRound = (form: string) => form === "circles" || form === "honeycomb";
 /** The photos keep their own shapes, or nearly. */
@@ -173,7 +175,7 @@ const keepsShapes = (form: string) => form === "justified" || form === "masonry"
 /** What counts for every reason: the number of photos, the background next to them, and people that aren't cut. */
 function generalFit(preset: CollagePreset, { count, withFaces, withGroups, lightness, spread, hue }: Facts): number {
   const form = formOf(preset);
-  const [least, most] = goodCounts[form] ?? [1, 1000];
+  const [least, most] = goodCountOf(preset) ?? [1, 1000];
   let fit = count < least ? -1.5 * (least / count - 1) - 0.5 : count > most ? -Math.log2(count / most) - 0.3 : 0;
   // Wide frames and gaps leave little of many photos.
   if (count > 45) fit -= (Math.max(0, preset.gap - 18) + ("width" in (preset.photoStyle.frame ?? {}) ? Math.max(0, preset.photoStyle.frame!.width - 8) : 0)) * 0.012 * Math.log2(count / 45 + 1);
@@ -201,7 +203,7 @@ function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionRe
   const { count, withFaces, withGroups, upright, wide, spread, when, dark, lightness, hue } = facts;
   const isHandmade = preset.group === "Handmade";
 
-  if (withGroups >= 0.3 && !cutsRound(form)) add({ kind: "groups" }, 0.75 + withGroups * 0.5 + (preset.id === "best-friends" || preset.id === "party" ? 0.5 : 0));
+  if (withGroups >= 0.3 && !cutsRound(form)) add({ kind: "groups" }, 0.75 + withGroups * 0.5 + (preset.id === "best-friends" || preset.id === "party" ? 0.8 : 0));
   else if (withFaces >= 0.5 && (cutsRound(form) || form === "feature" || form === "strips")) add({ kind: "faces" }, 0.8 + withFaces * 0.4);
   if (when?.kind === "days") add(when, 0.75 + (preset.id === "travel" ? 0.6 : isHandmade ? 0.35 : 0));
   if (when?.kind === "day") add(when, 0.6 + (isHandmade ? 0.3 : 0));
@@ -214,7 +216,7 @@ function reasonsFor(preset: CollagePreset, facts: Facts): { reason: SuggestionRe
   if (spread > 0.45 && Math.min(upright, wide) >= 0.2 && keepsShapes(form)) add({ kind: "mixed-shapes" }, 0.75);
   if (spread < 0.1 && count >= 4 && (form === "grid" || form === "strips")) add({ kind: "same-shape" }, 0.8);
   if (wide > 0.75 && form === "justified") add({ kind: "wide" }, 0.8);
-  const [least, most] = goodCounts[form] ?? [1, 0];
+  const [least, most] = goodCountOf(preset) ?? [1, 0];
   if (count >= least && count <= most) add({ kind: "count" }, 0.5 + (count >= 60 && ["honeycomb", "circles", "grid"].includes(form) ? 0.2 : 0));
   if (count >= 4 && count <= 60 && form === "feature") add({ kind: "first-large" }, 0.6);
 

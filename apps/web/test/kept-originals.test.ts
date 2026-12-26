@@ -49,6 +49,7 @@ class Person {
   #staying(): PageThatStays {
     const wouldLose = () => this.wouldLose;
     return {
+      sayNotLoaded: () => false,
       get wouldLose() { return wouldLose(); },
       picturesNow: () => [...this.#isOpen].filter((id) => [this.choices, this.#undo].some((choices) => choices && (choices.photoIds.includes(id) || (choices.background.kind === "image" && choices.background.imageId === id))))
         .map((id) => ({ id, file: this.files.get(id) as unknown as File, ...smallPicture() })),

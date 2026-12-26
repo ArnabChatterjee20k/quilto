@@ -93,10 +93,11 @@ describe("suggestPresets", () => {
     expect(kinds(photos(12, () => ({ width: 1, height: 1 })))).not.toContain("wide");
   });
 
-  it("suggests none that was marked low, and no strips for so few photos that a place stays empty", () => {
+  it("suggests none that was marked low, and no strips or shapes for too few photos", () => {
     for (const [name, facts, colors] of sets) for (const { presetId } of suggestPresets(facts, colors)) {
       expect(["big-number", "edge-to-edge", "afterglow", "party", "year-in-review"], name).not.toContain(presetId);
       if (facts.length <= 5) expect(["photo-booth", "film-strip"], name).not.toContain(presetId);
+      if (facts.length <= 12) expect(named.get(presetId)!.layout.kind, name).not.toBe("shape"); // Too few to see an arrow or a star.
     }
   });
 

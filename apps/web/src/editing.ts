@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, marginFor, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 
@@ -24,6 +24,8 @@ export interface Editing {
    * gets the choices of each step, also where no text changed.
    */
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
+  /** Corrects the choices of now, as if they had been so from the start. No step of its own. The same choices if there is nothing to correct. */
+  correct(corrected: (choices: CollageChoices) => CollageChoices): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
   /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
@@ -58,6 +60,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
         const next = placed(withKeepLayout({
           ...history.current,
           ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
+          ...("gap" in changed && history.current.collageFrame ? { margin: marginFor(history.current) } : {}), // Without the look, a frame doesn't make it smaller any more.
           ...("corners" in changed ? { cornersFrom: null } : {}),
           ...("keepLayout" in changed ? { keepsLayoutForFreeform: false } : {}),
           ...changed,
@@ -99,6 +102,10 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
       const { current, undoSteps, redoSteps, gesture } = history;
       moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
+    correct(corrected) {
+      const current = corrected(history.current);
+      if (current !== history.current) moveTo({ ...history, current });
     },
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
@@ -170,7 +177,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
+    && first.margin === second.margin && first.corners === second.corners && isSame(first.photoStyle, second.photoStyle) && isSame(first.collageFrame, second.collageFrame) && isSame(first.frameWords, second.frameWords) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
     && first.texts === second.texts && first.stickers === second.stickers && isSameEntries(first.captions, second.captions) && isSame(first.captionLook, second.captionLook);
 }
 
@@ -207,8 +214,8 @@ export function differsOnlyInBackground(one: CollageChoices, other: CollageChoic
 
 /** Texts, stickers and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
 export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
-  const { texts, stickers, captions, captionLook } = other;
-  return (one.texts !== texts || one.stickers !== stickers || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, stickers, captions, captionLook }, other);
+  const { texts, stickers, captions, captionLook, frameWords } = other;
+  return (!isSame(one.frameWords, frameWords) || one.texts !== texts || one.stickers !== stickers || one.captions !== captions || one.captionLook !== captionLook) && isSameChoices({ ...one, texts, stickers, captions, captionLook, frameWords }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */

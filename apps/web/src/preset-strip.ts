@@ -1,16 +1,18 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
+import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { canvasOf, collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
+import { clipToCollage, drawFrameAround, frameAsText, viewIn } from "./collage-frame.ts";
+import { canvasOf, collageFrom, frameIn, gapFor, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withArrowByDate } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
+import { createPhotoDates } from "./photo-dates.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { cutToShape } from "./shape-cutting.ts";
@@ -89,6 +91,7 @@ export function createPresetStrip(
   onColors: () => void,
   titles: TitleCommands,
   writeLetters: () => void,
+  photosWithFaces: (choices: CollageChoices) => readonly Photo[],
   isInUse: () => boolean,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -206,7 +209,7 @@ export function createPresetStrip(
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, collageFrame: null }) };
   }
 
   /** What changes so that everybody is shown, if anything. */
@@ -220,6 +223,21 @@ export function createPresetStrip(
   let lastChosen = { presetId: "", at: 0 };
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
   let lastPressed = "";
+
+  /** The choices that the arrow came with. Anything else by the time the dates are read, and the photos stay where they are. */
+  let isForDates: CollageChoices | undefined;
+  const dates = createPhotoDates(library.fileOf, sortArrow);
+  function sortArrow(): void {
+    const sorting = isForDates;
+    if (!sorting || dates.isReading) return;
+    isForDates = undefined;
+    const takenAt = (photoId: string) => {
+      const date = dates.of(photoId);
+      return date && !date.isOfFile ? date.at : undefined; // Copying changes the dates of files.
+    };
+    // Part of choosing the preset, so undo has one step.
+    if (editing.choices === sorting) editing.correct((choices) => withArrowByDate(choices, takenAt, photosWithFaces));
+  }
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
   function choose(presetId: string, event: Event | undefined): boolean {
@@ -236,6 +254,11 @@ export function createPresetStrip(
     }
     editing.change("Preset", { ...chosen, ...(!choices.keepLayout && isEverybodyWanted() && swapsFor(withOwnLetters({ ...choices, ...chosen }))), presetId });
     lastChosen = { presetId, at: performance.now() };
+    if (shapeIn(editing.choices)?.form === "arrow" && !editing.choices.keepLayout && !library.isImporting) {
+      isForDates = editing.choices;
+      dates.find(isForDates.photoIds);
+      sortArrow();
+    }
     onLook();
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
@@ -457,13 +480,14 @@ export function createPresetStrip(
       const collage = drawnCollage(choices, sample.length, isArranged);
       const texts = textsOf(choices);
       const { stickers } = choices;
-      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
+      const frame = frameIn(choices), whole = wholeCanvas(collage);
+      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
-      drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
+      drawAndRead(collage, placed, Math.round((height * whole.width) / whole.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
           preview.drawnFor = "";
@@ -479,9 +503,14 @@ export function createPresetStrip(
         preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
-        const view = { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 };
-        if (stickers.length > 0) drawStickers(preview.picture.getContext("2d")!, stickers, collage.canvas, view);
-        if (texts.length > 0) drawTexts(preview.picture.getContext("2d")!, texts, collage.canvas, view);
+        if (!frame && stickers.length === 0 && texts.length === 0) return;
+        const view = viewIn(collage, image), context = preview.picture.getContext("2d")!;
+        context.save();
+        clipToCollage(context, collage, view);
+        drawStickers(context, stickers, collage.canvas, view);
+        drawTexts(context, texts, collage.canvas, view);
+        context.restore();
+        if (frame) drawFrameAround(context, frame, collage, view);
       });
       return;
     }

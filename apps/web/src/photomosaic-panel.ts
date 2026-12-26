@@ -1,4 +1,4 @@
-import { isSame } from "@quilto/engine";
+import { isSame, wholeCanvas } from "@quilto/engine";
 import type { Collage, Photo, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { photomosaicIn } from "./collage-choices.ts";
@@ -201,8 +201,9 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       if (shown) self.show(...shown);
     },
     showPreview(collage, { photoIds, placements, angles, tints }) {
-      const scale = Math.min(PREVIEW.width / collage.canvas.width, PREVIEW.height / collage.canvas.height) * devicePixelRatio * 2;
-      const [width, height] = [collage.canvas.width, collage.canvas.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
+      const whole = wholeCanvas(collage);
+      const scale = Math.min(PREVIEW.width / whole.width, PREVIEW.height / whole.height) * devicePixelRatio * 2;
+      const [width, height] = [whole.width, whole.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
       void renderer.drawApart(width, height, collage, photoIds, placements, angles, photoIds.map(photos.cropOf), undefined, tints).then((image) => {
         if (!image) return;
         [preview.width, preview.height] = [width, height];
