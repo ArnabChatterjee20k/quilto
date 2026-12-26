@@ -168,7 +168,35 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await note(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(note(page)).toBeHidden();
   await choosePreset(page, "Classic"); // Another photo is cut there as well.
-  await expect(note(page)).toContainText("3 photos don’t show everybody.");
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  await page.waitForTimeout(900);
+  await expect(note(page)).toBeHidden();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.locator("#faces-note")).toHaveText("3 photos don’t show everybody.");
+  await page.keyboard.press("Escape");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "later.jpg", color: "#405060", width: 600, height: 800 }]));
+  await expect(note(page)).toContainText("don’t show everybody.", FACE_WAIT);
+});
+
+test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {
+  await start(page, "Snapshots");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(page.locator("#status")).toHaveText("Everybody is shown now");
+  const missing = async () => {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
+    const text = await page.locator("#faces-note").textContent();
+    await page.keyboard.press("Escape");
+    return text;
+  };
+  for (const name of ["Centerpiece", "Beehive"]) { // Hexagons are too narrow for three people.
+    await choosePreset(page, name);
+    await page.waitForTimeout(900);
+    await expect(note(page), name).toBeHidden();
+    await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+    expect(await missing(), name).toBe(name === "Beehive" ? "3 photos don’t show everybody." : "");
+  }
 });
 
 test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {

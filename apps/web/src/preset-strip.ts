@@ -58,6 +58,8 @@ const JUST_CHOSEN_MS = 1000;
 
 /** How long Shuffle makes its order better, all in all. */
 const MOST_BETTERING_MS = 40;
+/** A preset swaps photos for about so long, when everybody is wanted. With 1,000 photos, one more look comes on top of it. */
+const MOST_SWAPPING_MS = 20;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
@@ -68,7 +70,7 @@ const SEE_THROUGH = 240;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, isEverybodyWanted: () => boolean, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
@@ -154,6 +156,14 @@ export function createPresetStrip(
     return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
+  /** What changes so that everybody is shown, if anything. */
+  function swapsFor(choices: CollageChoices): Partial<CollageChoices> {
+    const next = showEverybody(choices, MOST_SWAPPING_MS);
+    if (next === choices) return {};
+    const { photoIds, placesTaken, largePhotoIds, arrangement } = next;
+    return { photoIds, placesTaken, largePhotoIds, ...(choices.isFreeform && { arrangement }) };
+  }
+
   let lastChosen = { presetId: "", at: 0 };
 
   /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
@@ -167,7 +177,7 @@ export function createPresetStrip(
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", { ...chosen, presetId });
+    editing.change("Preset", { ...chosen, ...(isEverybodyWanted() && swapsFor({ ...choices, ...chosen })), presetId });
     lastChosen = { presetId, at: performance.now() };
     onLook();
     if (!editing.choices.keepBackground) onBackground();
