@@ -7,7 +7,7 @@ import { figuresIn, lettersIn, MOST_FIGURE_PARTS, outsideFigures } from "../src/
 import type { ShapeForm } from "../src/shape-outline.ts";
 
 const letters = (words: string): ShapeForm => ({ form: "letters", words });
-const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
+const forms: readonly ShapeForm[] = [{ form: "heart" }, { form: "star" }, { form: "circle" }, { form: "arrow" }, letters("50"), letters("MIA"), letters("A♥M"), letters("R&B8")];
 const areas = [{ x: 30, y: 30, width: 840, height: 540 }, { x: 0, y: 40, width: 720, height: 720 }, { x: 20, y: 10, width: 500, height: 940 }];
 const nameOf = (form: ShapeForm) => (form.form === "letters" ? form.words : form.form);
 const photos = (count: number, hasPeople = (_: number) => false): Photo[] => Array.from({ length: count }, (_, i) => ({
@@ -60,6 +60,21 @@ it("makes a circle as large as fits, round on every canvas", () => {
     expect(box.height).toBeCloseTo(size);
     for (let turn = 0; turn < 32; turn++) for (const far of [-20, 0, 20])
       expect(outsideFigures(figures, box.x + size / 2 + Math.cos(turn / 5) * (size / 2 + far), box.y + size / 2 + Math.sin(turn / 5) * (size / 2 + far))).toBeCloseTo(far);
+  }
+});
+
+it("points an arrow to the right, or up in a tall space, with the first photo at its beginning and the last at its tip", () => {
+  for (const area of areas) for (const count of [2, 12, 30, 130]) {
+    const isUp = area.height > area.width;
+    const { box } = figuresIn({ form: "arrow" }, area)[0]!;
+    expect(isUp ? box.height > box.width : box.width > box.height).toBe(true);
+    const along = placesInShape(photos(count), { form: "arrow" }, area, 6).map(({ x, y, width, height }) => (isUp ? box.y + box.height - y - height / 2 : x + width / 2 - box.x));
+    expect(along).toEqual(along.toSorted((one, other) => one - other));
+    const middle = (part: number, off: number) => outsideFigures(figuresIn({ form: "arrow" }, area), ...(isUp ? [box.x + box.width * (0.5 + off), box.y + box.height * (1 - part)] : [box.x + box.width * part, box.y + box.height * (0.5 + off)]) as [number, number]);
+    expect(middle(0.97, 0)).toBeLessThan(0);
+    expect(middle(0.97, 0.2)).toBeGreaterThan(0);
+    expect(middle(0.2, 0.35)).toBeGreaterThan(0);
+    expect(middle(0.5, 0.35)).toBeLessThan(0);
   }
 });
 
@@ -160,10 +175,10 @@ it("does with one photo and up what it can", () => {
 
 it("has no thin line of photo across an opening, and no crack in a stroke", () => {
   const found: string[] = [];
-  for (const letter of ["heart", "star", "circle", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
+  for (const letter of ["heart", "star", "circle", "arrow", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥"]) {
     // Not whole numbers, so that edges lie anywhere between the pixels.
     const canvas = { width: 301, height: 407 };
-    const layout: ShapeLayout = letter === "heart" || letter === "star" || letter === "circle" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
+    const layout: ShapeLayout = letter === "heart" || letter === "star" || letter === "circle" || letter === "arrow" ? { kind: "shape", form: letter } : { kind: "shape", form: "letters", words: letter };
     const figures = figuresOf({ canvas, layout, gap: 0, margin: 13.3, cornerRadius: 0, background: [1, 1, 1, 1] })!;
     const far = Float32Array.from({ length: canvas.width * canvas.height }, (_, i) => outsideFigures(figures, (i % canvas.width) + 0.5, Math.floor(i / canvas.width) + 0.5));
     let [lines, cracks] = [0, 0];

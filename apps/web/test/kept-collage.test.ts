@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { ARROW_FORMAT, CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -205,6 +205,19 @@ describe("readCollage", () => {
     expect(CIRCLE_FORMAT).toBeGreaterThan(SHAPE_FORMAT);
     expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
     expect(formatFor({ ...choices, layout: { kind: "shape", form: "heart" } })).toBe(SHAPE_FORMAT);
+  });
+
+  it("tells a Quilto that knows circles, but no arrow, the same", async () => {
+    const shaped: CollageChoices = { ...choices, layout: { kind: "shape", form: "arrow", order: [2, 0, 1] }, photoStyle: { frame: { kind: "border", width: 3, edge: 9, color: [1, 0.5, 0, 1] } } };
+    const packed = packCollage({ ...stored, choices: shaped }, false);
+    expect(packed.format).toBe(ARROW_FORMAT);
+    expect(ARROW_FORMAT).toBeGreaterThan(CIRCLE_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout, photoStyle: shaped.photoStyle } });
+  });
+
+  it("keeps the year of New Year, also when it is opened in another year", async () => {
+    const layout = { kind: "shape", form: "letters", example: "2019" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout } }, false)))).toMatchObject({ isRepaired: false, choices: { layout } });
   });
 
   it("leaves a newer format alone", () => {

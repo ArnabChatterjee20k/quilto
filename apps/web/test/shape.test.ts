@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos } from "@quilto/engine";
 import type { Photo } from "@quilto/engine";
-import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
+import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withArrowByDate, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
 import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
@@ -27,6 +27,21 @@ it("asks for the order once, and then everybody stays", () => {
   // Faces are found later than photos are added.
   const without = withShapeOrder({ ...grid, layout: { kind: "shape", form: "heart" } }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
   expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
+});
+
+it("puts the oldest photo where the arrow begins and the newest at its tip, and leaves alone what the person placed", () => {
+  const arrow = inShape(grid, { layout: { kind: "shape", form: "arrow" } });
+  const nobody = (choices: CollageChoices) => photosOf(choices).map(({ crop: _, ...photo }) => photo);
+  const at = (id: string) => (id === "photo-5" ? undefined : 1000 - Number(id.slice(6)));
+  const chosen = { ...arrow, lockedPhotoIds: ["photo-3"], ...photosSwapped(arrow, "photo-7", "photo-12") };
+  const placed = placesOf(withArrowByDate(chosen, at, nobody));
+  expect([placed[3], placed[5], placed[7], placed[12]]).toEqual(["photo-3", "photo-5", "photo-12", "photo-7"]);
+  const others = placed.filter((_, i) => ![3, 5, 7, 12].includes(i)).map((id) => at(id!)!);
+  expect(others).toHaveLength(26);
+  expect(others).toEqual(others.toSorted((a, b) => a - b));
+  // Without dates nothing moves, and nor does it in another form.
+  expect(withArrowByDate(arrow, () => undefined, photosOf)).toBe(arrow);
+  expect(withArrowByDate(heart, at, photosOf)).toBe(heart);
 });
 
 it("leaves the locked photos where they are when the shape changes", () => {

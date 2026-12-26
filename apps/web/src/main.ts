@@ -316,10 +316,14 @@ const editing = createEditing(startingChoices, (before) => {
   }
   showChange(before);
   noteChange();
-}, (after, before) => withShapeOrder(withOwnLetters(after), before, (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
-  const crop = cropOf(photo.id, choices.crops);
-  return crop ? { ...photo, crop } : photo;
-})));
+}, (after, before) => withShapeOrder(withOwnLetters(after), before, photosWithFaces));
+
+function photosWithFaces(choices: CollageChoices): readonly Photo[] {
+  return photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
+    const crop = cropOf(photo.id, choices.crops);
+    return crop ? { ...photo, crop } : photo;
+  });
+}
 
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
@@ -448,7 +452,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, showNewLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, photosWithFaces);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
   () => {

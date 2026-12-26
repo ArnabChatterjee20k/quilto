@@ -24,6 +24,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Oat dots", "dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
     pattern("Mint dots", "dots", 44, 0.5, 0, "#bfe0d0", "#eef8f2"),
     pattern("Star dots", "dots", 36, 0.16, 30, "#e9d9a6", "#1c2540"),
+    pattern("Lemon dots", "dots", 52, 0.3, 45, "#fbe3a8", "#cfe5dd"),
     pattern("Berry dots", "dots", 52, 0.62, 45, "#c9415f", "#f4b8b4"),
     pattern("Party dots", "dots", 64, 0.36, 30, "#ffd65c", "#f0587c"),
     pattern("Cloud dots", "dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"),
@@ -35,6 +36,7 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Little stars", "stars", 48, 0.42, 0, "#e7b95a", "#fbf6ea"),
     pattern("Night stars", "stars", 56, 0.34, 15, "#f3e2a4", "#22305a"),
     pattern("Confetti", "confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"),
+    pattern("Midnight confetti", "confetti", 40, 0.35, 0, "#f3c969", "#131a45"),
     pattern("Gold confetti", "confetti", 26, 0.42, 0, "#e9c56c", "#26233a"),
   ]],
   ["Stripes and waves", [
@@ -63,12 +65,14 @@ export const patternGroups: readonly (readonly [string, readonly BackgroundChoic
     pattern("Gingham", "gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"),
     pattern("Blue gingham", "gingham", 30, 0.5, 45, "#6d93bd", "#f6f9fb"),
     pattern("Graph paper", "grid", 24, 0.05, 0, "#b4cadd", "#fbfcfa"),
+    pattern("Map", "grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"),
     pattern("Window panes", "grid", 90, 0.08, 0, "#ffffff", "#b9cfc4"),
   ]],
   ["Paper and fabric", [
     pattern("Natural linen", "linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"),
     pattern("Blue linen", "linen", 18, 0.75, 0, "#46607f", "#8099b3"),
     pattern("Watercolor paper", "paper", 60, 0.55, 0, "#d9d1c0", "#fcfaf4"),
+    pattern("Honey paper", "paper", 60, 0.55, 0, "#c08f5a", "#e2bf90"),
     pattern("Kraft paper", "paper", 50, 0.7, 0, "#a37d54", "#cda97c"),
   ]],
 ];

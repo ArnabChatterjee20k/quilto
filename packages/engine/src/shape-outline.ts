@@ -162,13 +162,13 @@ function star(width: number): Groups {
 const ARROW = 1.5;
 /** Whether an arrow in this space points up, because it would be small if it pointed to the right. */
 export const pointsUp = ({ width, height }: Pick<Area, "width" | "height">): boolean => height > width;
-/** To the right, or up in a tall space. Its tip is cut off by a hair, since a part can't have two corners at one place. */
+/** To the right, or up in a tall space. Its three points are blunt, so that no photo is a sliver in one of them. */
 function arrow(area: Area): Figure {
   const isUp = pointsUp(area);
   const [along, across] = isUp ? [area.height, area.width] : [area.width, area.height];
   const wide = Math.min(across, along / ARROW), length = wide * ARROW;
   const at = (...places: number[]) => quad(...Array.from({ length: 4 }, (_, i) => [places[i * 2]! * length, places[i * 2 + 1]! * wide]).flatMap(([x, y]) => (isUp ? [y!, length - x!] : [x!, y!])));
-  return figureOf(isUp ? centered(area, wide, length) : centered(area, length, wide), any(at(0, 0.27, 0.6, 0.27, 0.6, 0.73, 0, 0.73), at(0.46, 0, 1, 0.49, 1, 0.51, 0.46, 1)));
+  return figureOf(isUp ? centered(area, wide, length) : centered(area, length, wide), any(at(0, 0.27, 0.6, 0.27, 0.6, 0.73, 0, 0.73), both(at(0.46, -0.06, 1, 0.48, 1, 0.52, 0.46, 1.06), at(0.4, 0, 1, 0, 1, 1, 0.4, 1))));
 }
 
 /** A frame with round corners: strokes at the sides are `wide`, those at the top and bottom `high`. */

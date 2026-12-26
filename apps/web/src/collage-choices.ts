@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
@@ -395,7 +395,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
 function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths: number) => number): PhotoStyle {
   return {
     ...(shadow && { shadow: { ...shadow, softness: pixels(shadow.softness), distance: pixels(shadow.distance) } }),
-    ...(frame && { frame: { ...frame, width: pixels(frame.width) } }),
+    ...(frame && { frame: { ...frame, width: pixels(frame.width), ...("edge" in frame && frame.edge !== undefined && { edge: pixels(frame.edge) }) } as PhotoFrame }),
   };
 }
 
@@ -525,11 +525,30 @@ export function withShapeOrder(after: CollageChoices, before: CollageChoices, ph
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length;
   if (isSamePlaces && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
   const { order, ...unordered } = shape;
-  const start: ShapeLayout = isSameShape && order ? { ...unordered, order } : unordered;
+  return withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
+}
+
+/**
+ * The photos in an arrow from the oldest at its beginning to the newest at its tip. Those that are locked, that the person swapped, or
+ * that don't say when they were taken keep their places. `takenAt` gives undefined for those.
+ */
+export function withArrowByDate(choices: CollageChoices, takenAt: (photoId: string) => number | undefined, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
+  const shape = shapeIn(choices);
+  if (shape?.form !== "arrow") return choices;
+  const { photoIds, lockedPhotoIds, placesTaken } = choices;
+  const isFree = (id: string) => !lockedPhotoIds.includes(id) && placesTaken[id] === undefined && takenAt(id) !== undefined;
+  const byDate = photoIds.flatMap((id, i) => (isFree(id) ? [i] : [])).sort((one, other) => takenAt(photoIds[one]!)! - takenAt(photoIds[other]!)!);
+  if (byDate.length < 2) return choices;
+  let next = 0;
+  return withPeopleWhole({ ...choices, layout: { ...shape, order: photoIds.map((id, i) => (isFree(id) ? byDate[next++]! : i)) } }, photosOf);
+}
+
+function withPeopleWhole(after: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
+  const { order, ...unordered } = after.layout as ShapeLayout;
   const photos = photosOf(after);
-  if (photos.length < after.photoIds.length) return { ...after, layout: start }; // Some are still on their way.
+  if (photos.length < after.photoIds.length) return after; // Some are still on their way.
   const locked = new Set(after.lockedPhotoIds);
-  const next = orderInShape(photos, collageFrom({ ...after, layout: start }, photos.length), new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))));
+  const next = orderInShape(photos, collageFrom(after, photos.length), new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))));
   return { ...after, layout: next.every((photo, i) => photo === i) ? unordered : { ...unordered, order: next } };
 }
 
