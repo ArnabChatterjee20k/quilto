@@ -287,3 +287,15 @@ it("the same places are found once for photos in any order, and anew when anythi
   for (const example of ["A", "25"]) expect(placesInShape(all, { form: "letters", example }, area, 4)).not.toEqual(placesInShape(all, { form: "letters" }, area, 4));
   expect(placesInShape(all, form, area, 4)).toEqual(places);
 });
+
+it("makes a heart taller where the space is tall, only if it may", () => {
+  const [tall, wide] = [{ x: 0, y: 0, width: 900, height: 1800 }, { x: 0, y: 0, width: 1800, height: 900 }];
+  const heightIn = (form: ShapeForm) => figuresIn(form, tall)[0]!.box.height;
+  expect(heightIn({ form: "heart" })).toBeCloseTo(900 / 1.08);
+  expect(heightIn({ form: "heart", isTall: true })).toBeCloseTo(900 / 0.8);
+  expect(figuresIn({ form: "heart", isTall: true }, wide)).toEqual(figuresIn({ form: "heart" }, wide));
+  const figures = figuresIn({ form: "heart", isTall: true }, tall), { box } = figures[0]!;
+  const outsideNearTip = (x: number) => outsideFigures(figures, x, box.y + box.height - 20);
+  expect(outsideNearTip(450)).toBeLessThan(0);
+  for (const x of [330, 570]) expect(outsideNearTip(x)).toBeGreaterThan(0);
+});
