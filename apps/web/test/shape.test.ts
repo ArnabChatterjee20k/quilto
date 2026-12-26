@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { figuresOf, noAdjustments, outsideFigures, placeLayout, placePhotos } from "@quilto/engine";
 import type { Photo } from "@quilto/engine";
-import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
+import { collageFrom, hasSameLook, mostSpacing, photosSwapped, startingChoices, withEverybodyInShape, withShapeOrder, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
 import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
@@ -27,6 +27,46 @@ it("asks for the order once, and then everybody stays", () => {
   // Faces are found later than photos are added.
   const without = withShapeOrder({ ...grid, layout: { kind: "shape", form: "heart" } }, grid, (choices) => photosOf(choices).map(({ crop: _, ...photo }) => photo));
   expect(withShapeOrder({ ...without, gap: 9 }, without, photosOf).layout).toEqual(without.layout);
+});
+
+/** Heads high, low and at the side, three people side by side, and now and then nobody. */
+const party = ({ photoIds }: Pick<CollageChoices, "photoIds">): Photo[] => photoIds.map((id, i) => {
+  const face = (x: number, y: number, width: number, height: number) => ({ x: x - width / 2, y, width, height });
+  const people = [
+    [900, 1200, [face(0.5, 0.2, 0.42, 0.36)]], [800, 1200, [face(0.5, 0.2, 0.3, 0.22)]], [900, 1200, [face(0.48, 0.11, 0.2, 0.17)]], [1200, 900, [face(0.5, 0.2, 0.24, 0.34)]],
+    [1200, 675, [face(0.5, 0.16, 0.16, 0.3)]],
+  ] as const;
+  const group = [1200, 900, [0.25, 0.5, 0.75].map((x) => face(x, 0.34, 0.14, 0.2))] as const;
+  const [width, height, faces] = i % 6 === 5 ? ([1200, 800, []] as const) : i % 7 === 3 ? group : people[i % 5]!;
+  return { id, width, height, crop: { zoom: 1, faces } };
+});
+const cutIn = (choices: CollageChoices) => {
+  const photos = party(choices), collage = collageFrom(choices, photos.length);
+  const { placements, angles } = placeLayout(photos, collage);
+  return photosCuttingFaces({ collage, photos, placements, angles, crops: photos.map(({ crop }) => crop) }).map((i) => choices.photoIds[i]!);
+};
+const written = (words: string, count: number, photosOf: typeof party) => {
+  const before = { ...grid, photoIds: idsOf(count) };
+  return withShapeOrder({ ...before, layout: { kind: "shape", form: "letters", words } }, before, photosOf);
+};
+
+it("cuts nobody in a number or in letters, but for a group of three when there are few places", () => {
+  for (const words of ["2026", "50", "A&B"]) for (const count of [12, 30, 130])
+    expect(cutIn(written(words, count, party)).filter((id) => count > 12 || Number(id.slice(6)) % 7 !== 3), `${words} ${count}`).toEqual([]);
+});
+
+it("moves the ones that are cut when faces are found later, but none that is locked or cropped by the person", () => {
+  const early = written("2026", 30, (choices) => party(choices).map(({ crop: _, ...photo }) => photo));
+  const cut = cutIn(early);
+  expect(cut.length).toBeGreaterThan(3);
+  const late = withEverybodyInShape(early, party);
+  expect(cutIn(late).length).toBeLessThan(cut.length / 2);
+  expect(placesOf(late).toSorted()).toEqual(early.photoIds.toSorted());
+  expect(withEverybodyInShape(late, party)).toBe(late);
+
+  const [locked, cropped] = [cut[0]!, cut[1]!];
+  const staying = placesOf(withEverybodyInShape({ ...early, lockedPhotoIds: [locked], crops: { [cropped]: { zoom: 1 } } }, party));
+  for (const id of [locked, cropped]) expect(staying.indexOf(id)).toBe(placesOf(early).indexOf(id));
 });
 
 it("leaves the locked photos where they are when the shape changes", () => {

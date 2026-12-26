@@ -1,7 +1,8 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, TextFont, TitleRoom } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
+import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
 import type { Swap } from "./cut-faces.ts";
 import { withPhoto } from "./first-arrangements.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
@@ -516,7 +517,7 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
 
 /**
  * What a change means for which photo is where in a shape: once, when the shape, the canvas or the photos change, people go where nothing cuts them.
- * After that everybody stays, also when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
+ * After that everybody stays. Only `withEverybodyInShape` changes something when more faces are found. Locked photos stay anyway. `photosOf` gives the photos with their faces.
  */
 export function withShapeOrder(after: CollageChoices, before: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[]): CollageChoices {
   const [shape, former] = [shapeIn(after), before.layout.kind === "shape" ? before.layout : undefined];
@@ -529,8 +530,42 @@ export function withShapeOrder(after: CollageChoices, before: CollageChoices, ph
   const photos = photosOf(after);
   if (photos.length < after.photoIds.length) return { ...after, layout: start }; // Some are still on their way.
   const locked = new Set(after.lockedPhotoIds);
-  const next = orderInShape(photos, collageFrom({ ...after, layout: start }, photos.length), new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))));
-  return { ...after, layout: next.every((photo, i) => photo === i) ? unordered : { ...unordered, order: next } };
+  const collage = collageFrom({ ...after, layout: start }, photos.length);
+  const places = shapePlaces(photos, collage);
+  const next = orderInShape(photos, collage, new Set(after.photoIds.flatMap((id, i) => (locked.has(id) ? [i] : []))), places);
+  return withEverybodyInShape({ ...after, layout: next.every((photo, i) => photo === i) ? unordered : { ...unordered, order: next } }, () => photos, places);
+}
+
+/** The places in a shape stay as they are, so what isn't found in so many rounds isn't there. */
+const MOST_ROUNDS = 8;
+
+/** Photos in a shape whose people are cut trade places with others, as long as that shows more people. The same choices when nothing helps. */
+export function withEverybodyInShape(choices: CollageChoices, photosOf: (choices: CollageChoices) => readonly Photo[], places?: readonly ShapePlace[]): CollageChoices {
+  const shape = shapeIn(choices);
+  const photos = shape ? photosOf(choices) : [];
+  if (!shape || photos.length < choices.photoIds.length || !photos.some(({ crop }) => crop?.faces?.length)) return choices;
+  const numberOf = new Map(photos.map(({ id }, i) => [id, i]));
+  const collage = collageFrom(choices, photos.length);
+  places ??= shapePlaces(photos, collage);
+  const start = usableOrder(shape.order, photos.length);
+  const orderAfter = (swaps: readonly Swap[]) => {
+    const order = [...start];
+    for (const swap of swaps) {
+      const [one, other] = swap.map((id) => numberOf.get(id)!) as [number, number];
+      const [from, to] = [order.indexOf(one), order.indexOf(other)];
+      [order[from], order[to]] = [other, one];
+    }
+    return order;
+  };
+  const placed = (order: readonly number[]) => {
+    const placements = new Float32Array(photos.length * 4);
+    places!.forEach(({ x, y, width, height }, i) => placements.set([x, y, width, height], order[i]! * 4));
+    return { collage, ids: photos.map(({ id }) => id), photos, placements, angles: undefined, crops: photos.map(({ crop }) => crop) };
+  };
+  let roundsLeft = MOST_ROUNDS;
+  const staying = new Set([...choices.lockedPhotoIds, ...Object.keys(choices.crops)]);
+  const swaps = inOneGo(swapsToShowFaces(placed(start), staying, (swaps) => placed(orderAfter(swaps)), () => roundsLeft-- > 0));
+  return swaps.length > 0 ? { ...choices, layout: { ...shape, order: orderAfter(swaps) } } : choices;
 }
 
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;

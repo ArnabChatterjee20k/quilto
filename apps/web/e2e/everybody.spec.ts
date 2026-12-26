@@ -232,6 +232,19 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
   await expect(undo(page)).toBeDisabled();
 });
 
+test("in a number, faces that are found while it is written bring their photos to better places, and what is still cut is said", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Big number");
+  await page.locator("#change-letters").click();
+  await page.keyboard.type("2026");
+  await page.waitForTimeout(2_000);
+  await expect(note(page)).toBeHidden();
+  bringFaceFinder();
+  await expect(note(page)).toContainText(/^[1-6] photos don’t show everybody\./, FACE_WAIT); // Without moving any, 9.
+  await expect(page.locator("#shape-words")).toBeFocused(); // The person can go on writing.
+  await expect(undo(page)).toHaveAttribute("title", /^Undo: (Edit letters|Preset)$/);
+});
+
 test("Shuffle leaves nobody out who could be shown", async ({ page }) => {
   await start(page, "Snapshots");
   await expect(note(page)).toContainText("show everybody", FACE_WAIT);

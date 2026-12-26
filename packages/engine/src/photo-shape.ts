@@ -366,10 +366,15 @@ export function usableOrder(order: readonly number[] | undefined, count: number)
   return [...named];
 }
 
+/** The places of a shape, from left to right and from top to bottom. The same ones for these photos in any order. */
+export function shapePlaces(photos: readonly Photo[], collage: Collage): readonly ShapePlace[] {
+  return collage.layout.kind === "shape" ? placesInShape(photos, collage.layout, areaForPhotos(collage), collage.gap) : [];
+}
+
 /** The order for a layout in which people aren't cut, as far as that is possible. It begins with the layout's own, and photos in `staying` keep their place in that. */
-export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>): readonly number[] {
+export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>, places = shapePlaces(photos, collage)): readonly number[] {
   if (collage.layout.kind !== "shape") return photos.map((_, i) => i);
-  return placesForPeople(photos, placesInShape(photos, collage.layout, areaForPhotos(collage), collage.gap), collage.layout.order, staying);
+  return placesForPeople(photos, places, collage.layout.order, staying);
 }
 
 /** People fit well in a place with at least this much of it in sight. Less counts for one that is narrower than `NARROW`. */

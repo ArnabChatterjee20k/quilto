@@ -24,6 +24,8 @@ export interface Editing {
    * gets the choices of each step, also where no text changed.
    */
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
+  /** Corrects the choices of now, as if they had been so from the start. No step of its own. The same choices if there is nothing to correct. */
+  correct(corrected: (choices: CollageChoices) => CollageChoices): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
@@ -97,6 +99,10 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
       const { current, undoSteps, redoSteps, gesture } = history;
       moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
+    correct(corrected) {
+      const current = corrected(history.current);
+      if (current !== history.current) moveTo({ ...history, current });
     },
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
