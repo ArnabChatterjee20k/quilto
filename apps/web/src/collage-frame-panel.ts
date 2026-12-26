@@ -12,7 +12,7 @@ import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
 import { onOpenOrClose } from "./section-opening.ts";
-import { slider, summarize } from "./settings.ts";
+import { scrollInRow, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { loadTextFonts } from "./text-fonts.ts";
 
@@ -191,7 +191,16 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     });
   }
   const section = element<HTMLDetailsElement>("section");
-  onOpenOrClose(section, () => section.open && drawPreviews());
+  /** On a phone they are in one row. */
+  const showChosen = () => {
+    const chosen = kinds.querySelector<HTMLElement>(`[value="${kinds.value}"]`)!;
+    if (chosen.checkVisibility()) scrollInRow(kinds, chosen);
+  };
+  onOpenOrClose(section, () => {
+    if (!section.open) return;
+    drawPreviews();
+    showChosen();
+  });
   addEventListener("online", () => section.open && void askAgainForLaterFrames().catch(() => undefined));
   listenForFrames(() => areMissing.hidden || drawPreviews());
 
@@ -203,9 +212,11 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
         emptied[choices.frameWords.title ? "delete" : "add"](choices.collageFrame.kind);
       }
       const kind = frame?.kind ?? "none";
-      if (kinds.value !== kind) kinds.value = kind;
+      const isOther = kinds.value !== kind;
+      if (isOther) kinds.value = kind;
       summarize("collage-frame", frame ? kindOf(frame).name : "None");
       controls.hidden = !frame;
+      if (isOther) showChosen();
       if (!frame) return;
       for (const [name, control] of Object.entries(sliders) as [keyof typeof sliders, typeof sliders.width][]) {
         const value = Math.round(frame[name] * (name === "shadow" ? 100 : 1));

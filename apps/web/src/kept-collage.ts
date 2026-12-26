@@ -213,6 +213,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
   layout,
+  hasRoomBelowFaces: yesOrNo,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
@@ -322,6 +323,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    hasRoomBelowFaces: choices.hasRoomBelowFaces && (!fields || Object.hasOwn(fields, "hasRoomBelowFaces")), // Without it, its photos would move.
     ownAdjustments,
     matching: choices.matching.photoId !== null && !inCollage.has(choices.matching.photoId) ? { ...choices.matching, photoId: null } : choices.matching,
     captions,
