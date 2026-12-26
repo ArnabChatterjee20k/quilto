@@ -376,8 +376,25 @@ ui-dialog-content:not([data-video]) > #video-choices {
   height: 232px;
 }
 
+#video-preview > * {
+  grid-area: 1 / 1;
+}
+
 #video-preview canvas {
   border-radius: 4px;
+}
+
+/* Over the lower part of the collage. */
+#video-preview span {
+  align-self: end;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--floating);
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
 }
 
 #video-look ui-segmented-control-item {
@@ -4530,7 +4547,7 @@ body[data-keyboard] {
 
   /* Both stay in sight, Edit at the end. */
   #edit-look:not([hidden]) ~ #own-letters {
-    right: 72px;
+    right: 64px; /* So close that nothing of the row shows between them. */
   }
 
   #presets:has(#own-letters:not([hidden])) #edit-look {
@@ -4675,7 +4692,7 @@ body[data-keyboard] {
 }
 
 /* There, the header has more room than there is beside the zoom buttons. */
-@media (480px <= width < 552px) and (height <= 520px) {
+@media (480px <= width < 580px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;

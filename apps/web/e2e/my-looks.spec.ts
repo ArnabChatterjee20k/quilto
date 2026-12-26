@@ -248,6 +248,55 @@ for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { 
     await expect(looks(page).first()).toBeInViewport({ ratio: 0.5 });
   });
 
+test("on a phone held sideways, the chosen look isn't under the buttons, and nothing shows between them", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await look(page, "Paper number").click();
+  await page.locator("#change-letters").click();
+  await page.getByLabel("Your number or letters").fill("A");
+  await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await page.locator("#preset-group").selectOption("Mine");
+  for (let i = 0; i < 6; i++) {
+    await page.locator("#save-look").click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#edit-look")).toBeVisible();
+  }
+  await page.locator("#preset-group").selectOption("All");
+  await look(page, "Paper number").click();
+  await expect(page.locator("#edit-look")).toBeHidden();
+  await page.locator("#preset-group").selectOption("Mine");
+  const tapped = page.locator("#preset-strip ui-segmented-control-item:visible").nth(3);
+  // To the left of where Edit comes, so the button for letters comes to lie there.
+  await tapped.evaluate((item) => { document.querySelector("#presets")!.scrollLeft += item.getBoundingClientRect().right - 745; });
+  expect(Math.abs((await tapped.boundingBox())!.x + (await tapped.boundingBox())!.width - 745)).toBeLessThan(3);
+  await tapped.dispatchEvent("click");
+  await expect(page.locator("#edit-look")).toBeVisible();
+  await expect(tapped).toBeChecked();
+  const [edit, button] = [(await page.locator("#edit-look").boundingBox())!, (await page.locator("#change-letters").boundingBox())!];
+  await expect.poll(async () => { const box = (await tapped.boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(button.x);
+  expect(edit.x - button.x - button.width).toBeLessThanOrEqual(16); // As far as the edges of both reach.
+});
+
+test("the chosen look isn't under a button after a phone is turned", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await look(page, "Paper number").click();
+  await page.locator("#change-letters").click();
+  await page.getByLabel("Your number or letters").fill("A");
+  await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await group(page, "Mine").click();
+  for (let i = 0; i < 3; i++) {
+    await page.locator("#save-look").click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#edit-look")).toBeVisible();
+  }
+  await look(page, "My look 2").click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => {
+    const [chosen, letters] = [(await look(page, "My look 2").boundingBox())!, (await page.locator("#change-letters").boundingBox())!];
+    return chosen.x + chosen.width - letters.x;
+  }).toBeLessThanOrEqual(0);
+});
+
 for (const words of ["MIA", "মা", "प्रे"])
   test(`a look made with ${words} keeps no words, opens from its file and gives a new collage the example, with its button beside the row`, async ({ page, browser }) => {
     test.slow();
@@ -301,11 +350,12 @@ test("in Mine too, the chosen look stays in sight in another size, and looks far
   await page.evaluate(() => void setInterval(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true })), 50)); // Somebody goes on doing something.
   for (const [size, ratio] of [["Story", 9 / 16], ["Square", 1]] as const) {
     await page.getByRole("radio", { name: size }).click();
-    await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+    // The row gets busy only in the next frame, so this waits for the picture of the chosen one.
+    await expect.poll(() => looks(page).locator("canvas").evaluateAll((canvases, ratio) => {
+      const areNew = canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02);
+      return { chosen: areNew[5], all: !areNew.includes(false) };
+    }, ratio), { message: size, timeout: 20_000 }).toEqual({ chosen: true, all: false });
     await expect(chosen).toBeInViewport({ ratio: 1 });
-    const shapes = await looks(page).locator("canvas").evaluateAll((canvases, ratio) => canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02), ratio);
-    expect(shapes[5], size).toBe(true);
-    expect(shapes, size).toContain(false);
   }
 });
 
