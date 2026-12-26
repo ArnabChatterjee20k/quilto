@@ -63,6 +63,8 @@ export interface PresetStrip {
   readonly photoColors: readonly PhotoColor[];
 }
 
+/** Width over height from which a canvas is clearly wide. */
+const WIDE = 1.2;
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
@@ -209,7 +211,10 @@ export function createPresetStrip(
   /** The mark went elsewhere without a press on the row, such as when a collage opens again or by Undo. Its place may not be known yet, so the next frame brings it into sight. */
   let isMarkNew = false;
 
-  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => {
+    const { width, height } = canvasOf(editing.choices.size);
+    return { ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors, isWide: width > height * WIDE };
+  };
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
