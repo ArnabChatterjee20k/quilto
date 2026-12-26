@@ -302,7 +302,7 @@ test("a surface is back as soon as the graphics are, on the page and in the work
   };
   await choose(page, "Light oak");
   await expect.poll(uneven, { message: "how uneven the wood is", timeout: 60_000 }).toBeGreaterThan(1.5);
-  await page.waitForFunction(() => document.querySelector("#preset-strip")!.ariaBusy === "false", undefined, { timeout: 60_000 }); // So nothing is asked for in between.
+  await page.waitForFunction(() => document.querySelector("#preset-strip")!.ariaBusy === "false", undefined, { timeout: 90_000 }); // So nothing is asked for in between.
   const drawsSurfaces = await Promise.all(page.workers().map((worker) => worker.evaluate(() => "lastContext" in self)));
   const worker = page.workers()[drawsSurfaces.indexOf(true)]!;
   await worker.evaluate(() => (self as unknown as { lastContext: WebGL2RenderingContext }).lastContext.getExtension("WEBGL_lose_context")!.loseContext());

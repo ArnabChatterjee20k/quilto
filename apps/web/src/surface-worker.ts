@@ -27,6 +27,8 @@ const drawings = new Map<string, Drawing>();
 /** The last good one for the screen, for a picture that is saved later. */
 let kept: { readonly key: string; readonly area: string; readonly sheet: SurfaceSheet } | undefined;
 let onScreen: string | undefined;
+/** What is being drawn for the screen now. */
+const forScreen = new Set<Promise<unknown>>();
 
 /** The color is laid over it later. */
 const keyOf = ({ background: { surface, centimeter, angle }, canvas: { width, height }, side, isQuick }: SheetRequest) => [surface, centimeter, angle, width, height, side, isQuick].join();
@@ -51,13 +53,16 @@ async function sheetFor(request: SurfaceRequest): Promise<SurfaceSheet | "imposs
   if (request.isForScreen) onScreen = key;
   // It outlives the graphics, so after they started anew it is there at once.
   if (kept?.key === key || (request.isQuick && kept?.area === areaOf(request))) return kept!.sheet;
+  // Somebody waits for the screen, and the graphics do one thing at a time. A preview would hold it up for seconds.
+  while (!request.isForScreen && !drawings.has(key) && forScreen.size > 0) await Promise.allSettled(forScreen);
   let drawing = drawings.get(key);
   if (!drawing) {
     const started: Drawing = { isNeeded: false, sheet: drawn(request, () => !started.isNeeded && onScreen !== key).finally(() => drawings.delete(key)) };
     drawings.set(key, (drawing = started));
   }
   if (!request.isForScreen) drawing.isNeeded = true;
-  const sheet = await drawing.sheet;
+  if (request.isForScreen) forScreen.add(drawing.sheet);
+  const sheet = await drawing.sheet.finally(() => forScreen.delete(drawing.sheet));
   if (sheet && sheet !== "impossible" && request.isForScreen && !request.isQuick) kept = { key, area: areaOf(request), sheet };
   return sheet;
 }
