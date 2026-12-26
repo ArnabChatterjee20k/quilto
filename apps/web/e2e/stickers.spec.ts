@@ -147,6 +147,7 @@ test("several keep off each other, and a text on one is picked first", async ({ 
 });
 
 test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it comes back after a reload", async ({ page }) => {
+  test.slow(); // Without a graphics card, the previews of the surfaces take seconds.
   await add(page, "Heart");
   await drag(page, await ring(page), { x: (await edge(page)).x + 90, y: (await edge(page)).y + 90 });
   const share = async () => {
@@ -174,7 +175,7 @@ test("presets, Shuffle and sizes leave a sticker, its pictures show it, and it c
 
 test("a preset on a surface brings its small things in one step, and they go with the next one unless somebody changed them", async ({ page }) => {
   test.slow(); // Without a graphics card, a surface takes seconds.
-  const [summary, list] = [page.locator("#sticker-summary"), page.locator("#sticker-list button")];
+  const summary = page.locator("#sticker-summary");
   const choose = async (name: string) => {
     await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
     await expect(page.locator("#preset-name")).toHaveText(name);
@@ -197,13 +198,13 @@ test("a preset on a surface brings its small things in one step, and they go wit
   await expect(summary).toHaveText("None");
 
   await choose("Blue denim");
-  await list.first().click();
+  await page.locator("#sticker-list button").first().click();
   const before = await ring(page);
   await drag(page, before, { x: before.x + 60, y: before.y + 70 });
   const moved = await ring(page);
   await choose("Cutting mat");
   await expect(summary).toHaveText("3 stickers");
-  await page.locator("#sticker-list").getByRole("button", { name: "Paper clip" }).click();
+  await expect(page.locator("#status")).toHaveText("Sticker: Paper clip"); // Still picked.
   expect((await ring(page)).x).toBeCloseTo(moved.x, 0);
 
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });

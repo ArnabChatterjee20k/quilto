@@ -19,7 +19,7 @@ const QUICK_THERE_MS = 40;
 /** The good drawing starts once nothing changed for this long. */
 const STILL_FOR_MS = 200;
 /** Previews that are asked for together. */
-const MOST_FOR_PREVIEWS = 4;
+const MOST_FOR_PREVIEWS = 16;
 /** Rows of a sheet that are handed to the graphics in one go. */
 const ROWS_AT_ONCE = 256;
 
@@ -163,7 +163,7 @@ export function createSurfaceDrawing(gl: WebGL2RenderingContext, unit: number, w
     if (shown?.key === key && (shown.isGood || longerSide(shown.size) >= side)) return shown;
     return previews.get(key);
   }
-  const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[1], longerSide(target)));
+  const previewSide = (target: CanvasSize) => Math.min(LARGEST_SHEET, Math.max(QUICK_SIDES[0], longerSide(target)));
   const hasPreview = (key: string, target: CanvasSize) => previews.has(key) || forPreview(key, longerSide(target)) !== undefined;
 
   return {

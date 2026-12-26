@@ -185,7 +185,10 @@ export function createPresetStrip(
       const box = item.getBoundingClientRect();
       return box.right > left && box.left < right;
     };
-    return [...shown.filter(isInSight), ...shown.filter((preview) => !isInSight(preview))];
+    // Without a graphics card, a surface takes a second or more. The others shouldn't wait for it.
+    const liesOnSurface = ({ preset: { background } }: (typeof previews)[number]) => typeof background === "object" && "kind" in background && background.kind === "surface";
+    const later = (preview: (typeof previews)[number]) => (isInSight(preview) ? 0 : 2) + (liesOnSurface(preview) ? 1 : 0);
+    return shown.map((preview) => [later(preview), preview] as const).toSorted(([one], [other]) => one - other).map(([, preview]) => preview);
   }
 
   const titleOffer = createTitleOffer(library, titles, () => bringIntoSight(strip.value));

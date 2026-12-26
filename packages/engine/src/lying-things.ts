@@ -42,11 +42,12 @@ const SMALLEST = 0.55;
 const ALONG = { tape: [0.5, 0.24, 0.76], clip: [0.14, 0.86] };
 /** A clip sticks out by this part of its length. */
 const CLIP_OUT = 0.24;
-/** What may lie on a photo, and what may be past the canvas's edge, as parts of the thing. */
-const ON_PHOTO = 0.06;
+/** What may be past the canvas's edge, as a part of the thing. */
 const OUTSIDE = 0.24;
 const OTHER_TURNS = [0, 90, -48, 52];
 const SMALLER = [1, 0.8, 0.62];
+/** Between a photo and what lies beside it, at least this part of the canvas's shorter side. */
+const APART = 0.012;
 /** Places tried across and down. */
 const PLACES = 26;
 
@@ -64,8 +65,8 @@ export function placeThings(things: readonly CollageSticker[], { canvas, placeme
     return { x: x + wide / 2, y: y + tall / 2, wide, tall, turn, cos: Math.cos(radians(turn)), sin: Math.sin(radians(turn)) };
   }).filter(({ wide, tall }) => wide > 0 && tall > 0);
   if (photos.length === 0) return things;
-  const isOn = ({ x, y, wide, tall, cos, sin }: (typeof photos)[number], atX: number, atY: number) =>
-    Math.abs((atX - x) * cos + (atY - y) * sin) < wide / 2 && Math.abs((atY - y) * cos - (atX - x) * sin) < tall / 2;
+  const isOn = ({ x, y, wide, tall, cos, sin }: (typeof photos)[number], atX: number, atY: number, apart = 0) =>
+    Math.abs((atX - x) * cos + (atY - y) * sin) < wide / 2 + apart && Math.abs((atY - y) * cos - (atX - x) * sin) < tall / 2 + apart;
   const short = Math.min(width, height);
   const usual = photos.map(({ wide, tall }) => Math.sqrt(wide * tall)).sort((a, b) => a - b)[photos.length >> 1]!;
   const scale = Math.min(1, Math.max(SMALLEST, usual / (LARGE_PHOTO * short)));
@@ -76,8 +77,9 @@ export function placeThings(things: readonly CollageSticker[], { canvas, placeme
   const pointsOf = (thing: CollageSticker, length: number, angle: number) => {
     const [, , boxWidth, boxHeight] = stickerDrawings[thing.drawing].box, unit = length / Math.max(boxWidth, boxHeight);
     const [cos, sin] = [Math.cos(radians(angle)), Math.sin(radians(angle))];
-    return Array.from({ length: 63 }, (_, i) => {
-      const [x, y] = [(((i % 7) / 6 - 0.5) * boxWidth) * unit, ((Math.floor(i / 7) / 8 - 0.5) * boxHeight) * unit];
+    const [columns, rows] = boxWidth > boxHeight ? [15, 5] : [5, 15];
+    return Array.from({ length: columns * rows }, (_, i) => {
+      const [x, y] = [(((i % columns) / (columns - 1) - 0.5) * boxWidth) * unit, ((Math.floor(i / columns) / (rows - 1) - 0.5) * boxHeight) * unit];
       return [x * cos - y * sin, x * sin + y * cos] as const;
     });
   };
@@ -113,17 +115,22 @@ export function placeThings(things: readonly CollageSticker[], { canvas, placeme
 
   /** How bad a place is, from 0 on. Undefined when it is none. */
   function lack(points: Points, x: number, y: number): number | undefined {
-    let [outside, onPhoto] = [0, 0];
+    let outside = 0;
     for (const [dx, dy] of points) {
       const [atX, atY] = [x + dx, y + dy];
       if (atX < 0 || atY < 0 || atX > width || atY > height) outside++;
-      else if (photos.some((photo) => isOn(photo, atX, atY))) onPhoto++;
+      else if (photos.some((photo) => isOn(photo, atX, atY, APART * short))) return undefined;
     }
-    [outside, onPhoto] = [outside / points.length, onPhoto / points.length];
-    if (outside > OUTSIDE || onPhoto > ON_PHOTO || !isFree(around(points, x, y))) return undefined;
+    outside /= points.length;
+    if (outside > OUTSIDE || !isFree(around(points, x, y))) return undefined;
     // Rather below than above, where the eye starts, and not all in one place.
-    return onPhoto * 4 + outside * 0.7 + (1 - y / height) * 0.12 + placed.reduce((sum, other) => sum + 0.06 / (0.2 + Math.hypot(other.x - x / width, other.y - y / height)), 0);
+    return outside * 0.7 + (1 - y / height) * 0.12 + placed.reduce((sum, other) => sum + 0.06 / (0.2 + Math.hypot(other.x - x / width, other.y - y / height)), 0);
   }
+
+  let open: (readonly [number, number])[] | undefined;
+  /** Where no photo is. With many photos, few places are left to try. */
+  const openPlaces = () => (open ??= Array.from({ length: (PLACES + 1) ** 2 }, (_, i) => [((i % (PLACES + 1)) / PLACES) * width, (Math.floor(i / (PLACES + 1)) / PLACES) * height] as const)
+    .filter(([x, y]) => !photos.some((photo) => isOn(photo, x, y))));
 
   function beside(thing: CollageSticker, { size, angle }: Lying): boolean {
     if (thing.x > 0 && thing.y > 0) {
@@ -138,8 +145,8 @@ export function placeThings(things: readonly CollageSticker[], { canvas, placeme
       let best: { readonly points: Points; readonly x: number; readonly y: number; readonly angle: number; readonly lack: number } | undefined;
       for (const [i, more] of OTHER_TURNS.entries()) {
         const points = pointsOf(thing, length, angle + more);
-        for (let row = 0; row <= PLACES; row++) for (let column = 0; column <= PLACES; column++) {
-          const [x, y] = [(column / PLACES) * width, (row / PLACES) * height], found = lack(points, x, y);
+        for (const [x, y] of openPlaces()) {
+          const found = lack(points, x, y);
           if (found !== undefined && (!best || found + i * 0.05 < best.lack)) best = { points, x, y, angle: angle + more, lack: found + i * 0.05 };
         }
       }
