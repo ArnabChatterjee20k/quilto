@@ -68,6 +68,28 @@ describe("a new sticker", () => {
     expect(placeForSticker(200, 200, seen, { ...nothing, faces: [left], captions: [right] }, 10).x).toBeGreaterThanOrEqual(610);
     expect(placeForSticker(200, 200, seen, { ...nothing, faces: [right], captions: [left] }, 10).x).toBeLessThanOrEqual(390);
   });
+  it("touches the edges of faces rather than hiding one, where there is no other place", () => {
+    const faces = [150, 500, 850].flatMap((x) => [150, 500, 850].map((y) => areaOf(x, y, 180, 180, 0)));
+    const { x, y } = placeForSticker(200, 200, seen, { ...nothing, faces }, 10, { x: 500, y: 500 });
+    const hidden = faces.map((face) => Math.max(0, Math.min(x + 100, face.right) - Math.max(x - 100, face.left)) * Math.max(0, Math.min(y + 100, face.bottom) - Math.max(y - 100, face.top)) / 180 ** 2);
+    expect(Math.max(...hidden)).toBeLessThan(0.2);
+  });
+  it("rather has a corner on a few faces than hides one", () => {
+    // Everywhere else is one whole face.
+    const others = [areaOf(500, 850, 1000, 100, 0), areaOf(500, 720, 1000, 100, 0), areaOf(500, 590, 1000, 100, 0)];
+    const corners = [390, 610].flatMap((x) => [140, 360].map((y) => areaOf(x, y, 60, 60, 0)));
+    const walls = [150, 850].map((x) => areaOf(x, 260, 250, 520, 0));
+    expect(placeForSticker(200, 200, seen, { ...nothing, faces: [...others, ...corners, ...walls] }, 10, { x: 500, y: 250 })).toEqual({ x: 500, y: 250 });
+  });
+  it("doesn't go away for a place that is hardly better", () => {
+    const bands = Array.from({ length: 25 }, (_, i) => areaOf(i * 40 + 20, 500, 40, 1000, 0));
+    expect(placeForSticker(210, 210, seen, { ...nothing, faces: bands }, 0, { x: 507, y: 500 })).toEqual({ x: 507, y: 500 });
+  });
+  it("stays near where it was", () => {
+    expect(placeForSticker(200, 200, seen, nothing, 10, { x: 333, y: 721 })).toEqual({ x: 333, y: 721 });
+    const { x, y } = placeForSticker(200, 200, seen, { ...nothing, faces: [areaOf(300, 700, 60, 60, 0)] }, 10, { x: 300, y: 700 });
+    expect(Math.hypot(x - 300, y - 700)).toBeLessThan(200);
+  });
   it("has a place when there is no room", () => {
     expect(placeForSticker(2000, 200, seen, { texts: [seen], faces: [seen], captions: [seen] }, 10)).toEqual({ x: 500, y: 500 });
   });

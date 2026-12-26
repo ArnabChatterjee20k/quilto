@@ -12,6 +12,8 @@ import type { PhotoLibrary } from "./photo-library.ts";
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
 const USUAL_MS = 100;
+/** Without a fair chance for few photos, no try begins that would probably hold up the page for longer than this. The rest of the 50 ms is for the change itself. */
+const MOST_HOLDING_MS = 45;
 /** So many photos get at least so long, also when a slow device used up the time before. More of them take that long alone to look at. */
 const [LEAST_MS, MANY_PHOTOS] = [25, 300];
 
@@ -29,6 +31,8 @@ const PART_MS = 12;
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
+  /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
+  missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
@@ -78,12 +82,24 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return {
+    missingIn(choices, arrangement) {
+      const placed = placedIn({ ...choices, captions: {} }, arrangement);
+      return photosCuttingFaces(placed).map((index) => placed.ids[index]!);
+    },
     showEverybody(choices, mostMs = USUAL_MS) {
       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);
       if (mostMs <= 0) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
       const start = performance.now();
       let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
-      return inOneGo(searchSwaps(choices, () => performance.now() - start < (triesLeft-- > 0 ? Math.max(mostMs, USUAL_MS) : mostMs)));
+      let [lastAt, longestMs] = [start, 0];
+      return inOneGo(searchSwaps(choices, () => {
+        const now = performance.now();
+        longestMs = Math.max(longestMs, now - lastAt);
+        lastAt = now;
+        const took = now - start;
+        if (triesLeft-- > 0) return took < Math.max(mostMs, USUAL_MS);
+        return took < mostMs && took + longestMs < Math.max(mostMs, MOST_HOLDING_MS);
+      }));
     },
     async layoutForEverybody(choices, isWanted) {
       if (choices.isFreeform) return undefined;

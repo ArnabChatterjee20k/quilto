@@ -82,9 +82,10 @@ it("reads a kept shape, and takes only what it can use", () => {
     if (result.kind !== "collage") throw new Error();
     return result;
   };
-  for (const layout of [{ kind: "shape", form: "heart" }, { kind: "shape", form: "letters", words: "7♥", order: [1, 0] }]) expect(read(layout)).toMatchObject({ isRepaired: false, choices: { layout } });
+  for (const layout of [{ kind: "shape", form: "heart" }, { kind: "shape", form: "letters", words: "7♥", order: [1, 0] }, { kind: "shape", form: "letters", example: "A" }]) expect(read(layout)).toMatchObject({ isRepaired: false, choices: { layout } });
   expect(read({ kind: "shape", form: "letters", words: "<b>é日5555" }).choices.layout).toEqual({ kind: "shape", form: "letters", words: "BE55" });
   for (const words of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", words }).choices.layout).toEqual({ kind: "shape", form: "letters" });
+  for (const example of [5, null, "", "日", {}]) expect(read({ kind: "shape", form: "letters", example }).choices.layout).toEqual({ kind: "shape", form: "letters" });
   for (const wrong of [{ form: "cat" }, {}, { form: "heart", order: "10" }, { form: "heart", order: [0.5] }, { form: "heart", order: [NaN] }, { form: "heart", order: { length: 1e9 } }]) {
     const { isRepaired, choices } = read({ kind: "shape", ...wrong });
     expect(isRepaired).toBe(true);
@@ -126,4 +127,15 @@ it("can be seen when only the outline changes, and shows the background around i
   expect(looksDifferent(one, other)).toBe(true);
   // The photos fill the canvas, so only the shape lets the background be seen.
   expect(looksDifferent(one, { ...one, collage: { ...one.collage, background: [0, 0, 0, 1] } })).toBe(true);
+});
+
+it("shows the example of its preset until something is written, and only what stands there decides the places", () => {
+  const big = (words?: string, example?: string) => ({ layout: { kind: "shape", form: "letters", ...(words && { words }), ...(example && { example }) } }) as Pick<CollageChoices, "layout">;
+  const letter = inShape(grid, big(undefined, "A"));
+  expect(orderOf(inShape(letter, { layout: { ...letter.layout, words: "A" } as CollageChoices["layout"] }))).toEqual(orderOf(letter));
+  expect(hasSameLook(letter, { ...letter, ...big("MIA") })).toBe(true);
+  const figures = (changes: object) => figuresOf(collageFrom({ ...grid, ...changes }, 30));
+  expect(figures(big(undefined, "A"))).toEqual(figures(big("A")));
+  expect(figures(big("7", "A"))).toEqual(figures(big("7")));
+  for (const example of [undefined, "", "?"]) expect(figures({ layout: { kind: "shape", form: "letters", example } })).toEqual(figures(big("50")));
 });
