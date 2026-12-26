@@ -745,9 +745,7 @@ const allPhotos = createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
-  get largeIds() {
-    return editing.choices.largePhotoIds;
-  },
+  isChosen: isChosenPhoto,
   get lockedIds() {
     return editing.choices.lockedPhotoIds;
   },
@@ -2218,13 +2216,19 @@ function takeBroughtBack(): void {
   }, 0);
 }
 
-/** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
+/** The person did something with this photo, so it isn't one to sort out. In a swap both count, because nobody knows which one was meant. */
+function isChosenPhoto(id: string): boolean {
+  const { lockedPhotoIds, largePhotoIds, crops, placesTaken } = editing.choices;
+  return lockedPhotoIds.includes(id) || largePhotoIds.includes(id) || id in crops || id in placesTaken || freeform.movedIds.has(id);
+}
+
 /** The photos that are alike, blurry or very dark, as far as they are compared. */
 function sortedOut(): SortGroup[] {
   const ids = library.photosOf(editing.choices.photoIds).map(({ id }) => id);
-  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, nearlySameAs: alikePhotos.nearlySameAs, fileNameOf: (id) => library.fileOf(id).name });
+  return sortOut(ids, { pictureOf: library.pictureOf, facesOf: library.foundFacesOf, nearlySameAs: alikePhotos.nearlySameAs, fileOf: library.fileOf, isChosen: isChosenPhoto });
 }
 
+/** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.

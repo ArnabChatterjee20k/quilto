@@ -8,6 +8,8 @@ interface Known {
   readonly light?: number | readonly [number, number];
   readonly sharpness?: number;
   readonly faces?: number | "to come";
+  readonly date?: number;
+  readonly isChosen?: boolean;
   readonly like?: readonly string[];
   readonly size?: readonly [number, number];
 }
@@ -27,7 +29,8 @@ function groupsOf(photos: Readonly<Record<string, Known>>) {
       const { faces } = photos[id]!;
       return typeof faces === "number" ? Array.from({ length: faces }, () => face) : faces;
     },
-    fileNameOf: (id) => `${id}.jpg`,
+    fileOf: (id) => ({ name: `${id}.jpg`, lastModified: photos[id]!.date ?? 0 }),
+    isChosen: (id) => photos[id]!.isChosen ?? false,
     nearlySameAs: (id) => ids.filter((other) => photos[id]!.like?.includes(other) || photos[other]!.like?.includes(id)),
   };
   return sortOut(ids, measured).map(({ kind, photoIds }) => `${kind} ${photoIds.join("")}`);
@@ -61,7 +64,20 @@ test("another order of the same photos gives the same groups with the same best 
   for (const order of ["fedcba", "cafebd", "dbfcae", "badcfe"]) expect(groups([...order]), order).toEqual(usual);
 });
 
-test("a photo that nobody measured is no better than one that is known to be sharp", () => {
+test("between equal ones, the older is the best, then the first by name", () => {
+  expect(groupsOf({ a: { date: 2, like: ["b", "c"] }, b: { date: 1, like: ["c"] }, c: { date: 1 } })).toEqual(["alike bac"]);
+});
+
+test("a photo that the person chose is the best, however it looks", () => {
+  expect(groupsOf({ a: { light: [30, 220], sharpness: 1, faces: 3, like: ["b"] }, b: { light: 5, sharpness: 0.3, faces: 0, isChosen: true } })).toEqual(["alike ba"]);
+  // Of several, the one that is best otherwise.
+  expect(groupsOf({ a: { sharpness: 1, like: ["b", "c"] }, b: { sharpness: 0.7, isChosen: true, like: ["c"] }, c: { sharpness: 0.9, isChosen: true } })).toEqual(["alike cab"]);
+  // It gathers those that look like it, also when another one looks like more.
+  expect(groupsOf({ a: { like: ["b"], isChosen: true }, b: { like: ["c"] }, c: { like: ["d"] }, d: {} })).toEqual(["alike ab", "alike cd"]);
+});
+
+test("a photo that nobody measured is never the sharpest", () => {
+  expect(groupsOf({ a: { light: [30, 220], like: ["b"] }, b: { light: [60, 180], sharpness: 0.7 } })).toEqual(["alike ba"]);
   expect(groupsOf({ a: { light: [30, 220], like: ["b"] }, b: { light: [60, 180], sharpness: 0.95 } })).toEqual(["alike ba"]);
   expect(groupsOf({ a: { light: [60, 180], sharpness: 0.4, like: ["b"] }, b: { light: [60, 180] } })).toEqual(["alike ba"]);
 });

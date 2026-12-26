@@ -18,8 +18,10 @@ export interface MeasuredPhotos {
   facesOf(photoId: string): readonly FaceBox[] | "to come" | undefined;
   /** Those that are nearly the same picture. */
   nearlySameAs(photoId: string): readonly string[];
-  /** Stays the same wherever the photo is in the collage, also when it is added again. */
-  fileNameOf(photoId: string): string;
+  /** Its name and date stay the same wherever the photo is in the collage, also when it is added again. */
+  fileOf(photoId: string): Pick<File, "name" | "lastModified">;
+  /** The person did something with it: locked it, made it large, chose what it shows, or put it somewhere. */
+  isChosen(photoId: string): boolean;
 }
 
 /** Width to height may differ by so much, as a logarithm. Between 4:3 and 3:2 it is 0.12. */
@@ -38,8 +40,6 @@ function knownExposureOf(sample: Thumbnail): ReturnType<typeof exposureOf> {
 const MOST_WHITE = 0.2;
 /** Photos that are apart by less are equally sharp for the eye. How sharp the same one is differs a little from window to window. */
 const EQUALLY_SHARP = 0.1;
-/** For a photo whose edges say nothing, or that an older version kept without measuring it. It isn't blurry, but one that is known to be sharp is better. */
-const NOT_MEASURED = 0.7;
 
 /** After so many good ones that aren't like all others, the one that gathered the group is the best. In a series of 1,000 the search would take too long. */
 const MOST_CANDIDATES = 20;
@@ -52,11 +52,16 @@ interface MeasuredPhoto {
   readonly light: number;
   /** Undefined when nobody knows. */
   readonly faceCount: number | undefined;
-  readonly fileName: string;
+  readonly file: Pick<File, "name" | "lastModified">;
+  readonly isChosen: boolean;
 }
 
 /** Of two that are equally good, Shuffle must not change which one is the best. */
-const byName = (one: MeasuredPhoto, other: MeasuredPhoto) => (one.fileName === other.fileName ? (one.id < other.id ? -1 : 1) : one.fileName < other.fileName ? -1 : 1);
+function byAge(one: MeasuredPhoto, other: MeasuredPhoto): number {
+  if (one.file.lastModified !== other.file.lastModified) return one.file.lastModified - other.file.lastModified;
+  const [first, second] = one.file.name === other.file.name ? [one.id, other.id] : [one.file.name, other.file.name];
+  return first < second ? -1 : 1;
+}
 
 /** The one that nothing speaks against. */
 function bestOf(photos: readonly MeasuredPhoto[]): MeasuredPhoto {
@@ -64,34 +69,38 @@ function bestOf(photos: readonly MeasuredPhoto[]): MeasuredPhoto {
     const others = some.filter((photo) => !isWorse(photo));
     return others.length > 0 ? others : some;
   };
-  let left = without(photos, ({ isVeryDark }) => isVeryDark);
+  const chosen = photos.filter(({ isChosen }) => isChosen);
+  if (chosen.length === 1) return chosen[0]!;
+  let left = without(chosen.length > 0 ? chosen : photos, ({ isVeryDark }) => isVeryDark);
   // Faces are found when they look this way, so with more of them fewer people have turned away. That says nothing while one photo is still to be looked at.
   if (photos.every(({ faceCount }) => faceCount !== undefined)) {
     const most = Math.max(...left.map(({ faceCount }) => faceCount!));
     left = left.filter(({ faceCount }) => faceCount === most);
   }
   left = without(left, ({ sharpness }) => isBlurry(sharpness));
+  // Its edges say nothing, or an older version kept it without measuring it.
+  left = without(left, ({ sharpness }) => sharpness === undefined);
   left = without(left, ({ isTooBright }) => isTooBright);
-  const sharpest = Math.max(...left.map(({ sharpness = NOT_MEASURED }) => sharpness));
-  left = left.filter(({ sharpness = NOT_MEASURED }) => sharpness > sharpest - EQUALLY_SHARP);
-  return left.reduce((best, other) => (other.light > best.light || (other.light === best.light && byName(other, best) < 0) ? other : best));
+  const sharpest = Math.max(...left.map(({ sharpness = 0 }) => sharpness));
+  left = left.filter(({ sharpness = 0 }) => sharpness > sharpest - EQUALLY_SHARP);
+  return left.reduce((best, other) => (other.light > best.light || (other.light === best.light && byAge(other, best) < 0) ? other : best));
 }
 
 /**
  * Groups of photos to look through: alike ones first, then blurry ones, then very dark ones. Each photo is in one group only.
  * Every photo of an alike group looks like the best one, so that many small changes don't join photos with nothing in common.
  */
-export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearlySameAs, fileNameOf }: MeasuredPhotos): SortGroup[] {
+export function sortOut(photoIds: readonly string[], { pictureOf, facesOf, nearlySameAs, fileOf, isChosen }: MeasuredPhotos): SortGroup[] {
   const measured = photoIds.flatMap((id, place) => {
     const picture = pictureOf(id);
     if (!picture) return [];
     const { isVeryDark, white, light } = knownExposureOf(picture.sample), { sharpness } = picture, faces = facesOf(id);
-    return [{ id, place, fileName: fileNameOf(id), sharpness, isVeryDark, isTooBright: white > MOST_WHITE, light, faceCount: faces === "to come" ? undefined : faces?.length, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
+    return [{ id, place, file: fileOf(id), isChosen: isChosen(id), sharpness, isVeryDark, isTooBright: white > MOST_WHITE, light, faceCount: faces === "to come" ? undefined : faces?.length, shape: picture.width / picture.height, alikeCount: nearlySameAs(id).length }];
   });
   const photoOf = new Map(measured.map((photo) => [photo.id, photo]));
-  /** What nobody would keep doesn't gather a group. */
+  /** Photos that the person chose gather theirs first, and what nobody would keep comes last. */
   const isBad = ({ isVeryDark, isTooBright, sharpness }: MeasuredPhoto) => isVeryDark || isTooBright || isBlurry(sharpness);
-  const inTurn = [...measured].sort((one, other) => Number(isBad(one)) - Number(isBad(other)) || (other.faceCount ?? 0) - (one.faceCount ?? 0) || other.alikeCount - one.alikeCount || byName(one, other));
+  const inTurn = [...measured].sort((one, other) => Number(other.isChosen) - Number(one.isChosen) || Number(isBad(one)) - Number(isBad(other)) || (other.faceCount ?? 0) - (one.faceCount ?? 0) || other.alikeCount - one.alikeCount || byAge(one, other));
   const placeOf = new Map(measured.map(({ id, place }) => [id, place])), shapeOf = new Map(measured.map(({ id, shape }) => [id, shape]));
   // Someone who cut a photo or turned the phone wanted another picture.
   const hasShapeOf = (one: string, other: string) => Math.abs(Math.log(shapeOf.get(one)! / shapeOf.get(other)!)) < SAME_SHAPE;
