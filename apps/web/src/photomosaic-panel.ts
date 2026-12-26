@@ -21,6 +21,7 @@ const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
 /** For screen readers. Its photo is near what they just used. */
 export const PHOTOMOSAIC_FAILED = "The photomosaic couldn’t be made. Choose its photo again to try once more";
+export const PHOTOMOSAIC_NOT_LOADED = "A part of Quilto couldn’t be loaded. Check your connection";
 
 export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
@@ -38,7 +39,7 @@ export interface PhotomosaicPanel {
   /** As it was the last time, but formed by the picked photo if there is one. */
   layoutToStart(): PhotomosaicLayout;
   /** Only for the photos that can be shown. Returns what to say when it says something new about the photo that is formed. */
-  show(choices: CollageChoices, photoIds: readonly string[], state: "being made" | "made" | "failed"): string | undefined;
+  show(choices: CollageChoices, photoIds: readonly string[], state: "being made" | "made" | "failed" | "not loaded"): string | undefined;
   /** Offers the photo that is picked in the collage first. */
   showPicked(photoId: string | undefined): void;
   /** Puts the mosaic on the layout's button. */
@@ -163,7 +164,8 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       const [choices, photoIds, state] = (shown = now);
       const mosaic = photomosaicIn(choices);
       panel.hidden = mosaic === undefined;
-      failure.hidden = !mosaic || photoIds.length === 0 || state !== "failed";
+      failure.hidden = !mosaic || photoIds.length === 0 || !(state === "failed" || state === "not loaded");
+      failure.querySelector("span")!.textContent = state === "not loaded" ? `${PHOTOMOSAIC_NOT_LOADED}.` : "The photomosaic couldn’t be made.";
       if (photoIds.length === 0) preview.hidden = true;
       preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
       if (!mosaic || photoIds.length === 0) return (saidFor = undefined);

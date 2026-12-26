@@ -17,6 +17,7 @@ export function fitTestsTo(browserType: BrowserType): void {
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
       if (browserType.name() === "webkit") {
         context.on("page", pressAsOnMac);
+        context.on("page", withoutCanceledRequests);
         await context.route(/\.woff2/, withoutCache);
         await emptyPrivateFolder(context, ofTest?.baseURL);
         if (ofTest?.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
@@ -45,6 +46,13 @@ async function emptyPrivateFolder(context: BrowserContext, baseURL = "http://loc
     for (const name of names) await folder.removeEntry(name).catch(() => {}); // The last test can still have it open.
   });
   await page.close();
+}
+
+/** WebKit tells of requests that end because the page is left, as if they were errors of the page. */
+function withoutCanceledRequests(page: Page): void {
+  const on = page.on.bind(page) as (kind: string, listen: (what: never) => void) => Page;
+  page.on = ((kind: string, listen: (what: unknown) => void) =>
+    on(kind, kind !== "pageerror" ? listen : (error: Error) => void (error.message.endsWith("due to access control checks.") || listen(error)))) as Page["on"];
 }
 
 /** WebKit keeps fonts for the next tests too, and then doesn't ask for them again when a test holds them back. */

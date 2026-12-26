@@ -1,5 +1,4 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
-import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { MissingFont, MissingSticker, problemOf } from "./picture-problem.ts";
@@ -18,7 +17,12 @@ export interface PictureRequest extends PictureChoices {
   readonly dpi: number;
   readonly memory: keyof typeof savingMemory;
   /** The ones that the texts are drawn with on screen. */
-  readonly fontFiles: readonly string[];
+  readonly fontFiles: ReadonlyMap<string, string>;
+  /** Addresses of what the page holds, like those of the fonts. */
+  readonly encoderUrl: string;
+  readonly adjustingWorkerUrl: string | undefined;
+  /** Unset without a sticker that needs it. */
+  readonly stickersUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -50,13 +54,13 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
-  const module = await WebAssembly.compile(await (await fetch(imagingUrl)).arrayBuffer());
+  const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
   });
-  await loadStickers(picture.stickers).catch((cause: unknown) => {
+  await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
     throw new MissingSticker("A sticker can't be read", { cause });
   });
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
@@ -64,7 +68,7 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere);
+    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), savingMemory[memory], hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {

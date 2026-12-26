@@ -491,7 +491,7 @@ for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] 
     if (await panels.isVisible()) await panels.locator("[value=settings]").click();
     const [message, status, undo, photo] = [page.locator("#mosaic-failed"), page.locator("#status"), page.locator("#undo"), page.locator("#formed-photos input:checked")];
     const again = message.getByRole("button", { name: "Try again" });
-    const failed = "The photomosaic couldn’t be made. Choose its photo again to try once more";
+    const failed = "A part of Quilto couldn’t be loaded. Check your connection, then choose the photomosaic’s photo again";
     await expect(message).toBeHidden();
     await layoutButton(page).click();
     await expect(status).toHaveText(failed);
