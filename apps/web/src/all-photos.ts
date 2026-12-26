@@ -875,6 +875,7 @@ export function createAllPhotos(
       const [width, height] = [scroller.clientWidth, scroller.offsetHeight].map((side) => Math.round(side * devicePixelRatio)) as [number, number];
       if (names.width !== width) names.width = width;
       if (names.height !== height) names.height = height;
+      for (const side of ["width", "height"] as const) names.style[side] = `${(names[side] + 0.005) / devicePixelRatio}px`; // As for the collage.
       const context = names.getContext("2d")!;
       const { color, fontFamily, fontSize } = getComputedStyle(names);
       const from = scroller.scrollTop;
