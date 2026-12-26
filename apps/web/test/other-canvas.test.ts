@@ -5,6 +5,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { createOtherCanvas } from "../src/other-canvas.ts";
 import { stickerFrame } from "../src/sticker-drawing.ts";
 import { textFrame } from "../src/text-drawing.ts";
+import { noteUnmoved, unmovedText } from "../src/unmoved-texts.ts";
 
 // Every letter is half as wide as high.
 const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }) };
@@ -185,4 +186,17 @@ test("two that the person put on each other are so again on the way back, and so
   const there = canvas.move(first, flat);
   expect(there.texts).not.toEqual(first.texts);
   expect(canvas.move({ ...first, size: flat, ...there }, wide)).toMatchObject({ texts: first.texts, stickers: first.stickers });
+});
+
+test("a text that nobody has moved stays one in every size, and goes by its first place also after it made room", () => {
+  const canvas = createOtherCanvas(photoBelow(() => 20));
+  const text = { id: "t", words: "12 June", x: 0.5, y: 0.8, width: 0.5, size: 0.06, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" } } satisfies CollageText;
+  noteUnmoved(text, undefined);
+  let choices: CollageChoices = { ...collage([]), texts: [text] };
+  choices = { ...choices, size: square, ...canvas.move(choices, square) };
+  const [there] = choices.texts;
+  expect(unmovedText(there!)).toBeDefined();
+  const away = { ...there!, y: 0.6 };
+  canvas.noteFound(there!, away, square);
+  expect(canvas.move({ ...choices, texts: [away] }, wide).texts[0]!.y).toBe(0.8);
 });

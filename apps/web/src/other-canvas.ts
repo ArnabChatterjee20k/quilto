@@ -8,6 +8,7 @@ import { EDGE_MARGIN, placeOnCanvas } from "./text-dragging.ts";
 import { textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { areaOf } from "./text-place.ts";
+import { asUnmovedAs } from "./unmoved-texts.ts";
 import { isIn, isOnPhoto, partBesidePhotos, partWhere } from "./unreadable-texts.ts";
 
 /** Where the photos are, as `placeTiles` gives them. */
@@ -46,7 +47,7 @@ export interface OtherCanvas {
   /** Whether this size gave it back the place that it once had here, among the same photos. */
   isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
   /** It went on to another place in this size, but the other sizes still go by where it was in the first one. */
-  noteFound(before: CollageSticker, after: CollageSticker, canvas: CanvasSize): void;
+  noteFound(before: CollageText | CollageSticker, after: CollageText | CollageSticker, canvas: CanvasSize): void;
 }
 
 interface KnownPlace extends Place {
@@ -94,8 +95,9 @@ export function createOtherCanvas(photoPlaces: (choices: CollageChoices) => Phot
       for (const text of before.texts) {
         const { origin, places }: Pick<Known, "origin" | "places"> = find(text) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from, among }] };
         const start = { ...text, ...origin.place };
-        texts = changeText(texts, text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas));
-        note(texts.find(({ id }) => id === text.id)!, origin, places);
+        const moved = changeText([text], text.id, backIn(places) ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas))[0]!;
+        texts = texts.map((one) => (one === text ? asUnmovedAs(text, moved) : one));
+        note(moved, origin, places);
       }
       const arrangement = freeform ? freeform.arrangementIn(before, { ...before, size, texts }) : before.arrangement;
       if (stickers.length === 0) return { texts, stickers, arrangement };

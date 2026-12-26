@@ -15,10 +15,10 @@ import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
-import { textsOf, titlesIn } from "./collage-choices.ts";
+import { insideOf, textsOf, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
-import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
+import { areaOf, around, belowEachOther, coversFace, coversNothing, isApart, liesOn, nearestFree, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { changingLookOf, hasChosenColor, isBareByChoice, isLeftBare, lookNameOf, lookOn } from "./text-looks.ts";
@@ -648,7 +648,7 @@ export function createTextPicking(
 
   function letStickersFollow(): void {
     const besideIds = textsBesidePhotos();
-    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isLeftBare) ? { ...whenDone(), besideIds } : undefined;
+    unfinished = editing.choices.stickers.length > 0 || besideIds.size > 0 || gotUnderneath.size > 0 || editing.choices.texts.some(isLeftBare) || needsRoomInSize() ? { ...whenDone(), besideIds } : undefined;
     if (!unfinished) return;
     followedIn = lastStep();
     requestFrame();
@@ -675,7 +675,7 @@ export function createTextPicking(
       if (stickers !== step.stickers) editing.finishStep({ stickers });
       return "text";
     }
-    const texts = textsToRead(step.besideIds ?? new Set());
+    const texts = apartInSize(textsToRead(step.besideIds ?? new Set()));
     if (texts !== editing.choices.texts) editing.finishStep({ texts });
     if (step.stickers.length === 0) return undefined;
     const stickers = step.isAdded ? step.stickers : stickersInPlace(step.stickers); // An added one is in the best place that can be seen.
@@ -683,11 +683,95 @@ export function createTextPicking(
     return "stickers";
   }
 
+  function beforeStep(): CollageChoices {
+    const { gesture, undoSteps, current } = editing.history;
+    return gesture?.state ?? undoSteps.at(-1)?.state ?? current;
+  }
+
+  /** Texts that cover another one because the canvas had no room for all. */
+  const withoutRoom = new WeakSet<CollageText>();
+
+  function needsRoomInSize(): boolean {
+    const { texts } = editing.choices;
+    return texts.length > 1 && texts.some(({ titleAt }) => !titleAt) && !isSame(beforeStep().size, editing.choices.size);
+  }
+
+  /**
+   * In another size, texts can come to lie on each other. The ones that nobody has moved make room first, and then those that a
+   * person has put somewhere, but not where the person has put one on another. The same list when all can stay.
+   */
+  function apartInSize(texts: readonly CollageText[]): readonly CollageText[] {
+    if (!needsRoomInSize()) return texts;
+    const before = beforeStep();
+    const [canvas, canvasBefore] = [shown.canvas, insideOf(before)];
+    const storedBefore = new Map(before.texts.map((text) => [text.id, text]));
+    const areasBefore = new Map(textsOf(before).map((text) => [text.id, areaIn(textFrame(text, canvasBefore))]));
+    const things = textsOf({ ...editing.choices, texts }).map((drawn, i) => ({ stored: texts[i]!, drawn, area: areaIn(textFrame(drawn, canvas)), isFree: unmovedText(texts[i]!) !== undefined && drawn.angle === 0 }));
+    type One = (typeof things)[number];
+    const isPutThere = (one: One, other: One) => {
+      const [a, b] = [areasBefore.get(one.stored.id), areasBefore.get(other.stored.id)];
+      return !(one.isFree && other.isFree) && a !== undefined && b !== undefined && liesOn(a, b) && ![one, other].some(({ stored }) => withoutRoom.has(storedBefore.get(stored.id)!));
+    };
+    const titles = things.filter(({ drawn }) => drawn.titleAt);
+    const [put, free] = [false, true].map((isFree) => things.filter((one) => !one.drawn.titleAt && one.isFree === isFree)) as [One[], One[]];
+    const { takenAreas } = shown;
+    const faces = [...takenAreas.faces, ...editing.choices.stickers.filter(({ findsPlace }) => !findsPlace).map((sticker) => areaIn(stickerFrame(sticker, canvas)))];
+    const edge = EDGE_MARGIN * canvas.width;
+
+    const inTurn = (gap: number): ReadonlyMap<One, Area> | undefined => {
+      const areas = new Map(titles.map((title) => [title, title.area]));
+      for (const one of [...put, ...free]) {
+        const others = [...areas].filter(([other]) => !isPutThere(one, other)).map(([, area]) => area);
+        let { area } = one;
+        if (!isApart(area, others)) {
+          const [width, height] = [area.right - area.left, area.bottom - area.top];
+          const middle = { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
+          const withGaps = others.map(({ left, right, top, bottom }) => ({ left: left - gap, right: right + gap, top: top - gap, bottom: bottom + gap }));
+          const there = one.isFree && areaOf(middle.x, placeForText(width, height, canvas, { ...takenAreas, texts: withGaps, faces }, edge, middle.y / canvas.height) * canvas.height, width, height, 0);
+          if (there && isApart(there, others)) area = there;
+          else {
+            const place = nearestFree(area, others, canvas, gap);
+            if (!place) return undefined;
+            area = areaOf(place.x, place.y, width, height, 0);
+          }
+        }
+        areas.set(one, area);
+      }
+      return areas;
+    };
+    const stacked = (gap: number): ReadonlyMap<One, Area> | undefined => {
+      const all = [...put, ...free];
+      if (all.some((one, i) => all.slice(i + 1).some((other) => isPutThere(one, other)))) return undefined;
+      const top = Math.max(0, ...titles.filter(({ drawn }) => drawn.titleAt === "top").map(({ area }) => area.bottom));
+      const bottom = Math.min(canvas.height, ...titles.filter(({ drawn }) => drawn.titleAt === "bottom").map(({ area }) => area.top));
+      const middles = belowEachOther(all.map(({ area }) => area), top, bottom, gap);
+      return middles && new Map(all.map((one, i) => {
+        const { left, right, top, bottom } = one.area;
+        return [one, areaOf((left + right) / 2, middles[i]!, right - left, bottom - top, 0)];
+      }));
+    };
+    const gap = edge / 2;
+    const areas = inTurn(gap) ?? stacked(gap) ?? inTurn(0) ?? stacked(0);
+    const done = things.map((one): CollageText => {
+      const { stored, drawn, area } = one;
+      if (drawn.titleAt) return stored;
+      const there = areas?.get(one) ?? area;
+      const hasMoved = there !== area;
+      const place = { x: stored.x + (there.left - area.left) / canvas.width, y: stored.y + (there.top - area.top) / canvas.height };
+      const known = unmovedText(stored);
+      let next = hasMoved ? asUnmovedAs(stored, changeText([stored], stored.id, place)[0]!) : stored;
+      // It can come to lie on photos, or beside them.
+      if (known?.lookFrom && !stored.hasUsualColor) next = asUnmovedAs(next, changeText([next], next.id, lookAt(next, known.lookFrom))[0]!);
+      if (hasMoved) shown.inOtherSizes.noteFound(stored, next, canvas); // The other sizes still go by where it was in the first one.
+      if (!areas) withoutRoom.add(next);
+      return next;
+    });
+    return isSame(done, texts) ? texts : done;
+  }
+
   /** In another size the texts are in other places already, while the photos are still in their old ones. */
   function textsBesidePhotos(): ReadonlySet<string> {
-    const { gesture, undoSteps, current } = editing.history;
-    const { size } = gesture?.state ?? undoSteps.at(-1)?.state ?? current;
-    if (!isSame(size, editing.choices.size)) return new Set();
+    if (!isSame(beforeStep().size, editing.choices.size)) return new Set();
     return new Set(editing.choices.texts.filter((text) => !text.titleAt && isBeside(text)).map(({ id }) => id));
   }
 
