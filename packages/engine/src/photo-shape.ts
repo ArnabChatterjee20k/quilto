@@ -1,4 +1,5 @@
 import type { Collage, Photo } from "./collage.ts";
+import { isSame } from "./edit-history.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 import { figuresIn, isInFigures, lettersOf, outsideFigures, pointsUp } from "./shape-outline.ts";
@@ -94,10 +95,7 @@ const MOST_REMEMBERED = 4;
 
 /** Rows of photos in the form, whose outline cuts the ones at the edge. In reading order, one figure after the other. The order of the photos doesn't count. */
 export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: Area, gap: number): readonly ShapePlace[] {
-  const steps = stepsInShape(photos, form, area, gap);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
+  return inOneGo(stepsInShape(photos, form, area, gap));
 }
 
 /** The same, with a stop after every small part of the work, for somebody who has to let the page go on in between. */
@@ -131,32 +129,65 @@ interface Cut {
 }
 
 /** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Only for many photos, which take long: the previews have few, and would push the others out. */
-const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly cut: Cut }[] = [];
+const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly count: number; readonly form: ReturnType<typeof formOnly>; readonly area: Area; readonly cut: Cut }[] = [];
 /** They are larger than the places. */
 const MOST_CUTS = 2;
 
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
-  const isNeat = form.form === "letters" && form.isNeat === true;
-  const key = JSON.stringify([count, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, form.isTall, form.isNeat]);
+  const isNeat = isNeatForm(form);
+  const key = JSON.stringify([count, usual, formOnly(form), area.x, area.y, area.width, area.height]);
   const map = form.drawn && mapOf(form.drawn);
-  let cut = cuts.find((one) => one.key === key && one.map === map)?.cut;
+  const known = cuts.find((one) => one.key === key && one.map === map);
+  if (known) cuts.unshift(...cuts.splice(cuts.indexOf(known), 1));
+  let cut = known?.cut;
   if (!cut) {
     cut = yield* cutFor(count, usual, form, area, isNeat);
-    if (count > MANY) cuts.unshift({ key, map, cut });
+    if (count > MANY) cuts.unshift({ key, map, count, form: formOnly(form), area: { ...area }, cut });
     cuts.length = Math.min(cuts.length, MOST_CUTS);
   }
-  gap = Math.min(gap, cut.widest);
-  const places: ShapePlace[] = [];
-  for (const { raster, pieces } of cut.figures) {
-    yield;
-    const edgeOf = isNeat ? strokeEdgeNear(raster) : undefined;
-    for (const piece of pieces) places.push(placeOf(raster, piece, gap, edgeOf));
-  }
+  return inArrowOrder(yield* placesIn(cut, gap, isNeat), form, area);
+}
+
+/**
+ * The same form as in the change before, now in this area: only stretched, without a search. So it can follow a slider, and the exact places come after that.
+ * Undefined when there is no such form, or when the exact ones are known.
+ */
+export function roughShapePlaces(photos: readonly Photo[], collage: Collage): readonly ShapePlace[] | undefined {
+  if (collage.layout.kind !== "shape" || photos.length <= MANY) return undefined;
+  const { layout: form, gap } = collage, area = areaForPhotos(collage), map = form.drawn && mapOf(form.drawn);
+  const former = cuts[0];
+  if (!former || former.map !== map || former.count !== photos.length || !isSame(former.form, formOnly(form)) || isSame(former.area, area)) return undefined;
+  const figures = figuresIn(form, area, true), { cut } = former;
+  if (figures.length !== cut.figures.length) return undefined;
+  const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
+  return inArrowOrder(inOneGo(placesIn({ ...cut, figures: stretched }, gap, isNeatForm(form))), form, area);
+}
+
+const formOnly = (form: ShapeForm) => [form.form, form.form === "letters" && lettersOf(form), form.isTall ?? false, form.isNeat ?? false];
+const isNeatForm = (form: ShapeForm) => form.form === "letters" && form.isNeat === true;
+
+function inArrowOrder(places: ShapePlace[], form: ShapeForm, area: Area): ShapePlace[] {
   if (form.form !== "arrow") return places;
   // The first photo is where the arrow begins, and the last one at its tip.
   const along = pointsUp(area) ? ({ y, height }: ShapePlace) => -y - height / 2 : ({ x, width }: ShapePlace) => x + width / 2;
   return places.sort((one, other) => along(one) - along(other));
+}
+
+function* placesIn({ figures, widest }: Cut, gap: number, isNeat: boolean): Generator<undefined, ShapePlace[]> {
+  const places: ShapePlace[] = [];
+  for (const { raster, pieces } of figures) {
+    yield;
+    const edgeOf = isNeat ? strokeEdgeNear(raster) : undefined;
+    for (const piece of pieces) places.push(placeOf(raster, piece, Math.min(gap, widest), edgeOf));
+  }
+  return places;
+}
+
+function inOneGo<Found>(steps: Generator<undefined, Found>): Found {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }
 
 function* cutFor(count: number, usual: number, form: ShapeForm, area: Area, isNeat: boolean): Generator<undefined, Cut> {
@@ -588,8 +619,13 @@ export function* shapePlacesInSteps(photos: readonly Photo[], collage: Collage):
 
 /** The order for a layout in which people aren't cut, as far as that is possible. It begins with the layout's own, and photos in `staying` keep their place in that. */
 export function orderInShape(photos: readonly Photo[], collage: Collage, staying?: ReadonlySet<number>, places = shapePlaces(photos, collage), farthest = Infinity): readonly number[] {
+  return inOneGo(orderInShapeInSteps(photos, collage, staying, places, farthest));
+}
+
+/** The same, with a stop after every small part of the work. */
+export function* orderInShapeInSteps(photos: readonly Photo[], collage: Collage, staying: ReadonlySet<number> | undefined, places: readonly ShapePlace[], farthest = Infinity): Generator<undefined, readonly number[]> {
   if (collage.layout.kind !== "shape") return photos.map((_, i) => i);
-  return placesForPeople(photos, places, collage.layout.order, staying, farthest);
+  return yield* peopleInSteps(photos, places, collage.layout.order, staying, farthest);
 }
 
 /** People fit well in a place with at least this much of it in sight. Less counts for one that is narrower than `NARROW`. */
@@ -601,13 +637,21 @@ const WHOLE = 0.97, NARROW = 0.7;
  * It begins with `start`, and photos in `staying` keep their place in it. Nobody moves by more than `farthest` places.
  */
 export function placesForPeople(photos: readonly Photo[], places: readonly ShapePlace[], start?: readonly number[], staying?: ReadonlySet<number>, farthest = Infinity): number[] {
+  return inOneGo(peopleInSteps(photos, places, start, staying, farthest));
+}
+
+/** So many people are looked at before it stops for a moment. */
+const PEOPLE_AT_ONCE = 32;
+
+function* peopleInSteps(photos: readonly Photo[], places: readonly ShapePlace[], start: readonly number[] | undefined, staying: ReadonlySet<number> | undefined, farthest: number): Generator<undefined, number[]> {
   const order = usableOrder(start, photos.length);
   const fits = places.map(({ seen, width, height }) => Math.min(WHOLE, seen * Math.min(1, width / height / NARROW)));
   const hasPeople = (at: number) => (photos[order[at]!]!.crop?.faces?.length ?? 0) > 0;
   const movable = photos.map((_, at) => at).filter((at) => at < places.length && !staying?.has(order[at]!));
   const free = new Set(movable.filter((at) => !hasPeople(at)));
   const cut = movable.filter((at) => fits[at]! < WHOLE && hasPeople(at)).sort((one, other) => fits[one]! - fits[other]!);
-  for (const at of cut) {
+  for (const [i, at] of cut.entries()) {
+    if (i % PEOPLE_AT_ONCE === 0) yield;
     const [from, own] = [places[at]!, fits[at]!];
     let nearest = -1, least = Infinity, most = Math.min(WHOLE, own + 0.05);
     for (const other of free) {
