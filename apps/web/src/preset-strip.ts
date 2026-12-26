@@ -99,6 +99,7 @@ const MOST_BETTERING_MS = 40;
 const MOST_SWAPPING_MS = 20;
 /** Looking which pictures are still right goes on in the next frame after this long. */
 const MOST_CHECKING_MS = 10;
+const DISABLED_AT_ONCE = 6;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
@@ -188,6 +189,7 @@ export function createPresetStrip(
   /** The same choice where a phone held sideways has no room for all groups. */
   /** Nobody has pressed one yet. */
   let isGroupOpen = false;
+  let disablingFrame = 0;
   const keepChoices = createKeepChoices();
   const groupList = element<HTMLSelectElement>("preset-group");
   groupList.append(...[FOR_YOU, ALL, MINE, ...presetGroups].map((group) => new Option(group)));
@@ -291,10 +293,19 @@ export function createPresetStrip(
   }
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
-    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = item.disabled = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group; // Keys go past a disabled one.
+    for (const { id, group: own, item } of [...presetPreviews, ...ownPreviews]) item.hidden = group === FOR_YOU ? !suggested.includes(id) : group !== ALL && own !== group;
+    letKeysGoPastHidden();
     myLooks.save.hidden = myLooks.open.hidden = group !== MINE;
     myLooks.hint.hidden = group !== MINE || ownPreviews.length > 0;
   }
+  /** Keys go past a disabled one. Each takes the row a moment, and there are more than a hundred, so it is a few in each frame, or all as soon as somebody touches the row. */
+  function letKeysGoPastHidden(most = DISABLED_AT_ONCE): void {
+    cancelAnimationFrame(disablingFrame);
+    const others = [...presetPreviews, ...ownPreviews].filter(({ item }) => item.disabled !== item.hidden);
+    for (const { item } of others.slice(0, most)) item.disabled = item.hidden;
+    if (others.length > most) disablingFrame = requestAnimationFrame(() => letKeysGoPastHidden());
+  }
+  for (const touch of ["pointerdown", "click", "keydown", "focusin"]) strip.addEventListener(touch, () => letKeysGoPastHidden(Infinity), { capture: true });
   function showGroup(group: string): void {
     showOnlyGroup(group);
     mark();
