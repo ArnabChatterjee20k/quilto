@@ -1,5 +1,5 @@
 import { changeText, isSame } from "@quilto/engine";
-import type { CollageText } from "@quilto/engine";
+import type { CanvasSize, CollageText } from "@quilto/engine";
 import { insideOf, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
@@ -8,7 +8,7 @@ import { EDGE_MARGIN } from "./text-dragging.ts";
 import { textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { WIDEST } from "./text-fitting.ts";
-import { areaOf, belowEachOther, isApart, liesOn, nearestFree, placeForText } from "./text-place.ts";
+import { areaOf, belowEachOther, evenlyBetween, isApart, liesOn, nearestFree, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { asUnmovedAs, unmovedText } from "./unmoved-texts.ts";
 import { lookWhereItLands } from "./unreadable-texts.ts";
@@ -26,8 +26,28 @@ interface Placed {
   readonly isFree: boolean;
 }
 
-/** Texts that cover another one because the canvas had no room for all. */
+/** Texts that cover another one because the canvas had no room for all, where they couldn't be spread evenly. */
 const withoutRoom = new WeakSet<CollageText>();
+
+/** By eye, two places are the same. In pixels of the canvas, as a share of its width. */
+const SAME_PLACE = 0.001;
+
+/** What the titles leave free, from top to bottom. */
+function betweenTitles(titles: readonly { readonly titleAt?: CollageText["titleAt"]; readonly area: Area }[], canvas: CanvasSize): readonly [number, number] {
+  return [
+    Math.max(0, ...titles.filter(({ titleAt }) => titleAt === "top").map(({ area }) => area.bottom)),
+    Math.min(canvas.height, ...titles.filter(({ titleAt }) => titleAt === "bottom").map(({ area }) => area.top)),
+  ];
+}
+
+/** Whether the texts lie on each other only because there was no room for all: `textsApart` puts them evenly then. So this is known after a reload too. */
+function wereSpread(texts: readonly CollageText[], canvas: CanvasSize): boolean {
+  const all = texts.map((text) => ({ titleAt: text.titleAt, area: areaIn(textFrame(text, canvas)) }));
+  const areas = all.filter(({ titleAt }) => !titleAt).map(({ area }) => area);
+  const [top, bottom] = betweenTitles(all.filter(({ titleAt }) => titleAt), canvas);
+  if (areas.length < 2 || belowEachOther(areas, top, bottom, 0)) return false;
+  return evenlyBetween(areas, top, bottom).every((y, i) => Math.abs(y - middleOf(areas[i]!).y) < SAME_PLACE * canvas.width);
+}
 
 const areaIn = ({ x, y, width, height, angle }: TextFrame) => areaOf(x, y, width, height, angle);
 const middleOf = ({ left, right, top, bottom }: Area) => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
@@ -47,9 +67,10 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
   const things = textsOf(after).map((drawn, i): Placed => ({
     stored: texts[i]!, area: areaIn(textFrame(drawn, canvas)), isTitle: drawn.titleAt !== undefined, isFree: unmovedText(texts[i]!) !== undefined && drawn.angle === 0,
   }));
+  const hadNoRoom = wereSpread(textsOf(before), canvasBefore);
   const isPutThere = (one: Placed, other: Placed) => {
     const [a, b] = [areasBefore.get(one.stored.id), areasBefore.get(other.stored.id)];
-    return !(one.isFree && other.isFree) && a !== undefined && b !== undefined && liesOn(a, b) && ![one, other].some(({ stored }) => withoutRoom.has(storedBefore.get(stored.id)!));
+    return !hadNoRoom && !(one.isFree && other.isFree) && a !== undefined && b !== undefined && liesOn(a, b) && ![one, other].some(({ stored }) => withoutRoom.has(storedBefore.get(stored.id)!));
   };
   const titles = things.filter(({ isTitle }) => isTitle);
   const others = things.filter(({ isTitle }) => !isTitle);
@@ -72,15 +93,14 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
     }
     return areas;
   };
-  const inOneColumn = (gap: number): ReadonlyMap<Placed, Area> | undefined => {
+  const inOneColumn = (middlesIn: (areas: readonly Area[], top: number, bottom: number) => readonly number[] | undefined): ReadonlyMap<Placed, Area> | undefined => {
     if (inOrder.some((one, i) => inOrder.slice(i + 1).some((other) => isPutThere(one, other)))) return undefined;
-    const top = Math.max(0, ...titles.filter(({ stored }) => stored.titleAt === "top").map(({ area }) => area.bottom));
-    const bottom = Math.min(canvas.height, ...titles.filter(({ stored }) => stored.titleAt === "bottom").map(({ area }) => area.top));
-    const middles = belowEachOther(inOrder.map(({ area }) => area), top, bottom, gap);
+    const middles = middlesIn(inOrder.map(({ area }) => area), ...betweenTitles(titles.map(({ stored, area }) => ({ titleAt: stored.titleAt, area })), canvas));
     return middles && new Map(inOrder.map((one, i) => [one, movedTo(one.area, { x: middleOf(one.area).x, y: middles[i]! })]));
   };
   const gap = edge / 2;
-  const areas = oneAfterTheOther(gap) ?? inOneColumn(gap) ?? oneAfterTheOther(0) ?? inOneColumn(0);
+  const areas = oneAfterTheOther(gap) ?? inOneColumn((all, top, bottom) => belowEachOther(all, top, bottom, gap)) ?? oneAfterTheOther(0)
+    ?? inOneColumn((all, top, bottom) => belowEachOther(all, top, bottom, 0)) ?? inOneColumn(evenlyBetween);
 
   const done = things.map((one): CollageText => {
     const { stored, area, isTitle } = one;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, belowEachOther, clearlyLargest, isApart, nearestFree, placeForSticker, placeForText } from "../src/text-place.ts";
+import { areaOf, belowEachOther, clearlyLargest, evenlyBetween, isApart, nearestFree, placeForSticker, placeForText } from "../src/text-place.ts";
 
 const canvas = { width: 1000, height: 1000 };
 const nothing = { texts: [], faces: [], largePhoto: undefined, captions: [] };
@@ -116,5 +116,11 @@ describe("texts that lie on each other in another size", () => {
     expect(belowEachOther([area(500, 900), area(500, 880), area(500, 200)], 0, 1000, 10)).toEqual([940, 830, 200]);
     expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300), area(500, 500, 200, 300)], 0, 1000, 10)).toEqual([220, 530, 840]);
     expect(belowEachOther([area(500, 500, 200, 300), area(500, 500, 200, 300)], 300, 900, 10)).toBeUndefined();
+  });
+
+  it("spreads them evenly in their order when they don't fit", () => {
+    expect(evenlyBetween([area(500, 700, 200, 400), area(500, 200, 200, 400), area(500, 500, 200, 400)], 0, 1000)).toEqual([800, 200, 500]);
+    expect(evenlyBetween([area(500, 200, 200, 900), area(500, 300, 200, 900)], 100, 700)).toEqual([400, 400]); // Higher than all there is.
+    expect(evenlyBetween([area(500, 200, 200, 900)], 100, 700)).toEqual([400]);
   });
 });

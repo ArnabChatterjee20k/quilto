@@ -113,6 +113,18 @@ export function belowEachOther(areas: readonly Area[], from: number, to: number,
   return middles;
 }
 
+/** How far down each of these goes when they are too high for that: evenly between `from` and `to`, so that something of each can be seen. */
+export function evenlyBetween(areas: readonly Area[], from: number, to: number): readonly number[] {
+  const middles = areas.map(({ top, bottom }) => (top + bottom) / 2);
+  const inOrder = areas.map((_, i) => i).sort((one, other) => middles[one]! - middles[other]!);
+  const half = (i: number) => (areas[i]!.bottom - areas[i]!.top) / 2;
+  const center = (from + to) / 2;
+  const first = Math.min(center, from + half(inOrder[0]!));
+  const last = Math.max(center, to - half(inOrder.at(-1)!));
+  for (const [at, i] of inOrder.entries()) middles[i] = inOrder.length === 1 ? center : first + ((last - first) * at) / (inOrder.length - 1);
+  return middles;
+}
+
 /** Whether a sticker, or one of its lines or corners, is on something that it should keep off. */
 export function coversNothing(sticker: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">): boolean {
   return [texts, faces, captions].every((areas) => isApart(sticker, areas));

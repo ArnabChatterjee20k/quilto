@@ -2443,6 +2443,49 @@ test("another size leaves no text on another, also one that was put somewhere, a
   }
 });
 
+test("long texts without room for all share it, and are apart again in a size with room, also after a reload", async ({ page }) => {
+  test.slow();
+  const all = ["We wish you a day full of sun, cake and good friends around you", "With all our love from everybody at the lake, also from the dog", "Come to the garden at three, and bring a chair and warm clothes"];
+  const resize = async (name: string) => {
+    if (!(await page.locator("#size").isVisible())) await page.locator("#size-section > summary").click();
+    await page.locator("#size").getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  const rings = async () => {
+    await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    const found: Ring[] = [];
+    for (const words of all) {
+      await page.locator("#text-list button", { hasText: words }).click();
+      found.push(await ring(page));
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#text-list")).toBeVisible();
+    }
+    return found.toSorted((one, other) => one.y - other.y);
+  };
+  /** What shows of each below the one above it, or above the one below it, as a share of its height. */
+  const steps = (found: readonly Ring[]) => found.slice(1).map((one, i) => (one.y - found[i]!.y) / one.height);
+  await resize("Post 4:5");
+  await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+  for (const words of all) {
+    await addText(page, words);
+    await page.locator("#text-size").getByRole("slider").focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+  }
+  await resize("Story 9:16");
+  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+  await resize("Banner 2:1");
+  const low = steps(await rings());
+  expect(Math.min(...low)).toBeLessThan(0.99); // There is no room for all, or this shows nothing.
+  expect(Math.min(...low)).toBeGreaterThan(0.2);
+  await expect(page.locator("#keeping")).toContainText("Kept");
+  await page.reload();
+  await expect(page.locator("#photo-count")).toContainText("photo");
+  await expect(page.locator("#export")).toBeEnabled();
+  await resize("Story 9:16");
+  for (const step of steps(await rings())) expect(step).toBeGreaterThan(0.99);
+});
+
 test("a title makes the only photo lower and narrower, so the head stays whole, in one step", async ({ page }) => {
   test.slow(); // Finding faces takes seconds.
   await page.locator("#undo").click(); // The photos from before.
