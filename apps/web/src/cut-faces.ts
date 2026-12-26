@@ -172,6 +172,23 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
   return swaps;
 }
 
+/** What is seen of each face, by its photo and which one it is there. */
+export type ShownFaces = ReadonlyMap<string, { readonly eyes: number; readonly points: number }>;
+
+export function shownFacesIn({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces): ShownFaces {
+  const { facesIn } = faceLooker(collage, placements, angles);
+  return new Map(photos.flatMap((photo, i) => {
+    const { shownOf } = facesIn(photo, crops[i], i, 0);
+    return (crops[i]?.faces ?? []).map((face, which) => [`${ids[i]} ${which}`, shownOf(face)] as const);
+  }));
+}
+
+/** Whether any of these faces shows an eye less than before, or less of it in all. */
+export const showLess = (now: ShownFaces, before: ShownFaces): boolean => [...before].some(([face, { eyes, points }]) => {
+  const next = now.get(face);
+  return !next || next.eyes < eyes || next.points < points;
+});
+
 function faceLooker(collage: Collage, placements: Placements, angles: Float32Array | undefined) {
   const [tileRadius, outline, { frame }] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle)];
   const tileOf = (place: number) => {
@@ -243,22 +260,32 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
         return Math.abs(from.x) < other.width / 2 + reach && Math.abs(from.y) < other.height / 2 + reach;
       });
     };
+    /** Nothing between corners that are seen is cut off, but another photo can cover it. */
+    const isWhole = (face: FaceBox, near: readonly PlacedTile[]) => {
+      const [right, bottom] = [face.x + face.width, face.y + face.height];
+      return near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown);
+    };
+    const shownOf = (face: FaceBox, near = nearTo(face)) => {
+      const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))
+        .filter(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1); // The rest is cut off by the photo itself.
+      const [eyes, points, areAllSeen] = [placesOf(EYES), placesOf(FACE_POINTS), isWhole(face, near)];
+      const seenOf = (places: readonly Point[]) => (areAllSeen ? places : places.filter(({ x, y }) => {
+        const at = placeOf(x, y);
+        return isShown(at) && !near.some((other) => isCovered(at, other));
+      })).length;
+      return { eyes: seenOf(eyes), eyeCount: eyes.length, points: seenOf(points), pointCount: points.length };
+    };
     return {
       faces: faces.filter((face) => lengthOf(face) >= largest * IN_BACKGROUND && lengthOf(face) * scale >= smallest),
+      /** What is seen of a face. */
+      shownOf,
       /** Whether an eye or more than this part of the face can't be seen. */
       isCutOff(face: FaceBox, mostCut: number): boolean {
-        const [right, bottom, near] = [face.x + face.width, face.y + face.height, nearTo(face)];
-        // Nothing between corners that are seen is cut off, but another photo can cover it.
-        if (near.length === 0 && !figures && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
-        const placesOf = (points: readonly Point[]) => points.map((point) => ({ x: face.x + point.x * face.width, y: face.y + point.y * face.height }))
-          .filter(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1); // The rest is cut off by the photo itself.
-        const isSeen = ({ x, y }: Point) => {
-          const at = placeOf(x, y);
-          return isShown(at) && !near.some((other) => isCovered(at, other));
-        };
-        const points = placesOf(FACE_POINTS);
-        if (points.length <= FACE_POINTS.length / 2) return false;
-        return !placesOf(EYES).every(isSeen) || points.filter((point) => !isSeen(point)).length > points.length * mostCut;
+        const near = nearTo(face);
+        if (isWhole(face, near)) return false;
+        const { eyes, eyeCount, points, pointCount } = shownOf(face, near);
+        if (pointCount <= FACE_POINTS.length / 2) return false;
+        return eyes < eyeCount || pointCount - points > pointCount * mostCut;
       },
       /** Or the photo itself ends below it. */
       hasHair(face: FaceBox): boolean {

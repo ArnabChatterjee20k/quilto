@@ -1,7 +1,7 @@
 import { largeCount, mostLarge } from "@quilto/engine";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { clearedIfEmpty, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -226,11 +226,11 @@ export function createPhotoPicking(
     return box && handleAt(box, at, reach, canvas);
   }
 
-  /** Dragging in Freeform. A finger that didn't rest moves the view, except from the picked photo. */
+  /** Dragging in Freeform. While the whole collage is in sight, moving that would show nothing new, so every pull is for the photo. */
   function pickUpTile(at: Point, source: DragSource): ReturnType<PhotoCommands["pickUp"]> {
     const handle = handleOfPicked(at, reachOf(source));
     const id = handle ? picked : shown.idAt(at);
-    if (!id || (source === "finger" && (id !== picked || isLocked(id)))) return "moves view";
+    if (!id || (source === "finger" && isLocked(id))) return "moves view";
     if (!handle && isForView(id, source)) return "moves view";
     if (isLocked(id)) {
       sayLocked(id);
@@ -251,8 +251,11 @@ export function createPhotoPicking(
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
+      const wasByDate = isByDate(editing.choices);
       editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, first, second));
-      announce("Swapped");
+      const isDateOrderOff = wasByDate && !isByDate(editing.choices);
+      announce(isDateOrderOff ? `Swapped. ${DATE_ORDER_OFF}` : "Swapped");
+      if (isDateOrderOff) note(first, DATE_ORDER_OFF, NOTE_MS);
     }
     show(first);
   }

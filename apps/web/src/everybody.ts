@@ -3,7 +3,7 @@ import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
 import { captionsIn, captionStrips } from "./captions.ts";
 import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { inOneGo, peopleCutIn, photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
+import { inOneGo, peopleCutIn, photosCuttingFaces, showLess, shownFacesIn, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
@@ -45,8 +45,10 @@ const MOST_PEOPLE = 10_000;
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
 export interface ShowingEverybody {
+  /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
+  missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
-  /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. The same layout if that isn't needed, or doesn't help. */
+  /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
   /** Another layout that shows everybody, with swaps if it takes any. None in Freeform, where the person placed the photos. Works in short parts, and gives up once it isn't wanted any more. */
   layoutForEverybody(choices: CollageChoices, isWanted: () => boolean): Promise<LayoutForEverybody | undefined>;
@@ -73,17 +75,20 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
 
   function bestFit(choices: CollageChoices, count: number): Layout {
     const { layout } = choices;
-    const lostWith = (layout: Layout) => {
-      const { missing, cut, withoutHair } = peopleCutIn(placedIn({ ...choices, layout }, undefined));
+    const lostIn = (placed: PhotosInPlaces) => {
+      const { missing, cut, withoutHair } = peopleCutIn(placed);
       return (missing * MOST_PEOPLE + cut) * MOST_PEOPLE + withoutHair; // Any whole face counts more than all hair.
     };
-    let [best, least] = [layout, lostWith(layout)];
+    const before = placedIn(choices, undefined);
+    let [best, least] = [layout, lostIn(before)];
     if (least === 0) return layout;
+    const shown = shownFacesIn(before);
     const area = areaForPhotos(collageFrom(choices, count));
     for (const part of count === 1 ? FITS_ALONE : FITS) for (const [width, height] of [[part, 1], [1, part]] as const) {
       const next = { ...layout, fit: { photos: count, shape: area.width / area.height, width, height } } as Layout;
-      const lost = lostWith(next);
-      if (lost < least) [best, least] = [next, lost];
+      const placed = placedIn({ ...choices, layout: next }, undefined), lost = lostIn(placed);
+      // The places can go side by side instead of one above the other, which would take an eye from one person to show the hair of another.
+      if (lost < least && !showLess(shownFacesIn(placed), shown)) [best, least] = [next, lost];
       if (least === 0) return best;
     }
     return best;
@@ -121,7 +126,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       const { layout, margin, isFreeform } = choices;
       const count = library.photosOf(choices.photoIds).length;
       // Without a margin, the photos are meant to reach the edges.
-      if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind)) return layout;
+      if (isFreeform || margin === 0 || count > MOST_FITTED || !fittingKinds.has(layout.kind) || (layout.kind === "grid" && layout.strips)) return layout; // Strips hang from the edge or run into it.
       const { photoIds, largePhotoIds, texts, captions, captionLook, crops } = choices;
       const cropsNow = photoIds.map((id) => cropOf(id, crops));
       if (!cropsNow.some((crop) => crop?.faces?.length)) return layout;
@@ -132,6 +137,10 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       if (fits.size >= MOST_FITS) fits.clear();
       fits.set(key, best);
       return best;
+    },
+    missingIn(choices, arrangement) {
+      const placed = placedIn({ ...choices, captions: {} }, arrangement);
+      return photosCuttingFaces(placed).map((index) => placed.ids[index]!);
     },
     showEverybody(choices, mostMs = USUAL_MS) {
       if (choices.photoIds.length <= MANY_PHOTOS) mostMs = Math.max(mostMs, LEAST_MS);

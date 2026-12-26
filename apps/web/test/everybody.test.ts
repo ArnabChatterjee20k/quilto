@@ -3,7 +3,7 @@ import { areaForPhotos, arrangementFrom, collagePresets, lookOf, placeLayout, pl
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { peopleCutIn } from "../src/cut-faces.ts";
+import { peopleCutIn, showLess, shownFacesIn } from "../src/cut-faces.ts";
 import { createEditing } from "../src/editing.ts";
 import { createShowEverybody } from "../src/everybody.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -31,7 +31,7 @@ function start(photoIds: readonly string[]) {
     get photos() {
       return photosOf(editing.choices.photoIds);
     },
-    photosOf: ({ photoIds }) => photosOf(photoIds),
+    photosOf: ({ photoIds }) => photosOf(photoIds), missingIn: () => [],
     get collage() {
       return collageFrom(editing.choices, editing.choices.photoIds.length);
     },
@@ -163,13 +163,14 @@ function chosen(presetId: string, size: string, shown: readonly Portrait[], chan
   const choices: CollageChoices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === presetId)!, { ids, colors: [] }), size, photoIds: ids, ...changed };
   const crops = shown.map(([, , ...faces]) => ({ zoom: 1, faces }));
   const { fitted } = createShowEverybody(createLayoutPlaces(), undefined as never, { photosOf: () => few } as Partial<PhotoLibrary> as PhotoLibrary, (id) => crops[Number(id)]);
-  const lostIn = (layout: CollageChoices["layout"]) => {
+  const placedWith = (layout: CollageChoices["layout"]) => {
     const collage = collageFrom({ ...choices, layout }, count);
-    const placed = { collage, photos: few, crops, ...placeLayout(few.map((photo, i) => ({ ...photo, crop: crops[i]! })), collage) };
-    return peopleCutIn(placed);
+    return { collage, ids, photos: few, crops, ...placeLayout(few.map((photo, i) => ({ ...photo, crop: crops[i]! })), collage) };
   };
+  const lostIn = (layout: CollageChoices["layout"]) => peopleCutIn(placedWith(layout));
+  const shownIn = (layout: CollageChoices["layout"]) => shownFacesIn(placedWith(layout));
   const layout = fitted(choices);
-  return { before: lostIn(choices.layout), after: lostIn(layout), lostIn, layout, choices, few };
+  return { before: lostIn(choices.layout), after: lostIn(layout), lostIn, layout, choices, few, shownIn, shownBefore: shownIn(choices.layout), shownAfter: shownIn(layout) };
 }
 const nobody = { missing: 0, cut: 0, withoutHair: 0 };
 /** Its size, and the faces in it. */
@@ -215,7 +216,7 @@ it("counts everybody in a photo, and a whole face for more than hair", () => {
   for (const id of ["our-day", "taped-up", "sunday-lunch"]) {
     const { before, after } = chosen(id, "Photo 3:2", closer);
     expect(before.missing, id).toBe(2); // Each in a photo that shows somebody else.
-    expect([after.missing, after.cut], id).toEqual([0, id === "taped-up" ? 1 : 0]); // Its wider frame still takes the edge of the largest face.
+    expect([after.missing, after.cut], id).toEqual([0, id === "taped-up" ? 2 : 0]); // Its wider frame still takes a little of two. With more room, one of them would show less.
     expect(after.withoutHair, id).toBeLessThanOrEqual(1);
   }
 });
@@ -230,16 +231,51 @@ it("never leaves so much room that a collage looks unfinished, also when somebod
   }
 });
 
+it("never takes a part of any face away, however the photos and faces are shaped", () => {
+  let last = 7, fitted = 0;
+  const random = (from: number, to: number) => from + ((last = (last * 48271) % 2147483647) / 2147483647) * (to - from);
+  const portrait = (): Portrait => {
+    const [width, height] = [[900, 1200], [800, 1200], [1000, 1000], [1200, 900], [1500, 1000]][Math.floor(random(0, 5))]! as [number, number];
+    return [width, height, ...Array.from({ length: random(0, 1) < 0.7 ? 1 : 2 }, () => {
+      const across = random(0.15, 0.7), down = Math.min(0.9, (across * width * random(1, 1.35)) / height);
+      return { x: random(0, 1 - across), y: random(0, 1 - down), width: across, height: down };
+    })];
+  };
+  for (let round = 0; round < 20; round++) {
+    const shown = Array.from({ length: 1 + (round % 5) }, portrait);
+    for (const { id } of collagePresets) for (const size of ["Square", "Photo 3:2", "Story 9:16"]) {
+      const { choices, layout, shownBefore, shownAfter } = chosen(id, size, shown);
+      if (layout === choices.layout) continue;
+      fitted++;
+      for (const [face, { eyes, points }] of shownBefore) {
+        expect(shownAfter.get(face)!.eyes, `${id}, ${size}, round ${round}, eyes of ${face}`).toBeGreaterThanOrEqual(eyes);
+        expect(shownAfter.get(face)!.points, `${id}, ${size}, round ${round}, ${face}`).toBeGreaterThanOrEqual(points);
+      }
+    }
+  }
+  expect(fitted).toBeGreaterThan(150);
+});
+
+it("tells when a face shows less, also when another one shows more", () => {
+  const before = new Map([["0 0", { eyes: 2, points: 30 }], ["1 0", { eyes: 1, points: 20 }]]);
+  expect(showLess(before, before)).toBe(false);
+  expect(showLess(new Map([["0 0", { eyes: 2, points: 40 }], ["1 0", { eyes: 1, points: 20 }]]), before)).toBe(false);
+  expect(showLess(new Map([["0 0", { eyes: 2, points: 49 }], ["1 0", { eyes: 0, points: 25 }]]), before)).toBe(true);
+  expect(showLess(new Map([["0 0", { eyes: 2, points: 29 }], ["1 0", { eyes: 2, points: 49 }]]), before)).toBe(true);
+});
+
 it("takes no more room than it needs: with less, somebody would lose more", () => {
   const weight = ({ missing, cut, withoutHair }: typeof nobody) => (missing * 1000 + cut) * 1000 + withoutHair;
   let fitted = 0;
   for (const { id } of collagePresets) for (const size of ["Photo 3:2", "Square", "Story 9:16"]) for (const shown of [closer.slice(0, 1), closer, sideBySide(4)]) {
-    const { lostIn, layout } = chosen(id, size, shown);
+    const { lostIn, shownIn, layout, shownBefore } = chosen(id, size, shown);
     const { fit } = layout as { fit?: { width: number; height: number } };
     if (!fit) continue;
     fitted++;
-    for (const part of [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65].filter((part) => part > fit.width * fit.height)) for (const [width, height] of [[part, 1], [1, part]])
-      expect(weight(lostIn({ ...layout, fit: { ...fit, width, height } } as never)), `${id} ${size}`).toBeGreaterThan(weight(lostIn(layout)));
+    for (const part of [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65].filter((part) => part > fit.width * fit.height)) for (const [width, height] of [[part, 1], [1, part]]) {
+      const roomier = { ...layout, fit: { ...fit, width, height } } as never;
+      if (!showLess(shownIn(roomier), shownBefore)) expect(weight(lostIn(roomier)), `${id} ${size}`).toBeGreaterThan(weight(lostIn(layout)));
+    }
   }
   expect(fitted).toBeGreaterThan(20);
 });
@@ -252,7 +288,7 @@ it("leaves the layout alone when nobody is cut, with many photos, without a marg
   same("our-day", "Photo 3:2", Array(4).fill(portraits[1]));
   same("our-day", "Photo 3:2", portraits.map(([width, height]) => [width, height]));
   same("sunday-lunch", "Square", sideBySide(10));
-  for (const id of ["classic", "party", "baby", "sweetheart"]) same(id, "Square", sideBySide(4));
+  for (const id of ["classic", "party", "baby", "sweetheart", "photo-booth", "film-strip"]) same(id, "Square", sideBySide(4));
   same("our-day", "Photo 3:2", portraits, { isFreeform: true });
 });
 
@@ -273,4 +309,37 @@ it("works out each fit once, though the previews ask for all of theirs in every 
   isAnybody = true;
   fitted({ ...all[0]!, margin: all[0]!.margin + 20 });
   expect(place).toHaveBeenCalled();
+});
+
+/** Rows of photos with someone in each, and some photos moved by hand. */
+function groupByHand(count: number, moved: readonly number[], seed: number) {
+  let last = seed;
+  const random = () => (last = (last * 48271) % 2147483647) / 2147483647;
+  const group: Photo[] = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: [1500, 1000, 1333][i % 3]!, height: [1000, 1500, 1000][i % 3]! }));
+  const photosOf = (ids: readonly string[]) => ids.map((id) => group[Number(id)]!);
+  const editing = createEditing({ ...startingChoices, photoIds: group.map(({ id }) => id) }, () => {});
+  const places = createLayoutPlaces();
+  const freeformWith = (missingIn: Parameters<typeof createFreeform>[2]["missingIn"]) => createFreeform(editing, places, {
+    photos: group, photosOf: ({ photoIds }) => photosOf(photoIds), missingIn, collage: collageFrom(editing.choices, count), view: { scale: 1, offsetX: 0, offsetY: 0 }, windowWidth: 1200,
+  });
+  const usual = freeformWith(() => []);
+  const { missingIn } = createShowEverybody(places, usual, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, () => ({ zoom: 1, faces: [face(0.35), face(0.65)] }));
+  usual.start();
+  const { arrangement } = usual;
+  editing.change("Move", { arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile, i) => (moved.includes(i) ? { ...tile, x: tile.x + (random() - 0.5) * tile.width, y: tile.y + (random() - 0.5) * tile.height } : tile)) } });
+  return { choices: editing.choices, usual, careful: freeformWith(missingIn), missingIn };
+}
+
+it("covers fewer faces after a change of size in Freeform, and never more", () => {
+  let [covered, still] = [0, 0];
+  for (let seed = 1; seed <= 60; seed++) {
+    const { choices, usual, careful, missingIn } = groupByHand(12, [0, 6, 7], seed);
+    const after = { ...choices, size: ["Square", "Post 4:5", "A4 print"][seed % 3]! };
+    const known = missingIn(choices, choices.arrangement!);
+    const [without, now] = [usual, careful].map((freeform) => missingIn(after, freeform.arrangementIn(choices, after)!).filter((id) => !known.includes(id)).length) as [number, number];
+    expect(now, `${seed}`).toBeLessThanOrEqual(without);
+    [covered, still] = [covered + without, still + now];
+  }
+  expect(covered).toBeGreaterThan(10);
+  expect(still).toBeLessThan(covered / 2);
 });

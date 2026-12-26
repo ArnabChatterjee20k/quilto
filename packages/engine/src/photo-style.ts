@@ -29,7 +29,7 @@ export interface PhotoShadow {
  */
 export type PhotoFrame =
   /** An even line in one color. What is see-through in a photo stays see-through. */
-  | { readonly kind: "border"; readonly width: number; readonly color: Color }
+  | { readonly kind: "border"; readonly width: number; readonly color: Color; /** Its width along the outline of a shape, where that is wider than between the photos. */ readonly edge?: number }
   /** An even white edge, on white paper. */
   | { readonly kind: "print"; readonly width: number }
   /** Warm white paper with a lower edge that is wider than `width`, as on an instant photo. */
@@ -78,6 +78,8 @@ export const photoStyleLimits = {
 
 /** Most of the tile's short side that each length takes. */
 const MOST = { softness: 0.25, distance: 0.08, border: 0.05, print: 0.08, paper: 0.05, double: 0.05, framed: 0.12, film: 0.13, stamp: 0.07, tape: 0.07, torn: 0.07 };
+/** Of the edge along a shape. More would leave little of a small photo there. */
+export const MOST_ALONG_SHAPE = 0.2;
 /** Times the paper frame's width. */
 const PAPER_LOWER_EDGE = 3.5;
 /** Between two pictures on film, as a part of the frame's width. */
@@ -108,6 +110,12 @@ function edgeOf(tileWidth: number, tileHeight: number, frame: PhotoFrame | undef
 
 function shareOf(width: number, height: number, length: number, most: number): number {
   return length > 0 ? Math.min(length, Math.max(0, Math.min(width, height)) * most) : 0;
+}
+
+/** How wide a frame is where the outline of a shape cuts this tile. */
+export function edgeAlongShape(tileWidth: number, tileHeight: number, frame: PhotoFrame): number {
+  const even = edgeOf(tileWidth, tileHeight, frame, "rectangle");
+  return frame.kind === "border" && frame.edge !== undefined ? Math.max(even, shareOf(tileWidth, tileHeight, frame.edge, MOST_ALONG_SHAPE)) : even;
 }
 
 /** The widest this kind of frame gets around a tile. Asking for more changes nothing. */
