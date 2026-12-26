@@ -5676,28 +5676,21 @@ test.describe("on a phone", () => {
 
   test("PROBE accidents", async ({ page }) => {
     test.setTimeout(120_000);
-    const photos = await startFreeform(page, 4);
+    const [one] = await startFreeform(page, 4);
     const session = await page.context().newCDPSession(page);
-    const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", ...touchPoints: Point[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: Point[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
     const undo = page.locator("#undo");
-    const start = await photoMiddles(page, 4);
-    const state = async (what: string) => {
-      await nextFrame(page); await page.waitForTimeout(100);
-      const now = await photoMiddles(page, 4).catch(() => []);
-      console.log("SHOWN", what, "| undo:", await undo.getAttribute("title"), "| picked:", await page.locator("#picked-ring").isVisible(), "| moved:", now.map((at, i) => `${Math.round(at.x - start[i]!.x)},${Math.round(at.y - start[i]!.y)}`).join(" "));
-      for (let i = 0; i < 4 && (await undo.getAttribute("title")) !== "Undo: Freeform layout"; i++) { await undo.click(); console.log("SHOWN    after an Undo:", await undo.getAttribute("title"), (await photoMiddles(page, 4).catch(() => [])).map((at, k) => `${Math.round(at.x - start[k]!.x)},${Math.round(at.y - start[k]!.y)}`).join(" ")); }
+    const ring = async () => { await expect(page.locator("#picked-ring")).toBeVisible(); await nextFrame(page); await nextFrame(page); return (await page.locator("#picked-ring").boundingBox())!; };
+    await page.touchscreen.tap(one.x, one.y); const start = await ring(); await page.locator("#photo-toolbar [data-photo=done]").click(); await nextFrame(page);
+    for (const [dx, dy] of [[3, 0], [5, 0], [6, 0], [8, 0], [10, 0], [6, 6], [0, -30], [30, 0]] as const) {
+      await send("touchStart", one); await send("touchMove", { x: one.x + dx / 2, y: one.y + dy / 2 }); await send("touchMove", { x: one.x + dx, y: one.y + dy }); await send("touchEnd");
+      const now = await ring(); const title = await undo.getAttribute("title");
+      if (title === "Undo: Move photo") await undo.click();
+      const back = await page.locator("#picked-ring").isVisible() ? await ring() : undefined;
+      console.log("SHOWN finger by", dx, dy, "| photo by", (now.x - start.x).toFixed(1), (now.y - start.y).toFixed(1), "|", title, "| after one Undo by", back && `${(back.x - start.x).toFixed(1)} ${(back.y - start.y).toFixed(1)}`, await undo.getAttribute("title"));
       const done = page.locator("#photo-toolbar [data-photo=done]"); if (await done.isVisible()) await done.click();
       await nextFrame(page);
-    };
-    const [one, two] = photos;
-    for (const by of [3, 6, 8, 10, 12, 16, 20]) { await send("touchStart", one); await send("touchMove", { x: one.x + by, y: one.y }); await send("touchEnd"); await state(`a tap that slips by ${by} px`); }
-    await send("touchStart", one); for (const by of [8, 16, 30]) await send("touchMove", { x: one.x, y: one.y - by }); await send("touchEnd"); await state("a scroll by 30 px from a photo");
-    await send("touchStart", one); for (const by of [8, 16, 30]) await send("touchMove", { x: one.x + by, y: one.y }); await send("touchStart", { x: one.x + 30, y: one.y }, two); await send("touchMove", { x: one.x + 10, y: one.y }, { x: two.x + 40, y: two.y }); await send("touchEnd"); await page.locator("[data-zoom=fit]").first().evaluate((b: HTMLElement) => b.click()); await state("a pinch whose second finger comes late");
-    await send("touchStart", one); for (const by of [8, 16, 30]) await send("touchMove", { x: one.x + by, y: one.y }); await send("touchCancel"); await state("the system takes over");
-    const { x, y } = (await page.locator("#stage").boundingBox())!;
-    await send("touchStart", { x: x + 5, y: y + 5 }); for (const by of [8, 16, 30]) await send("touchMove", { x: x + 5, y: y + 5 + by }); await send("touchEnd"); await page.locator("[data-zoom=fit]").first().evaluate((b: HTMLElement) => b.click()); await state("a scroll beside the collage");
-    await page.locator("[data-zoom=in]").first().evaluate((b: HTMLElement) => b.click()); await nextFrame(page);
-    await send("touchStart", one); for (const by of [8, 16, 30]) await send("touchMove", { x: one.x + by, y: one.y }); await send("touchEnd"); await page.locator("[data-zoom=fit]").first().evaluate((b: HTMLElement) => b.click()); await state("zoomed in, a pull on a photo that isn't picked");
+    }
   });
 
   test("in Freeform one finger moves and resizes photos, picked or not, and two move the collage", async ({ page }) => {

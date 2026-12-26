@@ -16,7 +16,7 @@ jobs:
       max-parallel: 3
       matrix:
         browser: [chromium]
-        part: [whole, old, zoomed, second, locked, hint]
+        part: [whole]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -42,7 +42,7 @@ jobs:
             hint) sed -i 's/: isZoomedIn ? "Pick/: false ? "Pick/' freeform-settings.ts ;;
           esac
           git diff --stat; cd ../../..
-          if [ ${{ matrix.part }} = whole ]; then npx vitest run apps/web/test/zz-time.test.ts --disable-console-intercept; npm run e2e -w @quilto/web -- collage.spec -g "PROBE|Freeform|by hand"; else npm run e2e -w @quilto/web -- collage.spec -g "Freeform|locked"; fi
+          if [ ${{ matrix.part }} = whole ]; then npm run e2e -w @quilto/web -- collage.spec -g "PROBE"; else npm run e2e -w @quilto/web -- collage.spec -g "Freeform|locked"; fi
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
