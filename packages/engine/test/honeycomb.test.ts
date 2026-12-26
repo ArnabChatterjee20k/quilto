@@ -207,3 +207,20 @@ describe("outlines", () => {
     }
   });
 });
+
+it("has the same middle in every row, with photos about as large as before", () => {
+  const placed = (kind: "honeycomb" | "circles", count: number, [width, height]: readonly [number, number], isCentered: boolean) =>
+    placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: 1, height: 1 })), {
+      canvas: { width, height }, layout: { kind, ...(isCentered && { isCentered: true as const }) }, margin: 50, gap: 20, cornerRadius: 0, background: [1, 1, 1, 1],
+    });
+  for (const kind of ["honeycomb", "circles"] as const) for (const canvas of [[1080, 1350], [1080, 1920], [2400, 1600]] as const) for (const count of [12, 13, 16, 20, 30, 40, 47, 130]) {
+    const placements = placed(kind, count, canvas, true), before = placed(kind, count, canvas, false);
+    const rows = new Map<number, number[]>();
+    for (let i = 0; i < count; i++) {
+      const row = Math.round(placements[i * 4 + 1]!);
+      rows.set(row, [...(rows.get(row) ?? []), placements[i * 4]! + placements[i * 4 + 2]! / 2]);
+    }
+    for (const middles of rows.values()) expect((middles[0]! + middles.at(-1)!) / 2, `${count} in ${kind}`).toBeCloseTo(canvas[0] / 2, 1);
+    expect(placements[2]! * placements[3]!).toBeGreaterThan(before[2]! * before[3]! * 0.7);
+  }
+});

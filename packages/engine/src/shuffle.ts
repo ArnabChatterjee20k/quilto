@@ -36,7 +36,7 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
 
 /** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
 const ownArrangements: readonly Omit<CollagePreset, "name" | "group">[] = [
-  { id: "circles", layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
+  { id: "circles", layout: { kind: "circles", isCentered: true }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
 ];
 
 /** The one that a look has its spaces from. */

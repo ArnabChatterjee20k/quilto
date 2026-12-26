@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShape, photomosaicGrid, shapePlaces, spacesOf, usableCaption, usableOrder } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -228,8 +228,8 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
   return isSame(lookIn(one), lookIn(other));
 }
 
-/** Which photo is where in a shape is no part of the look, and neither is what its letters say. A stored collage can be anything here. */
-const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
+/** Which photo is where in a shape is no part of the look, and neither is what its letters say, or which photos are wide in a grid. A stored collage can be anything here. */
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, collageFrame, background, patternOnTop }: CollageChoices) => [layout?.kind === "shape" ? [layout.kind, layout.form] : layout?.kind === "grid" ? { ...layout, wide: undefined } : layout, isFreeform, gap, margin, corners, photoStyle, collageFrame ?? null, background, patternOnTop ?? null];
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers" | "frameWords"> {
@@ -317,17 +317,25 @@ export function withSpacesFor(choices: CollageChoices, photoIds: readonly string
     return arrangement && spacesOf(arrangement, photoIds.length);
   });
   return {
-    ...choices, photoIds, layout: withOrderFor(choices.layout, choices.photoIds, photoIds),
+    ...choices, photoIds, layout: withOrderFor(photoIds.length === choices.photoIds.length ? choices.layout : layoutAnew(choices), choices.photoIds, photoIds),
     ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
     ...(corners ? { corners: corners.corners } : {}),
   };
 }
 
-/** The shape with the photos that are left in the same order, and new ones behind them. */
+/** The layout when all photos move anyway: rows of circles and hexagons then have one middle, also in a collage from before they had. In Freeform nothing moves. */
+export const layoutAnew = ({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): Layout =>
+  (!isFreeform && (layout.kind === "circles" || layout.kind === "honeycomb") ? { ...layout, isCentered: true } : layout);
+
+/** A shape with the photos that are left in the same order, and new ones behind them. In a grid the same photos stay wide. */
 function withOrderFor(layout: Layout, before: readonly string[], after: readonly string[]): Layout {
-  if (layout.kind !== "shape" || !layout.order) return layout;
+  const listed = layout.kind === "shape" ? layout.order : layout.kind === "grid" ? layout.wide : undefined;
+  if (!listed) return layout;
   const indexes = new Map(after.map((id, i) => [id, i]));
-  return { ...layout, order: layout.order.flatMap((photo) => indexes.get(before[photo] ?? "") ?? []) };
+  const now = listed.flatMap((photo) => indexes.get(before[photo] ?? "") ?? []);
+  if (layout.kind === "shape") return { ...layout, order: now };
+  const { wide: _, ...grid } = layout as GridLayout;
+  return now.length > 0 ? { ...grid, wide: now } : grid;
 }
 
 /** What "auto" was before looks had spaces for many photos. */

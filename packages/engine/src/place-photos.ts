@@ -96,7 +96,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: byPhoto(placesInShape(photos, layout, { x: margin, y: top, width, height }, requestedGap), layout, count) };
   }
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
-    return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
+    return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap, layout.isCentered) };
   }
   if (layout.kind !== "grid") {
     if (layout.kind === "scatter") {
@@ -112,27 +112,38 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
 
   if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
 
+  const wide = new Set(layout.wide);
   const requested = layout.columns;
+  // For the number of columns, a wide photo is two beside each other.
+  const halves = wide.size > 0 ? photos.flatMap((photo, i) => (wide.has(i) ? [{ ...photo, width: photo.width / 2 }, { ...photo, width: photo.width / 2 }] : [photo])) : photos;
   const columns =
     typeof requested === "number" && requested >= 1
-      ? Math.min(Math.floor(requested), count)
-      : bestColumns(photos, width, height, requestedGap);
+      ? Math.min(Math.floor(requested), halves.length)
+      : bestColumns(halves, width, height, requestedGap);
 
-  const rows = Math.ceil(count / columns);
+  const rows = Math.ceil(halves.length / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
 
-  let index = 0;
-  for (let row = 0; row < rows; row++) {
-    const rowCount = photosInRow(row, rows, columns, count);
-    const rowEnd = index + rowCount;
-    const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
-    const y = top + row * (cellHeight + gap);
-    for (let column = 0; index < rowEnd; column++, index++) {
-      placements[index * 4] = margin + column * (cellWidth + gap);
-      placements[index * 4 + 1] = y;
-      placements[index * 4 + 2] = cellWidth;
-      placements[index * 4 + 3] = cellHeight;
+  const left = photos.map((_, i) => i);
+  for (let row = 0; row < rows && left.length > 0; row++) {
+    const across = row === rows - 1 ? Infinity : photosInRow(row, rows, columns, halves.length);
+    const inRow: number[] = [];
+    let used = 0;
+    while (used < across && left.length > 0) {
+      // Where only one place is left in the row, the next photo that needs no more goes before the wide one.
+      const next = wide.has(left[0]!) && across - used < 2 && used > 0 ? left.findIndex((i) => !wide.has(i)) : 0;
+      if (next < 0) break;
+      const [photo] = left.splice(next, 1) as [number];
+      inRow.push(photo);
+      used += wide.has(photo) ? 2 : 1;
+    }
+    const cellWidth = (width - gap * (used - 1)) / used;
+    let at = 0;
+    for (const photo of inRow) {
+      const places = wide.has(photo) ? 2 : 1;
+      placements.set([margin + at * (cellWidth + gap), top + row * (cellHeight + gap), cellWidth * places + gap * (places - 1), cellHeight], photo * 4);
+      at += places;
     }
   }
   return { placements };

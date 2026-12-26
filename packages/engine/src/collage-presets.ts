@@ -72,6 +72,11 @@ export const presetPatterns = {
   midnight: pattern("dots", 44, 0.12, 18, "#f0cf7a", "#1a2148"),
 };
 
+/** The red lamp of a darkroom, from above. */
+const safelight: Background = {
+  kind: "radial-gradient", x: 0.5, y: 0.1, radius: 1, stops: [{ position: 0, color: colorFromHex("#a3201a") }, { position: 1, color: colorFromHex("#240405") }], grain: 0.3,
+};
+
 /** The top of a table. Quieter than the patterns, so it also goes with gaps and turned photos. */
 export const planks = pattern("lines", 95, 0.03, 90, "#5b3d29", "#8d6547", 0.45);
 
@@ -94,7 +99,7 @@ export const collagePresets: readonly CollagePreset[] = [
     frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
   preset("blush", "Blush", "Calm", columns, 16, 44, 26, builtIn("blush"), ["Soft", "From photos"]),
-  preset("edge-to-edge", "Edge to edge", "Dark", mosaic(3), 0, 0, 0, solid("#000000"), []),
+  preset("edge-to-edge", "Edge to edge", "Dark", mosaic(3), 3, 0, 0, solid("#000000"), []),
   preset("prints", "Prints", "Handmade", rows, 28, 70, 0, solid("#e9e4da", 0.25), ["Neutral", "Soft", "Wood"], {
     shadow: { strength: 0.35, softness: 36, distance: 9 }, frame: { kind: "print", width: 12 },
   }),
@@ -106,7 +111,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("photo-pile", "Photo pile", "Handmade", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
     shadow: { strength: 0.6, softness: 30, distance: 6 }, frame: { kind: "print", width: 8 },
   }),
-  preset("beehive", "Beehive", "Calm", { kind: "honeycomb" }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
+  preset("beehive", "Beehive", "Calm", { kind: "honeycomb", isCentered: true }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
   preset("pebbles", "Pebbles", "Calm", mosaic(9), 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"], {
     shadow: { strength: 0.3, softness: 24, distance: 8 },
   }),
@@ -116,14 +121,14 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("backdrop", "Backdrop", "Colorful", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("darkroom", "Darkroom", "Dark", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
-  preset("picnic", "Picnic", "Colorful", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
-  preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
+  preset("darkroom", "Darkroom", "Dark", rows, 22, 62, 0, safelight, ["Dark"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.6, 30, 8) }),
+  preset("picnic", "Picnic", "Colorful", mosaic(2), 3, 84, 0, presetPatterns.picnic, ["Pattern"]),
+  preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 3, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
   preset("birthday", "Birthday", "Occasions", oneLarge("corner", -60), 16, 60, 26, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
   preset("wedding", "Wedding", "Occasions", columns, 16, 106, 0, builtIn("linen"), ["Neutral"], { frame: border(2, "#b99a5f") }),
   preset("travel", "Travel", "Occasions", rows, 0, 82, 0, presetPatterns.airmail, ["Pattern", "Cool", "Neutral"], { frame: { kind: "paper", width: 8 } }),
-  preset("baby", "Baby", "Occasions", { kind: "circles" }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
+  preset("baby", "Baby", "Occasions", { kind: "circles", isCentered: true }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
   preset("holidays", "Holidays", "Occasions", mosaic(4), 16, 72, 8, pattern("dots", 46, 0.1, 27, "#dfe9d8", "#17483a"), ["Dark", "Cool"], { frame: border(4, "#e3cf9b"), shadow: shadow(0.45, 24, 6) }),
   preset("year-in-review", "Year in review", "Occasions", grid, 12, 60, 0, presetPatterns.midnight, ["Dark"], { frame: border(3, "#e8c878") }),
   preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
@@ -139,7 +144,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("new-year", "New Year", "Occasions", letters(comingYear()), 6, 50, 0, pattern("confetti", 40, 0.35, 0, "#f3c969", "#131a45"), ["Dark"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffd64f") } }),
   preset("this-way", "This way", "Handmade", { kind: "shape", form: "arrow", byDate: "due" }, 8, 50, 0, pattern("grid", 60, 0.05, 0, "#a9c7c4", "#e3efe9"), ["Neutral", "Cool"], { frame: border(4, "#1f5f66") }),
   preset("bright-star", "Bright star", "Colorful", { kind: "shape", form: "star" }, 8, 46, 0, solid("#ffc400"), ["Vivid"], { frame: { kind: "border", width: 3, edge: 8, color: colorFromHex("#ffffff") } }),
-  preset("party", "Party", "Occasions", { kind: "honeycomb" }, 24, 50, 0, pattern("confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"), ["Vivid", "Soft"], { frame: border(7, "#f7c948") }),
+  preset("party", "Party", "Occasions", { kind: "honeycomb", isCentered: true }, 24, 50, 0, pattern("confetti", 32, 0.5, 0, "#e4607a", "#fff8ee"), ["Vivid", "Soft"], { frame: border(7, "#f7c948") }),
   preset("our-day", "Our day", "Occasions", rows, 22, 74, 0, pattern("linen", 22, 0.75, 0, "#c3ab87", "#efe6d6"), ["Neutral", "Soft"], { frame: { kind: "double", width: 10, color: colorFromHex("#8f6d33") } }),
   preset("love-notes", "Love notes", "Occasions", mosaic(6), 20, 54, 0, pattern("hearts", 64, 0.6, 0, "#f6d5cf", "#c23f4c"), ["Soft", "Neutral"], { frame: { kind: "torn", width: 12 }, shadow: shadow(0.35, 14, 4) }),
 
@@ -147,24 +152,24 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("magazine", "Magazine", "Calm", oneLarge("corner", 35), 10, 0, 0, solid("#ffffff"), []),
   preset("quiet", "Quiet", "Calm", grid, 32, 92, 0, solid("#cfd5cd"), ["Neutral", "Soft"]),
   preset("scrapbook", "Scrapbook", "Handmade", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
-  preset("neon", "Neon", "Dark", { kind: "honeycomb" }, 20, 44, 0, builtIn("night-out"), ["Dark"], { frame: border(5, "#ff3ea5") }),
+  preset("neon", "Neon", "Dark", { kind: "honeycomb", isCentered: true }, 20, 44, 0, builtIn("night-out"), ["Dark"], { frame: border(5, "#ff3ea5") }),
   preset("sherbet", "Sherbet", "Colorful", grid, 20, 48, 80, builtIn("sorbet"), ["Soft", "Warm"]),
   preset("chalkboard", "Chalkboard", "Dark", mosaic(13), 26, 62, 10, solid("#2f3f39", 0.5), ["Dark"], { frame: border(5, "#e9ece4") }),
   preset("carousel", "Carousel", "Colorful", grid, 0, 84, 0, presetPatterns.carousel, ["Pattern"], { frame: border(4, "#ffffff") }),
   preset("pop", "Pop", "Colorful", mosaic(12), 18, 26, 30, solid("#2f55e8"), ["Vivid"]),
   preset("theatre", "Theatre", "Dark", oneLarge("center", -60), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
-  preset("afterglow", "Afterglow", "Colorful", { kind: "circles" }, 14, 46, 0, "photo-mesh", ["From photos", "Soft"], { shadow: shadow(0.35, 34, 9) }),
+  preset("afterglow", "Afterglow", "Colorful", { kind: "circles", isCentered: true }, 14, 46, 0, "photo-mesh", ["From photos", "Soft"], { shadow: shadow(0.35, 34, 9) }),
   preset("notebook", "Notebook", "Handmade", scatter, 14, 62, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Wood"], { frame: { kind: "print", width: 10 }, shadow: shadow(0.35, 16, 5) }),
   preset("citrus", "Citrus", "Colorful", oneLarge("corner", -60), 26, 50, 80, builtIn("honey"), ["Warm", "Vivid"]),
   preset("taped-up", "Taped up", "Handmade", rows, 34, 60, 0, pattern("paper", 50, 0.7, 0, "#a37d54", "#cda97c"), ["Neutral", "Wood", "Soft"], { frame: { kind: "tape", width: 11, color: colorFromHex("#e8b84a") }, shadow: shadow(0.35, 14, 4) }),
   preset("matinee", "Matinee", "Colorful", mosaic(4), 14, 40, 0, solid("#d99a2b", 0.2), ["Warm", "Vivid"], { frame: { kind: "film", width: 17 } }),
   preset("postage", "Postage", "Handmade", columns, 22, 52, 0, pattern("linen", 18, 0.75, 0, "#46607f", "#8099b3"), ["Cool", "Neutral"], { frame: { kind: "stamp", width: 13 }, shadow: shadow(0.35, 12, 3) }),
-  preset("seaside", "Seaside", "Calm", { kind: "circles" }, 22, 40, 0, pattern("waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
+  preset("seaside", "Seaside", "Calm", mosaic(6), 22, 56, 26, pattern("waves", 84, 0.4, 0, "#c9e0e4", "#dcecee"), ["Soft", "Cool"], { frame: border(6, "#ffffff") }),
   preset("starry-night", "Starry night", "Dark", columns, 16, 56, 0, pattern("stars", 56, 0.34, 15, "#f3e2a4", "#22305a"), ["Dark"], { frame: { kind: "double", width: 8, color: colorFromHex("#f3e2a4") } }),
   preset("living-room", "Living room", "Calm", mosaic(8), 34, 78, 0, solid("#c9d3cc", 0.2), ["Neutral", "Soft"], { frame: { kind: "framed", width: 18, color: colorFromHex("#4a3426") }, shadow: shadow(0.4, 20, 7) }),
   preset("sunday-lunch", "Sunday lunch", "Colorful", grid, 24, 64, 0, pattern("gingham", 40, 0.5, 0, "#d8514f", "#fdf8f1"), ["Warm", "Neutral"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.35, 16, 5) }),
 
-  preset("diwali", "Diwali", "Occasions", { kind: "circles" }, 22, 50, 0, pattern("lights", 56, 0.5, 0, "#ffc45c", "#35125a"), ["Dark"], { frame: { kind: "double", width: 12, color: colorFromHex("#ffcf6b") }, shadow: shadow(0.5, 30, 6) }),
+  preset("diwali", "Diwali", "Occasions", { kind: "circles", isCentered: true }, 22, 50, 0, pattern("lights", 56, 0.5, 0, "#ffc45c", "#35125a"), ["Dark"], { frame: { kind: "double", width: 12, color: colorFromHex("#ffcf6b") }, shadow: shadow(0.5, 30, 6) }),
   preset("festival-of-colors", "Festival of colors", "Occasions", mosaic(10), 22, 64, 34, builtIn("color-powder", 0.5), ["Vivid"], { frame: border(8, "#ffffff"), shadow: shadow(0.25, 26, 6) }),
   preset("best-friends", "Best friends", "Occasions", mosaic(14), 28, 44, 0, pattern("hearts", 58, 0.34, 0, "#ffffff", "#d3bdf5"), ["Soft", "Vivid"], { frame: { kind: "tape", width: 11, color: colorFromHex("#ff7f9f") }, shadow: shadow(0.25, 16, 4) }),
   preset("my-pet", "My pet", "Occasions", columns, 30, 62, 28, pattern("paws", 76, 0.5, 0, "#dba872", "#f9ead3"), ["Warm", "Neutral"], { frame: border(7, "#ffffff"), shadow: shadow(0.25, 18, 5) }),
@@ -182,13 +187,13 @@ export const collagePresets: readonly CollagePreset[] = [
  */
 const order = [
   "gallery", "living-room", "spotlight", "our-day", "paper-number", "afterglow", "sweetheart", "snapshots", "postage", "pastel-name", "year-in-review", "taped-up",
-  "daydream", "big-number", "blush", "diwali", "big-letter", "beehive", "classic", "centerpiece", "comic", "photo-pile", "seaside", "edge-to-edge",
+  "daydream", "big-number", "blush", "diwali", "big-letter", "beehive", "classic", "centerpiece", "comic", "seaside", "edge-to-edge",
   "quiet", "this-way", "festival-of-colors", "theatre", "neon-number", "wedding", "sunday-lunch", "new-year", "starry-night", "photo-booth", "magazine", "love-notes",
   "prints", "bright-star", "garden", "corkboard", "holidays", "love", "aurora", "gold-initials", "travel", "film-strip", "scrapbook", "neon",
   "exhibition", "pebbles", "monogram", "velvet", "notebook", "sunshine", "baby", "chalkboard", "museum-wall", "sherbet", "darkroom", "birthday",
   "backdrop", "contact-sheet", "best-friends", "citrus", "picnic", "party", "my-pet", "deckchair", "matinee", "carousel", "pop",
 ];
-/** As they are shown. */
+/** As they are shown. Photo pile isn't: it was Snapshots with cut edges. Kept collages still have it. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
 
 /** What people get ready for: from July on, the next year. */
