@@ -168,7 +168,7 @@ const marksOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas:
   while (top > 0 && !isDrawn(middle.x, top - 1)) top--;
   while (bottom < height && !isDrawn(middle.x, bottom)) bottom++;
   // The round corners of the frame reach a little over the photos.
-  const corner = Math.round((right - left) * 0.03);
+  const corner = Math.round((right - left) * 0.01);
   return [[left, top], [middle.x, top], [left, middle.y], [middle.x, middle.y]].map(([fromX, fromY]) => {
     for (let y = Math.max(fromY!, top + corner); y < Math.min(fromY! + (bottom - top) / 2, bottom - corner); y++)
       for (let x = Math.max(fromX!, left + corner); x < Math.min(fromX! + (right - left) / 2, right - corner); x++) if (isDrawn(x, y)) return true;

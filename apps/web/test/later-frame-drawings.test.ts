@@ -5,6 +5,7 @@ import { drawCollageFrame, drawnFrame, loadFrame, monthOf, placeOf, startingFram
 import type { CollageFrame, Context, DrawnFrame, Rectangle } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
 import type { FrameKind } from "../src/frame-kinds.ts";
+import { fontShapes } from "../src/text-fonts.ts";
 import { laterFrameDrawings } from "../src/later-frame-drawings.ts";
 
 const later = Object.entries<FrameKind>(collageFrameKinds).filter(([, { isLater }]) => isLater).map(([kind]) => kind as CollageFrame["kind"]);
@@ -54,6 +55,15 @@ describe("the frames whose drawings come later", () => {
         expect(middle < inside.y || middle > inside.y + inside.height, what).toBe(true);
         expect(middle > outside.y && middle < outside.y + outside.height, what).toBe(true);
       }
+    }
+  });
+
+  it("have words that can be read when a story is as small as on a phone", () => {
+    const canvas = canvases[0]!, shown = 200 / canvas.width;
+    for (const kind of later) {
+      const frame = frameWith(kind, allWords(kind, "Mia"));
+      drawCollageFrame(recording().context, frame, canvas, 1, 1, (id, { height }) =>
+        expect((height * shown) / fontShapes[(collageFrameKinds[kind] as FrameKind).words!.find((words) => words.id === id)!.font].lineHeight, `${kind} ${id}`).toBeGreaterThan(7.4));
     }
   });
 

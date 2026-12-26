@@ -1,4 +1,4 @@
-import { addRound, cssColor, inset, isDark, mixed, monthOf } from "./collage-frame.ts";
+import { addRound, cssColor, inset, isDark, keepCorners, mixed, monthOf } from "./collage-frame.ts";
 import { colorOf, contrast, INK, WHITE } from "./background-choices.ts";
 import type { Context, FrameDrawing, FramePlace, Rectangle } from "./collage-frame.ts";
 import type { Color } from "@quilto/engine";
@@ -152,13 +152,12 @@ export const laterFrameDrawings: Readonly<Record<string, FrameDrawing>> = {
       fillRing();
       const { ink, soft } = inksOn(frame.color), accent = "#6f7bf7", yellow = "#f2b84b";
       const side = inside.x - outside.x, above = inside.y - outside.y, top = bottomOf(inside), below = bottomOf(outside) - top;
-      context.save();
-      shape(context, () => addRound(context, outside, outsideRadius), () => context.clip());
+      const finish = keepCorners(context, outside, outsideRadius, "inside");
       context.fillStyle = cssColor(mixed(frame.color, 0, isDark(frame.color) ? 0.32 : 0.1));
       context.fillRect(outside.x, outside.y, outside.width, above);
       context.fillStyle = accent;
-      context.fillRect(outside.x, top + below * 0.12, outside.width, below); // The clip ends it.
-      context.restore();
+      context.fillRect(outside.x, top + below * 0.12, outside.width, below * 0.88);
+      finish();
       const tab = { x: outside.x + side, y: outside.y + above * 0.2, width: Math.min(inside.width * 0.7, above * 6.6), height: above * 0.8 };
       context.fillStyle = cssColor(frame.color);
       shape(context, () => addRound(context, tab, [above * 0.12, 0]));

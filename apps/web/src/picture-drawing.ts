@@ -18,7 +18,7 @@ import type { DrawnEffect, PhotoToDraw, Picture, PictureSize } from "./picture.t
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
-import { clipToCollage, drawFrameAround, viewIn } from "./collage-frame.ts";
+import { drawFrameAround, openCollage, viewIn } from "./collage-frame.ts";
 
 /** Rows handed over at once. */
 const STRIP_ROWS = 64;
@@ -75,8 +75,7 @@ export async function drawPicture(
     for (const { top, bottom, indexes } of bands) {
       await background.draw(context, top, 0);
       const view = viewIn(picture.collage, size.width, top);
-      context.save();
-      clipToCollage(context, picture.collage, view);
+      const closeCollage = openCollage(context, picture.collage, view);
       let level = 0;
       const drawUpTo = async (nextLevel: number) => {
         while (level < nextLevel) await background.draw(context, top, ++level);
@@ -132,7 +131,7 @@ export async function drawPicture(
       drawCaptions(context, captions, picture.captionFont, view);
       drawStickers(context, picture.stickers, picture.collage.canvas, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
-      context.restore();
+      closeCollage();
       if (picture.frame) drawFrameAround(context, picture.frame, picture.collage, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);

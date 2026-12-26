@@ -510,7 +510,9 @@ vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
 
 /** How much of this pixel is on a canvas that ends inside of a frame. */
 float onCanvas() {
-  vec2 halfPx = canvasSize * viewPx.x * 0.5, point = fromCenterPx - canvasStartPx - halfPx;
+  // It ends with whole pixels, as in a file, so that nothing shows between it and the frame.
+  vec2 startPx = ceil(viewPx.yz - 0.01), halfPx = (floor(viewPx.yz + canvasSize * viewPx.x + 0.01) - startPx) * 0.5;
+  vec2 point = fromCenterPx - canvasStartPx + viewPx.yz - startPx - halfPx;
   float radius = min((point.y < 0.0 ? canvasCorners.x : canvasCorners.y) * viewPx.x, min(halfPx.x, halfPx.y));
   vec2 past = abs(point) - halfPx + radius;
   return clamp(0.5 + radius - length(max(past, 0.0)) - min(max(past.x, past.y), 0.0), 0.0, 1.0);

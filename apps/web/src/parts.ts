@@ -56,7 +56,7 @@ function createPart(address: string, type: string): Part {
   })();
   return {
     get url() {
-      return held ?? (areAtHand ? address : undefined);
+      return held ?? (areAtHand ? new URL(address, import.meta.url).href : undefined); // A worker made from a part that is held here knows no other site for it.
     },
     async load() {
       if (this.url) return this.url;

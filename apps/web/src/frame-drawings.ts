@@ -1,4 +1,4 @@
-import { addRound, cssColor, inset, isDark, mixed } from "./collage-frame.ts";
+import { addRound, cssColor, inset, isDark, keepCorners, mixed } from "./collage-frame.ts";
 import type { Context, FrameDrawing, FramePlace, FrameTools, Rectangle } from "./collage-frame.ts";
 import type { Color } from "@quilto/engine";
 
@@ -36,11 +36,23 @@ export const frameDrawings = {
   },
   wood: {
     draw({ context, frame, inside, insideRadius, outside, outsideRadius, unit }) {
+      const finish = [keepCorners(context, outside, outsideRadius, "inside"), keepCorners(context, inside, insideRadius, "outside")];
+      // Up to where the inner corners start. The rest of them comes from the corners that are kept.
+      const { x, y, width, height } = inside, [upper, lower] = insideRadius;
+      const most = Math.min(width, height) / 2, [above, below] = [Math.min(upper, most), Math.min(lower, most)];
+      context.save();
       context.beginPath();
-      addRound(context, outside, outsideRadius);
-      addRound(context, inside, insideRadius);
+      context.rect(outside.x, outside.y, outside.width, outside.height);
+      context.moveTo(x + above, y);
+      for (const [cornerX, cornerY] of [
+        [x + width - above, y], [x + width - above, y + above], [x + width, y + above], [x + width, y + height - below], [x + width - below, y + height - below], [x + width - below, y + height],
+        [x + below, y + height], [x + below, y + height - below], [x, y + height - below], [x, y + above], [x + above, y + above],
+      ] as const) context.lineTo(cornerX, cornerY);
+      context.closePath();
       context.clip("evenodd");
       drawWood(context, frame.color, { inside, outside }, unit);
+      context.restore();
+      for (const done of finish.reverse()) done();
     },
   },
   mac: {
@@ -58,7 +70,7 @@ export const frameDrawings = {
         context.stroke();
       });
       const beside = first + radius * 9 - outside.x; // In the middle of all of it, as long as it stays beside the dots.
-      write("title", { x: outside.x + outside.width / 2, y: bar.y + bar.height / 2, size: bar.height * 0.4, room: outside.width - beside * 2, align: "center", color: inkOn(frame.color) });
+      write("title", { x: outside.x + outside.width / 2, y: bar.y + bar.height / 2, size: bar.height * 0.44, room: outside.width - beside * 2, align: "center", color: inkOn(frame.color) });
     },
   },
   windows: {
@@ -79,18 +91,18 @@ export const frameDrawings = {
       context.lineTo(right - step * 2 + half, y);
       context.stroke();
       const left = outside.x + bar.height * 0.42;
-      write("title", { x: left, y, size: bar.height * 0.37, room: right - step * 2.5 - left, color: ink });
+      write("title", { x: left, y, size: bar.height * 0.43, room: right - step * 2.5 - left, color: ink });
     },
   },
   browser: {
     draw(tools) {
       const { context, frame, outside, unit, write } = tools;
       const all = drawWindow(tools);
-      const dark = isDark(frame.color), ink = inkOn(frame.color), soft = cssColor(dark ? [1, 1, 1, 1] : [0.15, 0.16, 0.2, 1], 0.62);
+      const dark = isDark(frame.color), ink = inkOn(frame.color), soft = cssColor(dark ? [1, 1, 1, 1] : [0.15, 0.16, 0.2, 1], 0.72);
       const row = all.height * 0.5, bottom = all.y + all.height;
       // The row below the tab has the tab's color.
       const page = cssColor(mixed(frame.color, 1, dark ? 0.1 : 0.72));
-      const tab: Rectangle = { x: outside.x + row * 0.5, y: all.y + row * 0.2, width: Math.min(row * 6.2, outside.width * 0.52), height: row * 0.8 + 0.5 * unit };
+      const tab: Rectangle = { x: outside.x + row * 0.5, y: all.y + row * 0.2, width: Math.min(row * 6.2, outside.width * 0.6), height: row * 0.8 + 0.5 * unit };
       context.fillStyle = page;
       context.fillRect(outside.x + 2.5 * unit, all.y + row, outside.width - 5 * unit, all.height - row);
       const round = row * 0.2;
@@ -122,7 +134,7 @@ export const frameDrawings = {
         context.moveTo(add, middle - small * 1.3);
         context.lineTo(add, middle + small * 1.3);
       });
-      write("title", { x: tab.x + row * 0.34, y: middle, size: row * 0.4, room: close - small - tab.x - row * 0.55, color: ink });
+      write("title", { x: tab.x + row * 0.34, y: middle, size: row * 0.47, room: close - small - tab.x - row * 0.55, color: ink });
       const y = bottom - row / 2, arrow = row * 0.15, start = outside.x + row * 0.6;
       strokes(() => {
         for (const [x, way] of [[start, -1], [start + row * 0.75, 1]] as const) {
@@ -142,7 +154,7 @@ export const frameDrawings = {
       context.beginPath();
       addRound(context, field, field.height / 2);
       context.fill();
-      write("address", { x: field.x + field.height * 0.55, y, size: row * 0.38, room: field.width - field.height * 1.1, color: ink });
+      write("address", { x: field.x + field.height * 0.55, y, size: row * 0.42, room: field.width - field.height * 1.1, color: soft });
     },
   },
   "old-computer": {
@@ -194,7 +206,7 @@ export const frameDrawings = {
       context.lineTo(close.x, close.y + close.height);
       context.stroke();
       const left = bar.x + bar.height * 0.26;
-      write("title", { x: left, y: bar.y + bar.height / 2, size: bar.height * 0.5, room: buttons[0]!.x - bar.height * 0.3 - left, color: isDark(frame.color) ? "#ffffff" : "#0a0a0a" });
+      write("title", { x: left, y: bar.y + bar.height / 2, size: bar.height * 0.54, room: buttons[0]!.x - bar.height * 0.3 - left, color: isDark(frame.color) ? "#ffffff" : "#0a0a0a" });
       context.restore();
     },
   },

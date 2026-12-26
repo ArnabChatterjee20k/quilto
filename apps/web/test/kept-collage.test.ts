@@ -3,11 +3,13 @@ import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noA
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { startingFrame } from "../src/collage-frame.ts";
 import type { CollageFrame } from "../src/collage-frame.ts";
 import { collageFrameKinds } from "../src/frame-kinds.ts";
-import { formatFor, COLLAGE_FRAME_FORMAT, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import type { FrameKind } from "../src/frame-kinds.ts";
+import { CIRCLE_FORMAT, COLLAGE_FRAME_FORMAT, UNUSUAL_FRAMES_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -20,7 +22,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
@@ -185,6 +187,25 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
+  it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
+    const words = { text: "7", font: "anton" } as const;
+    const changed = {
+      ...choices, texts: [{ ...choices.texts[0]!, font: "dancing-script" }, { ...choices.texts[0]!, id: "t2", font: "oswald" }], stickers: [{ ...sticker, drawing: "bubble", words }], captionLook: { font: "kalam" },
+    } as unknown as CollageChoices;
+    for (const isWebKit of [false, true]) {
+      const unpacked = await unpackCollage(packCollage({ ...stored, choices: changed }, isWebKit));
+      const { choices: kept } = unpacked as KeptCollage;
+      expect(kept.texts.map(({ font }) => font)).toEqual(["caveat", "oswald"]);
+      expect(kept.stickers[0]!.words!.font).toBe("oswald");
+      expect(kept.captionLook!.font).toBe("shantell-sans");
+      expect(read(unpacked)).toMatchObject({ isRepaired: false, choices: { texts: changed.texts, captionLook: { font: "kalam" } } });
+      // One from a newer version has the font that is kept with it.
+      const newer = { ...(unpacked as object), choices: { ...kept, texts: [{ ...kept.texts[0]!, laterFont: "one-from-later" }] } };
+      expect(read(newer)).toMatchObject({ isRepaired: false, choices: { texts: [{ font: "caveat" }] } });
+      expect(read(await unpackCollage(packCollage(unpacked as KeptCollage, isWebKit))).choices.texts).toEqual(changed.texts);
+    }
+  });
+
   it("tells an older Quilto that it is too old for a new pattern, which it would replace with white for good", async () => {
     for (const shape of patternShapes) for (const isWebKit of [false, true]) {
       const patterned: CollageChoices = { ...choices, background: { kind: "pattern", shape, spacing: 40, size: 0.5, angle: 0, shapeColor: [1, 0, 0, 1], color: [1, 1, 1, 1], grain: 0 } };
@@ -208,15 +229,44 @@ describe("readCollage", () => {
     for (const kind of Object.keys(collageFrameKinds) as CollageFrame["kind"][]) for (const color of [undefined, [1, 0.5, 0, 1] as const]) {
       const framed: CollageChoices = { ...choices, collageFrame: { ...startingFrame(kind, photoBackground), ...(color && { color, isDark: true }) } };
       const packed = packCollage({ ...stored, choices: framed }, false);
-      expect(packed.format).toBe(COLLAGE_FRAME_FORMAT);
+      expect(packed.format, kind).toBe((collageFrameKinds[kind] as FrameKind).isLater ? UNUSUAL_FRAMES_FORMAT : COLLAGE_FRAME_FORMAT);
       expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { collageFrame: framed.collageFrame, frameWords: choices.frameWords } });
     }
+    const withMonth = (month: string) => read({ ...stored, choices: { ...choices, frameWords: { month, title: "Lisbon" } } });
+    expect(withMonth("2028-02")).toMatchObject({ isRepaired: false, choices: { frameWords: { month: "2028-02", title: "Lisbon" } } });
+    for (const month of ["2028-13", "2028-00", "July", "0028-02", "2028-2"]) expect(withMonth(month), month).toMatchObject({ isRepaired: true, choices: { frameWords: { title: "Lisbon" } } });
     const { collageFrame: _, frameWords: _words, ...before } = choices;
     expect(read({ ...stored, choices: before })).toMatchObject({ isRepaired: false, choices: { collageFrame: null, frameWords: {} } });
   });
 
+  it("tells a Quilto that knows shapes, but no circle, the same", async () => {
+    const shaped: CollageChoices = { ...choices, layout: { kind: "shape", form: "circle", order: [2, 0, 1] } };
+    const packed = packCollage({ ...stored, choices: shaped }, false);
+    expect(packed.format).toBe(CIRCLE_FORMAT);
+    expect(CIRCLE_FORMAT).toBeGreaterThan(SHAPE_FORMAT);
+    expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
+    expect(formatFor({ ...choices, layout: { kind: "shape", form: "heart" } })).toBe(SHAPE_FORMAT);
+  });
+
+  it("keeps an example so that a Quilto without examples shows it too, instead of its own", async () => {
+    const layout = { kind: "shape", form: "letters", example: "A", order: [2, 0, 1] } as const;
+    const shaped: CollageChoices = { ...choices, layout };
+    expect(await packCollageFile({ ...stored, choices: shaped }, []).text()).toContain(JSON.stringify({ kind: "shape", form: "letters", order: [2, 0, 1], words: "A", isExample: true }));
+    for (const kept of [await unpackCollage(packCollage({ ...stored, choices: shaped }, false)), { ...stored, choices: writtenDown(shaped) }]) {
+      expect(read(kept)).toMatchObject({ isRepaired: false, choices: { layout } });
+      const { isExample, ...older } = (kept as { choices: { layout: Record<string, unknown> } }).choices.layout;
+      expect([isExample, older]).toEqual([true, { kind: "shape", form: "letters", words: "A", order: [2, 0, 1] }]);
+    }
+    // What the person wrote is never an example, and what is no letter is neither.
+    const own = { kind: "shape", form: "letters", words: "MIA", example: "A" } as const;
+    expect(read(await unpackCollage(packCollage({ ...stored, choices: { ...choices, layout: own } }, false)))).toMatchObject({ choices: { layout: own } });
+    expect(read({ ...stored, choices: { ...choices, layout: { kind: "shape", form: "letters", words: "日", isExample: true } } })).toMatchObject({ choices: { layout: { kind: "shape", form: "letters" } } });
+  });
+
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    // Also one that was given to something else, which can come after the newest of this version.
+    for (const format of [10, 11, 12]) expect(readCollage({ ...stored, format }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -361,6 +411,14 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
   });
 
+  it("opens a collage from before Adjust as it was, and goes back to the first look there", () => {
+    const { usuals: _, ...older } = choices;
+    const { choices: opened, isRepaired } = read({ ...stored, choices: older });
+    expect(isRepaired).toBe(false);
+    expect(opened).toEqual({ ...choices, usuals: startingChoices.usuals });
+    expect(read({ ...stored, choices: { ...choices, usuals: { spaces: "circles", style: "__proto__" } } })).toMatchObject({ isRepaired: false, choices: { usuals: { spaces: "circles", style: startingChoices.usuals.style } } });
+  });
+
   it("replaces only what is broken", () => {
     const broken: { [Name in keyof CollageChoices]: unknown[] } = {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
@@ -393,6 +451,7 @@ describe("readCollage", () => {
       presetId: [3, {}],
       spacesFrom: [3, {}],
       cornersFrom: [3, {}],
+      usuals: [null, 3, [], {}, { spaces: "circles" }, { spaces: "circles", style: {} }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

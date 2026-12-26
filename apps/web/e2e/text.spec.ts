@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
+import { adjusting } from "./adjusting.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -32,6 +33,79 @@ test("a long text or a long word stays in one line of its section's heading", as
     expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
     await expect(heading.getByText("Text", { exact: true })).toBeInViewport({ ratio: 1 });
   }
+});
+
+const look = (page: Page, name: string) => page.locator("#text-looks").getByRole("radio", { name, exact: true });
+
+test("a look changes the letters and what is behind them, not the words, as one step", async ({ page }) => {
+  await addText(page, "Our summer");
+  const size = (await page.locator("#text-size ui-slider-value").textContent())!;
+  await look(page, "Poster").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await expect(look(page, "Poster")).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Anton" })).toBeChecked();
+  await expect(page.locator("#text-words")).toHaveValue("Our summer");
+  await expect(page.locator("#text-size ui-slider-value")).toHaveText(size);
+  if (process.env.SHOTS) for (const [width, height] of [[1280, 900], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${process.env.SHOTS}/row-${width}.png` });
+    await page.locator("#text-looks").screenshot({ path: `${process.env.SHOTS}/only-${width}.png` });
+  }
+  await page.locator("#text-backing").getByRole("radio", { name: "Nothing" }).click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0); // It is the person's own now.
+  await page.locator("#undo").click();
+  await expect(look(page, "Poster")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+});
+
+test("a title in a look follows the background, also after a reload, and gets what it needs on the photos", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await look(page, "Magazine").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c"]);
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#ffffff"]);
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await expect(look(page, "Magazine")).toBeChecked();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Abril Fatface" })).toBeChecked();
+  await page.locator("#title-place").getByRole("radio", { name: "On the photos" }).click();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c", "#ffffff"]);
+  await expect(look(page, "Magazine")).toBeChecked();
+  // Another color is the person's own, on the next background, too.
+  await page.locator("#title-place").getByRole("radio", { name: "Top" }).click();
+  await page.locator("#text-colors").getByRole("radio", { name: "Yellow", exact: true }).click();
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#ffd23f"]);
+});
+
+test("a look whose font is on its way comes with it, and Undo gives it up before", async ({ page }) => {
+  const letIn = await holdFont(page, /anton.*woff2/);
+  await addText(page, "Our summer");
+  await look(page, "Poster").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await expect(look(page, "Poster")).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-looks [data-checked]")).toHaveCount(0);
+  await look(page, "Bold outline").click();
+  letIn();
+  await expect(page.locator("#text-font").getByRole("radio", { name: "Anton" })).toBeChecked();
+  await expect(look(page, "Bold outline")).toBeChecked();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text look");
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
 });
 
 test("a typed text is one undo step, and presets, layouts, sizes and Shuffle leave it", async ({ page }) => {
@@ -380,17 +454,17 @@ for (const [what, comeBack] of [
   ["another text is added", (page: Page) => addText(page, "")],
 ] as const)
   for (const [which, failsAfterwards] of [["that failed", false], ["that is still failing", true]] as const) test(`a font ${which} is asked for once more when ${what}`, async ({ page }) => {
-    let asked = 0;
+    let [asked, isBack] = [0, false];
     let fail = () => {};
     await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
       if (isForSaving(route)) return route.continue();
-      if (++asked > 1) return route.continue();
+      asked++;
+      if (isBack) return route.continue();
       if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
       return route.abort();
     });
     await addText(page, "ЛЕТО");
     await page.getByRole("radio", { name: "Pacifico" }).click();
-    await expect.poll(() => asked).toBe(1);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
     if (what === "another text is added") {
       await page.locator("#collage").focus();
@@ -398,10 +472,13 @@ for (const [what, comeBack] of [
     }
     const status = () => page.evaluate(() => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && /U\+0?400/i.test(unicodeRange))?.status);
     await expect.poll(status).toBe(failsAfterwards ? "loading" : "error");
+    const askedBefore = asked; // The looks need the file, too, and choosing the font asks again.
+    expect(askedBefore).toBeGreaterThan(0);
+    isBack = true;
     await comeBack(page);
     fail();
     await expect.poll(status).toBe("loaded");
-    expect(asked).toBe(2);
+    expect(asked).toBe(askedBefore + 1);
   });
 
 for (const missing of ["cyrillic", "latin"])
@@ -531,7 +608,7 @@ test("fonts, sizes, colors and what is behind a text are one step each, and typi
   await addText(page, "Hello");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
-  await page.getByRole("radio", { name: "Outline" }).click();
+  await page.getByRole("radio", { name: "Outline", exact: true }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Behind the text");
   // White letters would have a white outline, so that gets dark.
   await page.getByRole("radio", { name: "White", exact: true }).click();
@@ -1735,7 +1812,7 @@ test("the places that photos get when a title's font arrives after a change are 
   await page.keyboard.press("Home");
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   const letIn = await reload();
-  await page.locator("#margin").getByRole("slider").focus();
+  await (await adjusting(page, "Padding")).slider.focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(1200); // It is kept in the device's font first.
   const early = await photoFrame(page);

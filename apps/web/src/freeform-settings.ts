@@ -5,10 +5,9 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { CM_PER_INCH, unitsFor } from "./own-size.ts";
-import { layoutNames } from "./settings.ts";
+import { fieldOf, layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
-import type { NumberField } from "./typed-number.ts";
 import type { Units } from "./written-number.ts";
 
 const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
@@ -167,10 +166,6 @@ function wholeOf(choices: CollageChoices | undefined, chosen: PhotoUnit | undefi
 function insideOnPaper(choices: CollageChoices, paper: CanvasSize): CanvasSize {
   const [canvas, inside] = [canvasOf(choices.size), insideOf(choices)];
   return { width: (paper.width * inside.width) / canvas.width, height: (paper.height * inside.height) / canvas.height };
-}
-
-function fieldOf(slider: Slider): NumberField {
-  return slider.parentElement!.querySelector("ui-number-input")!;
 }
 
 /** A drag can make a photo larger than the slider would. */
