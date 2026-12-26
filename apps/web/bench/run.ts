@@ -104,9 +104,11 @@ try {
   await page.locator("#pattern-on-top > summary").click();
   await page.locator("#patterns-on-top label", { hasText: "Graffiti" }).click();
   await page.waitForTimeout(5000); // Until it is loaded and built.
-  layoutChanges.push(["Graffiti on top", []]);
+  layoutChanges.push(["Graffiti's own sliders", []]); // Each press draws the pattern again.
   for (const name of ["Strength", "Size", "Turn"]) layoutChanges.at(-1)![1] = [...layoutChanges.at(-1)![1], ...(await pressSlider(page, name, name === "Turn" ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"]))];
   await page.locator("aside > details > summary", { hasText: "Layout" }).first().click(); // The next ones choose a layout.
+  await page.getByRole("radio", { name: "Grid", exact: true }).click();
+  layoutChanges.push(["Grid with Graffiti on top", [...(await pressSlider(page, "Gap", ["ArrowLeft", "ArrowRight"])), ...(await pressSlider(page, "Columns", ["ArrowRight", "ArrowLeft"]))]]);
   const layoutProcessorMs = processorMsOfChanges(await stopTracing());
   const longLayoutChanges: number[] = []; // Their processor time.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */

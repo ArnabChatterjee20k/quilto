@@ -27,7 +27,13 @@ export interface CaptionLook {
   readonly place?: "photo" | "under";
   /** Until the person chooses, it is that of the title. */
   readonly font?: TextFont;
+  /** Missing in a collage from before there was this choice, as long as nobody has changed something about the captions or the preset. Until then they stay as small as they were. */
+  readonly size?: CaptionSize;
 }
+
+/** None is too small to read, however small its photo is, unless there are very many. */
+export const captionSizes = ["small", "medium", "large"] as const;
+export type CaptionSize = (typeof captionSizes)[number];
 
 export interface PhotoMatching {
   /** From 0 to 100. */
@@ -175,10 +181,10 @@ export function canvasOf(size: ChosenSize): CanvasSize {
 }
 
 /** What a frame around the collage leaves of the canvas. The layout, the texts and the stickers know only this. */
-export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame">): CanvasSize {
+export function insideOf(choices: Pick<CollageChoices, "size" | "collageFrame" | "frameWords">): CanvasSize {
   const canvas = canvasOf(choices.size);
   if (!choices.collageFrame) return canvas;
-  const { width, height } = placeOf(choices.collageFrame, canvas).inside;
+  const { width, height } = placeOf({ ...choices.collageFrame, words: choices.frameWords }, canvas).inside;
   return { width, height };
 }
 
@@ -230,7 +236,7 @@ export const startingChoices: CollageChoices = {
   ownAdjustments: {},
   matching: { strength: 0, photoId: null },
   captions: {},
-  captionLook: {},
+  captionLook: { size: "medium" },
   background: solid("#ffffff"),
   patternOnTop: null,
   texts: [],
@@ -423,7 +429,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const titles = titlesIn(choices);
   return {
     canvas,
-    ...(choices.collageFrame && { within: placeWithin(choices.collageFrame, canvasOf(choices.size)) }),
+    ...(choices.collageFrame && { within: placeWithin({ ...choices.collageFrame, words: choices.frameWords }, canvasOf(choices.size)) }),
     ...(titles && { titleRoom: titles.room }),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
@@ -523,6 +529,15 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** Whether captions go under photos that have the shape for it. */
 export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */
+export function withReadableCaptions(choices: CollageChoices, before: CollageChoices): CollageChoices {
+  const { captions, captionLook, presetId } = choices;
+  if (captionLook?.size || Object.keys(captions).length === 0) return choices;
+  // A photo that was replaced or removed changes no words.
+  const isChanged = before.photoIds.some((id) => captions[id] !== before.captions[id] && choices.photoIds.includes(id));
+  return isChanged || captionLook !== before.captionLook || (presetId !== null && presetId !== before.presetId) ? { ...choices, captionLook: { ...captionLook, size: "medium" } } : choices;
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */

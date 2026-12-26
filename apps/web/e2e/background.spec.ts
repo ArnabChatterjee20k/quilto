@@ -1086,6 +1086,36 @@ test.describe("a pattern on top", () => {
     await expect(summary(page)).toHaveText("Ink, hearts");
   });
 
+  test("its sliders never make the browser work out every style, and it shows what was chosen while it was closed", async ({ page }) => {
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await pick(page, "Graffiti");
+    await expect(summary(page)).toHaveText("White, graffiti");
+    const strength = page.locator("#pattern-on-top-strength ui-slider-value");
+    await expect(strength).toHaveText(/^\d+%$/);
+    const before = parseInt((await strength.textContent())!);
+    await page.evaluate(() => {
+      const ask = Element.prototype.checkVisibility;
+      Element.prototype.checkVisibility = function (...options) {
+        if (this.id === "pattern-on-top") document.body.dataset.asked = String(Number(document.body.dataset.asked ?? 0) + 1);
+        return ask.apply(this, options);
+      };
+    });
+    const asked = () => page.evaluate(() => Number(document.body.dataset.asked ?? 0));
+    await page.locator("#pattern-on-top").getByRole("slider", { name: "Strength" }).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+    await expect(strength).toHaveText(`${before - 4}%`);
+    expect(await asked()).toBe(0);
+    // Closed and opened again, it shows what was chosen meanwhile.
+    await page.locator("#pattern-on-top > summary").click();
+    await undo(page).click();
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(strength).not.toHaveText(`${before - 4}%`);
+    await pick(page, "Hearts");
+    await expect(row(page).getByRole("radio", { name: "Hearts" })).toBeChecked();
+    expect(await asked()).toBeGreaterThan(0);
+  });
+
   test("goes with a preset, stays with Keep background, and is there after a reload", async ({ page }) => {
     test.slow();
     await start(page, ["#d02020", "#2050d0"]);
