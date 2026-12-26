@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
+import { nextFrame, ring } from "./picked-frame.ts";
 
 const colors = ["#7fa8c9", "#d9a566", "#6f9a72", "#c77d7d", "#8d7fb8", "#d8c27a"];
 const pagesOf = (page: Page) => page.locator("#page-strip li button");
@@ -337,4 +338,62 @@ test("what is wrong with added photos is said first, and only then a line offers
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(page.locator("#pages-note")).toBeVisible();
   expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
+});
+
+test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {
+  test.slow();
+  await start(page, [1, 1]);
+  await spread(page, 2);
+  const words = ["Happy birthday Mum", "With love, Mia", "12 June 2027"];
+  const setOpen = (id: string) => page.locator(id).evaluate((section) => (section as HTMLDetailsElement).open = true);
+  const goTo = async (index: number) => {
+    await pagesOf(page).nth(index).click();
+    await expect(openPage(page)).toHaveText(String(index + 1));
+    await nextFrame(page);
+  };
+  const resize = async (name: string) => {
+    await setOpen("#size-section");
+    await page.locator("#size").getByRole("radio", { name }).click();
+    await nextFrame(page);
+  };
+  /** The middle and size of the frame of each text on each page. */
+  const texts = async () => {
+    const found = [];
+    for (const index of [0, 1]) {
+      await goTo(index);
+      await setOpen("#text-section");
+      for (const text of words) {
+        await page.locator("#text-list button", { hasText: text }).click();
+        found.push({ page: index + 1, text, ...await ring(page) });
+        await page.keyboard.press("Escape");
+      }
+    }
+    await goTo(0);
+    return found;
+  };
+  await resize("Post 4:5");
+  for (const index of [0, 1]) {
+    await goTo(index);
+    await setOpen("#text-section");
+    for (const [i, text] of words.entries()) {
+      await page.locator(i === 0 ? "#add-title" : "#add-text").click();
+      await expect(page.locator("#text-words")).toBeFocused();
+      await page.keyboard.type(text);
+      await nextFrame(page);
+    }
+    await page.keyboard.press("Escape");
+  }
+  const first = await texts();
+  for (const size of ["Banner 2:1", "Photo 3:2", "Story 9:16"]) {
+    await resize(size);
+    const now = await texts();
+    for (const one of now) for (const other of now) {
+      if (one.page !== other.page || one === other) continue;
+      expect.soft(Math.abs(one.y - other.y), `${size}, page ${one.page}: ${one.text} and ${other.text}`).toBeGreaterThan((one.height + other.height) / 2 - 1);
+    }
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await page.locator("#undo").click();
+    await nextFrame(page);
+    expect(await texts()).toEqual(first);
+  }
 });

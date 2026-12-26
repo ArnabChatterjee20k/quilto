@@ -8,7 +8,7 @@ import "@ui-sdk/web/progress";
 import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
 import { chooseStops } from "./video-looks.ts";
 import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
+import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
@@ -109,6 +109,7 @@ import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
+import { textsApart } from "./texts-apart.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { coveredByApps } from "./title-strip.ts";
@@ -554,11 +555,32 @@ const freeform = createFreeform(editing, layoutPlaces, {
   },
 });
 /** Also of a collage that isn't shown yet. */
-const otherCanvas = createOtherCanvas((choices) => {
+const photosPlacedIn = (choices: CollageChoices, before: CollageChoices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, fitting.fittedToSpace(choices, editing.choices)); // As they will be in the other size.
+  if (!choices.isFreeform || !choices.arrangement) return layoutPlaces.place(photos, fitting.fittedToSpace(choices, before)); // As they will be in the other size.
   return placeTiles(choices.arrangement === editing.choices.arrangement ? freeform.arrangement : choices.arrangement, insideOf(choices));
-}, freeform);
+};
+const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editing.choices), freeform, (after, before) => {
+  const page = fitting.fittedToSpace(after, before);
+  if (page.texts.length < 2) return page;
+  const { photoIds, placements, angles } = photosPlacedIn(page, page);
+  const collage = collageFrom(page, photoIds.length);
+  const outline = page.isFreeform && page.arrangement ? page.arrangement.outline ?? "rectangle" : outlineOf(collage);
+  const photos = new Map(photosWithFaces(page).map((photo) => [photo.id, photo]));
+  const facesOf = (id: string, index: number) => {
+    const [photo, faces, angle] = [photos.get(id), library.facesOf(id), angles[index]!];
+    if (!photo || !faces?.length) return [];
+    const inTile = photoInTile(placements.subarray(index * 4, index * 4 + 4), angle, cornerRadiusOf(collage), collage.photoStyle?.frame, outline, undefined);
+    return facesSeen(faces, wholePhotoPlacement(photo, inTile, angle, outline), tileArea(index, placements, angles), angle);
+  };
+  const largest = clearlyLargest(placements);
+  const texts = textsApart(page, before, {
+    faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
+    largePhoto: largest === undefined ? undefined : tileArea(largest, placements, angles),
+    isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
+  }, otherCanvas.noteFound);
+  return { ...page, texts };
+});
 let backgroundPanel: BackgroundPanel;
 let photomosaicPanel: PhotomosaicPanel;
 const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
@@ -2043,9 +2065,9 @@ function wholePlacementOf(photoId: string): [number, number, number, number] | u
   return wholePhotoPlacement(photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
 }
 
-function tileArea(index: number): Area {
-  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
-  return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
+function tileArea(index: number, placements = drawn.placements, angles = drawn.angles): Area {
+  const [x, y, width, height] = placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  return areaOf(x + width / 2, y + height / 2, width, height, angles[index]!);
 }
 
 /** Where a slow zoom begins: the largest face, or else the largest photo. In a photomosaic, the photos in its middle. */
@@ -2084,17 +2106,19 @@ const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, 
 function facesAt(index: number, part = WHOLE_FACE, faces = library.facesOf(drawn.ids[index]!)): Area[] {
   const id = drawn.ids[index]!;
   const whole = faces?.length ? wholePlacementOf(id) : undefined;
-  if (!faces || !whole) return [];
-  const tile = tileArea(index);
-  const [x, y, width, height] = whole;
-  const turn = (drawn.angles[index]! * Math.PI) / 180;
+  return faces && whole ? facesSeen(faces, whole, tileArea(index), drawn.angles[index]!, part) : [];
+}
+
+/** `whole` is where all of the photo would be, also what is cut off, and `tile` what shows of it. */
+function facesSeen(faces: readonly FaceBox[], [x, y, width, height]: readonly [number, number, number, number], tile: Area, angle: number, part = WHOLE_FACE): Area[] {
+  const turn = (angle * Math.PI) / 180;
   return faces.flatMap((face) => {
     const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
     const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
     const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
     if (!isSeen) return [];
     const [right, below] = [(part.x + part.width / 2 - 0.5) * face.width * width, (part.y + part.height / 2 - 0.5) * face.height * height];
-    return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, drawn.angles[index]!);
+    return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, angle);
   });
 }
 
