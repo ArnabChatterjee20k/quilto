@@ -1327,7 +1327,8 @@ function goTo(collageId?: string, isNewCopy = false): void {
 }
 
 function stepBack(): void {
-  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  const { awaited } = textPanel;
+  if (textPanel.giveUpLastFont()) return afterStep(`Undone: ${awaited}`);
   textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
@@ -2090,7 +2091,7 @@ function showScreen(): void {
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
   const { undoSteps, redoSteps, gesture } = editing.history;
-  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  if (textPanel.awaited) showStep(undoButton, "Undo", true, textPanel.awaited);
   else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
