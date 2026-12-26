@@ -35,6 +35,8 @@ export interface CollageChoices {
   readonly lockedPhotoIds: readonly string[];
   /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
   readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /** Photos show some room below faces. Not in collages from before there was this, so that none of their photos moves. */
+  readonly hasRoomBelowFaces: boolean;
   /**
    * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
@@ -191,6 +193,7 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   crops: {},
+  hasRoomBelowFaces: true,
   placesTaken: {},
   replacedShapes: {},
   largePhotoIds: [],

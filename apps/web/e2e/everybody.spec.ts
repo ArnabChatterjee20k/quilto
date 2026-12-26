@@ -845,6 +845,26 @@ test("on a phone, another look shows the whole collage again, and the note leave
   expect(await isWhole()).toBe(false);
 });
 
+test("two people low in an upright photo get room below their faces in a wide place", async ({ page }) => {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "two.jpg", width: 900, height: 1200, color: "#7fa3b8", faces: [[0.3, 0.62, 0.1], [0.68, 0.6, 0.1]] }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+  await choosePreset(page, "Classic");
+  /** How far down the collage the lowest skin of the faces is, from 0 to 1. Their necks count, too. */
+  const lowestSkin = async () => {
+    const picture = (await page.locator("#collage").screenshot()).toString("base64");
+    return page.evaluate(async (picture) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      for (let i = data.length - 4; i >= 0; i -= 4) if (Math.hypot(data[i]! - 138, data[i + 1]! - 90, data[i + 2]! - 60) < 12) return i / data.length;
+      return 0;
+    }, picture);
+  };
+  await expect.poll(lowestSkin, FACE_WAIT).toBeGreaterThan(0.5);
+  await expect.poll(lowestSkin, FACE_WAIT).toBeLessThan(0.8);
+});
+
 test("on a low window, the note leaves the presets to the keyboard, and the focus is never lost", async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));

@@ -31,6 +31,41 @@ describe("coverCrop with faces", () => {
     expect(coverCrop(3000, 4000, 3, 2, { zoom: 1, faces: [] }, "rectangle")).toEqual(usual);
   });
 
+  it("leaves room below faces that are low in their photo, when asked to", () => {
+    const partOf = (faces: FaceBox[], hasRoomBelow: boolean, [width, height]: readonly number[] = [900, 1200], ratio = 1.8, outline: Outline = "rectangle") => {
+      const [, y, , part] = coverCrop(width!, height!, ratio, 1, { zoom: 1, faces, hasRoomBelow }, outline);
+      return { top: y / height!, bottom: (y + part) / height!, length: part / height! };
+    };
+    const two = [face(0.2, 0.5, 0.22, 0.2), face(0.55, 0.47, 0.22, 0.2)];
+    const [before, after] = [partOf(two, false), partOf(two, true)];
+    expect(before.bottom - 0.7).toBeLessThan(0.03);
+    expect(after.bottom - 0.7).toBeGreaterThan(0.06);
+    expect(0.47 - after.top).toBeGreaterThan(0.2 * 0.35 - 1e-9); // With their hair.
+    // At the end of the photo there is no more.
+    expect(partOf([face(0.3, 0.78, 0.2, 0.2)], true).bottom).toBeCloseTo(1);
+    // One that is high enough stays.
+    expect(partOf([face(0.4, 0.12, 0.2, 0.2)], true)).toEqual(partOf([face(0.4, 0.12, 0.2, 0.2)], false));
+  });
+
+  it("cuts no face and no hair for that room", () => {
+    let last = 3, moved = 0;
+    const random = (from: number, to: number) => from + ((last = (last * 48271) % 2147483647) / 2147483647) * (to - from);
+    for (let i = 0; i < 3000; i++) {
+      const faces = Array.from({ length: 1 + (i % 4) }, () => face(random(0, 0.6), random(0, 0.7), random(0.05, 0.4), random(0.05, 0.3))).sort((one, other) => other.width * other.height - one.width * one.height);
+      const ratio = random(0.6, 3), outline = (["rectangle", "circle", "hexagon"] as const)[i % 3]!;
+      const [without, now] = [false, true].map((hasRoomBelow) => {
+        const [, y, , part] = coverCrop(900, 1200, ratio, 1, { zoom: 1, faces, hasRoomBelow }, outline);
+        return [y / 1200, (y + part) / 1200] as const;
+      }) as [readonly [number, number], readonly [number, number]];
+      if (now[0] !== without[0]) moved++;
+      expect(now[0]).toBeGreaterThanOrEqual(without[0]);
+      const large = faces.filter(({ height }) => height >= faces[0]!.height / 2);
+      for (const { y, height } of large) for (const top of [y, y - 0.35 * height]) if (without[0] <= top && without[1] >= y + height) expect(now[0], `${i}`).toBeLessThanOrEqual(top + 1e-9);
+      for (const { y, height } of faces) if (without[0] <= y && without[1] >= y + height) expect(now[0] <= y + 1e-9 && now[1] >= y + height - 1e-9, `${i}`).toBe(true);
+    }
+    expect(moved).toBeGreaterThan(300);
+  });
+
   it("shows eyes and mouth of a face that is larger than the frame", () => {
     for (const ratio of [3 / 2, 2]) {
       const { top, bottom } = shown([face(0.1, 0.1, 0.8, 0.8)], [3000, 4000], ratio);

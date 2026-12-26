@@ -17,6 +17,10 @@ const MOST_OFF_TOP = 0.08;
 const [ROOM_ABOVE, ROOM_AROUND] = [0.35, 0.1];
 /** More room on every side, where a circle or hexagon cuts corners off. */
 const ROOM_IN_OUTLINE = 0.25;
+/** With room below faces, their middle is at most this far down the frame. */
+const LOWEST_MIDDLE = 0.45;
+/** Smaller ones than this part of the largest face are in the background. */
+const IN_BACKGROUND = 0.5;
 /** The part of a face with the eyes and the mouth. When the whole face doesn't fit, this has to do. */
 const [EYES_START, MOUTH_END] = [0.25, 0.9];
 
@@ -47,7 +51,7 @@ export function coverCrop(
     if (lostWidth > photoWidth * 1e-9)
       leftLoss = startWithFaces(photoWidth, unzoomedWidth, lostWidth * leftLoss, crop.faces.map((face) => faceSpans(face.x, face.width, photoWidth, [-ROOM_AROUND - more, 1 + ROOM_AROUND + more], [ROOM_AROUND, 1 - ROOM_AROUND]))) / lostWidth;
     if (lostHeight > photoHeight * 1e-9)
-      topLoss = startWithFaces(photoHeight, unzoomedHeight, lostHeight * topLoss, crop.faces.map((face) => faceSpans(face.y, face.height, photoHeight, [-ROOM_ABOVE - more, 1 + ROOM_AROUND + more], [EYES_START, MOUTH_END]))) / lostHeight;
+      topLoss = startWithFaces(photoHeight, unzoomedHeight, crop.hasRoomBelow ? startWithRoomBelow(photoHeight, unzoomedHeight, lostHeight * topLoss, crop.faces, ROOM_ABOVE + more) : lostHeight * topLoss, crop.faces.map((face) => faceSpans(face.y, face.height, photoHeight, [-ROOM_ABOVE - more, 1 + ROOM_AROUND + more], [EYES_START, MOUTH_END]))) / lostHeight;
   }
   return [partStart(photoWidth, width, leftLoss, crop?.x), partStart(photoHeight, height, topLoss, crop?.y), width, height];
 }
@@ -74,6 +78,14 @@ function startWithFaces(whole: number, part: number, usual: number, faces: reado
   if (!keep(bare) && !keep(least)) first = last = clamp((least[0] + least[1] - part) / 2, first, last);
   for (const kind of ["least", "bare", "roomy"] as const) for (const face of faces) keep(face[kind]);
   return clamp(usual, first, last);
+}
+
+/** Further down than usual when faces would be low in the part, but not into the hair of any. */
+function startWithRoomBelow(whole: number, part: number, usual: number, faces: readonly FaceBox[], above: number): number {
+  const large = faces.filter(({ height }) => height >= faces[0]!.height * IN_BACKGROUND);
+  const [top, bottom] = [Math.min(...large.map(({ y }) => y)), Math.max(...large.map(({ y, height }) => y + height))];
+  const highest = Math.min(...large.map(({ y, height }) => y - above * height));
+  return Math.max(usual, Math.min(((top + bottom) / 2) * whole - LOWEST_MIDDLE * part, highest * whole));
 }
 
 /** `usualLoss` is the part of what is cut off that comes off the start when no point is chosen. */

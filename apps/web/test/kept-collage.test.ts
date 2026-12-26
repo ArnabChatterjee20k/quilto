@@ -20,7 +20,7 @@ const text: CollageText = {
 const sticker: CollageSticker = { id: "s1", drawing: "heart", x: 0.8, y: 0.2, size: 0.2, angle: 15, color: [0.9, 0.35, 0.4, 1], isMirrored: true, hasEdge: true };
 const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
-  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
+  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, hasRoomBelowFaces: true, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
@@ -443,6 +443,14 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, captionLook: { place: "photo", font: "__proto__" } } }).choices.captionLook).toEqual({ place: "photo" });
   });
 
+  it("moves no photo in a collage from before faces had room below them, also when it is stored again", () => {
+    const { hasRoomBelowFaces: _, ...older } = choices;
+    const opened = read({ ...stored, choices: older });
+    expect(opened).toMatchObject({ isRepaired: false, choices: { hasRoomBelowFaces: false } });
+    expect(read({ ...stored, choices: opened.choices }).choices.hasRoomBelowFaces).toBe(false);
+    expect(startingChoices.hasRoomBelowFaces).toBe(true);
+  });
+
   it("opens a collage from before Adjust as it was, and goes back to the first look there", () => {
     const { usuals: _, ...older } = choices;
     const { choices: opened, isRepaired } = read({ ...stored, choices: older });
@@ -460,6 +468,7 @@ describe("readCollage", () => {
       largePhotoIds: [null, 3, "photo-3", ["image-1"], ["photo-3", "photo-3"], ["__proto__"]],
       crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }, { kind: "feature", at: "corner", size: 101 }, { kind: "feature", at: "corner", size: 0.5 }, { kind: "feature", at: "spread", size: null }, { kind: "feature", at: "spread", size: "40" }],
+      hasRoomBelowFaces: ["true", 1],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],

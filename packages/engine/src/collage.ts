@@ -30,6 +30,8 @@ export interface PhotoCrop {
   readonly y?: number;
   /** Where faces are in the photo, the largest first. They stay in the frame where nothing else is chosen. Found, never chosen, so it is not kept with the rest. */
   readonly faces?: readonly FaceBox[];
+  /** Faces don't stay at the lower edge of the frame when the photo has more below them. Collages from before there was this keep their parts. */
+  readonly hasRoomBelow?: boolean;
 }
 
 /** From the forehead to the chin, as parts of the upright photo's width and height. */
