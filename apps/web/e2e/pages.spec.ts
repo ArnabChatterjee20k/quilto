@@ -175,8 +175,52 @@ test("a saved picture has the number of its page in its name", async ({ page }) 
   await page.getByRole("radio", { name: "This page", exact: true }).click();
   await expect(page.locator("#save-picture")).toHaveText("Save page 2");
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
-  expect(download.suggestedFilename()).toMatch(/^Quilto .+ 2\.png$/);
+  expect(download.suggestedFilename()).toMatch(/^2 Quilto .+\.png$/);
   await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+});
+
+test("only another open page is no change: the collage file still has it all, and Make again takes the page that was saved", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    delete window.showSaveFilePicker; // Nobody can answer it here.
+    navigator.canShare = () => true;
+  });
+  await start(page, [3, 2]);
+  await spread(page, 2);
+  const keeping = page.locator("#keeping");
+  const isKept = async (text: string) => {
+    await page.waitForTimeout(700); // A change is written half a second later.
+    await expect(keeping).toHaveText(text, { timeout: 20_000 });
+  };
+  await isKept("Kept on this device");
+  await page.locator("#export").click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save as a file…" }).click()]);
+  const path = `${await file.path()}.quilto`;
+  await file.saveAs(path);
+  await isKept("Kept on this device");
+  await pagesOf(page).nth(1).click();
+  await isKept("Kept on this device");
+  await page.reload();
+  await expect(pagesOf(page).nth(1)).toHaveAttribute("aria-current", "page"); // It is remembered.
+  await isKept("Kept on this device");
+  await page.locator("#export").click();
+  await expect(page.locator("#collage-file-is-earlier")).toBeHidden();
+
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+  await pagesOf(page).nth(0).click();
+  await expect(page.locator("#saving-result-text")).toContainText("The picture of page 2 of 2 is now in Downloads");
+  await page.locator("#page-strip li button").nth(0).focus();
+  await page.evaluate(() => document.querySelector<HTMLDetailsElement>("#background-section, #text-section")!.open = true);
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Lake");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#saving-result-text")).toHaveText("Saved, but your collage has changed since");
+  await isKept("Kept on this device, not in your file");
+  const [again] = await Promise.all([page.waitForEvent("download"), page.locator("#remake-picture").click()]);
+  await expect(pagesOf(page).nth(1)).toHaveAttribute("aria-current", "page");
+  expect(again.suggestedFilename()).toBe(picture.suggestedFilename());
 });
 
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
@@ -205,7 +249,7 @@ test("a video shows the page that was open when it was saved, and says so, also 
   await pagesOf(page).nth(0).click();
   await expect(pagesOf(page).nth(0)).toHaveAttribute("aria-current", "page");
   const video = await saved;
-  expect(video.suggestedFilename()).toMatch(/^Quilto .+ 2\.mp4$/);
+  expect(video.suggestedFilename()).toMatch(/^2 Quilto .+\.mp4$/);
   await expect(page.locator("#saving-result-text")).toContainText("The video of page 2 of 2 is now in Downloads");
   const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
   const difference = await page.evaluate(async ([still, moving]) => {

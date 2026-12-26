@@ -369,8 +369,10 @@ const editing = createEditing(startingChoices, (before) => {
   noteLarge(editing.choices);
   noteShape(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
-    if (!isTurningPage) exporting.noteChange(); // Each page is as it was.
-    keepingNotes.noteChange();
+    if (!isTurningPage) { // Each page is as it was.
+      exporting.noteChange();
+      keepingNotes.noteChange();
+    }
   }
   showChange(before);
   noteChange();
@@ -434,7 +436,7 @@ function placeWell(): void {
 
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0, isTurningPage); // Typing can take minutes.
   askBeforeLosing();
 }
 
@@ -925,6 +927,7 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  openPage: (number) => openPage(number - 1),
   get textsForName() {
     return textsOfAllPages(editing.choices);
   },
@@ -936,7 +939,7 @@ const exporting = createExporting({
     const { choices } = editing;
     return Array.from({ length: pageCount(choices) }, (_, index) => {
       const page = choicesOfPage(choices, index);
-      return { number: index + 1, isOpen: index === openPageIndex(choices), isEmpty: isPageEmpty(page), prepare: () => pagePictures.prepare(page, placesOfPage(choices, index), backgroundPictures.originalOf(page.background)) };
+      return { number: index + 1, isOpen: index === openPageIndex(choices), isEmpty: isPageEmpty(page), textsForName: textsOf(page), prepare: () => pagePictures.prepare(page, placesOfPage(choices, index), backgroundPictures.originalOf(page.background)) };
     });
   },
   asFile: () => keeping.packed(),
@@ -2237,7 +2240,8 @@ function drawCollageFrame(): void {
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
   finishStep();
-  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
+  const isOnOtherPage = (photoId: string) => !drawn.indexes.has(photoId) && Boolean(library.facesOf(photoId)?.length);
+  if (withNewFaces.some((id) => isMovedByFaces(id) || isOnOtherPage(id))) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
