@@ -69,6 +69,7 @@ test("its settings are one step each, Reset brings back how it started, and it i
 });
 
 test("over a surface the light starts on the side the surface is lit from, unless another side was chosen", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
   await start(page, 2);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Surface", exact: true }).click();

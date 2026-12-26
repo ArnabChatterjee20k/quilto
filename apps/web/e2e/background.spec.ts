@@ -265,7 +265,7 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await expect(size).toHaveAttribute("aria-valuetext", "100%");
   const before = await marginPixels(page, along);
   await size.press("End");
-  await expect.poll(async () => (await marginPixels(page, along)).filter((pixel, i) => Math.abs(pixel[2]! - before[i]![2]!) > 3).length, "pixels that change with the size").toBeGreaterThan(60);
+  await expect.poll(async () => (await marginPixels(page, along)).filter((pixel, i) => Math.abs(pixel[2]! - before[i]![2]!) > 3).length, { message: "pixels that change with the size", timeout: 60_000 }).toBeGreaterThan(60); // At first it is drawn roughly.
   await expect(page.locator("#background-surface-size ui-slider-value")).toHaveText("300%");
 
   for (const [undone, color] of [["Surface size", [0x26, 0x3b, 0x5e]], ["Background", [209, 170, 123]], ["Background", [255, 255, 255]]] as const) {
@@ -291,10 +291,16 @@ test("a surface is back as soon as the graphics are, on the page and in the work
       OffscreenCanvas.prototype.getContext = function (...asked) {
         return (self.lastContext = getContext.apply(this, asked));
       };
+      const answer = postMessage;
+      self.postMessage = (message, options) => {
+        self.lastWidth = message.sheet?.width;
+        answer.call(self, message, options);
+      };
     }
     ${await response.text()}` });
   });
   await start(page, ["#d02020"]);
+  await page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "Calm" }).click(); // None of them lies on a surface.
   await openTab(page, "Surface");
   const uneven = async () => {
     const pixels = await marginPixels(page, Array.from({ length: 300 }, (_, i) => [0.05 + i * 0.003, 0.04] as const));
@@ -305,6 +311,8 @@ test("a surface is back as soon as the graphics are, on the page and in the work
   await page.waitForFunction(() => document.querySelector("#preset-strip")!.ariaBusy === "false", undefined, { timeout: 90_000 }); // So nothing is asked for in between.
   const drawsSurfaces = await Promise.all(page.workers().map((worker) => worker.evaluate(() => "lastContext" in self)));
   const worker = page.workers()[drawsSurfaces.indexOf(true)]!;
+  // The rough one is not kept.
+  await expect.poll(() => worker.evaluate(() => (self as unknown as { lastWidth: number }).lastWidth), { message: "the width of what was drawn last", timeout: 60_000 }).toBeGreaterThan(1000);
   await worker.evaluate(() => (self as unknown as { lastContext: WebGL2RenderingContext }).lastContext.getExtension("WEBGL_lose_context")!.loseContext());
   await page.evaluate(async () => {
     const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
