@@ -153,10 +153,10 @@ void oldPaper(vec2 spot, vec2 halfSize, float pixel, int seed) {
   float stains = rough(x * 1.6 + 8.0, y * 1.6, seed + 20);
   float edge = min(halfSize.x - abs(x), halfSize.y - abs(y)) + 0.09 * (rough(x * 5.0, y * 5.0, seed + 21) - 0.5);
   float worn = 1.0 - smoothstep(-0.03, 0.2, edge);
-  float fibres = (hills(x * 30.0, y * 8.0, seed + 22) - 0.5) * seenAt(0.033, pixel) + (hills(x * 7.0, y * 27.0, seed + 23) - 0.5) * seenAt(0.037, pixel);
+  float fibres = (hills(x * 24.0, y * 6.0, seed + 22) - 0.5) * seenAt(0.042, pixel) + (hills(x * 5.0, y * 21.0, seed + 23) - 0.5) * seenAt(0.048, pixel);
   shade((1.0 - 0.14 * smoothstep(0.45, 0.75, stains) + 0.09 * fibres) * mix(vec3(1, 0.98, 0.89), vec3(0.8, 0.7, 0.54), worn));
   vec2 fold = (vec2(numberAt(1, 1, seed), numberAt(1, 2, seed)) - 0.5) * 0.7 * halfSize + 0.012 * vec2(hills(y * 3.0, 1.0, seed), hills(x * 3.0, 2.0, seed));
-  float width = max(0.014, pixel);
+  float width = max(0.018, pixel);
   float down = bell((x - fold.x) / width) * smoothstep(0.2, 0.7, hills(y * 4.0, 5.0, seed + 24)), across = bell((y - fold.y) / width) * smoothstep(0.2, 0.7, hills(x * 4.0, 6.0, seed + 24));
   light(vec3(0.9, 0.86, 0.76), 0.3 * max(down, across));
 }

@@ -67,9 +67,12 @@ const smooth = (from: number, to: number, value: number) => {
   const part = clamp((value - from) / (to - from));
   return part * part * (3 - 2 * part);
 };
+/** `Math.hypot` takes many times as long. */
+const length = (x: number, y: number) => Math.sqrt(x * x + y * y);
 const bell = (from: number) => Math.exp(-from * from);
 
-function cover(veil: Veil, [red, green, blue]: Rgb, part: number): void {
+function cover(veil: Veil, color: Rgb, part: number): void {
+  const red = color[0], green = color[1], blue = color[2];
   const kept = 1 - part;
   veil[0]! *= kept;
   veil[1]! *= kept;
@@ -80,8 +83,9 @@ function cover(veil: Veil, [red, green, blue]: Rgb, part: number): void {
 }
 
 /** Light on top: never too light for the screen. */
-function light(veil: Veil, [red, green, blue]: Rgb, much: number): void {
-  const [keptRed, keptGreen, keptBlue] = [1 - clamp(red * much), 1 - clamp(green * much), 1 - clamp(blue * much)];
+function light(veil: Veil, color: Rgb, much: number): void {
+  const red = color[0], green = color[1], blue = color[2];
+  const keptRed = 1 - clamp(red * much), keptGreen = 1 - clamp(green * much), keptBlue = 1 - clamp(blue * much);
   shade(veil, keptRed, keptGreen, keptBlue);
   veil[3]! += 1 - keptRed;
   veil[4]! += 1 - keptGreen;
@@ -137,7 +141,7 @@ function warmLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, se
 const VIOLET: Rgb = [0.62, 0.2, 0.78], PINK: Rgb = [1, 0.3, 0.36], PEACH: Rgb = [1, 0.78, 0.5];
 function pinkLight(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot): void {
   const across = (x + halfWidth) / 2, down = (y + halfHeight) / 2;
-  const away = Math.hypot(across * 0.9, down * 1.15) * (0.86 + 0.28 * hills(Math.atan2(down, across + 0.001) * 2.4, 4, seed));
+  const away = length(across * 0.9, down * 1.15) * (0.86 + 0.28 * hills(Math.atan2(down, across + 0.001) * 2.4, 4, seed));
   leak(veil, VIOLET, bell(away / 0.702) * 0.7);
   leak(veil, PINK, bell(away / 0.474) * 0.8);
   leak(veil, PEACH, bell(away / 0.245) * 0.95);
@@ -163,7 +167,7 @@ function leaves(veil: Veil, mirroredX: number, mirroredY: number, { x: straightX
   }
   const sun = open * (0.55 + 0.45 * hills(x * 0.9, y * 0.9, seed + 3));
   // Less where a face is most of the time.
-  const shaded = (1 - open) * mix(0.45, 1, smooth(0.35, 1, Math.hypot(straightX / halfWidth, straightY / halfHeight + 0.12)));
+  const shaded = (1 - open) * mix(0.45, 1, smooth(0.35, 1, length(straightX / halfWidth, straightY / halfHeight + 0.12)));
   shade(veil, 1 - 0.27 * shaded, 1 - 0.23 * shaded, 1 - 0.2 * shaded);
   // Mostly by what is there: light that is only added would lie over dark photos like fog.
   shade(veil, 1 + 0.13 * sun, 1 + 0.03 * sun, 1 - 0.17 * sun);
@@ -188,7 +192,7 @@ function softLightsOf({ halfWidth, halfHeight, seed }: Spot): SoftLight[] {
       if (numberAt(column, line, here) > 0.5) continue;
       const x = (column + numberAt(column, line, here + 1)) * size, y = (line + numberAt(column, line, here + 2)) * size, warm = numberAt(column, line, here + 4);
       // Few in the middle, where the faces are.
-      const much = strength * smooth(0.35, 1.05, Math.hypot(x / halfWidth, y / halfHeight)) * (0.5 + numberAt(column, line, here + 5));
+      const much = strength * smooth(0.35, 1.05, length(x / halfWidth, y / halfHeight)) * (0.5 + numberAt(column, line, here + 5));
       if (much > 0) found.push({ x, y, radius: size * (0.22 + 0.24 * numberAt(column, line, here + 3)), color: [1, mix(LAMP[1], CANDLE[1], warm), mix(LAMP[2], CANDLE[2], warm)], much });
     }
   }
@@ -199,7 +203,7 @@ function softLights(veil: Veil, { x, y, pixel }: Spot, lights: readonly SoftLigh
   for (const { x: middleX, y: middleY, radius, color, much } of lights) {
     const reach = radius + 0.01 + pixel;
     if (Math.abs(x - middleX) >= reach || Math.abs(y - middleY) >= reach) continue;
-    const away = Math.hypot(x - middleX, y - middleY);
+    const away = length(x - middleX, y - middleY);
     if (away < reach) leak(veil, color, much * (1 - smooth(radius - 0.025 - pixel, reach, away)) * (0.7 + 0.45 * smooth(radius * 0.6, radius, away)));
   }
 }
@@ -208,7 +212,7 @@ const PRISM_WHITE: Rgb = [1, 0.97, 0.92];
 function rainbow(veil: Veil, x: number, y: number, { halfWidth, halfHeight, seed }: Spot): void {
   // Past the middle, where the faces are.
   const from = (x / halfWidth) * 0.72 + (y / halfHeight) * 0.42 + 0.1 * x * x - 0.62 - 0.22 * numberAt(5, 5, seed);
-  const band = from / 0.34 + 0.5, outward = smooth(0.3, 0.9, Math.hypot(x / halfWidth, y / halfHeight));
+  const band = from / 0.34 + 0.5, outward = smooth(0.3, 0.9, length(x / halfWidth, y / halfHeight));
   const fades = mix(0.45, 1, hills(y * 0.9 + 4, 3, seed)) * mix(0.4, 1, outward);
   light(veil, [bell((band - 0.12) / 0.24) + 0.45 * bell((band - 1.02) / 0.14), 0.92 * bell((band - 0.42) / 0.24), bell((band - 0.8) / 0.24)], 0.72 * fades);
   light(veil, PRISM_WHITE, 0.2 * bell((band - 0.4) / 0.75) * fades);
@@ -224,13 +228,16 @@ function oldPaper(veil: Veil, { x, y, halfWidth, halfHeight, pixel, seed }: Spot
   const stains = rough(x * 1.6 + 8, y * 1.6, seed + 20);
   const toEdge = Math.min(halfWidth - Math.abs(x), halfHeight - Math.abs(y));
   const worn = toEdge > 0.25 ? 0 : 1 - smooth(-0.03, 0.2, toEdge + 0.09 * (rough(x * 5, y * 5, seed + 21) - 0.5));
-  const fibres = (hills(x * 30, y * 8, seed + 22) - 0.5) * seenAt(0.033, pixel) + (hills(x * 7, y * 27, seed + 23) - 0.5) * seenAt(0.037, pixel);
+  const seenAcross = seenAt(0.042, pixel), seenDown = seenAt(0.048, pixel);
+  const fibres = (seenAcross && (hills(x * 24, y * 6, seed + 22) - 0.5) * seenAcross) + (seenDown && (hills(x * 5, y * 21, seed + 23) - 0.5) * seenDown);
   const lightness = 1 - 0.14 * smooth(0.45, 0.75, stains) + 0.09 * fibres;
   shade(veil, lightness * mix(1, 0.8, worn), lightness * mix(0.98, 0.7, worn), lightness * mix(0.89, 0.54, worn));
   // Where it was folded once.
-  const foldX = (numberAt(1, 1, seed) - 0.5) * 0.7 * halfWidth + 0.012 * hills(y * 3, 1, seed), foldY = (numberAt(1, 2, seed) - 0.5) * 0.7 * halfHeight + 0.012 * hills(x * 3, 2, seed);
-  const width = Math.max(0.014, pixel);
-  const down = bell((x - foldX) / width) * smooth(0.2, 0.7, hills(y * 4, 5, seed + 24)), across = bell((y - foldY) / width) * smooth(0.2, 0.7, hills(x * 4, 6, seed + 24));
+  const width = Math.max(0.018, pixel), nearFold = 0.012 + 3 * width;
+  const fromX = x - (numberAt(1, 1, seed) - 0.5) * 0.7 * halfWidth, fromY = y - (numberAt(1, 2, seed) - 0.5) * 0.7 * halfHeight;
+  if (Math.abs(fromX) > nearFold && Math.abs(fromY) > nearFold) return;
+  const down = bell((fromX - 0.012 * hills(y * 3, 1, seed)) / width) * smooth(0.2, 0.7, hills(y * 4, 5, seed + 24));
+  const across = bell((fromY - 0.012 * hills(x * 3, 2, seed)) / width) * smooth(0.2, 0.7, hills(x * 4, 6, seed + 24));
   light(veil, CREASE, 0.3 * Math.max(down, across));
 }
 
@@ -296,13 +303,13 @@ function addDust(row: Float64Array, { specks, hairs, scratches }: DustOfPhoto, l
   };
   for (let i = 0; i < specks.length; i += 4) {
     const radius = specks[i + 2]!, white = specks[i + 3]!;
-    eachNear(specks[i]!, specks[i + 1]!, radius + pixel, (fromX, fromY) => white * (1 - smooth(radius - pixel * 0.5, radius + pixel * 0.8, Math.hypot(fromX, fromY))));
+    eachNear(specks[i]!, specks[i + 1]!, radius + pixel, (fromX, fromY) => white * (1 - smooth(radius - pixel * 0.5, radius + pixel * 0.8, length(fromX, fromY))));
   }
   for (const [x, down, radius, flat, start] of hairs as readonly (readonly [number, number, number, number, number])[]) {
     eachNear(x, down, radius + pixel * 2 + 0.01, (screenX, screenY) => {
       const [fromX, fromY] = [screenX * cos + screenY * sin, screenY * cos - screenX * sin];
       const turned = Math.abs(((Math.atan2(fromY, fromX) / 6.2832 + start + 1) % 1) - 0.5) * 2;
-      return 0.7 * (1 - smooth(0.002, 0.002 + pixel * 1.4, Math.abs(Math.hypot(fromX, fromY * flat) - radius))) * (1 - smooth(0.3, 0.42, turned));
+      return 0.7 * (1 - smooth(0.002, 0.002 + pixel * 1.4, Math.abs(length(fromX, fromY * flat) - radius))) * (1 - smooth(0.3, 0.42, turned));
     });
   }
   for (const [x, number] of scratches) {
@@ -434,7 +441,7 @@ export function changePhoto(pixels: Uint8ClampedArray, width: number, left: numb
 }
 
 /** Points of the veil's grid along half a short side. Paper has fine fibres, and round lights have an edge. */
-const GRID: Partial<Record<PhotoEffectKind, number>> = { "old-paper": 120, "soft-lights": 100, leaves: 64, rainbow: 48, "warm-light": 48, "pink-light": 48, glow: 48, dust: 1 };
+const GRID: Partial<Record<PhotoEffectKind, number>> = { "old-paper": 90, "soft-lights": 70, leaves: 48, rainbow: 48, "warm-light": 48, "pink-light": 48, glow: 48, dust: 1 };
 
 /**
  * Lays the effect over straight RGBA pixels, `left` and `top` say
@@ -456,7 +463,7 @@ export function addEffect(pixels: Uint8ClampedArray, width: number, left: number
     spot.y = fromY * cos - fromX * sin;
   };
   // The points of the grid are at whole multiples of its step in the picture, so that all parts have the same.
-  const step = Math.max(1, Math.floor(half / (GRID[kind] ?? 1))), firstColumn = Math.floor(left / step), columns = isVeil ? Math.floor((left + width - 1) / step) - firstColumn + 2 : 0;
+  const step = Math.max(1, Math.round(half / (GRID[kind] ?? 1))), firstColumn = Math.floor(left / step), columns = isVeil ? Math.floor((left + width - 1) / step) - firstColumn + 2 : 0;
   const lines = [new Float64Array(columns * 6), new Float64Array(columns * 6)] as [Float64Array, Float64Array], veil = new Float64Array(6);
   let lineAt = NaN;
   const fillLine = (line: Float64Array, y: number) => {

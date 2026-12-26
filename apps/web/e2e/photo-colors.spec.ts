@@ -320,7 +320,7 @@ test("the group follows the filter, also after Undo, and the arrow keys stay in 
 test("Strength goes from the photo as it is to the whole filter, in one undo step, and is there in the next visit", async ({ page }) => {
   test.slow();
   const undo = page.getByRole("button", { name: "Undo" });
-  await expect(slider(page, "Strength")).toBeDisabled();
+  await expect(slider(page, "Strength")).toBeHidden();
   await choose(page, "Ink");
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await expect(slider(page, "Warmth")).toBeDisabled();
@@ -528,21 +528,25 @@ test("an effect lies over all photos, stays with every filter, and goes with Non
 test("one photo can have its own effect, also after the page is opened again", async ({ page }) => {
   test.slow();
   await pickFirst(page);
+  await page.keyboard.press("ArrowDown");
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await effect(page, "Two colors").click();
-  const isOnlyFirst = async () => (await colorsOf(page)).slice(-2).join() === "green,blue" && !(await colorsOf(page)).includes("red");
-  await expect.poll(isOnlyFirst, { timeout: 15_000 }).toBe(true);
+  const isOnlySecond = async () => {
+    const colors = await colorsOf(page);
+    return colors.includes("red") && colors.includes("blue") && !colors.includes("green");
+  };
+  await expect.poll(isOnlySecond, { timeout: 15_000 }).toBe(true);
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
   await page.reload();
-  await expect.poll(isOnlyFirst, { timeout: 30_000 }).toBe(true);
+  await expect.poll(isOnlySecond, { timeout: 30_000 }).toBe(true);
   await open(page);
   await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
   await expect(effect(page, "None")).toBeChecked();
 });
 
-for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }])
+for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 667, height: 375 }])
   test(`at ${size.width}x${size.height}, every effect can be reached and its strength is in sight`, async ({ page }) => {
     test.slow();
     await resizeWindow(page, size);
@@ -561,6 +565,15 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
   });
+
+test("on a phone, the effects are in sight as soon as the section is open", async ({ page }) => {
+  await resizeWindow(page, { width: 390, height: 844 });
+  await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+  const summary = page.locator("#photo-colors-section > summary");
+  await summary.click();
+  await summary.click();
+  await expect(effect(page, "Warm light")).toBeInViewport({ ratio: 0.5 });
+});
 
 /** With the sliders. */
 async function open(page: Page): Promise<void> {

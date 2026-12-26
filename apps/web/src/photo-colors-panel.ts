@@ -177,9 +177,8 @@ export function createPhotoColorsPanel(
       if (current) scrollInRow(looks, tiles.find(({ look }) => look === current)!.item);
       isRowDue = false;
     }
-    strength.disabled = false; // A disabled slider ignores a new value.
     showWithin(strength, shown.strength, 100);
-    strength.disabled = current === original && shown.strength === 100;
+    strength.hidden = current === original && shown.strength === 100; // So the effects are in sight on a phone.
     const isUnchanged = (colors: PhotoAdjustments) => (nameOf(colors) === original || colors.strength === 0) && (colors.effect === "none" || colors.effectStrength === 0);
     seeOriginal.disabled = isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
     const isGrey = shown.saturation === -100 && shown.strength === 100;
