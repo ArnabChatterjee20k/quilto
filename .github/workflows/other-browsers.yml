@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        attach: ["", "1"]
-        stub: ["", "1"]
-        part: [1, 2]
+        gentle: ["", "1"]
+        side: ["1600", "6000"]
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -20,8 +20,9 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - env: { ATTACH: "${{ matrix.attach }}", STUB: "${{ matrix.stub }}", TIMES: "300" }
+      - env: { GENTLE: "${{ matrix.gentle }}", SIDE: "${{ matrix.side }}", TIMES: "250" }
         run: |
+          if [ -n "$GENTLE" ]; then python3 .github/gentle.py; fi
           cd apps/web && npx vite build --logLevel error
           if [ -n "$STUB" ]; then for f in dist/assets/picture-worker-*.js; do cat ../../.github/stub.js "$f" > x.tmp; mv x.tmp "$f"; done; fi
           npx vite preview --port 4183 --strictPort &
