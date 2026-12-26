@@ -21,13 +21,13 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, around, coversFace, coversNothing, isApart, liesOn, placeForSticker, placeForText } from "./text-place.ts";
 import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { isBareByChoice, lookNameOf, lookOn } from "./text-looks.ts";
+import { changingLookOf, isBareByChoice, lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
 import { asTitle, coloredText, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
-import { lookWhereItLands } from "./unreadable-texts.ts";
+import { lookWhereItLands, readableOnPhotos } from "./unreadable-texts.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { PhotoCommands } from "./view-input.ts";
 
@@ -296,10 +296,12 @@ export function createTextPicking(
   function withLook(text: CollageText | undefined, changes: Partial<CollageText>): Partial<CollageText> {
     if (!text) return changes;
     const next = { ...text, ...changes } as CollageText;
+    // A color that was tapped, and not one that stays because what is behind it was chosen.
+    if (changes.color && changes.followsBackground === false && isSame(next.backing, text.backing)) return changes;
     const isAsChosen = !isSame(next.backing, text.backing) || (next.backing.kind === "none" && isBareByChoice(text, backgroundBehind(text)));
-    const look = isAsChosen ? undefined : lookNameOf(next);
+    const look = isAsChosen ? undefined : changingLookOf(next);
     // A title gets its look anew for each background, so it only keeps the color that suits that one.
-    if (isAsChosen && next.titleAt && !text.followsBackground && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: true };
+    if (isAsChosen && next.titleAt && text.followsBackground === undefined && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: true };
     // Elsewhere nothing may bring it back with another background.
     if (isAsChosen && !next.titleAt && next.followsBackground === undefined && isBareByChoice(next, backgroundBehind(next))) return { ...changes, followsBackground: false };
     const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
@@ -683,7 +685,9 @@ export function createTextPicking(
       const was = isAsGiven ? got.was : now;
       const before = coloredText({ ...text, ...was } as CollageText, editing.choices.background);
       const isBesideNow = isBeside(before);
-      const given: OwnLook = isBesideNow && (was.followsBackground || !lookNameOf(before)) ? was : lookWhereItLands(before, isBesideNow, editing.choices.background);
+      const { background } = editing.choices;
+      const stays = isBesideNow ? was.followsBackground !== undefined || !lookNameOf(before) : was.followsBackground === false && isBareByChoice(before, background);
+      const given: OwnLook = stays ? was : was.followsBackground === false ? { ...was, ...readableOnPhotos(was) } : lookWhereItLands(before, isBesideNow, background);
       if (isBesideNow) gotUnderneath.delete(text.id);
       else gotUnderneath.set(text.id, { was, given });
       if (!isSame(given, now)) texts = texts.map((one) => (one === text ? asUnmovedAs(text, changeText([text], text.id, given)[0]!) : one));

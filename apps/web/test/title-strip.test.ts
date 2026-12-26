@@ -151,6 +151,20 @@ describe("an older title, once there is another background", () => {
     }
   });
 
+  it("keeps a color that somebody chose, also when a look has it on another background", () => {
+    for (const look of Object.values(textLooks))
+      for (const ground of ["light", "dark", "photo"] as const)
+        for (const at of ["top", undefined] as const) {
+          const { titleAt: _, ...text } = { ...title, ...look.on(ground), followsBackground: false };
+          const chosen: CollageText = at ? { ...text, titleAt: at } : text;
+          for (const background of [solid("#ffffff"), solid("#101010")]) {
+            expect(coloredText(chosen, background), look.name).toBe(chosen);
+            expect({ ...chosen, ...asTitle(chosen, "top", background) }, look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+          }
+          expect(withoutStrip(chosen), look.name).toMatchObject({ color: chosen.color, backing: chosen.backing, followsBackground: false });
+        }
+  });
+
   it("remembers on the photos as well that its color was chosen", () => {
     expect(withoutStrip({ ...title, followsBackground: false })).toHaveProperty("followsBackground", false);
   });

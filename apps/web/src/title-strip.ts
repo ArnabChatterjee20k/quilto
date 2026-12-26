@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, coveredPart, INK, LITTLE_COVERED, READA
 import { isWordCutOff, SHADOW_OPACITY, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { canBeBareLook, isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
+import { canBeBareLook, changingLookOf, isLookForPhotos, lookNameOf, lookOn } from "./text-looks.ts";
 import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What a strip can take of the height that photos would have without it. A larger title gets smaller letters. */
@@ -237,9 +237,9 @@ const colored = new WeakMap<CollageText, CollageText>();
  * One outside a strip is beside them when its look isn't the one for photos. That one can be read anywhere.
  */
 export function coloredText(text: CollageText, background: Background): CollageText {
-  const look = text.followsBackground ? undefined : lookNameOf(text);
+  const look = text.followsBackground ? undefined : changingLookOf(text);
   if (!text.followsBackground && !look) return text;
-  if (look && !text.titleAt && (text.followsBackground === false || isLookForPhotos(text, look))) return text;
+  if (look && !text.titleAt && isLookForPhotos(text, look)) return text;
   const { color, backing } = look ? lookOn(look, background) : text.withShadow ? clearLook(background) : { color: clearestOn(background), backing: text.backing };
   const last = colored.get(text);
   if (last && isSame(last.color, color) && isSame(last.backing, backing)) return last;
@@ -270,6 +270,7 @@ function hasOwnLook(title: CollageText): boolean {
 export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
   const { color, backing } = text;
   const place = { titleAt: side, clearOfApps: true } as const;
+  if (text.followsBackground === false) return place;
   const look = lookNameOf(text);
   if (look) return { ...place, ...lookOn(look, background) };
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
@@ -281,7 +282,7 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
 export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, followsBackground, ...placed }: CollageText): CollageText {
   const text = { ...placed, ...(followsBackground === false && { followsBackground }), size: Math.max(textLimits.minSize, placed.size) };
-  const look = lookNameOf(text);
+  const look = changingLookOf(text);
   if (look) return { ...text, ...lookOn(look, undefined) };
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }

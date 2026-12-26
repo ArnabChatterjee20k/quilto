@@ -135,6 +135,47 @@ test("a text beside the photos gets something behind it when a preset puts photo
   expect(await letters()).toEqual(["#ffffff"]);
 });
 
+for (const name of ["Handwritten", "Magazine"]) {
+  test(`a tapped color stays in the look ${name}, beside the photos, on other presets, in a strip and after a reload`, async ({ page }) => {
+    test.slow();
+    await adjusting(page, "Padding").then(({ number }) => number.fill("140").then(() => number.press("Enter")));
+    const colors = page.locator("#text-colors");
+    const letters = async () => {
+      await nextFrame(page);
+      return (await ink(page))!.colors;
+    };
+    await addText(page, "With love");
+    await look(page, name).click();
+    await page.locator("#collage").focus();
+    for (let i = 0; i < 60; i++) await page.keyboard.down("ArrowUp"); // Up to the edge of the collage.
+    await page.keyboard.up("ArrowUp");
+    const own = await letters();
+    await colors.getByRole("radio", { name: "White", exact: true }).click();
+    expect(await letters()).toEqual(["#ffffff"]);
+    await expect(look(page, name)).not.toBeChecked(); // So it can be chosen again.
+    await page.getByLabel("Text size").press("ArrowRight");
+    expect(await letters()).toEqual(["#ffffff"]);
+    await page.getByRole("checkbox", { name: "Keep layout" }).click();
+    for (const preset of ["Darkroom", "Gallery"]) {
+      await page.locator("#preset-strip ui-segmented-control-item", { hasText: preset }).click();
+      expect(await letters(), preset).toEqual(["#ffffff"]);
+    }
+    await page.locator("#title-place").getByRole("radio", { name: "Top" }).click();
+    expect(await letters()).toEqual(["#ffffff"]);
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click();
+    expect(await letters()).toEqual(["#ffffff"]);
+    await page.waitForTimeout(600); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await page.reload();
+    await page.locator("#text-section > summary").click();
+    await page.locator("#text-list button").click();
+    expect(await letters()).toEqual(["#ffffff"]);
+    await look(page, name).click();
+    expect(await letters()).toEqual(own);
+  });
+}
+
 test("Nothing takes away what a look has behind it on photos, until somebody chooses the look again", async ({ page }) => {
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await addText(page, "Summer");
@@ -919,7 +960,8 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-summary")).toHaveText("Mia");
   });
 
-  test("zoomed in, a new title is in sight above the keyboard while it is typed, and the view goes back after that", async ({ page }) => {
+  test("zoomed in, a new title is in sight above the keyboard while it is typed, and the view goes back after that", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "As a phone, it has no mouse wheel to zoom in with.");
     const ring = page.locator("#text-ring");
     const viewNow = () => page.locator("#collage-edge").evaluate((edge) => [edge.style.transform, edge.style.width].join());
     const zoomIn = async () => {
