@@ -47,6 +47,8 @@ export interface AllPhotos {
   close(): void;
   /** Leaves the large photo, shows all, ticks none, or closes: the first of these that there is to do. */
   stepBack(): void;
+  /** Call it once photos are compared, because the list can be open by then. */
+  noteCompared(): void;
   /** Another photo has the place of one. */
   noteReplaced(goneId: string, newId: string): void;
   /** Photos came, went or changed, or the window did. */
@@ -945,6 +947,9 @@ export function createAllPhotos(
     requestFrame();
   }
   return {
+    noteCompared() {
+      if (isOpen && !sorting) showWay();
+    },
     get isOpen() {
       return isOpen;
     },
