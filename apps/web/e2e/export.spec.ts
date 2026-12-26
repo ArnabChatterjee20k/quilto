@@ -87,7 +87,7 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
   await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Film" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Album" }).click({ timeout: 20_000 });
   await page.locator("#collage").focus();
@@ -97,6 +97,17 @@ test("a collage saved with a frame, a shadow, other colors and a photo with its 
   await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
   await page.locator("[data-photo=done]").click({ timeout: 20_000 });
   await expectSavedAsShown(page, 0.002);
+});
+
+test("effects are in the saved picture as on the screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
+  for (const name of ["Glow", "Soft lights", "Old paper"]) await test.step(name, async () => {
+    await page.locator("#photo-effects").getByRole("radio", { name }).click({ timeout: 20_000 });
+    await expectSavedAsShown(page, 0.01);
+  });
 });
 
 test("each new frame is in the saved picture as on the screen", async ({ page }) => {
@@ -1142,7 +1153,7 @@ test("canceling stops all workers that change the colors of a poster, and the ne
     return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
   };
   await choose(page, await generatePhotos(page, photos));
-  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
   await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
   await startExport(page, "JPEG", "Large print");
@@ -1164,7 +1175,7 @@ for (const [when, script] of [["at its start", `throw new Error("on purpose");`]
       new BroadcastChannel("started").onmessage = () => counted.started++;
     });
     await choose(page, await generatePhotos(page, photos));
-    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("aside > details > summary", { hasText: "Filters and effects" }).click();
     await page.locator("#filter-groups").getByRole("radio", { name: "Bold" }).click({ timeout: 20_000 });
     await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
     await exportPicture(page, "JPEG", "Large print");
@@ -1223,6 +1234,22 @@ test("photos whose files are gone are saved from the kept copies, also when they
     await page.keyboard.press("Enter");
     await expect(page.locator("#look-title")).toContainText("a.jpg");
     await expect(page.locator("#look-photos [data-photo=large]").first()).toBeAttached();
+  } finally {
+    await context?.close();
+  }
+});
+
+test("photos whose files get other photos of the same size are saved as they were added", async ({ playwright, browserName, baseURL, page: given }, testInfo) => {
+  test.slow();
+  // As above. Chromium and WebKit refuse to read such files, and Firefox gives what is in them now.
+  const context = browserName === "chromium" ? await playwright.chromium.launchPersistentContext(testInfo.outputPath("profile"), { args: ["--enable-unsafe-swiftshader"], acceptDownloads: true }) : undefined;
+  try {
+    const page = context ? await context.newPage() : given;
+    await page.goto(baseURL!);
+    const paths = await addFromDisk(page, testInfo.outputPath());
+    const others = await generatePhotos(page, photos.map((photo) => ({ ...photo, color: "#ffffff", topColor: "#ffffff" })));
+    await Promise.all(others.map(({ buffer }, i) => writeFile(paths[i]!, buffer)));
+    await expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
   } finally {
     await context?.close();
   }
@@ -1318,7 +1345,7 @@ for (const isKept of [true, false]) {
   });
 }
 
-test("photos whose files are gone or changed are named, and nothing is saved", async ({ page, browserName }) => {
+test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   await leaveNoRoomForOriginals(page);
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
@@ -1334,8 +1361,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file a.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.");
     await expect(page.getByText("Show file names")).toBeHidden();
-    // Firefox still reads a file that was changed. That it isn't the same photo is only noticed later, when nobody looks for others anymore.
-    await (browserName === "firefox" ? rm(paths[1]!) : writeFile(paths[1]!, files[3]!.buffer));
+    await writeFile(paths[1]!, files[3]!.buffer);
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toContainText("The files of 2 photos");
     await page.getByText("Show file names").click();
@@ -1484,7 +1510,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
   letGo();
   const message = page.locator("#saving-result-text");
   const said = "Your picture was not saved, because Quilto was closed before it was ready. Export again, and pick a smaller size if that happens once more.";
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
     await expectReadable(page);
@@ -1504,7 +1530,7 @@ test("a save that was cut off is told once at the next visit, and the next one t
 
   await page.evaluate(() => localStorage.setItem("saving-of-a-page-that-died", JSON.stringify({ kind: "picture", hasDied: true })));
   await page.reload();
-  await expect(message).toHaveText(said);
+  await expect(message).toHaveText(said, { timeout: mostWait }); // Once the last collage is back, which takes a busy machine seconds.
   await page.unrouteAll();
   await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory, on purpose');" }));
   await startExport(page, "PNG", "Quick share");
@@ -1512,6 +1538,35 @@ test("a save that was cut off is told once at the next visit, and the next one t
   expect(details).toContain("least memory");
   expect(details).not.toContain("usual memory");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
+});
+
+test("a save that fails while the page is about to go begins again when the person stays", async ({ page }) => {
+  let leave = () => {};
+  const isLeaving = new Promise<void>((resolve) => (leave = resolve));
+  let tries = 0;
+  await page.route("**/begins", async (route) => {
+    const isFirst = tries++ < 2; // Each save tries twice.
+    await isLeaving;
+    await route.fulfill({ body: isFirst ? "fails" : "works" });
+  });
+  await beforePictureWorker(page, `{ // As WebKit breaks off reading then.
+    const begins = fetch(self.origin + "/begins").then((answer) => answer.text());
+    const create = createImageBitmap;
+    globalThis.createImageBitmap = async (...args) => {
+      if (await begins === "fails") throw new DOMException("Broken off", "InvalidStateError");
+      return create(...args);
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+  const asks = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await asks()).toBe(true);
+  leave();
+  await download;
+  expect(tries).toBe(3);
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
 test("on a phone, the message about many files that are gone can be read in full", async ({ page }) => {
@@ -1533,9 +1588,8 @@ async function expectReadable(page: Page): Promise<void> {
     return text.scrollHeight <= text.clientHeight + 1 && top >= 0 && left >= 0 && right <= innerWidth && bottom <= innerHeight;
   })).toBe(true);
   if (page.viewportSize()!.width > 400) return;
-  const text = (await page.locator("#saving-result-text").boundingBox())!;
-  const dismiss = (await page.locator("#dismiss-saving-result").boundingBox())!;
-  expect(dismiss.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+  await expect.poll(() => page.locator("#dismiss-saving-result").evaluate((button) =>
+    button.getBoundingClientRect().top >= document.querySelector("#saving-result-text")!.getBoundingClientRect().bottom - 1)).toBe(true);
 }
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {

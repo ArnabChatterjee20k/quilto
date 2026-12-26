@@ -2002,6 +2002,19 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
+test("the keys remove one photo after the other, also before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectPhotoColors(page, colors.slice(0, 4));
+  await page.locator("#collage").evaluate((canvas) => {
+    for (const key of ["Enter", "Delete", "Enter", "Delete"]) canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expectPhotoColors(page, colors.slice(2, 4));
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
 test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
@@ -2315,10 +2328,20 @@ test("on a phone held sideways, presets are found by group without going past al
   await importFinished(page, "4 photos");
   const group = page.getByRole("combobox", { name: "Kind of presets" });
   const shown = page.locator("#preset-strip").getByRole("radio");
-  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+  const [first, last] = [collagePresets.find((preset) => preset.group === "Occasions")!, collagePresets.at(-1)!];
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     await expect(group).toBeInViewport({ ratio: 1 });
+    expect(await group.evaluate((list) => parseFloat(getComputedStyle(list).fontSize))).toBeGreaterThanOrEqual(16); // Or iPhones zoom in.
+    await preset(page, last.name).scrollIntoViewIfNeeded(); // Chosen from the far end, a group still begins with its first one.
     await group.selectOption("Occasions");
+    const free = await page.evaluate(() => {
+      const [button, line] = ["#preset-group", "#presets"].map((id) => document.querySelector(id)!.getBoundingClientRect());
+      return { left: button!.right, right: line!.right };
+    });
+    const places = await shown.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    expect(places[0]!.left, `${first.name} at ${width} px`).toBeGreaterThanOrEqual(free.left);
+    expect(places[1]!.right, `two at ${width} px`).toBeLessThanOrEqual(free.right);
     await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
     await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
     await group.selectOption("All");
@@ -3133,7 +3156,8 @@ for (const [size, smallest] of [[{ width: 320, height: 568 }, 110], [{ width: 36
     await openSection(page, "Size");
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest * 0.6);
-    await settings.press("ArrowLeft");
+    await settings.press("ArrowLeft"); // To the filters.
+    await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("button", { name: "Shuffle" })).toBeInViewport({ ratio: 1 });
     await expect(preset(page, "Gallery")).toBeInViewport({ ratio: 1 });
     expect((await wholeCanvas(page, { size: "Story 9:16" })).width).toBeGreaterThan(smallest);
@@ -6535,6 +6559,11 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 }
 
 async function openSection(page: Page, title: string): Promise<void> {
+  const tabs = page.locator("#panel-choice");
+  if (title === "Photo style" && (await tabs.isVisible())) {
+    await tabs.getByRole("radio", { name: "Filters" }).click();
+    return page.locator("#filter-parts").getByRole("radio", { name: "Frames" }).click();
+  }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();
 }

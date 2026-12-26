@@ -22,6 +22,8 @@ const PADDING_X = 0.34 * EM;
 const PADDING_Y = 0.14 * EM;
 const BOX_RADIUS = 0.24 * EM;
 const OUTLINE_WIDTH = 0.12 * EM;
+/** Of a shadow's color when it is new. */
+export const SHADOW_OPACITY = 0.8;
 /** Two shadows: one close to the letters that keeps their edges clear, and a wide one that calms the photo. */
 const SHADOW_BLURS = [0.4 * EM, 0.14 * EM];
 const SHADOW_DOWN = 0.02 * EM;

@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, speckSize, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, figuresOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, outsideFigures, photoArea, softCopyOf, speckSize, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Figure, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -14,7 +14,7 @@ import { savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
 import { FEW, unlessSilent } from "./silent-files.ts";
 import { decodeSmaller, smallerBy, tryReadingSmaller } from "./smaller-decoding.ts";
-import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import type { DrawnEffect, PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
@@ -118,7 +118,7 @@ export async function drawPicture(
         next++;
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
+        const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), picture.effects?.[i], adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
         if (cutOut) cutOuts.set(i, below(cutOut, bottom));
         else if (cutWhole.has(i)) seeThrough.add(i);
         context.resetTransform();
@@ -252,7 +252,7 @@ const partToDraw = (box: PhotoBox, pictureWidth: number, top: number, bottom: nu
 const timesSmallerIn = (crop: readonly [number, number, number, number], box: PhotoBox) => Math.min(crop[2] / box.width, crop[3] / box.height);
 
 /** Draws the rows of a photo from `firstRow` to `endRow`. Gives what it drew when that `isKept`. */
-async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, firstRow: number, endRow: number, isKept: boolean, tint?: Float32Array): Promise<CutOut | undefined> {
+async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, effect: DrawnEffect | undefined, adjusting: PhotoAdjusting, firstRow: number, endRow: number, isKept: boolean, tint?: Float32Array): Promise<CutOut | undefined> {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
   const timesSmaller = timesSmallerIn(crop, box);
@@ -261,7 +261,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     on.imageSmoothingQuality = smoothingFor(timesSmaller);
     drawShrunk(bitmap, timesSmaller, (source, scale) => on.drawImage(source, ...scaled(crop, scale), x, y, width, height));
   };
-  const isPlain = !amounts && !tint && !box.cut && fillsWholePixels;
+  const isPlain = !amounts && !effect && !tint && !box.cut && fillsWholePixels;
   if (isPlain && !isKept) return void drawWhole(context);
   // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
   // large on a canvas of its own, and the shape is cut out of it.
@@ -326,7 +326,8 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     tintPixels(pixels.data, tint);
     shape.putImageData(pixels, 0, 0);
   }
-  if (amounts) await adjusting.adjust(shape, left, top, amounts, { middleX: x + width / 2, middleY: y + height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: box.turn, speckPx: box.speckPx });
+  const around = effect?.sample && { soft: softCopyOf(effect.sample), part: [crop[0] / bitmap.width, crop[1] / bitmap.height, crop[2] / bitmap.width, crop[3] / bitmap.height] as const };
+  if (amounts || effect) await adjusting.adjust(shape, left, top, { amounts, effect, around }, { middleX: x + width / 2, middleY: y + height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: box.turn, speckPx: box.speckPx });
   if (!fillsWholePixels) {
     shape.globalCompositeOperation = "destination-in";
     shape.beginPath();
