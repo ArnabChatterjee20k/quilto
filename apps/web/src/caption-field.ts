@@ -4,6 +4,7 @@ import { withCaption, withCaptionSide } from "./collage-choices.ts";
 import type { CaptionPhoto } from "./caption-photo.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Editing } from "./editing.ts";
+import { setText } from "./set-text.ts";
 import { isTyping } from "./text-panel.ts";
 
 /** What the field needs to know about the collage. */
@@ -104,9 +105,9 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, ph
     hint.hidden = pickedId !== undefined || photos.isTextPicked;
     const { isMosaic, isInShape } = photos;
     hidden.hidden = pickedId === undefined || !(isMosaic || isInShape || photos.isHidden(pickedId));
-    hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
+    setText(hidden, isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
       : isInShape ? "Photos that form a shape show no captions, because its edge would cut them. The other layouts do."
-      : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
+      : "This caption is hidden, because there is no place on its photo where all of it can be seen.");
     photo.show(document.activeElement === field && document.body.hasAttribute("data-keyboard") ? pickedId : undefined);
     if (pickedId === undefined) return;
     const caption = captionOf(pickedId);

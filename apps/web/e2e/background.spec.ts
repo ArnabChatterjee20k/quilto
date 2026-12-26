@@ -1102,10 +1102,21 @@ test.describe("a pattern on top", () => {
       };
     });
     const asked = () => page.evaluate(() => Number(document.body.dataset.asked ?? 0));
+    // The same text put anywhere again would also do it.
+    const again = await page.evaluateHandle(() => {
+      const places = new Set<string>();
+      new MutationObserver((changes) => {
+        for (const { target, addedNodes, removedNodes } of changes) {
+          if (addedNodes.length === 1 && removedNodes.length === 1 && addedNodes[0] instanceof Text && addedNodes[0].data === removedNodes[0]!.textContent) places.add((target as Element).outerHTML.slice(0, 120));
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      return places;
+    });
     await page.locator("#pattern-on-top").getByRole("slider", { name: "Strength" }).focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
     await expect(strength).toHaveText(`${before - 4}%`);
     expect(await asked()).toBe(0);
+    expect(await again.evaluate((places) => [...places].join("\n"))).toBe("");
     // Closed and opened again, it shows what was chosen meanwhile.
     await page.locator("#pattern-on-top > summary").click();
     await undo(page).click();

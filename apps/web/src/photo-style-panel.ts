@@ -4,6 +4,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { hidesShadows, isLostOn, withFrame } from "./photo-style-choices.ts";
 import type { FrameChoice } from "./photo-style-choices.ts";
+import { setText } from "./set-text.ts";
 import type { JoinDrags } from "./settings.ts";
 
 export interface PhotoStylePanel {
@@ -35,8 +36,8 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags): P
       const isPlain = plain !== undefined && (isCut || shown?.kind === "film" || shown?.kind === "tape" || shown?.kind === "magnet");
       lostNote.hidden = !isLost && !isPlain;
       const help = [...(shown && "color" in shown && shown.kind !== "tape" && shown.kind !== "magnet" ? ["another color"] : []), ...(hidesShadows(background) || isCut ? [] : ["a shadow"])].join(" or ");
-      lostNote.textContent = isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
-        : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`;
+      setText(lostNote, isPlain && !isLost ? (isCut ? `This frame needs photos with four corners. In a shape it is plain, without ${plain}.` : `${shape} have this frame without ${plain}. Photos with straight sides have ${shown!.kind === "film" ? "them" : "it"}.`)
+        : `This frame hardly shows on this background. ${help[0]?.toUpperCase()}${help.slice(1)} lifts it.`);
     },
   };
 }

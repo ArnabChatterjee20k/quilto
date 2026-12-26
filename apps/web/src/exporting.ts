@@ -31,6 +31,7 @@ import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
 import { frameAsText } from "./collage-frame.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
+import { setText } from "./set-text.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 import { sizeToZoomIn } from "./zoom-size.ts";
@@ -688,7 +689,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
     const text = `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
-    element("saving-text").textContent = `${text}.`;
+    setText(element("saving-text"), `${text}.`);
     progress.ariaLabel = text;
   }
 
