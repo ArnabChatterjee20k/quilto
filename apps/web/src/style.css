@@ -3199,6 +3199,52 @@ ui-color-picker-input input {
   scroll-margin: 60px 0 160px; /* Clear of the sliders that stay at the bottom. */
 }
 
+/* With their names, because the one without a pattern looks like any color. */
+#patterns-on-top {
+  grid-template-columns: repeat(auto-fill, minmax(max(64px, 4.75rem), 1fr));
+}
+
+#patterns-on-top label {
+  height: auto;
+  background: none;
+  outline: none;
+}
+
+#patterns-on-top label::after {
+  content: none;
+}
+
+#patterns-on-top canvas {
+  height: 48px;
+  border-radius: 9px;
+  background: var(--tile);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 14%);
+}
+
+#patterns-on-top :checked + canvas {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#patterns-on-top :focus-visible + canvas {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 4px;
+}
+
+#patterns-on-top label > span {
+  position: static;
+  display: block;
+  margin-top: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+#patterns-on-top label:has(:checked) > span {
+  color: inherit;
+}
+
 /* Text */
 
 #text-controls,
@@ -4012,14 +4058,22 @@ body[data-keyboard] {
   }
 
   /* Each group is one row, with room around it for the ring of the chosen one. */
-  #background-choices .swatch-group > .swatches,
-  #patterns-on-top {
+  #background-choices .swatch-group > .swatches {
     margin-block: -5px;
     padding-block: 5px;
   }
 
-  :is(#background-choices .swatch-group, #patterns-on-top) label {
+  #background-choices .swatch-group label {
     flex: 0 0 44px;
+  }
+
+  #pattern-on-top #patterns-on-top {
+    margin-bottom: -5px;
+    padding-block: 5px; /* Room for the ring of the chosen one. */
+  }
+
+  #patterns-on-top label {
+    flex: 0 0 max(64px, 4.75rem);
   }
 
   #frame ui-segmented-control-item {

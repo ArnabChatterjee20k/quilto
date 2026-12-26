@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { arrangementOf, collagePresets, frameKinds, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf } from "@quilto/engine";
-import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
+import type { Background, ChosenPattern, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MAGNET_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
+import { CIRCLE_FORMAT, formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, MAGNET_FORMAT, MORE_PRESETS_FORMAT, NEW_COLORS_FORMAT, NEW_FRAMES_FORMAT, NEW_PATTERNS_FORMAT, NEW_STICKERS_FORMAT, NEWEST_FORMAT, PATTERN_ON_TOP_FORMAT, SHAPE_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles, writtenDown } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
+const patternOnTop: ChosenPattern = { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 };
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const text: CollageText = {
   id: "7d3c", words: "Mia is 7!\nשלום 🎉", x: 0.25, y: 0.5, width: 0.4, size: 0.09, angle: -30, font: "caveat", color: [1, 1, 1, 1], align: "left",
@@ -19,7 +20,7 @@ const choices: CollageChoices = {
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, usuals: { spaces: "circles", style: "blush" }, background: photoBackground, presetId: null,
-  patternOnTop: { pattern: "graffiti", colors: ["#ffffff", "#ff3d8b", "#28e0d0"], strength: 0.8, size: 1.5, angle: 30 },
+  patternOnTop: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
@@ -183,6 +184,14 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, stickers: "many" as never })).toBe(KEPT_FORMAT);
   });
 
+  it("keeps a pattern on top, says so to an older Quilto, and reads older collages without one", () => {
+    expect(formatFor({ ...choices, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
+    for (const kept of [patternOnTop, { ...patternOnTop, pattern: "hearts", colors: "auto" } as const])
+      expect(readCollage({ ...stored, format: PATTERN_ON_TOP_FORMAT as never, choices: { ...choices, patternOnTop: kept } }, pictures)).toMatchObject({ choices: { patternOnTop: kept } });
+    const { patternOnTop: _none, ...older } = choices;
+    expect(readCollage({ ...stored, choices: older as CollageChoices }, pictures)).toEqual(readCollage(stored, pictures));
+  });
+
   it("keeps a font that an older Quilto doesn't know beside one that it can show", async () => {
     const words = { text: "7", font: "anton" } as const;
     const changed = {
@@ -230,6 +239,7 @@ describe("readCollage", () => {
       expect(read(await unpackCollage(packed))).toMatchObject({ isRepaired: false, choices: { layout: shaped.layout } });
     }
     expect(formatFor({ ...choices, layout: null as never })).toBe(KEPT_FORMAT);
+    expect(formatFor({ ...choices, layout: { kind: "shape", shape: "star" } as never, patternOnTop })).toBe(PATTERN_ON_TOP_FORMAT);
   });
 
   it("tells a Quilto that knows shapes, but no circle, the same", async () => {
@@ -433,8 +443,8 @@ describe("readCollage", () => {
       corners: [undefined, -1, 1e9],
       photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
       patternOnTop: [
-        "stars", { pattern: "stars" }, { ...choices.patternOnTop, pattern: "scales" }, { ...choices.patternOnTop, colors: ["#ffffff"] }, { ...choices.patternOnTop, colors: ["red", "#ffffff", "#ffffff"] },
-        { ...choices.patternOnTop, strength: 2 }, { ...choices.patternOnTop, size: 0 }, { ...choices.patternOnTop, angle: null },
+        "stars", { pattern: "stars" }, { ...patternOnTop, pattern: "scales" }, { ...patternOnTop, colors: ["#ffffff"] }, { ...patternOnTop, colors: ["red", "#ffffff", "#ffffff"] },
+        { ...patternOnTop, strength: 2 }, { ...patternOnTop, size: 0 }, { ...patternOnTop, angle: null },
       ],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
       adjustments: [null, 4, "vivid", []],

@@ -31,11 +31,12 @@ export function createPatternPanel(editing: Editing, joinDrags: JoinDrags, pictu
   const choices = [null, ...topPatterns].map((pattern) => {
     const label = document.createElement("label");
     const input = document.createElement("input");
-    label.title = pattern ? patternName(pattern) : "None";
-    Object.assign(input, { type: "radio", name: "pattern-on-top", ariaLabel: label.title });
+    Object.assign(input, { type: "radio", name: "pattern-on-top" });
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 96;
-    label.append(input, canvas);
+    const name = document.createElement("span");
+    name.textContent = pattern ? patternName(pattern) : "None";
+    label.append(input, canvas, name);
     input.addEventListener("change", () => choose(pattern));
     row.append(label);
     return { pattern, input, canvas };
