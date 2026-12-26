@@ -1998,18 +1998,19 @@ function drawCollageFrame(): void {
   showProgress();
   letSkippedGiveWay();
   makeRoomForTitle();
-  const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
+  const areFacesUsed = mayUseFaces();
+  const withNewFaces = areFacesUsed ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
     timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
     showFoundPeopleInShape();
-    placeFirstPhotosWell();
     textPicking.noteFaces();
     // Its tints follow when the picture that it shows moves in its frame.
     const mosaic = photomosaicIn(editing.choices);
     if (mosaic && withNewFaces.includes(formedPhotoId(photosNow().map(({ id }) => id), mosaic)!)) layoutChanged = true;
   }
+  if (areFacesUsed) placeFirstPhotosWell(); // Also when nobody is in the last photo that was looked at.
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(editing.choices.photoIds, editing.choices.matching);
   let hasMoved = layoutChanged || cropsChanged;
