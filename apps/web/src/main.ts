@@ -381,7 +381,7 @@ function showChange(before: CollageChoices): void {
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     photoColorsPanel.putBack();
     presetStrip.show(choices);
     showScreen();
@@ -396,7 +396,7 @@ function showChange(before: CollageChoices): void {
   else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyOverPhotos(choices, before)) {
     if (choices.background !== before.background || choices.patternOnTop !== before.patternOnTop) showBackground();
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     presetStrip.show(choices);
     showScreen();
     requestFrame();
@@ -404,7 +404,7 @@ function showChange(before: CollageChoices): void {
   }
   if (differsOnlyInCrops(choices, before) || differsOnlyInAdjustments(choices, before)) {
     cropsChanged = true;
-    settings.show(choices, drawn);
+    settings.show(choices, { ...drawn, isOutdated: layoutChanged });
     presetStrip.show(choices);
     showScreen();
     requestFrame();
