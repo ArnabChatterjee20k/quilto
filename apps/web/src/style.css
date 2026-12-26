@@ -837,9 +837,9 @@ button.kept-collage:hover {
 }
 
 #photo-names {
-  top: 60px;
+  top: var(--bar-height, 60px);
   width: 100%;
-  height: calc(100% - 60px);
+  height: calc(100% - var(--bar-height, 60px));
   color: var(--soft);
   font-size: 13px;
   pointer-events: none;
@@ -856,7 +856,7 @@ button.kept-collage:hover {
   flex: none;
   align-items: center;
   gap: 16px;
-  height: 60px;
+  height: var(--bar-height, 60px);
   padding: 0 14px 0 28px;
   background: var(--stage);
 
@@ -950,6 +950,23 @@ button.kept-collage:hover {
   #all-photos-bar .more + span::first-letter {
     text-transform: uppercase;
   }
+
+  /* All of it, in a line of its own. It stays with the first tick, or the photos would move under the finger. */
+  #stage:has(#photo-order-note[data-failed]:not([hidden])) :is(#all-photos-bar, #photo-names) {
+    --bar-height: 104px;
+  }
+
+  #all-photos-bar:has(> [data-failed]:not([hidden])) {
+    padding-bottom: 44px;
+  }
+
+  #all-photos-bar:has(#ticked-photos) > #photo-order-note[data-failed]:not([hidden]) {
+    position: absolute;
+    top: 60px;
+    right: 12px;
+    display: block;
+    left: 12px;
+  }
 }
 
 @container (width < 360px) {
@@ -975,7 +992,7 @@ button.kept-collage:hover {
 }
 
 @container (width < 520px) {
-  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden], [data-failed]) ~ #tick-all {
     display: none;
   }
 }
@@ -1697,7 +1714,8 @@ ui-progress-indicator {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
+#skipped[data-is-long] #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
@@ -1737,7 +1755,7 @@ ui-progress-indicator {
   padding: 4px 4px 4px 16px;
 }
 
-#skipped:not([data-has-reason]) #skipped-summary {
+#skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3774,14 +3792,19 @@ body[data-keyboard] {
     padding-inline: 9px;
   }
 
+  /* One of the two is long enough there. This one waits. */
+  #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
+    display: none;
+  }
+
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

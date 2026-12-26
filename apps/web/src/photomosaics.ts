@@ -321,7 +321,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       const mosaics = [openedMosaic(photoIds), ...earlier, ...made];
       const same = mosaics.filter((one) => one?.picture === picture) as Mosaic[];
       let another = now;
-      while (same.some(({ known, knew }) => known === another && knew === FAILED)) another++;
+      while (same.some(({ known, knew }) => known === another && knew < now)) another++;
       return same.findLast(({ knew }) => knew >= now)?.known ?? another;
     },
     open: (choices, kept) => (opened = { choices, kept }),

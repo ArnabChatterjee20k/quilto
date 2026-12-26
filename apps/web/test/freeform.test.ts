@@ -60,6 +60,45 @@ describe("freeform", () => {
     expect(editing.history.undoSteps).toHaveLength(1);
   });
 
+  it("has the place of a photo that isn't shown for a while, whatever is moved meanwhile", () => {
+    const { editing, now, freeform, drag } = startWith(["a", "b", "c", "d"]);
+    freeform.start();
+    drag("b", 60, -40);
+    freeform.drop();
+    freeform.nudge("b", { x: 0, y: 1 }, false);
+    const before = freeform.placeOf("b");
+    const order = freeform.arrangement.tiles.map(({ photoId }) => photoId);
+    const all = now.photos;
+    let shown = all.filter(({ id }) => id !== "b");
+    Object.defineProperty(now, "photos", { get: () => shown });
+    drag("a", 30, 30);
+    freeform.drop();
+    freeform.nudge("c", { x: 1, y: 0 }, true);
+    editing.change("Arrange", { arrangement: freeform.swapped("c", "d") });
+    editing.change("Rows layout", { isFreeform: false, arrangement: freeform.kept });
+    editing.change("Freeform layout", { isFreeform: true });
+    expect(freeform.placeOf("b")).toBeUndefined();
+    shown = [...all];
+    expect(freeform.placeOf("b")).toEqual(before);
+    expect(freeform.arrangement.tiles.map(({ photoId }) => photoId)).toEqual(order.map((id) => ({ c: "d", d: "c" })[id] ?? id));
+  });
+
+  it("leaves photos that came late where they were put when the next ones come", () => {
+    const { editing, now, freeform } = startWith(["a", "b", "c", "d", "e"]);
+    const all = now.photos;
+    let shown = all.slice(0, 2);
+    Object.defineProperty(now, "photos", { get: () => shown });
+    freeform.start();
+    freeform.nudge("a", { x: 1, y: 0 }, false);
+    const steps = editing.history.undoSteps;
+    shown = all.slice(0, 3);
+    editing.notePlaces(freeform.kept);
+    const before = ["a", "b", "c"].map(freeform.placeOf);
+    shown = all;
+    expect(["a", "b", "c"].map(freeform.placeOf)).toEqual(before);
+    expect(editing.history.undoSteps).toBe(steps);
+  });
+
   it("has Keep layout on for what was placed by hand, unless the person set it", () => {
     const { editing, freeform } = startWith(["a", "b", "c"]);
     const keeps = () => editing.choices.keepLayout;
