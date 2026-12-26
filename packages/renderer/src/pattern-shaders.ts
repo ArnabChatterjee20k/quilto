@@ -271,7 +271,7 @@ vec4 inOneColor(float share) {
 }
 
 vec4 patternAt(vec2 point) {
-  vec2 at = (point - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
+  vec2 at = (gl_FragCoord.xy - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
   float pixel = 1.0 / (spacing * viewPx.x);
 #if IS_SIMPLE == 0
   vec4 paint = vec4(0);

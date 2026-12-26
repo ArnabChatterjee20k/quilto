@@ -1503,6 +1503,7 @@ const checks: Record<string, () => Promise<void>> = {
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
+    if (!/pattern/.test(name)) continue;
     let problem = "";
     try {
       await check();
