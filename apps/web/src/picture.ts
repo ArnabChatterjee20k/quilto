@@ -25,7 +25,7 @@ export interface Picture {
   readonly light?: LightAndShadow | null | undefined;
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
-  /** In the same order. A photo keeps the color of its magnet by its id. */
+  /** In the same order. A photo keeps the color of its magnet by its id, and in a video its dust. */
   readonly photoIds: readonly string[];
   readonly placements: Placements;
   /** Which part of each photo shows. Undefined for the usual part. */

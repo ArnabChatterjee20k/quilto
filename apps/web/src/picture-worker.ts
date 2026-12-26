@@ -1,39 +1,28 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
+import { openPictureParts } from "./opened-parts.ts";
+import type { PictureParts } from "./opened-parts.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { MissingFont, MissingPart, MissingSticker, problemOf } from "./picture-problem.ts";
+import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { chosenIn, pictureSize } from "./picture.ts";
-import { loadPattern } from "./later-patterns.ts";
 import { mostPhotosAtOnce, savingMemory } from "./saving-memory.ts";
 import type { SavingMemory } from "./saving-memory.ts";
 import { tryReadingSmaller } from "./smaller-decoding.ts";
-import { loadFrame } from "./collage-frame.ts";
-import { laterFrameDrawings } from "./later-frame-drawings.ts";
-import { loadStickers } from "./later-stickers.ts";
 import { shadeRows } from "./light-and-shadow.ts";
-import type { DrawnLight } from "./light-and-shadow.ts";
-import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
 export interface PictureRequest extends PictureChoices {
   readonly picture: Picture;
   readonly dpi: number;
   readonly memory: keyof typeof savingMemory;
-  /** The ones that the texts are drawn with on screen. */
-  readonly fontFiles: ReadonlyMap<string, string>;
-  /** Addresses of what the page holds, like those of the fonts. */
+  readonly parts: PictureParts;
+  /** Addresses of what the page holds. */
   readonly encoderUrl: string;
   readonly adjustingWorkerUrl: string | undefined;
-  /** Unset without a sticker that needs it. */
-  readonly stickersUrl: string | undefined;
-  /** Unset without light and shadow. */
-  readonly shade: DrawnLight | undefined;
-  /** Unset without a pattern that has drawings. */
-  readonly patternsUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -76,19 +65,10 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, patternsUrl, shade }: PictureRequest): Promise<Blob | undefined> {
-  const size = pictureSize(picture.collage, scale);
+async function writePicture({ picture, format, scale, dpi, fileName, parts, memory, encoderUrl, adjustingWorkerUrl }: PictureRequest): Promise<Blob | undefined> {
+  const size = pictureSize(picture.collage, scale), { shade } = parts;
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
-  await readFontFiles(fontFiles).catch((cause: unknown) => {
-    throw new MissingFont("A font can't be read", { cause });
-  });
-  await loadStickers(picture.stickers, stickersUrl).catch((cause: unknown) => {
-    throw new MissingSticker("A sticker can't be read", { cause });
-  });
-  await loadPattern(picture.collage.patternOnTop, patternsUrl).catch((cause: unknown) => {
-    throw new MissingPart("The pattern can't be read", { cause });
-  });
-  await loadFrame(picture.frame, async () => laterFrameDrawings);
+  await openPictureParts(picture, parts);
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
