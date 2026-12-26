@@ -70,6 +70,10 @@ export const isLookForPhotos = ({ color, backing }: LookOfText, name: TextLookNa
   return isSame(onPhotos.color, color) && isSame(onPhotos.backing, backing);
 };
 
+/** Letters with lines this thin sink into a color that thicker ones stand out from. */
+const THIN: readonly CollageText["font"][] = ["dancing-script"];
+const CONTRAST_FOR_THIN = 4;
+
 /** The look as it can be read on this background, or without one on photos. A background that can show anything counts as one. */
 export function lookOn(name: TextLookName, background: Background | undefined): LookOfText {
   const onPhotos = textLooks[name].on("photo");
@@ -77,8 +81,9 @@ export function lookOn(name: TextLookName, background: Background | undefined): 
   const behindIt = colorsPastSmallShapes(background);
   const look = textLooks[name].on(isSame(clearestOnColors(behindIt), WHITE_COLOR) ? "dark" : "light");
   const { kind } = look.backing;
+  const enough = THIN.includes(look.font) ? CONTRAST_FOR_THIN : READABLE_CONTRAST;
   // Between light and dark, letters can need the line or the box that they have on photos.
-  return kind === "box" || kind === "outline" || behindIt.every((behind) => contrast(look.color, behind) >= READABLE_CONTRAST) ? look : onPhotos;
+  return kind === "box" || kind === "outline" || behindIt.every((behind) => contrast(look.color, behind) >= enough) ? look : onPhotos;
 }
 
 /** Letters of the person's words on a tile. More would be too small to tell the looks apart. */

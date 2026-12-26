@@ -14,6 +14,9 @@ export const presetTitles: Readonly<Record<string, Pick<OfferedTitle, "font"> & 
   garden: { words: "In the garden", font: "cormorant-garamond" },
   love: { words: "With love", font: "caveat" },
   sweetheart: { words: "You & me", font: "pacifico" },
+  party: { words: "Let’s party", font: "shantell-sans" },
+  "our-day": { words: "Our day", font: "cormorant-garamond" },
+  "love-notes": { words: "All my love", font: "caveat" },
 };
 
 /** The year in which most photos were taken, and the later one of two. The dates of files don't count, because copying changes them. */

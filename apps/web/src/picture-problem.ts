@@ -1,6 +1,8 @@
 /** Why a picture was not saved. */
 export type PictureProblem =
   | { readonly kind: "unreadable photos"; readonly names: readonly string[] }
+  /** Their files don't answer, and those of photos that aren't in the picture don't either. */
+  | { readonly kind: "held up photos"; readonly names: readonly string[] }
   | { readonly kind: "no room" }
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
@@ -20,6 +22,15 @@ export class UnreadablePhotos extends Error {
   }
 }
 
+/** These photos don't answer while others don't. WebKit can't read any file until those do. */
+export class HeldUpPhotos extends Error {
+  readonly names: readonly string[];
+  constructor(names: readonly string[]) {
+    super(`${names.length} photos wait for others`);
+    this.names = names;
+  }
+}
+
 /** A file of Quilto can't be loaded. */
 export class MissingPart extends Error {}
 
@@ -34,6 +45,7 @@ export class GraphicsStopped extends Error {}
 
 export function problemOf(error: unknown): PictureProblem {
   if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
+  if (error instanceof HeldUpPhotos) return { kind: "held up photos", names: error.names };
   if (error instanceof MissingFont) return { kind: "no font" };
   if (error instanceof MissingSticker) return { kind: "no sticker" };
   if (error instanceof MissingPart) return { kind: "missing part" };

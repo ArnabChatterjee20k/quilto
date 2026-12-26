@@ -95,7 +95,7 @@ function lookOn(on: string | Background, text: CollageText): string {
 }
 
 it("is white with a shadow on dark patterns and those with large dots, and ink with nothing behind it on light ones", () => {
-  const fresh: CollageText = { ...title, followsBackground: "with a shadow" };
+  const fresh: CollageText = { ...title, followsBackground: true, withShadow: true };
   for (const name of ["Party dots", "Snow", "Midnight dots", "Red hearts", "Night stars", "Gold confetti", "Airmail", "Wood", "Harlequin", "Blue linen"]) expect(lookOn(name, fresh), name).toBe("white, shadow");
   for (const name of ["Natural linen", "Little hearts", "Confetti", "Gingham", "Blue gingham", "Picnic", "Cloud dots", "Ruled paper", "Kraft paper", "Berry dots"]) expect(lookOn(name, fresh), name).toBe("ink, none");
   expect(lookOn(solid("#ffffff"), fresh)).toBe("ink, none");
@@ -106,7 +106,7 @@ it("is white with a shadow on dark patterns and those with large dots, and ink w
 
 it("doesn't look at small dark shapes on a light pattern, but at large ones", () => {
   const dots = patternChoices.find(({ name }) => name === "Oat dots")!.background as PatternBackground;
-  const fresh: CollageText = { ...title, followsBackground: "with a shadow" };
+  const fresh: CollageText = { ...title, followsBackground: true, withShadow: true };
   expect(lookOn({ ...dots, shapeColor: INK, size: 0.2 }, fresh)).toBe("ink, none");
   expect(lookOn({ ...dots, shapeColor: INK, size: 0.8 }, fresh)).toBe("white, shadow");
 });
@@ -115,7 +115,7 @@ it("keeps the look that it had when it is older or in colors of the person's own
   expect(lookOn("Snow", { ...older, followsBackground: true })).toBe("ink, none");
   expect(lookOn("Party dots", { ...older, followsBackground: true })).toBe("ink, none");
   expect(lookOn("Snow", { ...title, color: [0.5, 0, 0, 1] })).toBe("other, none");
-  expect(withoutStrip({ ...title, followsBackground: "with a shadow" })).not.toHaveProperty("followsBackground");
+  expect(withoutStrip({ ...title, followsBackground: true, withShadow: true })).not.toHaveProperty("followsBackground");
 });
 
 it("keeps the room that a kept title had, in whatever font it is drawn now", () => {

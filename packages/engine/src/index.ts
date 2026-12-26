@@ -30,6 +30,7 @@ export { photosKeptApart } from "./keep-apart.ts";
 export type { PhotosApart } from "./keep-apart.ts";
 export { photoColors, photoGradient, photoMesh } from "./photo-colors.ts";
 export type { PhotoColor, Thumbnail } from "./photo-colors.ts";
+export { arrangedAnew } from "./arrange-anew.ts";
 export { arrangementFrom, matchPhotos, minTileShare, placeTiles, restackTile, setTileLocked, setTileShape, tileAt, turned } from "./arrangement.ts";
 export { moveTile, resizeTile, startTileDrag, turnTile } from "./tile-drag.ts";
 export type { SnapGuide, TileDrag, TileDragStep, TileHandle } from "./tile-drag.ts";

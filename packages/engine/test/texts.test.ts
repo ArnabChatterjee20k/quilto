@@ -141,16 +141,21 @@ describe("addText and changeText", () => {
 });
 
 describe("the collage's title", () => {
-  const top: CollageText = { ...caption, titleAt: "top", followsBackground: "with a shadow", clearOfApps: true };
+  const top: CollageText = { ...caption, titleAt: "top", followsBackground: true, withShadow: true, clearOfApps: true };
 
   it("is read back, however many there are", () => {
     expect(parseTexts([title, top])).toEqual({ texts: [title, top], problems: [] });
-    const older = { ...top, followsBackground: true };
+    const { withShadow: _, ...older } = top;
     expect(parseTexts([older]).texts).toEqual([older]);
     const others = [{ ...title, titleAt: "bottom" }, { ...title, id: "c", titleAt: "top" }];
     expect(parseTexts([top, ...others])).toEqual({ texts: [top, ...others], problems: [] });
     expect(parseTexts([{ ...title, titleAt: "left" }]).texts).toEqual([]);
-    expect(parseTexts([{ ...title, followsBackground: "yes", clearOfApps: 1 }]).texts).toEqual([title]);
+    expect(parseTexts([{ ...title, followsBackground: "yes", withShadow: true, clearOfApps: 1 }]).texts).toEqual([title]);
+  });
+
+  it("has no shadow of its own any more once it doesn't follow the background", () => {
+    expect(changeText([top], "b", { followsBackground: undefined })[0]).not.toHaveProperty("withShadow");
+    expect(changeText([top], "b", { size: 0.2 })[0]).toHaveProperty("withShadow", true);
   });
 
   it("stays the title until that is taken away", () => {
