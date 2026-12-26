@@ -604,6 +604,20 @@ test("one press takes the layout that shows everybody, and locked photos are nam
   await expect(note(page)).toContainText("The Rows layout shows everybody.");
 });
 
+test("the first press on Use Rows counts after a new sticker too", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT);
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page).getByRole("button", { name: "Use Rows" })).toBeVisible();
+  await page.locator("#sticker-section > summary").click();
+  await page.getByRole("button", { name: "Add star", exact: true }).click();
+  await page.locator("[data-text=done]").click();
+  await page.waitForTimeout(600); // The next look at the photos.
+  await note(page).getByRole("button", { name: "Use Rows" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
+  await expect(note(page)).toBeHidden();
+});
+
 test("a sticker goes off a face that is only found after Shuffle, in the same step", async ({ page }) => {
   const find = await holdFaceFinder(page);
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos.filter(({ face }) => face).map((photo) => ({ ...photo, color: "#a0c0e0" }))));
@@ -863,7 +877,7 @@ test("on a low window, the note leaves the presets to the keyboard, and the focu
 
   // After a click, the note takes the place of the presets. The arrow keys move the collage then.
   await chosen("Beehive").click();
-  await expect(chosen("Beehive")).toBeChecked();
+  await expect(presets.getByRole("radio", { name: "Beehive", exact: true, includeHidden: true })).toBeChecked(); // The presets can be hidden by now.
   await expect(presets).toBeHidden();
   await expect(note(page)).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
