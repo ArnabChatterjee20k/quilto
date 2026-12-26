@@ -560,7 +560,7 @@ test("after Show everybody, no preset asks again, and each shows everybody it ca
 });
 
 /** The photos in the collage's order, or where they are in Freeform, as that is kept. */
-function photoOrder(page: Page, what: "photoIds" | "arrangement" | "stickers" | "texts" = "photoIds"): Promise<string> {
+function photoOrder(page: Page, what: "photoIds" | "layout" | "arrangement" | "stickers" | "texts" = "photoIds"): Promise<string> {
   return page.evaluate(async (what) => {
     const database = await new Promise<IDBDatabase>((resolve) => {
       const request = indexedDB.open("quilto");
@@ -769,11 +769,15 @@ test("nothing moves when faces are found or a kept collage opens", async ({ page
 });
 
 for (const isChanged of [false, true])
-  test(isChanged ? "the first photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
+  test(isChanged ? "photos stay where they are when their faces are found after a change" : "the first photos get the places of a tap on the marked preset once their faces are found, without a step", async ({ page }) => {
     const bringFaceFinder = await holdFaceFinder(page);
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "portrait.jpg", width: 900, height: 1200, color: "hsl(200 45% 60%)", face: [0.5, 0.3, 0.2] }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
-    if (isChanged) await choosePreset(page, "Gallery");
+    if (isChanged) {
+      await choosePreset(page, "Gallery");
+      await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
+      await page.getByRole("radio", { name: "Square" }).click();
+    }
     await page.waitForTimeout(1000);
     expect(await keptFit(page)).toBeUndefined();
     bringFaceFinder();
@@ -789,6 +793,32 @@ for (const isChanged of [false, true])
     await page.waitForTimeout(1500);
     expect(await keptFit(page)).toEqual(found);
   });
+
+test("a preset that is chosen before the faces are found gives the same as afterwards, whatever was chosen before it", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await start(page, "Bright star");
+  const layout = async () => {
+    await page.waitForTimeout(1500); // A change is written half a second later.
+    return photoOrder(page, "layout");
+  };
+  const early = await layout();
+  bringFaceFinder();
+  await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(12);
+  await expect.poll(() => photoOrder(page, "layout"), FACE_WAIT).not.toBe(early);
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
+  const found = await layout();
+  await choosePreset(page, "Bright star");
+  expect(await layout()).toBe(found);
+  await choosePreset(page, "Gallery");
+  await choosePreset(page, "Bright star");
+  expect(await layout()).toBe(found);
+
+  await choosePreset(page, "Classic");
+  const calm = await layout();
+  expect(calm).toContain('"wide"');
+  await choosePreset(page, "Classic");
+  expect(await layout()).toBe(calm);
+});
 
 test("the first three photos, one with a face near its edge, move once, without a step, to the places of a tap on the marked preset", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
