@@ -49,6 +49,14 @@ describe("a drawing", () => {
     expect(mapOf({ ...plainWord })).toBe(mapOf(plainWord));
     expect(JSON.stringify(plainWord).length).toBeLessThan(plainWord.cells.length + 40);
   });
+  it("is as far away as it is from anywhere outside of it", () => {
+    const [figure] = figuresIn(wordOf(plainWord), area), figures = [figure!], { x, y, height } = figure!.box, line = height / 150;
+    // Straight above and left of the line on top, whose corner is at 2, 40.
+    for (const far of [0, 100, 5000]) {
+      expect(outsideFigures(figures, x + 60 * line, y - far)).toBeCloseTo(outsideFigures(figures, x + 60 * line, y) + far, -1);
+      expect(outsideFigures(figures, x - far, y + 50 * line)).toBeCloseTo(2 * line + far, -1);
+    }
+  });
   it("is taken from a kept collage only when it is whole", () => {
     expect(parseWordDrawing(JSON.parse(JSON.stringify(plainWord)))).toEqual(plainWord);
     const { columns, cells } = plainWord;
@@ -77,6 +85,12 @@ describe("photos in a drawn word", () => {
         if (outsideFigures(figures, x, y) < -8) expect(places.some((place) => x >= place.x - 1 && x <= place.x + place.width + 1 && y >= place.y - 1 && y <= place.y + place.height + 1), `${count}: ${x}, ${y}`).toBe(true);
     }
   });
+  it("follow the drawing, also right after another one of the same word", () => {
+    const upsideDown = drawing(120, 150, (x, y) => Math.min(box(x, 150 - y, 2, 40, 118, 65), box(x, 150 - y, 60, 40, 90, 148), Math.hypot(x - 40, 134 - y) - 14));
+    const places = [plainWord, upsideDown, plainWord].map((drawn) => placesInShape(photosOf(9), wordOf(drawn), area, 0));
+    expect(places[1]).not.toEqual(places[0]);
+    expect(places[2]).toEqual(places[0]);
+  });
   it("have places also in drawings that no font makes", () => {
     let seed = 7;
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -89,10 +103,12 @@ describe("photos in a drawn word", () => {
   });
   it("aren't a scrap where the one beside them can take it", () => {
     // The end of a slanted stroke, and close below it the top of a bow.
-    const word = drawing(150, 150, (x, y) => Math.min(
-      box(x, y, 2, 2, 148, 40), Math.max((Math.abs(x - 118 + (y - 40) * 1.1) - 16) / 1.5, 38 - y, y - 88), Math.hypot(x - 40, y - 118) - 30, box(x, y, 118, 2, 148, 148)));
     let least = 1;
-    for (let count = 14; count < 70; count += 2) for (const { seen } of placesInShape(photosOf(count), wordOf(word), area, 0)) least = Math.min(least, seen);
+    for (const slant of [1.1, 1.4]) {
+      const word = drawing(150, 150, (x, y) => Math.min(
+        box(x, y, 2, 2, 148, 40), Math.max((Math.abs(x - 118 + (y - 40) * slant) - 16) / 1.5, 38 - y, y - 88), Math.hypot(x - 40, y - 118) - 22, box(x, y, 118, 2, 148, 148)));
+      for (let count = 12; count < 40; count++) for (const { seen } of placesInShape(photosOf(count), wordOf(word), area, 0)) least = Math.min(least, seen);
+    }
     expect(least).toBeGreaterThan(1 / 3);
   });
   it("show people whole where another place allows it", () => {
