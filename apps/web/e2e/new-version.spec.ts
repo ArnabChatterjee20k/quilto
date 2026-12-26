@@ -66,11 +66,11 @@ test("when a new version took away a file, the page says so, and is right again 
 
 test("a finished picture is saved again without loading the new version, and nothing says that it failed", async ({ page }) => {
   await page.addInitScript(() => delete window.showSaveFilePicker); // Nobody can answer it here.
+  await page.context().route(/collage-file-worker/, (route) => route.fulfill({ status: 404, body: "" })); // Before the page holds it.
   await addPhotos(page);
   const saved = page.waitForEvent("download");
   await save(page);
   await saved;
-  await page.context().route(/collage-file-worker/, (route) => route.fulfill({ status: 404, body: "" }));
   await takeAway(page);
   await publishAnother(page);
   await page.locator("#export").click();
