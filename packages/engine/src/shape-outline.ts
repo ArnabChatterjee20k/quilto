@@ -44,6 +44,7 @@ export function figuresOf(collage: Collage): readonly Figure[] | undefined {
 
 export function figuresIn(form: ShapeForm, area: Area): Figure[] {
   if (!(area.width > 0 && area.height > 0)) return [];
+  if (form.form === "arrow") return [arrow(area)];
   if (form.form !== "letters") return [plainFigure(form.form, area)];
   const letters = [...lettersOf(form)].map((letter) => ({ letter, wide: widths[letter] ?? 1 }));
   const total = letters.reduce((sum, { wide }) => sum + wide, 0) + LETTER_GAP * (letters.length - 1);
@@ -155,6 +156,19 @@ function star(width: number): Groups {
   const outer = width / 2 / Math.sin((Math.PI * 2) / 5), inner = outer * 0.52;
   const at = (tenth: number, radius: number) => [width / 2 + Math.sin((tenth * Math.PI) / 5) * radius, outer - Math.cos((tenth * Math.PI) / 5) * radius];
   return any(circle(width / 2, outer, inner), ...[0, 2, 4, 6, 8].map((tip) => quad(...at(tip, outer), ...at(tip + 1, inner), ...at(tip + 5, inner), ...at(tip - 1, inner))));
+}
+
+/** Its length over how wide it is. */
+const ARROW = 1.5;
+/** Whether an arrow in this space points up, because it would be small if it pointed to the right. */
+export const pointsUp = ({ width, height }: Pick<Area, "width" | "height">): boolean => height > width;
+/** To the right, or up in a tall space. Its tip is cut off by a hair, since a part can't have two corners at one place. */
+function arrow(area: Area): Figure {
+  const isUp = pointsUp(area);
+  const [along, across] = isUp ? [area.height, area.width] : [area.width, area.height];
+  const wide = Math.min(across, along / ARROW), length = wide * ARROW;
+  const at = (...places: number[]) => quad(...Array.from({ length: 4 }, (_, i) => [places[i * 2]! * length, places[i * 2 + 1]! * wide]).flatMap(([x, y]) => (isUp ? [y!, length - x!] : [x!, y!])));
+  return figureOf(isUp ? centered(area, wide, length) : centered(area, length, wide), any(at(0, 0.27, 0.6, 0.27, 0.6, 0.73, 0, 0.73), at(0.46, 0, 1, 0.49, 1, 0.51, 0.46, 1)));
 }
 
 /** A frame with round corners: strokes at the sides are `wide`, those at the top and bottom `high`. */

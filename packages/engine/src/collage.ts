@@ -139,7 +139,7 @@ export interface PhotomosaicLayout {
  */
 export interface ShapeLayout {
   readonly kind: "shape";
-  readonly form: "heart" | "star" | "circle" | "letters";
+  readonly form: "heart" | "star" | "circle" | "arrow" | "letters";
   /** For letters, as the person wrote it, see `lettersIn`. Without any, an example stands there. */
   readonly words?: string;
   /** The preset's own example. Without one it is "50". */

@@ -1,7 +1,7 @@
 import type { Collage, Photo } from "./collage.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
-import { figuresIn, outsideFigures } from "./shape-outline.ts";
+import { figuresIn, outsideFigures, pointsUp } from "./shape-outline.ts";
 import type { Figure, ShapeForm } from "./shape-outline.ts";
 import { cellRatio } from "./slices.ts";
 
@@ -77,7 +77,11 @@ export function placesInShape(photos: readonly Photo[], form: ShapeForm, area: A
     if (short < 0) break;
     fewest[short] = runs[short]!.length;
   }
-  return searches.flatMap((search, i) => piecesOf(search, runs[i]!).map((piece) => placeOf(search.raster, piece, gap)));
+  const places = searches.flatMap((search, i) => piecesOf(search, runs[i]!).map((piece) => placeOf(search.raster, piece, gap)));
+  if (form.form !== "arrow") return places;
+  // The first photo is where the arrow begins, and the last one at its tip.
+  const along = pointsUp(area) ? ({ y, height }: ShapePlace) => -y - height / 2 : ({ x, width }: ShapePlace) => x + width / 2;
+  return places.sort((one, other) => along(one) - along(other));
 }
 
 /** Whole numbers with this sum, as near as they can be to the sizes, but none under its fewest. */
