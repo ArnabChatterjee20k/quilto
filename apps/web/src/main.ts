@@ -1,5 +1,9 @@
 import "./own-start.ts";
 import "./focus-of-clicks.ts";
+// All controls at once would hold up the page for a while. Each of these modules gives it a turn.
+import "./controls/segmented-controls.ts";
+import "./controls/sliders.ts";
+import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -226,7 +230,8 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
-for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
+// This can ask first. After someone stayed, Firefox ignores every later `location.reload()`, but not this.
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.replace(location.href.split("#")[0]!));
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
