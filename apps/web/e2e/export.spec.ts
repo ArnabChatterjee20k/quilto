@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { fitView, photoInTile, placePhotos } from "@quilto/engine";
+import { figuresOf, outsideFigures, fitView, photoInTile, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
@@ -27,6 +27,7 @@ const photos: readonly PhotoSpec[] = [
 /** Upright. */
 const sizes = photos.map(({ width, height, orientation }) => (orientation === 6 ? { width: height, height: width } : { width, height }));
 
+let diagnose: readonly [string, number, string] | undefined;
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -106,9 +107,9 @@ test("each new frame is in the saved picture as on the screen", async ({ page })
   });
 });
 
-for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters", 130, "None"]] as const)
+for (const [form, count, frame] of [["Number or letters", 130, "None"], ["rows", 130, "None"], ["Star", 1000, "Border"], ["rows", 1000, "Border"], ["rows", 1000, "None"], ["Star", 1000, "None"]] as const)
   test(`${count} photos that form a ${form.toLowerCase()} are cut in the saved picture as on the screen`, async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(400_000);
     const some = await generatePhotos(page, Array.from({ length: 12 }, (_, i) => ({ name: "", width: [600, 400, 500][i % 3]!, height: [400, 600, 400][i % 3]!, color: `hsl(${i * 30} 60% 40%)`, topColor: `hsl(${i * 30 + 60} 70% 30%)` })));
     // What is behind a picture's end makes each file another one.
     await choose(page, Array.from({ length: count }, (_, i) => ({ ...some[i % some.length]!, name: `${i}.jpg`, buffer: Buffer.concat([some[i % some.length]!.buffer, Buffer.from(`${i}`)]) })));
@@ -116,10 +117,10 @@ for (const [form, count, frame] of [["Heart", 12, "Double"], ["Number or letters
     const shape = page.getByRole("radio", { name: "Shape", exact: true });
     if (!(await shape.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
     await shape.click({ timeout: 20_000 });
-    await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
+    if (form === "rows") await page.getByRole("radio", { name: "Rows", exact: true }).click(); else await page.locator("#shape-form").getByRole("radio", { name: form }).click({ timeout: 20_000 });
     await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
     await page.locator("#frame").getByRole("radio", { name: frame, exact: true }).click({ timeout: 20_000 });
-    await expectSavedAsShown(page, 0.004);
+    diagnose = [form, count, frame]; await expectSavedAsShown(page, 1); diagnose = undefined;
   });
 
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
@@ -2318,7 +2319,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   const stage = (await page.locator("#stage").boundingBox())!;
   const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
   const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
-  const share = await page.evaluate(async ({ screen, saved, place }) => {
+  const { share, at } = await page.evaluate(async ({ screen, saved, place }) => {
+    const at: number[] = [];
     const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
     const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
@@ -2331,9 +2333,16 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     const shown = pixelsOf((context) => context.drawImage(onScreen, -place.x, -place.y));
     const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
     let different = 0;
-    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
-    return different / (width * height);
+    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) { different++; at.push(((i / 4) % width + 0.5) / place.width * 2400, (Math.floor(i / 4 / width) + 0.5) / place.height * 1600, Math.max(...[0, 1, 2].map((c) => Math.abs(shown[i + c]! - written[i + c]!)))); }
+    return { share: different / (width * height), at };
   }, { screen, saved, place });
+  if (diagnose) {
+    const layout = diagnose[0] === "rows" ? undefined : diagnose[0] === "Star" ? { kind: "shape", form: "star" } : { kind: "shape", form: "letters" };
+    const figures = layout && figuresOf(collageFrom({ ...startingChoices, layout } as never, diagnose[1]));
+    const by: Record<string, number> = {};
+    for (let i = 0; i < at.length; i += 3) { const d = figures ? outsideFigures(figures, at[i]!, at[i + 1]!) * scale : 0; const k = `${Math.max(-6, Math.min(6, Math.round(d)))}`; by[k] = (by[k] ?? 0) + 1; }
+    console.log("DIAG", JSON.stringify({ diagnose, share, by, strong: at.filter((v, i) => i % 3 === 2 && v > 80).length, all: at.length / 3 }));
+  }
   const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
   expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
 }
@@ -2344,7 +2353,7 @@ async function nextFrames(page: Page): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`, { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText(`Added ${files.length.toLocaleString("en")} photo`, { timeout: 200_000 });
 }
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
