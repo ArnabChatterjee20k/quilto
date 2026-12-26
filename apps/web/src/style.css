@@ -2118,7 +2118,7 @@ ui-checkbox svg {
   min-height: 44px;
   padding: 6px 12px;
   color: var(--soft);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 19px;
 
   & span {
@@ -2135,13 +2135,13 @@ ui-checkbox svg {
   grid-template-columns: minmax(0, 1fr);
   width: 176px;
   gap: 4px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #own-letters #shape-note {
   margin: 0;
   color: var(--quiet);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 15px;
 }
 
