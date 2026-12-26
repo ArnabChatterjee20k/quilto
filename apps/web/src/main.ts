@@ -645,7 +645,7 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
   },
 }, openPage, addPage, announce);
 const spreadingDates = createPhotoDates((id) => library.fileOf(id), () => pageSpreading.show(editing.choices));
-const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, keepFocus, () => onLook("shuffle"), announce);
+const pageSpreading = createPageSpreading(editing, choicesToLeave, spreadingDates, () => library.isImporting, keepFocus, () => onLook("shuffle"), announce);
 const filterParts = createFilterParts();
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, library.fileOf, cropOf, () => (filterParts.leaveFrames(), showPanel("filters")),
   () => setTimeout(() => void renderer.prepareAdjustments().then(() => renderer.prepareEffects()), 300), // Once the opened section is on screen. Drawing it would wait for the graphics.
@@ -1719,7 +1719,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !isShown(focused)) || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && (!isShown(focused) || getComputedStyle(focused).visibility === "hidden")) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 

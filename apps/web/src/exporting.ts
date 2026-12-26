@@ -298,11 +298,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
   const showShare = () => (element("share-picture").hidden = !canShare(isForVideo() ? videoFile("collage", ["x"]) : pictureFile("collage", format.value as PictureFormat, ["x"])));
   let areLooksShown = false;
-  const showKind = () => {
-    content.toggleAttribute("data-video", isForVideo());
+  const nameButtons = () => {
     const { page } = collage;
     writeOnButton(element<HTMLButtonElement>("save-picture"), page ? `Save page ${page.number}` : isForVideo() ? "Save video" : "Save image");
     writeOnButton(element<HTMLButtonElement>("share-picture"), page ? `Share page ${page.number}` : "Share");
+  };
+  const showKind = () => {
+    content.toggleAttribute("data-video", isForVideo());
+    nameButtons();
     showShare();
     const picture = collage.picture();
     if (!picture || !isForVideo() || !dialog.open) {
@@ -453,6 +456,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     useFormatForScale();
+    nameButtons(); // Already now: the first time, finding out about videos takes a second.
     void showWhetherVideo(wholeCanvas(picture.collage));
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";

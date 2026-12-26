@@ -338,6 +338,48 @@ test("what is wrong with added photos is said first, and only then a line offers
   await expect(page.locator("#skipped")).toBeHidden();
   await expect(page.locator("#pages-note")).toBeVisible();
   expect(await page.locator("#collage").boundingBox()).toEqual(before); // Nothing moves for it.
+  // Whoever is on its button when it goes away is on the collage then.
+  await page.locator("#spread-many").focus();
+  await page.setInputFiles("#choose-photos", { name: "also broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no") });
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("the line that offers pages waits until all photos are there", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const [line, progress] = ["pages-note", "import-progress"].map((id) => document.getElementById(id)!);
+    const look = () => {
+      if (line!.checkVisibility({ visibilityProperty: true })) document.body.dataset.offered ??= progress!.hidden ? "after" : "before";
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const drawn = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color })));
+  await page.setInputFiles("#choose-photos", Array.from({ length: 60 }, (_, i) => ({ ...drawn[i % 6]!, name: `${i}.jpg` })));
+  await expect(page.locator("#import-progress")).toBeVisible();
+  await expect(page.locator("#pages-note")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-offered", "after");
+});
+
+test("after loading, the open page is in sight in the strip, and Export names it at once", async ({ page }) => {
+  await page.addInitScript(() => {
+    const ask = window.VideoEncoder?.isConfigSupported;
+    if (ask) VideoEncoder.isConfigSupported = async (config) => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return ask.call(VideoEncoder, config);
+    };
+  });
+  await start(page, Array(9).fill(1), { width: 390, height: 844 });
+  await spread(page, 9);
+  await pagesOf(page).nth(7).click();
+  await expect(page.locator("#keeping")).toContainText("Kept");
+  await page.waitForTimeout(1500); // Which page is open is written a moment later.
+  await page.reload();
+  await expect(openPage(page)).toHaveText("8");
+  await expect(pagesOf(page).nth(7)).toBeInViewport({ ratio: 1 });
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toHaveText("Save page 8", { timeout: 1500 });
 });
 
 test("another size leaves no text on another on any page, and one Undo takes all of it back", async ({ page }) => {
