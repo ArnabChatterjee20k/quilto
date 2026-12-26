@@ -253,7 +253,8 @@ export function createTextPicking(
     if (!text) return changes;
     const next = { ...text, ...changes } as CollageText;
     const look = lookNameOf(next);
-    return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, backgroundBehind(next))) };
+    const isLeavingStrip = text.titleAt && !next.titleAt; // The photos get that room only in the next frame.
+    return { ...(lookNameOf(text) && { color: text.color, backing: text.backing }), ...changes, ...(look && lookOn(look, isLeavingStrip ? undefined : backgroundBehind(next))) };
   }
 
   const storedText = (textId: string | undefined) => (draft && draft.id === textId ? draft : editing.choices.texts.find(({ id }) => id === textId));

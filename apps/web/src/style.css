@@ -3660,7 +3660,7 @@ body[data-keyboard] {
   /* Down each column first, so that six are in sight and the row is half as long. */
   #text-looks {
     display: grid;
-    grid-template: repeat(2, auto) / auto-flow max-content;
+    grid: repeat(2, auto) / auto-flow max-content;
     justify-content: start;
   }
 
