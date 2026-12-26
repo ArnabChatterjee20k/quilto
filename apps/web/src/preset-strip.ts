@@ -1,11 +1,11 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
+import { collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
 import type { Collage, CollageLook, Layout, Photo, PhotoColor, PhotoCrop, PhotoMatch, PhotosToSuit, PresetGroup, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { clipToCollage, drawFrameAround, frameAsText, viewIn } from "./collage-frame.ts";
+import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -14,6 +14,7 @@ import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
 import { withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
@@ -84,7 +85,7 @@ const SEE_THROUGH = 240;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onLook` runs when one of them chose a look, `onBackground` when that has a background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, matchOf: (photoId: string) => PhotoMatch | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, { fitted, fittedForEverybody }: Pick<ShowingEverybody, "fitted" | "fittedForEverybody">, isEverybodyWanted: () => boolean, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, matchOf: (photoId: string) => PhotoMatch | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, { fitted, fittedForEverybody, inWidePlaces }: Pick<ShowingEverybody, "fitted" | "fittedForEverybody" | "inWidePlaces">, isEverybodyWanted: () => boolean, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void,
   /** Another number when a photomosaic was made. */
@@ -107,7 +108,7 @@ export function createPresetStrip(
     item.ariaLabel = preset.name;
     const reason = document.createElement("small");
     item.append(picture, name, reason);
-    return { preset, item, picture, reason, drawnFor: "" };
+    return { preset, item, picture, reason, drawnFor: "", wideFor: "", wideLayout: undefined as Layout | undefined };
   });
   strip.append(...previews.map(({ item }) => item));
 
@@ -223,11 +224,23 @@ export function createPresetStrip(
   /** The same, with room left around few photos where that keeps faces and hair whole. */
   const fittedPart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: fitted({ ...editing.choices, ...chosen }) } : chosen);
 
+  /** Looked for again only when something changed that counts, because each preview asks at every drawing. */
+  function widePreview(preview: (typeof previews)[number], chosen: Partial<CollageChoices>, sample: readonly Photo[], sampleNow: string): Partial<CollageChoices> {
+    if (chosen.layout?.kind !== "grid") return chosen;
+    const { size, texts } = editing.choices;
+    const wideFor = JSON.stringify([sampleNow, chosen.layout, chosen.gap, chosen.margin, chosen.photoStyle, size, texts]);
+    if (preview.wideFor !== wideFor) [preview.wideFor, preview.wideLayout] = [wideFor, widePart({ ...chosen, photoIds: sample.map(({ id }) => id) }).layout];
+    return { ...chosen, layout: preview.wideLayout! };
+  }
+
   /** What changes so that everybody is shown, if anything. */
   function changesFor(choices: CollageChoices): Partial<CollageChoices> {
     const { layout, photoIds, placesTaken, largePhotoIds } = fittedForEverybody(choices, MOST_SWAPPING_MS);
     return { ...(layout !== choices.layout && { layout }), photoIds, placesTaken, largePhotoIds };
   }
+
+  /** The same, with wide places for groups in a grid. */
+  const widePart = (chosen: Partial<CollageChoices>): Partial<CollageChoices> => (chosen.layout ? { ...chosen, layout: inWidePlaces({ ...editing.choices, ...chosen }).layout } : chosen);
 
   let lastChosen = { presetId: "", at: 0 };
   const isJustChosen = (presetId: string) => lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
@@ -239,7 +252,7 @@ export function createPresetStrip(
     const { choices } = editing;
     const isPressedAgain = lastPressed === presetId;
     lastPressed = presetId;
-    const look = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds)))), chosen = fittedPart(look);
+    const look = widePart(chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))))), chosen = fittedPart(look);
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       // The browser also counts two quick taps on two presets as one double tap, when the row moved in between.
       const isDoubleClick = isPressedAgain && event instanceof MouseEvent && event.detail > 1;
@@ -389,7 +402,7 @@ export function createPresetStrip(
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
-    element("preset-name").textContent = presetsInOrder.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    setText(element("preset-name"), collagePresets.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix");
     if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
     isOutdated = true;
@@ -478,14 +491,14 @@ export function createPresetStrip(
     if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id], matchOf(id)])]);
     for (const preview of previewsInTurn()) {
-      const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(chosenPart(lookOf(preview.preset, photosToSuit(sample)))) }, shown));
+      const chosen = withOwnLetters(withTitlesFollowing({ ...shown, ...fittedPart(widePreview(preview, chosenPart(lookOf(preview.preset, photosToSuit(sample))), sample, sampleNow)) }, shown));
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, isArranged);
       const texts = textsOf(choices);
       const { stickers } = choices;
       const frame = frameIn(choices), whole = wholeCanvas(collage);
-      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
+      const drawnFor = JSON.stringify([collage, frame, texts, stickers, devicePixelRatio, (texts.length > 0 || frameAsText(frame).length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers(), frame && isFrameDrawable(frame)]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       if (!isArranged && !places.prepare(sample, choices)) return requestFrame();
       preview.drawnFor = drawnFor;

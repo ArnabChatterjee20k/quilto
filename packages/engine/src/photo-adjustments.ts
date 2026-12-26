@@ -1,3 +1,4 @@
+import type { Color } from "./background.ts";
 import type { CanvasSize } from "./collage.ts";
 import { withMatch } from "./match-photos.ts";
 import type { PhotoMatch } from "./match-photos.ts";
@@ -42,6 +43,8 @@ export interface PhotoAdjustments {
   /** What lies over the photo besides its colors, with a strength of its own. An older Quilto shows the photo without it. */
   readonly effect: PhotoEffectKind | "none";
   readonly effectStrength: number;
+  /** Chosen for this effect, as many as `effectColorCounts` says. Missing while it has its own. */
+  readonly effectColors?: readonly Color[];
 }
 
 export const adjustmentLimits = { min: -100, max: 100, minOfThoseWithoutLess: 0 } as const;

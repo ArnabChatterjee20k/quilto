@@ -8,6 +8,7 @@ import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { withWidePlaces } from "./wide-places.ts";
 
 /** Few photos get so many tries even in less time, on a slow or busy computer, but never more than `USUAL_MS` for them. They nearly always find what can be found. */
 const [LEAST_TRIES, FEW_PHOTOS] = [16, 100];
@@ -44,10 +45,19 @@ const MOST_PEOPLE = 10_000;
 /** What a layout changes so that everybody is shown. */
 type LayoutForEverybody = Pick<CollageChoices, "layout" | "photoIds" | "placesTaken" | "largePhotoIds">;
 
+/** Whether both have every photo in the same place, with the same part of it, also in another layout. Texts matter only for the room they take. */
+export function arePlacedAlike(one: CollageChoices, other: CollageChoices): boolean {
+  if (one === other) return true;
+  const placed = ({ texts, stickers, background, adjustments, ownAdjustments, matching, patternOnTop, lightAndShadow, presetId, keepLayout, keepBackground, keepsLayoutForFreeform, ...choices }: CollageChoices) => choices;
+  return isSame(placed(one), placed(other)) && isSame(titlesIn(one)?.room, titlesIn(other)?.room);
+}
+
 export interface ShowingEverybody {
   /** The photos that don't show everybody in them, where this arrangement has them. Captions are left out of it. */
   missingIn(choices: CollageChoices, arrangement: Arrangement): readonly string[];
   readonly showEverybody: ShowEverybody;
+  /** Two places for groups in a grid that was just chosen. */
+  inWidePlaces(choices: CollageChoices): CollageChoices;
   /** For a layout that is chosen now: with few photos it leaves some room empty, just as much as it takes: first so that nobody is missing, then for whole faces, then for the hair above them. No face ever shows less than without the room. The same layout if that isn't needed, or doesn't help. */
   fitted(choices: CollageChoices): Layout;
   /** The choices with that room worked out again when titles leave another height for the photos than `before`. The same choices if nothing changes. */
@@ -150,6 +160,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
       fits.set(key, best);
       return best;
     },
+    inWidePlaces: (choices) => withWidePlaces(choices, library.photosOf(choices.photoIds), (tried) => placedIn(tried, undefined)),
     fittedToTitles(choices, before) {
       const { layout, texts, margin } = choices;
       if (texts === before.texts || layout !== before.layout || margin !== before.margin || isSame(titlesIn(choices)?.room, titlesIn(before)?.room)) return choices;
