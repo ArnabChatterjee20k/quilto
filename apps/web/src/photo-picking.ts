@@ -1,7 +1,7 @@
 import { largeCount, mostLarge } from "@quilto/engine";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { clearedIfEmpty, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -251,8 +251,11 @@ export function createPhotoPicking(
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
+      const wasByDate = isByDate(editing.choices);
       editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, first, second));
-      announce("Swapped");
+      const isDateOrderOff = wasByDate && !isByDate(editing.choices);
+      announce(isDateOrderOff ? `Swapped. ${DATE_ORDER_OFF}` : "Swapped");
+      if (isDateOrderOff) note(first, DATE_ORDER_OFF, NOTE_MS);
     }
     show(first);
   }

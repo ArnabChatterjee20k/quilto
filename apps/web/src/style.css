@@ -2337,6 +2337,15 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+#by-date-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+
 /* One line, and still as high as a finger needs. */
 #shape-offer:not([hidden]),
 #cut-by-shape:not([hidden]) {
