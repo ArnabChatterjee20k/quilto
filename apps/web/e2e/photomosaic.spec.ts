@@ -511,6 +511,19 @@ for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [667, 375]] 
     await expect(message).toBeVisible();
     expect(await page.evaluate(() => document.activeElement!.id)).toBe("collage");
 
+    // The hint while a photo is cropped is in the same place, and nothing lies over it.
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-photo=crop]").click();
+    const hint = page.locator("#crop-note");
+    await expect(hint).toBeVisible();
+    await expect(message).toBeHidden();
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(hint).toBeHidden();
+    await expect(message).toBeVisible();
+    await page.keyboard.press("Escape");
+
     await page.context().unroute(isWorker);
     if (width === 1280) {
       // The keys do the same on the photo that is chosen already.
