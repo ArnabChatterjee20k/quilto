@@ -13,6 +13,8 @@ import { tryReadingSmaller } from "./smaller-decoding.ts";
 import { loadFrame } from "./collage-frame.ts";
 import { laterFrameDrawings } from "./later-frame-drawings.ts";
 import { loadStickers } from "./later-stickers.ts";
+import { shadeRows } from "./light-and-shadow.ts";
+import type { DrawnLight } from "./light-and-shadow.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
@@ -27,6 +29,8 @@ export interface PictureRequest extends PictureChoices {
   readonly adjustingWorkerUrl: string | undefined;
   /** Unset without a sticker that needs it. */
   readonly stickersUrl: string | undefined;
+  /** Unset without light and shadow. */
+  readonly shade: DrawnLight | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -69,7 +73,7 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, memory, encoderUrl, adjustingWorkerUrl, stickersUrl, shade }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await readFontFiles(fontFiles).catch((cause: unknown) => {
@@ -84,7 +88,12 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles, 
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    let top = 0;
+    await drawPicture(picture, size, (rgba) => {
+      if (shade) shadeRows(rgba, size, top, shade);
+      top += rgba.length / 4 / size.width;
+      file.write(encoder.writeStrip(rgba));
+    }, (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {
