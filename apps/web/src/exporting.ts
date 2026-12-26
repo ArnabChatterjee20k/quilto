@@ -873,6 +873,8 @@ function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | Picture
     case "no sticker": return "A sticker couldn’t be loaded. Check your connection, then export again.";
     case "missing part": return "A part of Quilto couldn’t be loaded. Check your connection, then try again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
-    case "unknown": return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
+    case "unknown":
+      if (problem.undecoded !== undefined) return `The photo ${problem.undecoded} couldn’t be opened. Close other tabs and apps, then export again. If that doesn’t help, remove the photo.`;
+      return problem.hasStarted ? "This device couldn’t make the picture. Close other tabs and apps, then try again." : `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
 }
