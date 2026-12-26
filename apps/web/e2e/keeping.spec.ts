@@ -3079,12 +3079,18 @@ test("removing the only photo that can be shown leaves the others kept", async (
 });
 
 test("what was arranged by hand is back in its first size also after a reload in another one", async ({ page }) => {
-  await choose(page, await photos(page, 9));
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await choose(page, await generatePhotos(page, Array.from({ length: 9 }, (_, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color: colors[i % colors.length]! }))));
   await page.getByRole("radio", { name: "Scatter" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
   for (let i = 0; i < 2; i++) await page.keyboard.press("Enter"); // The second one lies behind others.
   for (let i = 0; i < 4; i++) await page.locator("#tile-angle").press("PageUp");
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  for (let i = 0; i < Number(process.env.UPS); i++) await page.locator("#tile-width").press("PageUp");
+  console.log("WIDTH", await page.locator("#tile-width").evaluate((slider) => (slider as unknown as { value: unknown }).value));
+  await page.getByRole("button", { name: "Lock place" }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
   await section(page, "Size");
@@ -3097,6 +3103,7 @@ test("what was arranged by hand is back in its first size also after a reload in
   await expectPhotos(page, 9);
   await section(page, "Size");
   await first.click();
+  await page.waitForTimeout(1500); console.log("PART", await differentPart(page, before, await screenshotOf(page)));
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
