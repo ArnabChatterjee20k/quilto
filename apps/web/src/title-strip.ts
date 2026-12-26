@@ -220,7 +220,7 @@ export const heightOf = ({ height, other }: TitleRoom): number => height + (othe
 const LITTLE_COVERED = 0.15;
 const singleShapes: readonly PatternShape[] = ["dots", "hearts", "stars", "confetti"];
 
-/** White with a shadow on what is dark enough for it, because that calms a pattern. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
+/** White on what is dark enough for it, with a shadow that calms patterns and pictures. Otherwise nearly black with nothing behind it: on light ones, a shadow looks like a stain. */
 function clearLook(background: Background): Pick<CollageText, "color" | "backing"> {
   let isWhite = clearestOn(background) === WHITE;
   if (background.kind === "pattern") {
@@ -228,7 +228,8 @@ function clearLook(background: Background): Pick<CollageText, "color" | "backing
     const covered = singleShapes.includes(shape) ? size ** 2 : size;
     isWhite = contrast(WHITE, color) >= READABLE_CONTRAST || (covered >= LITTLE_COVERED && contrast(INK, shapeColor) < READABLE_CONTRAST);
   }
-  return isWhite ? { color: WHITE, backing: darkShadow } : { color: INK, backing: { kind: "none" } };
+  const isCalm = !["pattern", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
+  return isWhite ? { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow } : { color: INK, backing: { kind: "none" } };
 }
 
 const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK[1], INK[2], SHADOW_OPACITY] };

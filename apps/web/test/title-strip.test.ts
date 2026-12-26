@@ -99,7 +99,9 @@ it("is white with a shadow on dark patterns and those with large dots, and ink w
   for (const name of ["Party dots", "Snow", "Midnight dots", "Red hearts", "Night stars", "Gold confetti", "Airmail", "Wood", "Harlequin", "Blue linen"]) expect(lookOn(name, fresh), name).toBe("white, shadow");
   for (const name of ["Natural linen", "Little hearts", "Confetti", "Gingham", "Blue gingham", "Picnic", "Cloud dots", "Ruled paper", "Kraft paper", "Berry dots"]) expect(lookOn(name, fresh), name).toBe("ink, none");
   expect(lookOn(solid("#ffffff"), fresh)).toBe("ink, none");
-  expect(lookOn(solid("#202020"), fresh)).toBe("white, shadow");
+  expect(lookOn(solid("#202020"), fresh)).toBe("white, none"); // Nothing to calm.
+  expect(lookOn({ kind: "linear-gradient", angle: 0, grain: 0, stops: [{ position: 0, color: [0.1, 0.1, 0.1, 1] }, { position: 1, color: [0.4, 0.4, 0.4, 1] }] }, fresh)).toBe("white, none");
+  expect(lookOn({ kind: "photo", photoId: "a", blur: 0, grain: 0, color: [0.2, 0.2, 0.2, 1] }, fresh)).toBe("white, shadow");
 });
 
 it("doesn't look at small dark shapes on a light pattern, but at large ones", () => {

@@ -3,6 +3,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { PhotoDate } from "./date-worker.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { ignoreSecondTap } from "./second-tap.ts";
 
 export type OfferedTitle = Pick<CollageText, "words" | "font">;
 
@@ -41,14 +42,6 @@ export interface TitleCommands {
   change(textId: string, title: Partial<OfferedTitle>): void;
 }
 
-/** The second press of a double click is not for what comes under the pointer. */
-const DOUBLE_CLICK_MS = 500;
-
-function ignorePresses(element: HTMLElement): void {
-  element.inert = true;
-  setTimeout(() => (element.inert = false), DOUBLE_CLICK_MS);
-}
-
 interface Offer {
   readonly title: OfferedTitle;
   /** The text that gets the words, or none for a new title. */
@@ -61,7 +54,6 @@ interface Offer {
  */
 export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands, onCome: () => void): { show(choices: CollageChoices): boolean } {
   const button = document.querySelector<HTMLButtonElement>("#offered-title")!;
-  const strip = document.querySelector<HTMLElement>("#preset-strip")!;
   const canvas = document.querySelector<HTMLElement>("#collage")!;
   const [verb, words] = [button.querySelector("span")!, button.querySelector("b")!];
   const dates = createPhotoDates(library.fileOf, () => {
@@ -98,7 +90,7 @@ export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands,
       words.textContent = offer.instead ? `“${offer.title.words}”` : offer.title.words;
     }
     if (!offer && document.activeElement === button) canvas.focus({ preventScroll: true });
-    if (offer && wasHidden) ignorePresses(button);
+    if (offer && wasHidden) ignoreSecondTap(); // It can come under the pointer.
     button.hidden = !offer;
     return offer !== undefined && (wasHidden || button.textContent !== before);
   }
@@ -107,7 +99,7 @@ export function createTitleOffer(library: PhotoLibrary, commands: TitleCommands,
     const offer = shown && offerFor(shown);
     if (!offer) return;
     const { title, instead } = offer;
-    ignorePresses(strip);
+    ignoreSecondTap(); // A preset comes under the pointer.
     if (instead) {
       // A font of the person's own stays.
       const before = Object.values(presetTitles).find(({ words }) => words === instead.words) ?? presetTitles["year-in-review"]!;
