@@ -75,7 +75,10 @@ function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius
   const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
   if (!(tileWidth > 0 && tileHeight > 0 && Number.isFinite(tileX + tileY + tileWidth + tileHeight))) return undefined;
   const area = photoArea(tileWidth, tileHeight, tileCornerRadius || 0, frame, outline);
-  const usualSize = size ?? Math.min(Math.min(area.width, area.height) * PART_OF_PHOTO, Math.sqrt(canvas.width * canvas.height) * PART_OF_CANVAS);
+  // The later frames take more of a photo, but don't make its caption smaller. With the first ones that stays as people know it from their collages.
+  const isFirst = !frame || ["border", "print", "paper"].includes(frame.kind);
+  const shortSide = isFirst ? Math.min(area.width, area.height) : Math.min(tileWidth, tileHeight);
+  const usualSize = size ?? Math.min(shortSide * PART_OF_PHOTO, Math.sqrt(canvas.width * canvas.height) * PART_OF_CANVAS);
   /** From the middle of the tile. */
   const placed = (x: number, y: number, width: number, size: number, isOnPaper: boolean): CaptionPlace => {
     const fromMiddle = turned(x, y, angle || 0);
