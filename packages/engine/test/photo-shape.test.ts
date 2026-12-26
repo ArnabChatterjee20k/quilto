@@ -135,6 +135,19 @@ it("measures no hidden end of a piece as an outline, so that no frame runs throu
   }
 });
 
+it("draws no part of a letter where there are no photos", () => {
+  for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&♥") for (const area of [...areas, { x: 0, y: 0, width: 250, height: 600 }]) {
+    const [figures, places] = [figuresIn(letters(letter), area), placesInShape(photos(130), letters(letter), area, 0)];
+    let [all, empty] = [0, 0];
+    for (let y = area.y; y < area.y + area.height; y += 3) for (let x = area.x; x < area.x + area.width; x += 3) {
+      if (outsideFigures(figures, x, y) > -1) continue;
+      all++;
+      if (!places.some((place) => x >= place.x - 1 && x <= place.x + place.width + 1 && y >= place.y - 1 && y <= place.y + place.height + 1)) empty++;
+    }
+    expect(empty / all, `${letter} in ${area.width}`).toBeLessThan(letter === "1" ? 0.04 : 0.015); // The tip of the 1 is too thin for a photo.
+  }
+});
+
 it("draws some letters better than before and leaves the photos in them where they were", () => {
   const sum = (form: ShapeForm) => areas.map((area) => placesInShape(photos(30), form, area, 4).reduce((sum, { x, y, width, height }, i) => sum + (i + 1) * (x + 3 * y + 7 * width + 11 * height), 0).toFixed(2));
   expect(Object.fromEntries([..."2457GJRU"].map((letter) => [letter, sum(letters(letter))]))).toMatchInlineSnapshot(`

@@ -222,19 +222,25 @@ const forPlaces: Readonly<Record<string, Draw>> = {
   ),
   J: (w, h, s, t) => any(box(w - s, 0, w, h * 0.7), without(ring(0, h * 0.3, w, h, s, t), box(-w, -h, w * 2, h * 0.64))),
 };
-/** A stroke that touches the curve above it and goes down to the left end of the foot. */
+/** Its slanted stroke stands on the foot where that of `forPlaces` does, and never reaches further left, where no photos are. Its sides touch the curve. */
 const two: Draw = (w, h, s, t) => {
-  const curve = Math.min(w, h * 0.62) / 2, middleX = w - curve, middleY = h * 0.62 - curve;
-  // From the foot's upper left corner, past the middle of the curve.
-  const [footX, footY] = [middleX, middleY - h + t], far = Math.hypot(footX, footY), turn = Math.asin((curve - s) / far);
-  const [upX, upY] = [(footX * Math.cos(turn) - footY * Math.sin(turn)) / far, (footX * Math.sin(turn) + footY * Math.cos(turn)) / far];
-  /** From one place along the stroke to another, and across it from its left side. */
-  const along = (x: number, y: number, to: number, from: number, right: number) =>
-    quad(x + upX * to, y + upY * to, x + upX * to - upY * right, y + upY * to + upX * right, x + upX * from - upY * right, y + upY * from + upX * right, x + upX * from, y + upY * from);
-  const end = footX * upX + footY * upY;
+  const curve = Math.min(w, h * 0.62) / 2, inner = Math.max(Math.min(s, t) * 0.25, curve - (s + t) / 2);
+  const [fromX, toX, fromY, toY] = [w - s * 0.56, s * 0.6, h * 0.42, h - t / 2], foot = h - t;
+  const onFoot = fromX + ((toX - fromX) * (foot - fromY)) / (toY - fromY);
+  /** The line from a place on the foot that leaves a circle to its left, and the nearest place on it. */
+  const beside = (x: number, middleX: number, middleY: number, radius: number) => {
+    const [overX, overY] = [middleX - x, middleY - foot], far = Math.hypot(overX, overY), turn = Math.asin(Math.min(1, radius / far));
+    const [upX, upY] = [(overX * Math.cos(turn) - overY * Math.sin(turn)) / far, (overX * Math.sin(turn) + overY * Math.cos(turn)) / far];
+    return { upX, upY, near: far * Math.cos(turn), at: (along: number) => [x + upX * along, foot + upY * along] as const };
+  };
+  const [middleX, middleY, steep] = [w - s - inner, h * 0.62 - t - inner, Math.hypot(toX - fromX, toY - fromY)], startX = onFoot - s * 0.575;
+  const earlier = ((middleX - startX) * (toY - fromY) - (middleY - foot) * (toX - fromX)) / -steep;
+  const left = beside(startX, middleX, middleY, Math.max(inner, earlier)), right = beside(onFoot + s * 0.575, w - curve, h * 0.62 - curve, curve);
+  // Where the inner side of the curve goes over into that of the stroke.
+  const meets = earlier > inner ? (w - s - startX) / left.upX : left.near, [meetX, meetY] = left.at(meets), [endX, endY] = left.at(-foot);
   return any(
-    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, middleX, h), along(middleX, middleY, h * -0.04, h * -3, h * 3)),
-    both(along(0, h - t, end + h * 0.06, -h, s), box(0, 0, w, h - t * 0.05)), box(0, h - t, w, h),
+    without(ring(0, 0, w, h * 0.62, s, t), box(-w, h * 0.27, middleX, h), quad(meetX, Math.min(middleY, meetY - h * 0.05), meetX, meetY, endX, endY, endX - w * 3, endY)),
+    both(quad(...left.at(meets), ...right.at(right.near + h * 0.01), ...right.at((-t * 0.9) / -right.upY), ...left.at((-t * 0.9) / -left.upY)), box(0, 0, w, h)), box(0, foot, w, h),
   );
 };
 
