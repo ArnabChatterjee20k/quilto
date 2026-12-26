@@ -5,6 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
+import { collageAt } from "./video-frame.ts";
 import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
@@ -666,13 +667,17 @@ const exporting = createExporting({
     if (isMosaicDue) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, photoIds: drawn.ids, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
+      collage: collageNow(), photos, photoIds: drawn.ids, focus: videoFocus(), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), tints: drawn.tints,
       effects: drawn.ids.map((id) => {
         const effect = effectOf(editing.choices.adjustments, ownAdjustmentsOf(id), id);
         return effect && { ...effect, ...(effect.kind === "glow" && { sample: library.pictureOf(id)?.sample }) };
       }),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), stickers: editing.choices.stickers, ...captionsNow(),
     };
+  },
+  drawSmall({ width, height }, { placements, angles, ...still }) {
+    const { ids, tints } = drawn;
+    return renderer.drawApart(width, height, collageAt(collageNow(), still), ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf), tints);
   },
   get size() {
     return editing.choices.size;
@@ -1687,6 +1692,15 @@ function wholePlacementOf(photoId: string): [number, number, number, number] | u
 function tileArea(index: number): Area {
   const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
   return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
+}
+
+/** Where a slow zoom begins: the largest face, or else the largest photo. In a photomosaic, the photos in its middle. */
+function videoFocus(): Area {
+  const { width, height } = canvasOf(editing.choices.size);
+  if (photomosaicIn(editing.choices)) return { left: width / 2, right: width / 2, top: height / 2, bottom: height / 2 };
+  const faces = facesOnCollage();
+  const sizeOf = ({ left, right, top, bottom }: Area) => (right - left) * (bottom - top);
+  return (faces.length > 0 ? faces : drawn.ids.map((_, i) => tileArea(i))).reduce((largest, area) => (sizeOf(area) > sizeOf(largest) + 1 ? area : largest));
 }
 
 /** None in a photomosaic: thousands of small ones are everywhere. */

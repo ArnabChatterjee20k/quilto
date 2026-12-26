@@ -1,17 +1,26 @@
-import type { CanvasSize, Placements } from "@quilto/engine";
+import type { CanvasSize, Placements, Point } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
+import type { Area } from "./text-place.ts";
 
 /** At the end nothing moves for so long, so that people can look at the finished collage. */
 export const STILL_SECONDS = 1;
 const FADE_SECONDS = 0.6;
-/** Before the first photo comes in. */
-const START_SECONDS = 0.25;
+/** When the next photo begins to come. It is on its way in the first picture and lands within half a second, so that its empty place doesn't look forgotten. */
+const START_SECONDS = -0.2;
+/** Before Slow zoom begins to move. */
+const HOLD_SECONDS = 0.25;
 const FLIGHT_SECONDS = 0.7;
 /** How much larger the photos are at the start. */
 const ZOOM = 0.05;
 /** In the first picture, because apps show it as the cover. */
 const MOST_AT_START = 3;
 const MOST_TURN = 28;
+/** Of its full size. Less than that would not be seen. */
+const SMALLEST = 0.02;
+/** How close Slow zoom begins, at most and at least, and how much of the video what it begins with takes. */
+const MOST_ZOOM = 2.4;
+const LEAST_ZOOM = 1.3;
+const FOCUS_SHARE = 0.8;
 
 /** What H.264 at level 4 allows, which every phone can show: 1080 x 1920 at 30 pictures per second. */
 const MOST_ACROSS = 1080;
@@ -22,8 +31,12 @@ const BLOCK = 16;
 export interface VideoStill {
   readonly placements: Float32Array;
   readonly angles: Float32Array;
-  /** Of the photos and the background, around the middle. */
+  /** Of the photos and the background. */
   zoom: number;
+  /** In canvas pixels: the zoom moves everything but this. */
+  fixed: Point;
+  /** How large each photo is, from 0 to a little above 1. Without it all are in full size. */
+  sizes?: Float32Array;
   /** From 0 to 1. */
   textOpacity: number;
 }
@@ -33,31 +46,86 @@ export interface MovingCollage {
   readonly placements: Placements;
   readonly angles: Float32Array | undefined;
   readonly seconds: number;
+  /** What matters most, such as a face, in canvas pixels. */
+  readonly focus: Area;
   /** Texts, stickers or captions, which come last. */
   readonly hasTexts: boolean;
 }
 
-/** The photos come in from below, one after the other in reading order. What it gives is the same object each time. */
-export function flyIn({ canvas, placements, angles, seconds, hasTexts }: MovingCollage): (second: number) => VideoStill {
+type Look = (collage: MovingCollage) => (second: number) => VideoStill;
+
+/** What each does at a second of the video. It gives the same object each time. All end as the collage is. */
+export const videoLooks = {
+  /** The photos come in from below, one after the other in reading order. */
+  "fly-in": (collage) => {
+    const { canvas, placements, angles } = collage;
+    const { still, order, setRest } = start(collage);
+    return (second) => {
+      setRest(second);
+      still.zoom = 1 + ZOOM * (1 - smooth(second / (collage.seconds - STILL_SECONDS)));
+      order.forEach(({ photo, side, from }) => {
+        const left = 1 - settled((second - from) / FLIGHT_SECONDS);
+        still.placements[photo * 4] = placements[photo * 4]! + left * side * 0.25 * canvas.width;
+        still.placements[photo * 4 + 1] = placements[photo * 4 + 1]! + left * 1.1 * canvas.height;
+        still.angles[photo] = (angles?.[photo] ?? 0) + left * side * MOST_TURN;
+      });
+      return still;
+    };
+  },
+  /** Each grows out of its place, in the same order. */
+  "one-by-one": (collage) => {
+    const { canvas, placements } = collage;
+    const { still, order, setRest } = start(collage);
+    const sizes = (still.sizes = new Float32Array(placements.length / 4).fill(1));
+    return (second) => {
+      setRest(second);
+      order.forEach(({ photo, from }) => {
+        const size = settled((second - from) / FLIGHT_SECONDS);
+        const isThere = size > SMALLEST;
+        sizes[photo] = Math.max(SMALLEST, size);
+        const [x, y, width, height] = [0, 1, 2, 3].map((side) => placements[photo * 4 + side]!) as [number, number, number, number];
+        still.placements[photo * 4] = isThere ? x + (width * (1 - size)) / 2 : canvas.width * 9; // Not there yet: far outside.
+        still.placements[photo * 4 + 1] = y + (height * (1 - size)) / 2;
+        still.placements[photo * 4 + 2] = width * sizes[photo]!;
+        still.placements[photo * 4 + 3] = height * sizes[photo]!;
+      });
+      return still;
+    };
+  },
+  /** From what matters most in the collage to all of it. */
+  "slow-zoom": (collage) => {
+    const { canvas, focus, seconds } = collage;
+    const { still, textsFrom, setRest } = start(collage);
+    const longest = Math.max((focus.right - focus.left) / canvas.width, (focus.bottom - focus.top) / canvas.height);
+    const zoom = Math.min(MOST_ZOOM, Math.max(LEAST_ZOOM, FOCUS_SHARE / longest));
+    // The point that stays where it is, so that the focus is in the middle at the start, or as near to it as the edges allow.
+    const fixed = (from: number, to: number, side: number) => Math.min(1, Math.max(0, ((from + to) / 2 / side - 0.5 / zoom) / (1 - 1 / zoom))) * side;
+    still.fixed = { x: fixed(focus.left, focus.right, canvas.width), y: fixed(focus.top, focus.bottom, canvas.height) };
+    const last = collage.hasTexts ? textsFrom : seconds - STILL_SECONDS;
+    return (second) => {
+      setRest(second);
+      still.zoom = zoom ** (1 - smooth((second - HOLD_SECONDS) / (last - HOLD_SECONDS)));
+      return still;
+    };
+  },
+} satisfies Record<string, Look>;
+
+export type VideoLook = keyof typeof videoLooks;
+
+function start({ canvas, placements, angles, seconds, hasTexts }: MovingCollage) {
   const count = placements.length / 4;
-  const still: VideoStill = { placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, textOpacity: 1 };
-  const order = readingOrder(placements);
+  const still: VideoStill = {
+    placements: placements.slice(), angles: angles?.slice() ?? new Float32Array(count), zoom: 1, fixed: { x: canvas.width / 2, y: canvas.height / 2 }, textOpacity: 1,
+  };
   const atStart = Math.min(MOST_AT_START, Math.ceil(count / 2));
   const textsFrom = seconds - STILL_SECONDS - (hasTexts ? FADE_SECONDS : 0);
   const lastStart = textsFrom - FLIGHT_SECONDS;
-  return (second) => {
-    order.forEach((photo, turn) => {
-      const start = START_SECONDS + ((turn - atStart) / Math.max(1, count - atStart - 1)) * (lastStart - START_SECONDS);
-      const left = turn < atStart ? 0 : 1 - settled((second - start) / FLIGHT_SECONDS);
-      const side = turn % 2 ? 1 : -1;
-      still.placements[photo * 4] = placements[photo * 4]! + left * side * 0.25 * canvas.width;
-      still.placements[photo * 4 + 1] = placements[photo * 4 + 1]! + left * 1.1 * canvas.height;
-      still.angles[photo] = (angles?.[photo] ?? 0) + left * side * MOST_TURN;
-    });
-    still.zoom = 1 + ZOOM * (1 - smooth(second / (seconds - STILL_SECONDS)));
-    still.textOpacity = hasTexts ? smooth((second - textsFrom) / FADE_SECONDS) : 1;
-    return still;
-  };
+  /** Those that aren't there from the start, when each begins to come, and to which side it is. */
+  const order = readingOrder(placements).slice(atStart).map((photo, i, { length }) => ({
+    photo, side: (i + atStart) % 2 ? 1 : -1, from: START_SECONDS + (i / Math.max(1, length - 1)) * (lastStart - START_SECONDS),
+  }));
+  const setRest = (second: number) => (still.textOpacity = hasTexts ? smooth((second - textsFrom) / FADE_SECONDS) : 1);
+  return { still, order, textsFrom, setRest };
 }
 
 /** The same shape as the collage, with even sides, as videos need them. `share` is for a smaller one. */

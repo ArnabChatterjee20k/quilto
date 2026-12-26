@@ -18,6 +18,8 @@ export interface Picture {
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
+  /** What matters most in it, such as a face. Only for a video. */
+  readonly focus?: Area;
   /** How the screen's renderer knows each photo. Where dust lies on one depends on it. Only a video needs them. */
   readonly photoIds?: readonly string[];
   /** Which part of each photo shows. Undefined for the usual part. */

@@ -23,7 +23,7 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-test("a video begins with some photos, ends as the saved picture, and nothing of it is loaded before", async ({ page }) => {
+for (const look of ["Fly in", "One by one", "Slow zoom"]) test(`${look} begins with some photos, ends as the saved picture, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
@@ -33,6 +33,7 @@ test("a video begins with some photos, ends as the saved picture, and nothing of
   await openVideo(page);
   await expect(page.locator("#video-note")).toHaveText("1080 × 270 pixels, about 6 MB, without sound.");
   await expect(page.locator("#export-scale")).toBeHidden();
+  await page.locator("#video-look").getByRole("radio", { name: look }).click();
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   await expect(page.locator("#video-note")).toContainText("about 4 MB");
   expect(asked.filter((url) => url.includes("video"))).toEqual([]);
@@ -76,14 +77,50 @@ test("a video begins with some photos, ends as the saved picture, and nothing of
   }, [still, moving] as [string, string]);
   expect(seen).toMatchObject({ width: 1080, height: 270 });
   expect(seen.seconds).toBeCloseTo(5, 1);
-  // Three of eight photos are there.
-  expect(seen.first.different).toBeGreaterThan(0.3);
+  expect(seen.first.different).toBeGreaterThan(0.15);
   expect(seen.first.different).toBeLessThan(0.9);
-  expect(seen.middle.different).toBeLessThan(seen.first.different);
+  if (look !== "Slow zoom") expect(seen.middle.different).toBeLessThan(seen.first.different);
   for (const { different, others } of [seen.last, seen.end]) {
     expect(different).toBeLessThan(0.02);
     expect(others).toBeLessThan(3);
   }
+});
+
+/** What the preview shows, and whether that changes within a second. */
+async function previewMoves(page: Page): Promise<boolean> {
+  return page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+    const first = canvas.toDataURL();
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (canvas.toDataURL() !== first) return true;
+    }
+    return false;
+  });
+}
+
+test("the preview moves with each look, and rests once the dialog is closed", async ({ page }) => {
+  await openVideo(page);
+  const canvas = page.locator("#video-preview canvas");
+  await expect.poll(() => canvas.evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(4, 0);
+  for (const look of ["Slow zoom", "One by one", "Fly in"]) {
+    await page.locator("#video-look").getByRole("radio", { name: look }).click();
+    await expect.poll(() => previewMoves(page), { message: look, timeout: 15_000 }).toBe(true); // The pictures of the presets can come first.
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#video-preview")).toBeHidden();
+  await page.waitForTimeout(500); // The last one can still be on its way.
+  expect(await previewMoves(page)).toBe(false);
+});
+
+test("for people who want less motion, the preview is the finished collage", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openVideo(page);
+  const colors = () => page.locator("#video-preview canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, canvas.height / 2, canvas.width, 1);
+    return new Set(Array.from({ length: canvas.width }, (_, i) => [0, 1, 2].map((channel) => Math.round(data[i * 4 + channel]! / 40)).join())).size;
+  });
+  await expect.poll(colors).toBeGreaterThan(8); // All eight photos and the background.
+  expect(await previewMoves(page)).toBe(false);
 });
 
 test("a video that is canceled leaves nothing, and the choice is there again", async ({ page }) => {

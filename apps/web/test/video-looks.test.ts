@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { canvasSizes } from "../src/collage-choices.ts";
-import { flyIn, STILL_SECONDS, videoSize } from "../src/video-looks.ts";
+import { STILL_SECONDS, videoLooks, videoSize } from "../src/video-looks.ts";
+import type { VideoLook } from "../src/video-looks.ts";
 
 const canvas = { width: 1000, height: 1000 };
+const focus = { left: 700, right: 900, top: 100, bottom: 200 };
 /** In rows of five. */
 const inRows = (count: number) => Float32Array.from({ length: count }, (_, i) => i).reduce((all, i) => (all.set([(i % 5) * 200, Math.floor(i / 5) * 100, 200, 100], i * 4), all), new Float32Array(count * 4));
 
@@ -11,32 +13,37 @@ function inPlace(placements: Float32Array, at: { readonly placements: Float32Arr
   return Array.from(at.angles, (_, i) => i).filter((i) => Math.abs(at.angles[i]!) < 0.01 && placements.subarray(i * 4, i * 4 + 4).every((value, side) => Math.abs(value - at.placements[i * 4 + side]!) < 0.01));
 }
 
-describe("flyIn", () => {
-  it.each([1, 2, 4, 15, 50])("shows something at once and the whole collage in the last second, with %i photos", (count) => {
+const looks = Object.keys(videoLooks) as VideoLook[];
+
+describe("videoLooks", () => {
+  it.each(looks.flatMap((look) => [1, 2, 4, 15, 50].map((count) => [look, count] as const)))("%s shows something at once and the whole collage in the last second, with %i photos", (look, count) => {
     const placements = inRows(count);
     for (const seconds of [5, 8, 12]) for (const hasTexts of [true, false]) {
-      const at = flyIn({ canvas, placements, angles: undefined, seconds, hasTexts });
-      const atStart = inPlace(placements, at(0));
-      expect(atStart).toEqual([0, 1, 2].slice(0, Math.ceil(count / 2)));
+      const at = videoLooks[look]({ canvas, placements, angles: undefined, focus, seconds, hasTexts });
+      expect(inPlace(placements, at(0))).toEqual(look === "slow-zoom" ? [...Array(count).keys()] : [0, 1, 2].slice(0, Math.ceil(count / 2)));
+      expect(at(0).textOpacity).toBe(hasTexts ? 0 : 1);
       for (const second of [seconds - STILL_SECONDS, seconds - 0.5, seconds]) {
         const still = at(second);
         expect(inPlace(placements, still)).toHaveLength(count);
-        expect([still.zoom, still.textOpacity]).toEqual([1, 1]);
+        expect(still.textOpacity).toBe(1);
+        expect(still.zoom).toBe(1);
+        expect([...(still.sizes ?? [1])].every((size) => size === 1)).toBe(true);
       }
     }
   });
 
-  it("brings the photos in reading order, and the texts after all of them", () => {
+  it.each(["fly-in", "one-by-one"] as const)("%s brings the photos in reading order, and the texts after all of them", (look) => {
     const placements = inRows(12);
-    const at = flyIn({ canvas, placements, angles: undefined, seconds: 8, hasTexts: true });
+    const at = videoLooks[look]({ canvas, placements, angles: undefined, focus, seconds: 8, hasTexts: true });
     let [before, textsCame] = [3, false];
     for (let second = 0; second < 8; second += 0.05) {
       const still = at(second);
       const there = inPlace(placements, still);
       if (still.textOpacity === 0) {
-        expect(there).toEqual(there.map((_, i) => i));
-        expect(there.length).toBeGreaterThanOrEqual(before);
-        before = there.length;
+        // In One by one, a photo passes its full size once before it rests there.
+        if (look === "fly-in") expect(there).toEqual(there.map((_, i) => i));
+        expect(there.length).toBeGreaterThanOrEqual(before - (look === "fly-in" ? 0 : 1));
+        before = Math.max(before, there.length);
       } else {
         textsCame = true;
         expect(there).toHaveLength(12);
@@ -45,9 +52,46 @@ describe("flyIn", () => {
     expect(textsCame).toBe(true);
   });
 
-  it("ends with the angles that the photos have, and leaves what it was given", () => {
+  it.each(["fly-in", "one-by-one"] as const)("%s has the next photo on its way at once, and there within half a second", (look) => {
+    const at = videoLooks[look]({ canvas, placements: inRows(12), angles: undefined, focus, seconds: 12, hasTexts: true });
+    const { placements } = at(0);
+    expect(placements[3 * 4]! < canvas.width && placements[3 * 4 + 1]! < canvas.height).toBe(true);
+    expect(inPlace(inRows(12), at(0.51))).toContain(3);
+  });
+
+  it("grows each photo around its middle", () => {
+    const placements = inRows(4);
+    const at = videoLooks["one-by-one"]({ canvas, placements, angles: undefined, focus, seconds: 5, hasTexts: false });
+    const { placements: now, sizes } = at(0);
+    const [x, y, width, height] = now.subarray(8, 12) as unknown as [number, number, number, number];
+    expect(sizes![2]).toBeGreaterThan(0.05);
+    expect(sizes![2]).toBeLessThan(0.95);
+    expect([x + width / 2, y + height / 2, width / height]).toEqual([expect.closeTo(500, 2), expect.closeTo(50, 2), expect.closeTo(2, 3)]);
+  });
+
+  it.each([
+    ["in the middle", { left: 400, right: 600, top: 400, bottom: 600 }], ["at a corner", { left: 900, right: 1000, top: 0, bottom: 60 }],
+    ["as large as the collage", { left: 0, right: 1000, top: 0, bottom: 1000 }], ["without a size", { left: 500, right: 500, top: 500, bottom: 500 }],
+  ])("slow-zoom begins close to a focus %s, goes out all the time and never shows what is beside the collage", (_, focus) => {
+    const at = videoLooks["slow-zoom"]({ canvas, placements: inRows(10), angles: undefined, focus, seconds: 8, hasTexts: true });
+    let before = Infinity;
+    for (let second = 0; second <= 8; second += 0.1) {
+      const { zoom, fixed } = at(second);
+      expect(zoom).toBeLessThanOrEqual(before);
+      before = zoom;
+      const [left, top] = [fixed.x * (1 - 1 / zoom), fixed.y * (1 - 1 / zoom)];
+      const [right, bottom] = [left + canvas.width / zoom, top + canvas.height / zoom];
+      expect(Math.min(left, top, canvas.width - right, canvas.height - bottom)).toBeGreaterThan(-0.01);
+      if (second > 0) continue;
+      expect(zoom).toBeGreaterThan(1.2);
+      const [x, y] = [(focus.left + focus.right) / 2, (focus.top + focus.bottom) / 2];
+      expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true);
+    }
+  });
+
+  it.each(looks)("%s ends with the angles that the photos have, and leaves what it was given", (look) => {
     const [placements, angles] = [inRows(4), Float32Array.of(5, -5, 0, 90)];
-    const at = flyIn({ canvas, placements, angles, seconds: 5, hasTexts: false });
+    const at = videoLooks[look]({ canvas, placements, angles, focus, seconds: 5, hasTexts: false });
     at(1);
     expect([...angles]).toEqual([5, -5, 0, 90]);
     expect(placements).toEqual(inRows(4));
