@@ -115,6 +115,23 @@ test("thin lines are dark or light, whichever can be seen, until a color is chos
   await expect.poll(chosen).toBe(first);
 });
 
+test("the padding inside a frame is the look's own until somebody changes it, and Reset brings that back", async ({ page }) => {
+  await start(page, 6);
+  await openSection(page);
+  await kind(page, "White border").click();
+  await page.locator("#adjust-section > summary").click();
+  const padding = page.getByRole("slider", { name: "Padding", exact: true }), reset = page.getByRole("button", { name: "Reset", exact: true });
+  await expect(padding).toBeVisible();
+  const before = await valueOf(padding);
+  await expect(reset).toBeHidden();
+  await padding.press("End");
+  await expect(reset).toBeVisible();
+  await expect.poll(() => valueOf(padding)).not.toBe(before);
+  await reset.click();
+  await expect.poll(() => valueOf(padding)).toBe(before);
+  await expect(page.locator("#collage-frame-summary")).toHaveText("White border");
+});
+
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });

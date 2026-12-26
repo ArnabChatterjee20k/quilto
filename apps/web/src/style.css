@@ -2717,6 +2717,11 @@ ui-checkbox svg {
   background: #cfcac1;
 }
 
+/* A name in two lines leaves the pictures in line. */
+#collage-frame-kind ui-segmented-control-item {
+  justify-content: flex-start;
+}
+
 /* What is around the picture of each frame. */
 #frame [value="double"] i {
   border: 1.5px solid #1b1b1c;
