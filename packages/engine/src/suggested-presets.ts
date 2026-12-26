@@ -163,7 +163,8 @@ function generalFit(preset: CollagePreset, { count, withFaces, withGroups, light
   let fit = count < least ? -1.5 * (least / count - 1) - 0.5 : count > most ? -Math.log2(count / most) - 0.3 : 0;
   // Wide frames and gaps leave little of many photos.
   if (count > 45) fit -= (Math.max(0, preset.gap - 18) + ("width" in (preset.photoStyle.frame ?? {}) ? Math.max(0, preset.photoStyle.frame!.width - 8) : 0)) * 0.012 * Math.log2(count / 45 + 1);
-  if (cutsRound(form)) fit -= withGroups * 1.2;
+  if (cutsRound(form)) fit -= withGroups * 6;
+  if (form === "scatter") fit -= withGroups * 0.5;
   if (form === "grid" || form === "strips") fit -= Math.min(0.6, spread * 0.35) + withGroups * 0.3;
   if (keepsShapes(form)) fit += withFaces * 0.15;
 
@@ -172,7 +173,7 @@ function generalFit(preset: CollagePreset, { count, withFaces, withGroups, light
   // Loud ones go with colors they share, and are too much next to others.
   fit += Math.min(1, chroma / 0.07) * (hue && chroma > 0 ? ((lab[1] * hue[1] + lab[2] * hue[2]) / chroma) * 0.45 - 0.15 : -0.25);
   // Photos shine on a background that is darker, or much lighter, but dark ones look lost on white.
-  if (lightness < 0.5) fit -= Math.max(0, lab[0] - 0.55) * 3;
+  if (lightness < 0.5) fit -= Math.max(0, lab[0] - 0.5) * 5 + Math.max(0, chroma - 0.12) * 5;
   else fit -= Math.max(0, 0.12 - Math.abs(lab[0] - lightness)) * 2;
   return fit;
 }
