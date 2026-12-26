@@ -19,9 +19,14 @@ async function holdMain(page: Page): Promise<() => void> {
   return letGo;
 }
 
-/** The page stops between two turns of getting ready until the returned function is called. */
-async function holdBetweenTurns(page: Page): Promise<() => Promise<void>> {
-  await page.addInitScript(() => {
+/** The pictures between the turns of getting ready never come, as when someone turned pictures off. With `alsoTime`, the page doesn't go on after a moment either, until the returned function is called. */
+async function holdBetweenTurns(page: Page, alsoTime: boolean): Promise<() => Promise<void>> {
+  await page.addInitScript((alsoTime) => {
+    const { setTimeout } = window;
+    if (alsoTime) window.setTimeout = ((then: () => void, ms?: number, ...rest: unknown[]) => {
+      if (isHeld && ms === 50) held.push(then);
+      else return setTimeout(then, ms, ...rest);
+    }) as typeof setTimeout;
     const { get, set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
     const held: (() => void)[] = [];
     let isHeld = true;
@@ -33,7 +38,7 @@ async function holdBetweenTurns(page: Page): Promise<() => Promise<void>> {
       if (isHeld && source.startsWith("data:image/gif")) held.push(() => set!.call(this, source));
       else set!.call(this, source);
     } });
-  });
+  }, alsoTime);
   return () => page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
 }
 
@@ -75,9 +80,17 @@ test("photos can be chosen before the scripts are there, and are added right aft
   expect(count).toBe(1);
 });
 
+test("it starts also where pictures never load", async ({ page }) => {
+  await holdBetweenTurns(page, false);
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("#preset-strip > *").first()).toBeAttached();
+  await page.locator("#choose-photos").setInputFiles(await photos(page));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+});
+
 for (const moment of ["before the scripts are there", "between two turns of getting ready"]) test(`everything chosen, dropped and pasted ${moment} is added, each once and in order`, async ({ page, browserName }) => {
   const isBetween = moment.startsWith("between");
-  const letGo = await (isBetween ? holdBetweenTurns(page) : holdMain(page));
+  const letGo = await (isBetween ? holdBetweenTurns(page, true) : holdMain(page));
   const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
