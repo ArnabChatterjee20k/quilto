@@ -250,7 +250,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
-test("texts are saved as they are on screen", async ({ page }) => {
+test("texts are saved as they are on screen", async ({ page, browserName }) => {
   test.slow();
   await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
   await page.locator("#text-section > summary").click();
@@ -270,7 +270,8 @@ test("texts are saved as they are on screen", async ({ page }) => {
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.01); // The edges of many small letters, which each browser draws a little differently.
+  // The edges of many small letters, which each browser draws a little differently. In Chromium, a text that is missing is more than that.
+  await expectSavedAsShown(page, browserName === "chromium" ? 0.004 : 0.01);
 });
 
 test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
