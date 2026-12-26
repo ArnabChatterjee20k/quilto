@@ -61,7 +61,9 @@ export function placeForSticker(width: number, height: number, seen: Area, { tex
     const sticker = areaOf(x, y, width + edge * 2, height + edge * 2, 0);
     const covered = (area: Area) => Math.ceil((sharedArea(sticker, area) / (width * height)) * 20 - 1e-6);
     const allCovered = (areas: readonly Area[]) => areas.reduce((sum, area) => sum + covered(area), 0);
-    return [allCovered(texts), faces.filter((face) => covered(face) > 0).length, allCovered(captions), Math.hypot(x - middle.x, y - middle.y)];
+    // Where each place touches a face, one that is hidden is worse than a few whose edges are.
+    const hidden = (face: Area) => Math.ceil((sharedArea(sticker, face) / ((face.right - face.left) * (face.bottom - face.top))) * 5 - 1e-6);
+    return [allCovered(texts), faces.reduce((sum, face) => sum + hidden(face), 0), allCovered(captions), Math.hypot(x - middle.x, y - middle.y)];
   });
   return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
 }
