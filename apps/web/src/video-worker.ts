@@ -290,7 +290,7 @@ async function openDrawing(picture: Picture, size: PictureSize, memory: keyof ty
 /** What `openDrawing` doesn't know of. Whatever is new in a picture has to be drawn in a video too, and is then named here. */
 const notDrawnYet = ({
   collage: _1, frame: _2, light: _3, photos: _4, photoIds: _5, placements: _6, crops: _7, backgroundPhoto: _8, angles: _9, adjustments: _10, matches: _20, effects: _11, tints: _12, texts: _13, stickers: _14,
-  captions: _15, captionFont: _16, hasOneSize: _17, captionSides: _18, faces: _19, ...others
+  captions: _15, captionFont: _16, hasOneSize: _17, captionSides: _18, captionSize: _21, faces: _19, ...others
 }: Picture) => others;
 
 /** Checked with the types only. */
