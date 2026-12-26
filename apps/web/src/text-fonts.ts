@@ -29,7 +29,7 @@ export const fontShapes: Readonly<Record<TextFont, FontShape>> = {
   kalam: { name: "Kalam", weight: 700, fallback: "sans-serif", size: 0.94, lineHeight: 1.2, baseline: 0.32, bolder: 0 },
   anton: { name: "Anton", weight: 400, fallback: "sans-serif", size: 0.82, lineHeight: 1.14, baseline: 0.34, bolder: 0 },
   "bebas-neue": { name: "Bebas Neue", weight: 400, fallback: "sans-serif", size: 1.05, lineHeight: 1.08, baseline: 0.37, bolder: 0 },
-  "abril-fatface": { name: "Abril Fatface", weight: 400, fallback: "serif", size: 1.04, lineHeight: 1.2, baseline: 0.33, bolder: 0 },
+  "abril-fatface": { name: "Abril Fatface", weight: 400, fallback: "sans-serif", size: 1.04, lineHeight: 1.2, baseline: 0.33, bolder: 0 },
   righteous: { name: "Righteous", weight: 400, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32, bolder: 0 },
 };
 
