@@ -38,11 +38,12 @@ try {
   await page.locator("#photo-colors-section > summary").click();
   await page.waitForTimeout(5000);
   const all: Record<string, { wall: number; cpu: number }[]> = {};
-  const order = ["none", "old-paper", "soft-lights"];
-  // The first round only warms up. Then each comes first, second and third once.
-  for (let round = 0; round <= 3; round++) for (let i = 0; i < 3; i++) {
-    const effect = order[(i + round) % 3]!;
-    await page.locator(`#photo-effects ui-segmented-control-item[value=${effect}]`).click();
+  const order = ["none", "filter", "warm-light", "glow", "old-paper", "soft-lights"];
+  // The first round only warms up. The order changes from round to round.
+  for (let round = 0; round <= 3; round++) for (let i = 0; i < order.length; i++) {
+    const effect = order[(i + round * 2) % order.length]!;
+    await page.locator(`#photo-looks [value=${effect === "filter" ? "bright" : "original"}]`).click();
+    await page.locator(`#photo-effects ui-segmented-control-item[value=${effect === "filter" ? "none" : effect}]`).click();
     await page.waitForTimeout(4000);
     await page.getByRole("button", { name: "Export" }).click();
     await page.locator("#export-scale [value=full-quality]").click();
