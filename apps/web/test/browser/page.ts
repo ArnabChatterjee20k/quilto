@@ -822,8 +822,11 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
     expect(count <= (whole.length / 4) * 0.01 && most <= 2, `bands of ${rows} rows: ${count} of ${whole.length / 4} pixels differ, most ${most}`);
   }
 };
-checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
-  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: film })), adjustments: ownAdjustments };
+checks["adjusted colors and effects are the same from several workers, also when those fail"] = async () => {
+  const plain = await freeformPicture({ cornerRadius: 20, adjustments: film });
+  // Another effect for each photo.
+  const effects = await Promise.all(plain.photos.map(async ({ file }, i) => ({ ...effectOf({ ...noAdjustments, effect: photoEffects[i % photoEffects.length]!.id }, undefined, `${i}`)!, sample: sampleOf(await create(file)) })));
+  const picture = { ...plain, adjustments: ownAdjustments, effects };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
   const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
