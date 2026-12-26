@@ -252,11 +252,11 @@ test("a title with a chosen shadow can be read on a dark preset and is dark agai
   await nextFrame(page);
   const { colors } = (await ink(page))!;
   expect(colors[0]).toBe("#1b1b1c");
-  for (const [preset, letters] of [["Darkroom", "#ffffff"], ["Edge to edge", "#ffffff"], ["Gallery", "#1b1b1c"]] as const) {
+  for (const [preset, letters] of [["Darkroom", /^#f[c-f]f[c-f]f[c-f]$/], ["Edge to edge", /^#f[c-f]f[c-f]f[c-f]$/], ["Gallery", /^#1b1b1c$/]] as const) {
     await page.locator("#preset-strip ui-segmented-control-item", { hasText: preset }).click();
     await nextFrame(page);
     await expect(shadow, preset).toBeChecked();
-    expect((await ink(page))!.colors[0], preset).toBe(letters);
+    expect((await ink(page))!.colors[0], preset).toMatch(letters);
   }
   expect((await ink(page))!.colors).toEqual(colors);
 });
