@@ -728,6 +728,13 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.locator("#choose-photos").setInputFiles(paths);
   await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
   await kept(page);
+  const willMiss = async (count: number, words: string) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(page.locator("#collage-file-size")).toHaveText(new RegExp(`^The file has about [\\d.]+ [kKM]B\\.${words}$`));
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+  };
+  await willMiss(3, " 2 photos won’t be in it, because they haven’t arrived yet\\.");
   const file = await saveFile(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. 2 photos are not in this file, because they haven’t arrived yet.");
   await page.locator("#saving-result summary").click();
@@ -745,8 +752,13 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.reload();
   await expect(note).toContainText("2 photos are not here");
   await page.evaluate(() => (sessionStorage.isDriveBack = "yes"));
-  await page.locator("#choose-photos").setInputFiles([paths[3]!, paths[1]!]);
+  await willMiss(3, " 2 photos won’t be in it, because they haven’t arrived yet\\.");
+  await page.locator("#choose-photos").setInputFiles(paths[3]!);
+  await expect(note).toHaveText("1 photo is complete again. 1 photo is still not here.");
+  await willMiss(4, " 1 photo won’t be in it, because it hasn’t arrived yet\\.");
+  await page.locator("#choose-photos").setInputFiles(paths[1]!);
   await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 20_000 });
+  await willMiss(5, "");
   await kept(page);
   const whole = await saveFile(page);
   await expect(page.locator("#saving-result-text")).toContainText("Later changes stay on this device");
