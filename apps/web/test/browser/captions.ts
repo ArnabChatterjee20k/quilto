@@ -10,6 +10,7 @@ import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../..
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
 import { stripsInDrag } from "../../src/caption-strips.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
+import { drawCollageFrame, drawnFrame, startingFrame } from "../../src/collage-frame.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 2 }, gap: 0, margin: 0, cornerRadius: 0, background: [1, 1, 1, 1] };
@@ -66,6 +67,35 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     expect(long!.lines[0]!.words.endsWith("dog") && long!.size < short!.size && long!.size >= short!.size * 0.7, `${long!.lines[0]!.words} at ${long!.size}, not ${short!.size}`);
     expect(/^Two weeks.*[^ ]…$/.test(longest!.lines[0]!.words) && Math.abs(longest!.size - short!.size * 0.7) < 0.01, `${longest!.lines[0]!.words} at ${longest!.size}`);
     for (const { x, width } of [long!, longest!]) expect(x - width / 2 >= 100 && x + width / 2 <= 700, `it is ${width} wide`);
+  },
+  "captions: words on a print get smaller or take two lines before they lose their end, and on a window they stay in one line": async () => {
+    await loadTextFonts([{ font: "caveat", words: "Aя" }, { font: "montserrat", words: "Aя" }]);
+    const writtenOn = (kind: "print" | "mac", canvas: { width: number; height: number }, title: string, width?: number) => {
+      const context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d")!, lines: { words: string; size: number; top: number; bottom: number }[] = [];
+      const fillText = context.fillText.bind(context);
+      context.fillText = (words, x, y) => {
+        const { a, d, f } = context.getTransform(), { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(words);
+        lines.push({ words, size: a, top: f + (y - up) * d, bottom: f + (y + down) * d });
+        fillText(words, x, y);
+      };
+      const paper = { kind: "solid", color: [1, 1, 1, 1], grain: 0 } as const, frame = startingFrame(kind, paper);
+      drawCollageFrame(context, drawnFrame({ ...frame, ...(width !== undefined && { width }) }, { title }, paper), canvas, 1);
+      return lines;
+    };
+    const long = "Our long journey through the mountains and back";
+    for (const canvas of [{ width: 1620, height: 1080 }, { width: 1080, height: 1920 }, { width: 1080, height: 1080 }]) {
+      const what = `${canvas.width} x ${canvas.height}`;
+      const [short] = writtenOn("print", canvas, "Mia"), lines = writtenOn("print", canvas, long), said = lines.map(({ words }) => words).join(" ");
+      expect(said === long, `${what}: ${said}`);
+      expect(lines[0]!.size > short!.size * 0.5 && lines[0]!.size < short!.size, `${what}: ${lines[0]!.size}, not ${short!.size}`);
+      for (const [i, { top }] of lines.entries()) expect(i === 0 || top > lines[i - 1]!.bottom - lines[0]!.size * 10, `${what}: the lines touch`);
+      const widest = writtenOn("print", canvas, "Summer in Lisbon", 120).map(({ words }) => words).join(" ");
+      expect(widest === "Summer in Lisbon", `${what}, with the widest frame: ${widest}`);
+      const most = writtenOn("print", canvas, "W".repeat(captionLimits.length));
+      expect(most.length === 1 && most[0]!.words.endsWith("…"), `${what}: ${most[0]!.words}`);
+    }
+    const [bar, ...others] = writtenOn("mac", { width: 1080, height: 1920 }, `${long}, twice`), [usual] = writtenOn("mac", { width: 1080, height: 1920 }, "Mia");
+    expect(others.length === 0 && bar!.words.endsWith("…") && bar!.size === usual!.size, `on a window: ${bar!.words}`);
   },
   "captions: a cut one never ends in half an emoji": async () => {
     const [caption] = await placed(captioned({ captions: ["👍🏽".repeat(20)], placements: Float32Array.from([0, 0, 100, 600]) }));

@@ -14,7 +14,7 @@ export const frameDrawings = {
       fillRing();
       lineAround(1.2 * unit, "rgb(0 0 0 / 0.1)");
       const top = inside.y + inside.height, height = outside.y + outside.height - top;
-      write("title", { x: inside.x + inside.width / 2, y: top + height * 0.48, size: height * 0.42, room: inside.width * 0.94, align: "center", color: isDark(frame.color) ? "#fbf8f2" : "#33302d" });
+      write("title", { x: inside.x + inside.width / 2, y: top + height * 0.48, size: height * 0.42, room: inside.width * 0.94, align: "center", color: isDark(frame.color) ? "#fbf8f2" : "#33302d", smaller: { least: Math.min(height * 0.2, 22 * unit), height: height * 0.9 } });
     },
   },
   glass: {

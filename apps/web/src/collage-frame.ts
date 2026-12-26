@@ -1,7 +1,7 @@
-import { breakLines, wholeCanvas } from "@quilto/engine";
-import type { Background, CanvasSize, Collage, Color, PlaceWithin, TextFont } from "@quilto/engine";
+import { wholeCanvas } from "@quilto/engine";
+import type { Background, CanvasSize, Collage, Color, PlaceWithin, TextFont, TextLine } from "@quilto/engine";
 import { clearestOn } from "./background-choices.ts";
-import { EM, lineOf, shortened } from "./caption-lines.ts";
+import { EM, halvesOf, lineOf, shortened } from "./caption-lines.ts";
 import { frameDrawings } from "./frame-drawings.ts";
 import { collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
@@ -242,12 +242,12 @@ export interface WordsPlace {
   readonly y: number;
   /** Of the letters, as in a text. */
   readonly size: number;
-  /** What is wider ends with "…". */
+  /** What is wider ends with "…", at the latest. */
   readonly room: number;
   readonly color: string;
   readonly align?: "left" | "center" | "right";
-  /** They only take the second one when they need it. */
-  readonly mostLines?: 1 | 2;
+  /** Before their end is left out, the letters may get as small as `least`, and take two lines that have this height together. */
+  readonly smaller?: { readonly least: number; readonly height: number };
 }
 
 export interface FrameDrawing {
@@ -358,17 +358,22 @@ function onWholePixels(context: Context, place: FramePlace, end: number | undefi
   return { ...place, inside: snapped(place.inside, (at) => Math.ceil(at - 0.01), (at) => Math.floor(at + 0.01)), outside };
 }
 
-function writeWords(context: Context, words: string, font: TextFont, { x, y, size: wanted, room: width, color, align = "left", mostLines = 1 }: WordsPlace): void {
-  const { size, baseline, lineHeight } = fontShapes[font];
-  const letters = wanted * size, room = (width / letters) * EM;
-  if (!(room > 0)) return;
-  const fitted = (part: string) => (lineOf(part, font).width > room ? shortened(part, font, room) : lineOf(part, font)).words;
-  let lines = [fitted(words)];
-  if (mostLines === 2 && lineOf(words, font).width > room) {
-    const first = breakLines(words, room, (part) => lineOf(part, font).width)[0]!.words;
-    const others = words.slice(first.length).trim();
-    if (words.startsWith(first) && others) lines = [fitted(first), fitted(others)];
-  }
+/** In one line, or in two if the letters are larger then. The end is left out when they would get smaller than `least`. */
+export function linesOnFrame(words: string, font: TextFont, { size: wanted, room, smaller }: Pick<WordsPlace, "size" | "room" | "smaller">): { readonly lines: readonly string[]; readonly size: number } {
+  const { size: letters, lineHeight } = fontShapes[font];
+  const largestIn = (lines: readonly TextLine[]) => (room * EM) / (Math.max(...lines.map(({ width }) => width)) * letters);
+  const whole = [lineOf(words, font)], halves = smaller ? halvesOf(words, font) : whole;
+  const inOne = Math.min(wanted, largestIn(whole)), inTwo = Math.min(wanted, largestIn(halves), smaller ? smaller.height / (2 * letters * lineHeight) : 0);
+  const [lines, fitting] = halves.length === 2 && inTwo > inOne ? [halves, inTwo] : [whole, inOne];
+  const size = Math.max(fitting, Math.min(wanted, smaller?.least ?? wanted));
+  const roomForLetters = (room * EM) / (size * letters);
+  return { lines: lines.map((line) => (line.width > roomForLetters * (1 + 1e-6) ? shortened(line.words, font, roomForLetters) : line).words), size };
+}
+
+function writeWords(context: Context, words: string, font: TextFont, { x, y, color, align = "left", ...place }: WordsPlace): void {
+  if (!(place.room > 0)) return;
+  const { baseline, lineHeight, size: letterSize } = fontShapes[font];
+  const { lines, size } = linesOnFrame(words, font, place), letters = size * letterSize;
   context.save();
   context.translate(x, y);
   context.scale(letters / EM, letters / EM);
