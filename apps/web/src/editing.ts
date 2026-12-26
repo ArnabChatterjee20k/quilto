@@ -1,5 +1,5 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
+import type { Arrangement, CollageText, EditHistory, EditStep, Layout, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, insideOf, marginFor, photoIdsOfAllPages, withKeepLayout, withoutPhotos, withReadableCaptions } from "./collage-choices.ts";
 import type { CollageChoices, Page } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
@@ -31,6 +31,8 @@ export interface Editing {
   correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
   /** Corrects the choices of now, as if they had been so from the start. No step of its own. The same choices if there is nothing to correct. */
   correct(corrected: (choices: CollageChoices) => CollageChoices): void;
+  /** This layout with its photos laid, wherever the choices have it, which is also where an open drag began. No step of its own. */
+  finishLayout(from: Layout, to: Layout): void;
   /** Writes down where photos were put that came later, so they stay there when others come. No step of its own, and nothing during a drag. */
   notePlaces(arrangement: Arrangement | null): void;
   /** What a step also does once the photos are in their new places. No step of its own, also during a drag. */
@@ -39,8 +41,8 @@ export interface Editing {
   forgetPhotos(photoIds: readonly string[]): void;
 }
 
-/** `placed` can add to a change which photo goes where. `placesOf` tells where the photos of a page are that is left. `onChange` runs after every change to the choices or the undo steps, and when a change is ignored. */
-export function createEditing(start: CollageChoices, onChange: (before: CollageChoices) => void, placed: (after: CollageChoices, before: CollageChoices) => CollageChoices = (after) => after, placesOf: (choices: CollageChoices) => KeptPlaces | undefined = () => undefined): Editing {
+/** `placed` can add to a change which photo goes where. `placesOf` tells where the photos of a page are that is left. `settle` runs before every step, for a change with what it changes: what is still being worked out for the choices of now has to be in them by then. `onChange` runs after every change to the choices or the undo steps, and when a change is ignored. */
+export function createEditing(start: CollageChoices, onChange: (before: CollageChoices) => void, placed: (after: CollageChoices, before: CollageChoices) => CollageChoices = (after) => after, placesOf: (choices: CollageChoices) => KeptPlaces | undefined = () => undefined, settle: (changed?: Partial<CollageChoices>) => void = () => {}): Editing {
   let history = startHistory(start);
   let isCancelled = false;
 
@@ -61,6 +63,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     change(label, changed) {
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
+        settle(changed);
         // A length without the look it came with is the person's own.
         const next = placed(withAllTitlesFollowing(withReadableCaptions(withKeepLayout({
           ...history.current,
@@ -78,27 +81,40 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       }
     },
     startDrag(label) {
+      settle();
       isCancelled = false;
       moveTo(beginGesture(history, label));
     },
     endDrag() {
+      settle();
       isCancelled = false;
       moveTo(endGesture(history));
     },
     cancelDrag() {
+      settle();
       const { gesture } = history;
       if (!gesture) return false;
       isCancelled = true;
       moveTo(endGesture(recordEdit(history, gesture.state, gesture.label)));
       return true;
     },
-    startFrom: (choices) => moveTo(startHistory(choices)),
+    startFrom(choices) {
+      settle();
+      moveTo(startHistory(choices));
+    },
     openPage(index) {
+      settle();
       const settled = endGesture(history);
       moveTo({ ...settled, current: withPageOpen(settled.current, index, placesOf(settled.current)) });
     },
-    undo: () => moveTo(undo(onPageOf(history, history.undoSteps, placesOf))),
-    redo: () => moveTo(redo(onPageOf(history, history.redoSteps, placesOf))),
+    undo() {
+      settle();
+      moveTo(undo(onPageOf(history, history.undoSteps, placesOf)));
+    },
+    redo() {
+      settle();
+      moveTo(redo(onPageOf(history, history.redoSteps, placesOf)));
+    },
     correctTexts(correct, alsoCorrect) {
       const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
       const corrected = (choices: CollageChoices) => {
@@ -117,12 +133,25 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       const current = corrected(history.current);
       if (current !== history.current) moveTo({ ...history, current });
     },
+    finishLayout(from, to) {
+      const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
+      const finished = (choices: CollageChoices) => {
+        if (choices.layout !== from) return choices;
+        if (!known.has(choices)) known.set(choices, { ...choices, layout: to });
+        return known.get(choices)!;
+      };
+      const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: finished(step.state) });
+      const { current, undoSteps, redoSteps, gesture } = history;
+      moveTo({ current: finished(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
     notePlaces(arrangement) {
       if (!history.gesture && arrangement !== history.current.arrangement) moveTo({ ...history, current: withHiddenTiles({ ...history.current, arrangement }, history.current.arrangement) });
     },
     finishStep: (changed) => moveTo({ ...history, current: { ...history.current, ...changed } }),
     forgetPhotos(photoIds) {
-      if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
+      if (photoIds.length === 0) return;
+      settle();
+      moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },
   };
 }

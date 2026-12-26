@@ -147,6 +147,36 @@ export function outsideFigures(figures: readonly Figure[], x: number, y: number)
   return least;
 }
 
+/** Whether a point is in one of the figures: the same as `outsideFigures` up to 0, but quicker, because it stops at the first part that leaves the point out. */
+export function isInFigures(figures: readonly Figure[], x: number, y: number): boolean {
+  for (const { box, map, parts } of figures) {
+    if (map && outsideMap(map, box, x, y) <= 0) return true;
+    let isIn = false;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      if (part.beginsGroup) {
+        if (isIn) return true;
+        isIn = true;
+      }
+      if (!isIn) continue;
+      const isOut = part.kind === "quad" ? isOutsideQuad(part.numbers, x, y, part.isHole) : part.isHole ? outsidePart(part, x, y) < 0 : outsidePart(part, x, y) > 0;
+      if (isOut) isIn = false;
+    }
+    if (isIn) return true;
+  }
+  return false;
+}
+
+/** For a hole: whether the point is really inside of it. */
+function isOutsideQuad(numbers: readonly number[], x: number, y: number, isHole: boolean): boolean {
+  for (let i = 0; i < 8; i += 2) {
+    const fromX = numbers[i]!, fromY = numbers[i + 1]!;
+    const beside = (x - fromX) * (numbers[(i + 3) % 8]! - fromY) - (y - fromY) * (numbers[(i + 2) % 8]! - fromX);
+    if (isHole ? beside >= 0 : beside > 0) return !isHole;
+  }
+  return isHole;
+}
+
 /** Between the four nearest cells. Outside of the map, the way to it comes on top. */
 function outsideMap({ columns, lines, distances }: DistanceMap, box: Area, x: number, y: number): number {
   const size = box.height / lines;
