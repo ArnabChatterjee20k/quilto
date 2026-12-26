@@ -14,6 +14,7 @@ export interface StickerPart {
 
 export const stickerGroups = ["love", "party", "holidays", "travel", "seasons", "everyday", "words"] as const;
 
+/** What it looks like is in a file of its own, as `StickerPart`s with the first at the bottom. It is read when a sticker is needed. */
 export interface StickerDrawing {
   /** For the panel, and for people who can't see it. */
   readonly name: string;
@@ -24,9 +25,7 @@ export interface StickerDrawing {
   readonly box: readonly [x: number, y: number, width: number, height: number];
   /** Where words can stand, and the tones behind them there. None are the photos, seen through the drawing. */
   readonly room?: { readonly area: StickerDrawing["box"]; readonly on: readonly StickerTone[] };
-  /** The first one is at the bottom. */
-  readonly parts: readonly StickerPart[];
-  /** Came after the first ones. Its parts are in a file of their own, which is read when one of these is needed, and are empty here. */
+  /** Came after the first ones, so an older Quilto doesn't know it. */
   readonly isLater?: true;
 }
 

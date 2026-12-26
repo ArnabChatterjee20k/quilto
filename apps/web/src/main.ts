@@ -718,7 +718,7 @@ listenForPatterns(() => {
 }, () => patternDrawings.load());
 
 listenForStickers(() => {
-  if (editing.choices.stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) exporting.noteChange();
+  if (editing.choices.stickers.length > 0) exporting.noteChange();
   stickerPanel.showLaterDrawings();
   requestFrame();
 }, () => laterStickers.load());
