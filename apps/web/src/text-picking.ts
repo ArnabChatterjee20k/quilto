@@ -68,7 +68,7 @@ const DETAILS_SIZE = 0.045;
 const ABOUT_HALF = 0.48;
 /** With less, the details lie on the photos. */
 const LEAST_FOR_PHOTOS = 0.3;
-/** On a wider canvas, below a title they would be too small to read. */
+/** On such a wide canvas, below a title they would be too small to read. */
 const WIDEST_FOR_BOTH = 2;
 
 /** CSS pixels around what is drawn of a sticker, that still count as the sticker. */
@@ -605,8 +605,9 @@ export function createTextPicking(
     // As high as in the usual font, so a title in a taller one, as presets offer them, leads to the same place.
     const leftWith = (details: CollageText) => leftForPhotos([title, withPlaceholder(details)].map((text) => ({ ...text, font: startingTitle.font })), shown.canvas, shown.margin);
     if (leftWith(details) >= ABOUT_HALF) return details;
+    if (title.size < details.size) return undefined; // A title of many lines has no room for more beside it.
     const besideTitle = { ...details, titleAt: title.titleAt };
-    return shown.canvas.width <= shown.canvas.height * WIDEST_FOR_BOTH && leftWith(besideTitle) >= LEAST_FOR_PHOTOS ? besideTitle : undefined;
+    return shown.canvas.width < shown.canvas.height * WIDEST_FOR_BOTH && leftWith(besideTitle) >= LEAST_FOR_PHOTOS ? besideTitle : undefined;
   }
 
   function startWithSticker(drawing: StickerDrawingId): void {
