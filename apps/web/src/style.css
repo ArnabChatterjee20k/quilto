@@ -4056,7 +4056,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group, #background-choices .swatch-group > .swatches) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -4067,17 +4067,18 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #collage-frame-kind, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
   #photo-looks,
   #photo-effects,
   #frame,
+  #collage-frame-kind,
   #background-choices .swatch-group > .swatches {
     display: flex;
   }
@@ -4090,6 +4091,24 @@ body[data-keyboard] {
 
   #background-choices .swatch-group label {
     flex: 0 0 44px;
+  }
+
+  /* All groups follow each other, so that the settings of the chosen frame are in sight. */
+  #collage-frame-kind {
+    gap: 8px;
+  }
+
+  #collage-frame-kind .tiles {
+    display: contents;
+  }
+
+  #collage-frame-kind .tiles > span {
+    display: none;
+  }
+
+  #collage-frame-kind ui-segmented-control-item {
+    box-sizing: border-box;
+    width: 82px;
   }
 
   #frame ui-segmented-control-item {

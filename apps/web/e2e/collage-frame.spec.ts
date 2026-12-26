@@ -141,6 +141,33 @@ test("the padding inside a frame is the look's own until somebody changes it, an
   await expect(page.locator("#collage-frame-summary")).toHaveText("White border");
 });
 
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small phone", { width: 360, height: 640 }]] as const) {
+  test.describe(name, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+
+    test("shows the settings of a frame below the row of frames as soon as it is chosen", async ({ page }) => {
+      await start(page, 4);
+      await page.getByRole("radio", { name: "Settings" }).tap();
+      await openSection(page);
+      const windowFrame = kind(page, "Mac window");
+      await kind(page, "White border").tap();
+      await expect(page.locator("#collage-frame-width")).toBeInViewport({ ratio: 1 });
+      await windowFrame.tap();
+      await expect(page.getByRole("textbox", { name: "Words in the bar" })).toBeInViewport();
+      await page.getByRole("button", { name: "Undo" }).tap();
+      await expect(kind(page, "White border")).toBeInViewport({ ratio: 1 });
+      await page.getByRole("button", { name: "Redo" }).tap();
+      await expect(windowFrame).toBeInViewport({ ratio: 1 });
+      // Also after the section was closed.
+      await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
+      await openSection(page);
+      await openSection(page);
+      await expect(windowFrame).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  });
+}
+
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });

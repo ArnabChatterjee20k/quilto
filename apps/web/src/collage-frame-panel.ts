@@ -11,7 +11,7 @@ import type { CollageFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
-import { slider, summarize } from "./settings.ts";
+import { scrollInRow, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface CollageFramePanel {
@@ -145,16 +145,27 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     }
   }
   const section = element<HTMLDetailsElement>("section");
-  section.addEventListener("toggle", () => section.open && drawPreviews());
+  /** On a phone they are in one row. */
+  const showChosen = () => {
+    const chosen = kinds.querySelector<HTMLElement>(`[value="${kinds.value}"]`)!;
+    if (chosen.checkVisibility()) scrollInRow(kinds, chosen);
+  };
+  section.addEventListener("toggle", () => {
+    if (!section.open) return;
+    drawPreviews();
+    showChosen();
+  });
 
   return {
     show(choices) {
       const frame = frameIn(choices);
       if (choices.collageFrame) earlier.set(choices.collageFrame.kind, choices.collageFrame);
       const kind = frame?.kind ?? "none";
-      if (kinds.value !== kind) kinds.value = kind;
+      const isOther = kinds.value !== kind;
+      if (isOther) kinds.value = kind;
       summarize("collage-frame", frame ? kindOf(frame).name : "None");
       controls.hidden = !frame;
+      if (isOther) showChosen();
       if (!frame) return;
       for (const [name, control] of Object.entries(sliders) as [keyof typeof sliders, typeof sliders.width][]) {
         const value = Math.round(frame[name] * (name === "shadow" ? 100 : 1));
