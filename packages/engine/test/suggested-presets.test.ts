@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, suggestPresets } from "../src/index.ts";
+import { collagePresets, ideasFor, suggestPresets } from "../src/index.ts";
 import type { PhotoColor, PhotoFacts } from "../src/index.ts";
 
 const named = new Map(collagePresets.map((preset) => [preset.id, preset]));
@@ -95,7 +95,7 @@ describe("suggestPresets", () => {
 
   it("suggests none that was marked low, and no strips or shapes for too few photos", () => {
     for (const [name, facts, colors] of sets) for (const { presetId } of suggestPresets(facts, colors)) {
-      expect(["big-number", "edge-to-edge", "afterglow", "party", "year-in-review"], name).not.toContain(presetId);
+      expect(["edge-to-edge", "picnic", "deckchair", "photo-booth", "checkerboard", "bright-star", "gold-initials", "new-year", "pastel-name"], name).not.toContain(presetId);
       if (facts.length <= 5) expect(["photo-booth", "film-strip"], name).not.toContain(presetId);
       if (facts.length <= 12) expect(named.get(presetId)!.layout.kind, name).not.toBe("shape"); // Too few to see an arrow or a star.
     }
@@ -126,10 +126,38 @@ describe("suggestPresets", () => {
     }
   });
 
+  it("gives more in sixes without changing the ones before, each once and with a reason of its own", () => {
+    for (const [name, facts, colors] of sets) {
+      const all = suggestPresets(facts, colors, { count: 30 });
+      expect(all.slice(0, 6), name).toEqual(suggestPresets(facts, colors));
+      expect(all.slice(0, 12), name).toEqual(suggestPresets(facts, colors, { count: 12 }));
+      expect(all.length, name).toBeGreaterThanOrEqual(facts.length >= 12 ? 18 : 12); // Two rounds of More ideas.
+      expect(new Set(all.map(({ presetId }) => presetId)).size, name).toBe(all.length);
+      for (let from = 6; from + 6 <= Math.min(18, all.length); from += 6) {
+        const six = all.slice(from, from + 6).map(({ presetId }) => named.get(presetId)!);
+        expect(new Set(six.map(({ layout }) => layout.kind)).size, `${name} from ${from}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("has at most two ideas for what else can be made, and only those that fit", () => {
+    const yearLong = (count: number) => photos(count, (i) => ({ takenAt: on(1 + (i % 12), 5) }));
+    expect(ideasFor(photos(12, (i) => ({ takenAt: on(5, 3 + (i % 5)) })))).toEqual([{ kind: "video" }]);
+    expect(ideasFor(yearLong(60))).toEqual([{ kind: "year", year: 2026 }, { kind: "video" }]);
+    expect(ideasFor(yearLong(130))).toEqual([{ kind: "photomosaic" }, { kind: "year", year: 2026 }]);
+    expect(ideasFor(photos(130))).toEqual([{ kind: "photomosaic" }]);
+    expect(ideasFor(photos(99))).toEqual([]);
+    expect(ideasFor(photos(60, (i) => ({ takenAt: on(6, 13, 18) + i * 6e4 })))).toEqual([]); // One evening is no year.
+    expect(ideasFor(photos(60, (i) => ({ takenAt: new Date(2025 + (i % 2), i % 12, 5).getTime() })))).not.toContainEqual(expect.objectContaining({ kind: "year" }));
+    expect(ideasFor(photos(60, (i) => (i < 20 ? { takenAt: on(1 + (i % 12), 5) } : {})))).toEqual([]); // Of most, nobody knows when.
+    expect(ideasFor([])).toEqual([]);
+  });
+
   it("is quick with ten thousand photos", () => {
     const many = photos(10_000, (i) => ({ faces: people(i % 3), takenAt: on(1, 1) + i * 36e5 }));
     const start = performance.now();
-    suggestPresets(many, colorful);
+    suggestPresets(many, colorful, { count: 30 });
+    ideasFor(many);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });

@@ -34,6 +34,7 @@ export function createIdeaTiles(choose: (idea: Idea) => void, showMore: () => vo
   return {
     all: [...tiles, more].map(({ tile }) => tile),
     show(ideas, hasMore) {
+      const focused = [...tiles, more].find(({ tile }) => tile === document.activeElement)?.tile;
       tiles.forEach(({ tile, picture, words }, i) => {
         const idea = (shown[i] = ideas[i]);
         tile.hidden = !idea;
@@ -43,6 +44,7 @@ export function createIdeaTiles(choose: (idea: Idea) => void, showMore: () => vo
         words.textContent = wordsOf(idea);
       });
       more.tile.hidden = !hasMore;
+      if (focused?.hidden) more.tile.focus({ preventScroll: true }); // Its idea is what the collage is now.
     },
   };
 }

@@ -2313,7 +2313,7 @@ ui-checkbox svg {
   font-weight: 600;
 
   [data-kind="photomosaic"] > & {
-    background: repeating-conic-gradient(#e2725b 0 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 24px 24px;
+    background: conic-gradient(#e2725b 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 28px 28px;
   }
 
   [data-kind="video"] > &::before {

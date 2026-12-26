@@ -27,6 +27,8 @@ const finishes: Readonly<Record<PresetGroup, Readonly<Record<Finish["kind"], rea
   Occasions: { filter: [filter("warm", "Warm filter"), filter("honey", "Honey filter")], light: [light("curtain", "Light through a curtain"), light("palm", "Palm shadow, warm light")], frame: [frame("border", "With a white border"), frame("wood", "In a wooden frame")] },
 };
 const presets = new Map(collagePresets.map((preset) => [preset.id, preset]));
+/** So other photos, which get other presets, don't all get the same few looks. */
+const placeOf = new Map(collagePresets.map(({ id }, place) => [id, place]));
 /** Which groups each looks best with, the best first. */
 const groupsFor: Readonly<Record<Finish["kind"], readonly PresetGroup[]>> = {
   light: ["Calm", "Handmade", "Occasions", "Colorful", "Dark"], frame: ["Colorful", "Dark", "Calm", "Handmade", "Occasions"], filter: ["Handmade", "Dark", "Calm", "Occasions", "Colorful"],
@@ -45,7 +47,7 @@ export function finishesFor(suggested: readonly SuggestedPreset[]): ReadonlyMap<
       if (!best) break;
       free.splice(free.indexOf(best), 1);
       const all = finishes[best.group][kind];
-      found.set(best.id, all[round % all.length]!);
+      found.set(best.id, all[(round + placeOf.get(best.id)!) % all.length]!);
     }
   }
   return found;

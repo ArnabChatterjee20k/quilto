@@ -268,7 +268,7 @@ export function createPresetStrip(
   }
   function showIdeas(isChosen = groups.value === FOR_YOU): void {
     const isReady = isChosen && suggestions.suggested !== undefined;
-    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => kind !== "video" || canMakeVideo) : [], isReady && roundCount() > 1);
+    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => (kind === "video" ? canMakeVideo : kind !== "photomosaic" || !photomosaicIn(shown))) : [], isReady && roundCount() > 1);
   }
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
@@ -577,6 +577,7 @@ export function createPresetStrip(
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
     if (groups.value === FOR_YOU && suggestions.suggested && (keepsOthers || hasOtherFinish)) showSuggested(FOR_YOU); // They stay, but not all reasons.
+    else showIdeas();
     goOnSuggesting();
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
