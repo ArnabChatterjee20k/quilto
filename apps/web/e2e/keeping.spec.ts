@@ -7,11 +7,13 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0", "#20b0b0"];
 
 test.beforeEach(({ page }) => page.goto("/"));
+test.afterEach(dropLateAnswers);
 
 test("everything about a collage is back after a reload", async ({ page }) => {
   test.slow();

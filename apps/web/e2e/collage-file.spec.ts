@@ -7,6 +7,7 @@ import { KEPT_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -23,6 +24,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 
 test("a collage saved as a file opens again with everything, and once more without a second copy", async ({ page }) => {
   test.slow();

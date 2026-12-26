@@ -12,6 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
+import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -31,6 +32,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(error));
   await page.goto("/");
 });
+test.afterEach(dropLateAnswers);
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
@@ -1060,7 +1062,7 @@ test("a message that nothing was saved stays until the photos are gone", async (
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
-  await holdSaving(page);
+  const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
   let downloads = 0;
   page.on("download", () => downloads++);
@@ -1072,7 +1074,7 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await expect.poll(() => storedPictures(page)).toBe(0);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
   expect(downloads).toBe(0);
-  await page.unrouteAll();
+  for (const _ of ["the canceled one", "the next one"]) letDraw();
   await exportPicture(page, "PNG", "Quick share");
 });
 
@@ -1263,13 +1265,12 @@ test("graphics that stop during a save are told, and the picture can be made aga
       if (kind === "webgl2" && this.width > 1) setTimeout(() => context.getExtension("WEBGL_lose_context")?.loseContext());
       return context;
     };
-  }`);
+  }`, { saves: 1 });
   await choose(page, await generatePhotos(page, photos));
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click(); // With shadows, which need them.
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
   expect(await storedPictures(page)).toBe(0);
-  await page.unroute(/picture-worker/);
   const download = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
@@ -1708,7 +1709,7 @@ test.describe("on a phone that can share files", () => {
     letDraw();
     await expect.poll(() => storedPictures(page)).toBe(0);
     await expect(page.locator(result)).toContainText(outdated);
-    await page.unrouteAll();
+    for (const _ of ["the next one", "the one that it is compared with"]) letDraw();
     await again(page).tap();
     await expectSharedAsNow(page);
   });
@@ -1731,7 +1732,7 @@ test.describe("on a phone that can share files", () => {
       letDraw();
     })()]);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
-    await page.unrouteAll();
+    letDraw(); // For the next one.
     const [second] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), again(page).tap()]);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
