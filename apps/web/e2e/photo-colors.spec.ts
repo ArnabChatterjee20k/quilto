@@ -539,6 +539,8 @@ test("one photo can have its own effect, also after the page is opened again", a
   };
   await expect.poll(isOnlySecond, { timeout: 15_000 }).toBe(true);
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original");
+  for (let i = 0; i < 3; i++) await slider(page, "Effect strength").press("ArrowLeft");
+  await expect(slider(page, "Effect strength")).toHaveValue("67");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
   await page.reload();
@@ -546,6 +548,11 @@ test("one photo can have its own effect, also after the page is opened again", a
   await open(page);
   await expect(page.locator("#own-colors-note")).toContainText("One photo has its own colors");
   await expect(effect(page, "None")).toBeChecked();
+  await pickFirst(page);
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(effect(page, "Two colors")).toBeChecked();
+  await expect(slider(page, "Effect strength")).toHaveValue("67");
 });
 
 for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 667, height: 375 }])
