@@ -796,7 +796,7 @@ for (const isChanged of [false, true])
 
 test("a preset that is chosen before the faces are found gives the same as afterwards, whatever was chosen before it", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
-  await start(page, "Sweetheart");
+  await start(page, "Bright star");
   const layout = async () => {
     await page.waitForTimeout(1500); // A change is written half a second later.
     return photoOrder(page, "layout");
@@ -807,10 +807,10 @@ test("a preset that is chosen before the faces are found gives the same as after
   await expect.poll(() => photoOrder(page, "layout"), FACE_WAIT).not.toBe(early);
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
   const found = await layout();
-  await choosePreset(page, "Sweetheart");
+  await choosePreset(page, "Bright star");
   expect(await layout()).toBe(found);
   await choosePreset(page, "Gallery");
-  await choosePreset(page, "Sweetheart");
+  await choosePreset(page, "Bright star");
   expect(await layout()).toBe(found);
 
   await choosePreset(page, "Classic");
