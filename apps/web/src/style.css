@@ -837,9 +837,9 @@ button.kept-collage:hover {
 }
 
 #photo-names {
-  top: 60px;
+  top: var(--bar-height, 60px);
   width: 100%;
-  height: calc(100% - 60px);
+  height: calc(100% - var(--bar-height, 60px));
   color: var(--soft);
   font-size: 13px;
   pointer-events: none;
@@ -856,7 +856,7 @@ button.kept-collage:hover {
   flex: none;
   align-items: center;
   gap: 16px;
-  height: 60px;
+  height: var(--bar-height, 60px);
   padding: 0 14px 0 28px;
   background: var(--stage);
 
@@ -950,6 +950,23 @@ button.kept-collage:hover {
   #all-photos-bar .more + span::first-letter {
     text-transform: uppercase;
   }
+
+  /* All of it, in a line of its own. It stays with the first tick, or the photos would move under the finger. */
+  #stage:has(#photo-order-note[data-failed]:not([hidden])) :is(#all-photos-bar, #photo-names) {
+    --bar-height: 104px;
+  }
+
+  #all-photos-bar:has(> [data-failed]:not([hidden])) {
+    padding-bottom: 44px;
+  }
+
+  #all-photos-bar:has(#ticked-photos) > #photo-order-note[data-failed]:not([hidden]) {
+    position: absolute;
+    top: 60px;
+    right: 12px;
+    display: block;
+    left: 12px;
+  }
 }
 
 @container (width < 360px) {
@@ -975,7 +992,7 @@ button.kept-collage:hover {
 }
 
 @container (width < 520px) {
-  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden], [data-failed]) ~ #tick-all {
     display: none;
   }
 }
@@ -1697,7 +1714,8 @@ ui-progress-indicator {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary,
+#skipped[data-is-long] #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
@@ -1737,7 +1755,7 @@ ui-progress-indicator {
   padding: 4px 4px 4px 16px;
 }
 
-#skipped:not([data-has-reason]) #skipped-summary {
+#skipped:not([data-has-reason], [data-is-long]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2398,7 +2416,7 @@ ui-checkbox svg {
 }
 
 /* 0 is in the middle here, where a bar from the left would look half full. */
-#photo-colors-section ui-slider:not(#fade, #filter-strength) {
+#photo-colors-section ui-slider:not(#fade, #vignette, #photo-grain, #filter-strength) {
   & ui-slider-indicator {
     background: none;
   }
@@ -2410,8 +2428,11 @@ ui-checkbox svg {
   }
 }
 
-#photo-looks {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+#see-original {
+  justify-self: start;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #photo-looks ui-segmented-control-item {
@@ -2440,6 +2461,58 @@ ui-checkbox svg {
   border: 0;
   border-radius: 1px;
   background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+/* What is around the picture of each frame. */
+#frame [value="double"] i {
+  border: 1.5px solid #1b1b1c;
+  outline: 1.5px solid #1b1b1c;
+  outline-offset: 1.5px;
+}
+
+#frame [value="framed"] i {
+  padding: 4px;
+  border: 2.5px solid #1b1b1c;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff;
+}
+
+#frame [value="film"] i {
+  position: relative;
+  border: solid #1b1b1c;
+  border-width: 7px 2px;
+}
+
+#frame [value="film"] i::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+  border: dashed #cfcac1;
+  border-width: 3px 0;
+}
+
+#frame [value="stamp"] i {
+  padding: 3px;
+  border: 2px dotted #cfcac1;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%) content-box, #fff border-box;
+}
+
+#frame [value="tape"] i {
+  position: relative;
+  border: 3px solid #fff;
+}
+
+#frame [value="tape"] i::before {
+  content: "";
+  position: absolute;
+  inset: -7px 9px auto;
+  height: 6px;
+  background: #d9c078;
+  rotate: -3deg;
+}
+
+#frame [value="torn"] i {
+  border: 3px solid #fbf9f2;
+  clip-path: polygon(0 6%, 12% 0, 27% 5%, 45% 1%, 60% 6%, 78% 0, 100% 5%, 97% 30%, 100% 52%, 96% 74%, 100% 97%, 80% 94%, 62% 100%, 44% 95%, 25% 100%, 8% 95%, 0 100%, 3% 70%, 0 48%, 4% 26%);
 }
 
 .styles ui-segmented-control-item {
@@ -2827,22 +2900,6 @@ ui-color-picker-input input {
   cursor: pointer;
 }
 
-/* The five names fit beside each other on the narrowest phones. */
-#sticker-group {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-}
-
-#sticker-group ui-segmented-control-item {
-  padding-inline: 5px;
-}
-
-@media (width >= 360px) and (width < 600px) {
-  #sticker-group ui-segmented-control-item {
-    padding-inline: 10px;
-  }
-}
-
 #sticker-drawings,
 #sticker-list > div {
   display: grid;
@@ -3185,6 +3242,22 @@ body[data-keyboard] {
   }
 }
 
+/* Phones have a button for sharing, too. Then the way to a note gets its own row above the others. */
+@media (width < 480px) {
+  ui-dialog-content {
+    scroll-padding-bottom: 144px;
+  }
+
+  .dialog-buttons {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #go-to-note {
+    flex: 1 0 100%;
+  }
+}
+
 @media (width < 360px) {
   /* So that the longest name fits. */
   #photo-count,
@@ -3207,16 +3280,6 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
-    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
-  }
-
-  .dialog-buttons {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  #go-to-note {
-    flex: 1 0 100%;
   }
 
   .dialog-buttons :is(button, .primary) {
@@ -3436,7 +3499,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups) {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3447,12 +3510,32 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
+  }
+
+  #photo-looks,
+  #frame {
+    display: flex;
+  }
+
+  #frame ui-segmented-control-item {
+    box-sizing: border-box;
+    min-width: 76px;
+  }
+
+  #photo-looks ui-segmented-control-item {
+    box-sizing: border-box;
+    min-width: 82px;
+    padding-inline: 5px;
+  }
+
+  #photo-looks canvas {
+    width: 68px;
   }
 
   #background-adjustments {
@@ -3474,8 +3557,13 @@ body[data-keyboard] {
     gap: 10px;
   }
 
+  #photo-looks ui-segmented-control-item {
+    gap: 4px;
+    padding-block: 5px;
+  }
+
   #photo-looks canvas {
-    height: 30px;
+    height: 38px;
   }
 
   .swatch-group:has(#suggested-backgrounds) h2 {
@@ -3699,14 +3787,19 @@ body[data-keyboard] {
     padding-inline: 9px;
   }
 
+  /* One of the two is long enough there. This one waits. */
+  #stage:has(#saving-result[data-asks]:not([hidden])) #kept-note {
+    display: none;
+  }
+
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

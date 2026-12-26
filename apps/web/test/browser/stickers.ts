@@ -1,5 +1,6 @@
 import { stickerDrawings, textFonts } from "@quilto/engine";
 import type { CollageSticker, StickerDrawingId } from "@quilto/engine";
+import { loadStickers } from "../../src/later-stickers.ts";
 import { drawStickers, drawStickerWords } from "../../src/sticker-drawing.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
@@ -29,6 +30,14 @@ function expect(holds: boolean, what: string): void {
 }
 
 export const stickerChecks: Record<string, () => Promise<void>> = {
+  "stickers: a later one is drawn once its file is there": async () => {
+    const candle = { ...plain, drawing: "candle" } as const;
+    expect(drawn([candle]).every((value) => value === 0), "something is drawn before that");
+    await loadStickers([plain]);
+    expect(drawn([candle]).every((value) => value === 0), "the file is read for a sticker that doesn't need it");
+    await loadStickers([candle]);
+    expect(drawn([candle]).some((value) => value !== 0), "nothing is drawn after that");
+  },
   "stickers: every one fills its frame, so its handles are at its corners": async () => {
     for (const drawing of ids) {
       const [, , width, height] = stickerDrawings[drawing].box;
@@ -52,18 +61,21 @@ export const stickerChecks: Record<string, () => Promise<void>> = {
   },
   "stickers: a saved picture in bands has them as in one piece, and larger ones are as sharp": async () => {
     await loadTextFonts([{ words: "Hip hip hooray!", font: "montserrat" }]);
-    const stickers = ids.map((drawing, i): CollageSticker => ({ ...plain, id: drawing, drawing, x: ((i * 7) % 10) / 9, y: i / ids.length, size: 0.05 + (i % 5) * 0.05, angle: i * 31 - 180, words: { text: "Hip hip hooray!", font: "montserrat" }, ...(i % 2 && { hasEdge: true }), ...(i % 3 === 0 && { isMirrored: true }) }));
-    const [whole, upper, lower] = [drawn(stickers, 2), drawn(stickers, 2, { top: 0, rows: 700 }), drawn(stickers, 2, { top: 700, rows: 900 })];
-    /** As it can be seen: a clear pixel can have any color. */
-    const seen = (data: Uint8ClampedArray, i: number) => (i % 4 === 3 ? data[i]! : (data[i]! * data[i | 3]!) / 255);
-    // The browser smooths an edge a little differently when a part of its shape is outside of the band, so single pixels there differ.
-    let [count, atSeam] = [0, 0];
-    for (let i = 0; i < whole.length; i++) {
-      if (Math.abs(seen(whole, i) - (i < upper.length ? seen(upper, i) : seen(lower, i - upper.length))) < 25) continue;
-      count++;
-      if (Math.abs(i - upper.length) < CANVAS.width * 2 * 4 * 2) atSeam++;
+    // In two pictures, so that no more of them lie on the seam than can be told apart.
+    for (const some of [ids.filter((id) => !stickerDrawings[id].isLater), ids.filter((id) => stickerDrawings[id].isLater)]) {
+      const stickers = some.map((drawing, i): CollageSticker => ({ ...plain, id: drawing, drawing, x: ((i * 7) % 10) / 9, y: i / some.length, size: 0.05 + (i % 5) * 0.05, angle: i * 31 - 180, words: { text: "Hip hip hooray!", font: "montserrat" }, ...(i % 2 && { hasEdge: true }), ...(i % 3 === 0 && { isMirrored: true }) }));
+      const [whole, upper, lower] = [drawn(stickers, 2), drawn(stickers, 2, { top: 0, rows: 700 }), drawn(stickers, 2, { top: 700, rows: 900 })];
+      /** As it can be seen: a clear pixel can have any color. */
+      const seen = (data: Uint8ClampedArray, i: number) => (i % 4 === 3 ? data[i]! : (data[i]! * data[i | 3]!) / 255);
+      // The browser smooths an edge a little differently when a part of its shape is outside of the band, so single pixels there differ.
+      let [count, atSeam] = [0, 0];
+      for (let i = 0; i < whole.length; i++) {
+        if (Math.abs(seen(whole, i) - (i < upper.length ? seen(upper, i) : seen(lower, i - upper.length))) < 25) continue;
+        count++;
+        if (Math.abs(i - upper.length) < CANVAS.width * 2 * 4 * 2) atSeam++;
+      }
+      expect(count < whole.length / 1000 && atSeam < 40, `${count} colors of pixels differ, ${atSeam} of them at the seam`);
     }
-    expect(count < whole.length / 1000 && atSeam < 40, `${count} colors of pixels differ, ${atSeam} of them at the seam`);
     // The edge of a heart, a hundred times as large, is still not wider than two pixels.
     const context = new OffscreenCanvas(400, 1).getContext("2d")!;
     drawStickers(context, [plain], CANVAS, { scale: 20, offsetX: -(600 + 300 - 5) * 20, offsetY: -330 * 20 });

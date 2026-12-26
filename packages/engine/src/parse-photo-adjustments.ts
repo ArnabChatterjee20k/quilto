@@ -1,4 +1,4 @@
-import { adjustmentLimits as limits, noAdjustments } from "./photo-adjustments.ts";
+import { adjustmentLimits as limits, hasTones, noAdjustments } from "./photo-adjustments.ts";
 import type { PhotoAdjustments } from "./photo-adjustments.ts";
 
 /**
@@ -8,6 +8,7 @@ import type { PhotoAdjustments } from "./photo-adjustments.ts";
 export function parsePhotoAdjustments(value: unknown): PhotoAdjustments | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const parsed = { ...noAdjustments };
+  let isSkinKnown = false;
   for (const name of Object.keys(noAdjustments) as (keyof PhotoAdjustments)[]) {
     let from: unknown;
     try {
@@ -16,7 +17,11 @@ export function parsePhotoAdjustments(value: unknown): PhotoAdjustments | undefi
       continue;
     }
     if (typeof from !== "number" || Number.isNaN(from)) continue;
-    parsed[name] = Math.max(name === "fade" || name === "strength" ? limits.minFade : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
+    if (name === "skinKept") isSkinKnown = true;
+    parsed[name] = Math.max(["fade", "vignette", "grain", "skinKept", "strength"].includes(name) ? limits.minOfThoseWithoutLess : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
   }
+  // Saved before this could be chosen, so it stays as it was. Without colors in the shade and the light it does nothing.
+  if (!hasTones(parsed)) parsed.skinKept = 0;
+  else if (!isSkinKnown) parsed.skinKept = 100;
   return parsed;
 }

@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "@playwright/test";
-import type { BrowserContext, BrowserType, Page } from "@playwright/test";
+import type { BrowserContext, BrowserType, Page, Route } from "@playwright/test";
 
 /** Makes the tests for Chromium work in Firefox and WebKit. Those that need what only Chromium has are skipped. */
 export function fitTestsTo(browserType: BrowserType): void {
@@ -16,8 +16,11 @@ export function fitTestsTo(browserType: BrowserType): void {
         ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
       if (browserType.name() === "webkit") {
-        context.on("page", reachButtonsWithTab);
+        context.on("page", pressAsOnMac);
+        context.on("page", withoutCanceledRequests);
+        await context.route(/\.woff2/, withoutCache);
         await emptyPrivateFolder(context, ofTest?.baseURL);
+        if (ofTest?.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })); // As on an iPhone. Here it says 0.
       }
       // The tests read the choices as a file, but in WebKit they are bytes.
       await context.addInitScript(() => Object.assign(Uint8Array.prototype, { text: async function (this: Uint8Array) { return new TextDecoder().decode(this); } }));
@@ -45,8 +48,31 @@ async function emptyPrivateFolder(context: BrowserContext, baseURL = "http://loc
   await page.close();
 }
 
-/** On a Mac, Tab alone passes the buttons by, unless the person has set it otherwise. Option and Tab together don't. */
-function reachButtonsWithTab({ keyboard }: Page): void {
+/** WebKit tells of requests that end because the page is left, as if they were errors of the page. */
+function withoutCanceledRequests(page: Page): void {
+  const on = page.on.bind(page) as (kind: string, listen: (what: never) => void) => Page;
+  page.on = ((kind: string, listen: (what: unknown) => void) =>
+    on(kind, kind !== "pageerror" ? listen : (error: Error) => void (error.message.endsWith("due to access control checks.") || listen(error)))) as Page["on"];
+}
+
+/** WebKit keeps fonts for the next tests too, and then doesn't ask for them again when a test holds them back. */
+async function withoutCache(route: Route): Promise<void> {
+  const response = await route.fetch();
+  await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" } });
+}
+
+/**
+ * On a Mac, Tab alone passes the buttons by, unless the person has set it otherwise. Option and Tab together don't. In a field,
+ * Command does what Ctrl does elsewhere, and Home doesn't move the caret.
+ */
+function pressAsOnMac(page: Page): void {
+  const { keyboard } = page;
+  const onMac = async (key: string) => {
+    if (/^(Shift\+)?Tab$/.test(key)) return `Alt+${key}`;
+    if (!["Home", "End", "Control+a"].includes(key)) return key;
+    const isInField = await page.evaluate(() => document.activeElement?.matches("input:not([type]), input[type=text], textarea") ?? false);
+    return !isInField ? key : key === "Control+a" ? "Meta+a" : key === "Home" ? "Meta+ArrowLeft" : "Meta+ArrowRight";
+  };
   const press = keyboard.press.bind(keyboard);
-  keyboard.press = (key, options) => press(key.replace(/^(Shift\+)?Tab$/, "Alt+$&"), options);
+  keyboard.press = async (key, options) => press(await onMac(key), options);
 }

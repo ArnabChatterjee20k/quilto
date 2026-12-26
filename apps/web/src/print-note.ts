@@ -10,7 +10,7 @@ const numbers = new Intl.NumberFormat("en");
 /** What a file with this many pixels per canvas pixel is for. */
 export function purposeOf(size: ChosenSize, choice: keyof typeof pictureScales, scale: number): string {
   if (choice === "quick-share") return "Quick share, for messages";
-  if (!sheetOf(size)) return { "smaller-print": "Smaller print", "full-quality": "Full quality, to post or keep", "large-print": "Large print" }[choice];
+  if (!sheetOf(size)) return { "smaller-print": scale === 1 ? "Smaller, to post" : "Smaller print", "full-quality": scale > 1 ? "Full quality, to zoom in on every photo" : "Full quality, to post or keep", "large-print": "Large print" }[choice];
   return choice !== "full-quality" ? `For a ${choice === "large-print" ? "larger" : "smaller"} print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? sizeName(size) : paperOf(size, 1)}`;
 }
 
@@ -44,6 +44,11 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
   if (softly) return `Prints ${printed}${softly}`;
   const look = dpi >= 240 ? "enough to look sharp up close" : dpi >= 140 ? "a little soft up close, good on a wall" : "soft up close, good from a few steps away";
   return `Prints ${printed} at ${dpi} dpi, ${look}.`;
+}
+
+/** Why full quality has more pixels with many photos. */
+export function zoomNote(pixelsAcross: number): string {
+  return `Zoomed in, a small photo is about ${numbers.format(Math.round(pixelsAcross / 10) * 10)} pixels wide.${pixelsAcross < 200 ? " More doesn’t fit into one picture. In a collage with fewer photos, each is larger." : ""}`;
 }
 
 const MOST_QUOTED = 30;

@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, presetGroups, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, presetGroups, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -16,6 +16,7 @@ import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { hasLaterStickers } from "./later-stickers.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -56,7 +57,7 @@ const NOTE_MS = 6000;
 const JUST_CHOSEN_MS = 1000;
 
 /** How long Shuffle makes its order better, all in all. */
-const MOST_BETTERING_MS = 50;
+const MOST_BETTERING_MS = 40;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
@@ -184,6 +185,7 @@ export function createPresetStrip(
     if (event.key === " " || event.key === "Enter") chooseAgain(event);
   });
   element("shuffle").addEventListener("click", () => {
+    const end = performance.now() + MOST_BETTERING_MS;
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
     const large = largeInFront(choices.photoIds, choices.largePhotoIds);
@@ -207,8 +209,7 @@ export function createPresetStrip(
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
     if (!keepsPlaces && !mosaic) {
-      const end = performance.now() + MOST_BETTERING_MS;
-      next = withAlikeApart(next, staying, isSeen);
+      next = withAlikeApart(next, staying, isSeen, end);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
       const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, end - performance.now());
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
@@ -220,10 +221,10 @@ export function createPresetStrip(
   });
 
   /** Photos that look alike get others between them. Without any, or before they are known, it stays as it is. */
-  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean): Partial<CollageChoices> {
+  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean, latestEnd: number): Partial<CollageChoices> {
     const { photoIds } = editing.choices;
     if (!photoIds.some((id) => alikeTo(id))) return shuffled;
-    const end = performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany);
+    const end = Math.min(latestEnd, performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany));
     const hasTime = () => performance.now() < end;
     const placedAs = (photoIds: readonly string[]) => placed({ ...editing.choices, ...shuffled, photoIds }).tiles;
     let [best, fewest] = [shuffled, Infinity];
@@ -346,7 +347,7 @@ export function createPresetStrip(
       const collage = drawnCollage(choices, sample.length, isArranged);
       const texts = textsOf(choices);
       const { stickers } = choices;
-      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
+      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount(), stickers.length > 0 && hasLaterStickers()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -457,7 +458,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
   const scale = width / collage.canvas.width;
-  const [outline, cornerRadius] = [outlineOf(collage), cornerRadiusOf(collage)];
+  const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);

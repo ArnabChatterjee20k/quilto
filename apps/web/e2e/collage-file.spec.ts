@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { KEPT_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
+import { beforeWorker } from "./before-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { changeRequests } from "./keeping-requests.ts";
 
@@ -706,6 +707,61 @@ test("photos whose files were moved are named, and come back as small copies", a
   await expect(page.locator("#keeping-where")).toContainText("Only a small copy of 1 photo is kept.");
 });
 
+test("photos that haven't arrived are named, and their places stay for the same files", async ({ page }, testInfo) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (this instanceof File && /^lake-[13]/.test(this.name) && !sessionStorage.isDriveBack) part.arrayBuffer = () => new Promise(() => {});
+      return part;
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  const paths = await Promise.all((await photos(page, 5, "lake")).map(async ({ name, buffer }) => {
+    const path = testInfo.outputPath(name);
+    await writeFile(path, buffer);
+    return path;
+  }));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
+  await kept(page);
+  const file = await saveFile(page);
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. 2 photos are not in this file, because they haven’t arrived yet.");
+  await page.locator("#saving-result summary").click();
+  await expect(page.locator("#saving-result li")).toHaveText(["lake-1.jpg", "lake-3.jpg"]);
+
+  await deleteAll(page);
+  const note = page.locator("#kept-note-text");
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await expect(note).toContainText("2 photos are not here, because they hadn’t arrived when the collage was saved. Add the same files again, and they take their places.");
+  await expect(page.locator("#kept-note li")).toHaveText(["lake-1.jpg", "lake-3.jpg"]);
+  await kept(page);
+  const again = await saveFile(page);
+  await expect(page.locator("#saving-result-text")).toContainText("2 photos are not in this file, because they haven’t arrived yet.");
+  await page.reload();
+  await expect(note).toContainText("2 photos are not here");
+  await page.evaluate(() => (sessionStorage.isDriveBack = "yes"));
+  await page.locator("#choose-photos").setInputFiles([paths[3]!, paths[1]!]);
+  await expect(page.locator("#photo-count")).toHaveText("5 photos", { timeout: 20_000 });
+  await kept(page);
+  const whole = await saveFile(page);
+  await expect(page.locator("#saving-result-text")).toContainText("Later changes stay on this device");
+  const inFile = async (path: string) => {
+    const bytes = await readFile(path);
+    return readCollageFile(bytes.length, async (start, end) => new Uint8Array(bytes.subarray(start, end)).buffer);
+  };
+  const names = ["lake-0.jpg", "lake-1.jpg", "lake-2.jpg", "lake-3.jpg", "lake-4.jpg"];
+  for (const each of [file, again, whole]) expect((await inFile(each)).collage.photoNames).toEqual(names);
+  expect((await inFile(again)).pictures.map(({ originalBytes }) => originalBytes > 0)).toEqual([true, false, true, false, true]);
+  expect((await inFile(whole)).pictures.every(({ originalBytes }) => originalBytes > 0)).toBe(true);
+});
+
 test.describe("in a browser", () => {
   let page: Page;
   test.beforeEach(async ({ browser, baseURL }) => {
@@ -804,6 +860,25 @@ test.describe("in a browser", () => {
     await save();
     await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again. If you chose an existing file, it is gone.");
     await expect.poll(chosenFiles).toEqual([]);
+
+    // The browser can still hold the file for a moment.
+    await page.evaluate(() => {
+      const { showSaveFilePicker } = window;
+      window.showSaveFilePicker = async (options) => {
+        const handle = await showSaveFilePicker!(options);
+        const remove = handle.remove!.bind(handle);
+        let tries = 0;
+        handle.remove = async () => {
+          if (++tries < 3) throw new DOMException("", "NoModificationAllowedError");
+          await remove();
+        };
+        return handle;
+      };
+    });
+    await save();
+    await expect.poll(async () => (await chosenFiles()).length).toBe(1);
+    await expect(news()).toContainText("There isn’t enough free space on this device");
+    await expect.poll(chosenFiles).toEqual([]);
   });
 
   test("saving again right after Cancel gives the collage as it is now, and leaves nothing of the first file", async () => {
@@ -884,10 +959,7 @@ test.describe("in a browser", () => {
     await page.evaluate(() => {
       delete window.showSaveFilePicker;
     });
-    await page.route(/collage-file-worker/, async (route) => {
-      const answer = await route.fetch();
-      await route.fulfill({ response: answer, body: `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));\n${await answer.text()}` });
-    });
+    await beforeWorker(page, "collage-file-worker", `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));`);
     await addPhotos(page, 2);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const path = `${await download.path()}.quilto`;

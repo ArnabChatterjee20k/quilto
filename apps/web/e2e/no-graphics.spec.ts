@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { changeRequests } from "./keeping-requests.ts";
 import { resizeWindow } from "./window-size.ts";
 
 test("without WebGL2 the page says what is missing, and the last collage is there once it is back", async ({ page }) => {
@@ -83,6 +84,27 @@ test("graphics that stop during work and don't come back are told, and a new try
   await expect.poll(() => colorInMiddle(page)).toEqual([0, 128, 128]);
 });
 
+test("someone who stayed because not everything is kept yet can still try again later", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#empty")).toBeVisible();
+  await changeRequests(page, () => {}); // Nothing is kept.
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.evaluate(() => document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  const message = page.getByRole("alert").filter({ hasText: "Your collage can’t be drawn now" });
+  await expect(message).toContainText("Not everything about your collage is kept yet");
+  for (const stays of [true, true, false]) {
+    const asked = page.waitForEvent("dialog");
+    void message.getByRole("button", { name: "Try again" }).click().catch(() => {}); // It waits for the answer.
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await (stays ? dialog.dismiss() : dialog.accept());
+    if (stays) await expect(message).toBeVisible();
+  }
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect(message).toBeHidden();
+});
+
 test("photos come back with the background, texts and sharper copies when the graphics stop, also in the middle of an import and a drag, and undo goes on", async ({ page }) => {
   test.slow();
   await page.goto("/?stats");
@@ -135,7 +157,8 @@ test("photos come back with the background, texts and sharper copies when the gr
   await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
 });
 
-test("when the browser's graphics process stops, no canvas shows the browser's sad face", { tag: "@alone" }, async ({ playwright, baseURL }) => {
+test("when the browser's graphics process stops, no canvas shows the browser's sad face", { tag: "@alone" }, async ({ playwright, browserName, baseURL }) => {
+  test.skip(browserName !== "chromium", "The sad face is Chromium's.");
   test.slow();
   // Its own browser, because one whose graphics stopped a few times gives pages none any more.
   const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
