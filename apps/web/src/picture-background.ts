@@ -46,7 +46,7 @@ export async function createPictureBackground(
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
   const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
-  const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
+  const isPlain = !collage.patternOnTop && (background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0));
   if (isPlain && !isStyled) {
     const [red, green, blue, opacity] = background.kind === "solid" ? background.color : [0, 0, 0, 0];
     return {

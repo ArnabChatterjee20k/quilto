@@ -1,10 +1,12 @@
-import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Background, CanvasSize, ImageBackground, PatternOnTop, PhotoColor, Thumbnail } from "@quilto/engine";
+import { needsDrawings } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
 import { readable } from "./kept-originals.ts";
 import { isStandIn, standInFor } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
+import { patternDrawings } from "./parts.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
 import type { Swatch, SwatchDrawing, SwatchPicture } from "./swatch-drawing.ts";
@@ -20,8 +22,8 @@ export interface BackgroundPhotos {
 export interface BackgroundPictures {
   /** Reads an image the person picked. Returns its id, or undefined when it can't be read. */
   addImage(file: File): Promise<string | undefined>;
-  /** Of a small copy, when the background is a picture. */
-  pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
+  /** A small copy, when the background is a picture. */
+  sampleOf(background: Background): Thumbnail | undefined;
   /** Brings back an image from an earlier visit. */
   restore(image: OpenedPicture): void;
   /** New ids count from here at least. */
@@ -45,7 +47,7 @@ export interface BackgroundPictures {
   /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
   drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
   /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
-  drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void;
+  drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize, patternOnTop?: PatternOnTop): void;
 }
 
 interface AddedImage extends SwatchPicture {
@@ -66,9 +68,10 @@ export function createBackgroundPictures(
   /** The renderer's number for the picture it needs now. */
   let request: number | undefined;
   let isMissed = false;
-  const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
+  type SwatchCall = Pick<Swatch, "background" | "canvas" | "patternOnTop">;
+  const waitingSwatches = new Map<HTMLCanvasElement, SwatchCall>();
   /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
-  const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
+  const swatchCalls = new WeakMap<HTMLCanvasElement, SwatchCall>();
   let isDrawingSwatches = false;
   /** Only where the worker has no WebGL2. */
   let pageSwatches: { readonly element: HTMLCanvasElement; readonly drawing: SwatchDrawing } | undefined;
@@ -141,7 +144,8 @@ export function createBackgroundPictures(
   }
 
   /** Null when it can't be done. */
-  async function draw(swatch: Swatch): Promise<ImageBitmap | null> {
+  async function draw(asked: Swatch): Promise<ImageBitmap | null> {
+    const swatch = asked.patternOnTop && needsDrawings(asked.patternOnTop) ? { ...asked, drawingsUrl: await patternDrawings.load().catch(() => undefined) } : asked;
     if (!pageSwatches) {
       const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch });
       if (drawn !== "no graphics") return drawn;
@@ -177,10 +181,9 @@ export function createBackgroundPictures(
     try {
       while (waitingSwatches.size > 0) {
         const swatch = [...waitingSwatches.keys()].find(isInSight) ?? waitingSwatches.keys().next().value!;
-        const { background, canvas } = waitingSwatches.get(swatch)!;
+        const call = waitingSwatches.get(swatch)!;
         waitingSwatches.delete(swatch);
-        const call = swatchCalls.get(swatch);
-        const drawn = await draw({ background, canvas, picture: pictureOf(background) });
+        const drawn = await draw({ ...call, picture: pictureOf(call.background) });
         if (!drawn) continue;
         if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
         drawn.close();
@@ -190,10 +193,11 @@ export function createBackgroundPictures(
     }
   }
 
-  function drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void {
-    swatchCalls.set(swatch, { background, canvas });
+  function drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize, patternOnTop?: PatternOnTop): void {
+    const call = { background, canvas, patternOnTop };
+    swatchCalls.set(swatch, call);
     // A plain color doesn't need the worker, so the page starts without one.
-    if (background.kind === "solid") {
+    if (background.kind === "solid" && !patternOnTop) {
       waitingSwatches.delete(swatch);
       const context = swatch.getContext("2d")!;
       const [red, green, blue] = background.color.map((channel) => channel * 255);
@@ -201,7 +205,7 @@ export function createBackgroundPictures(
       context.fillRect(0, 0, swatch.width, swatch.height);
       return;
     }
-    waitingSwatches.set(swatch, { background, canvas });
+    waitingSwatches.set(swatch, call);
     void drawWaitingSwatches();
   }
 
@@ -228,7 +232,7 @@ export function createBackgroundPictures(
       const file = background.kind === "photo" ? photos.fileOf(background.photoId) : images.get((background as ImageBackground).imageId)!.file;
       return { file, width: picture.width, height: picture.height };
     },
-    pixelsOf: (background) => pictureOf(background)?.sample.pixels,
+    sampleOf: (background) => pictureOf(background)?.sample,
     imagesNow: () => [...images].filter(([, { file }]) => !isStandIn(file)).map(([id, image]) => ({ id, ...image })),
     imageName: (imageId) => images.get(imageId)!.file.name,
     hasClearParts: (imageId) => images.get(imageId)!.sample.pixels.some((value, i) => i % 4 === 3 && value < 255),
@@ -250,7 +254,7 @@ export function createBackgroundPictures(
       void load(shown);
       for (const swatch of document.querySelectorAll("canvas")) {
         const last = swatchCalls.get(swatch);
-        if (last) drawSwatch(swatch, last.background, last.canvas);
+        if (last) drawSwatch(swatch, last.background, last.canvas, last.patternOnTop);
       }
     },
     showMissed() {

@@ -2864,6 +2864,12 @@ ui-color-picker-swatch-item button[data-selected] {
   padding-top: 4px;
 }
 
+#pattern-on-top-controls {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 14px;
+}
+
 #background-adjustments > div {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 20px;
@@ -3804,7 +3810,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches) {
+  :is(#background-tab, #filter-groups, #photo-looks, #photo-effects, #text-looks, #frame, #sticker-group, #background-choices .swatch-group > .swatches, #patterns-on-top) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3826,17 +3832,19 @@ body[data-keyboard] {
   #photo-looks,
   #photo-effects,
   #frame,
-  #background-choices .swatch-group > .swatches {
+  #background-choices .swatch-group > .swatches,
+  #patterns-on-top {
     display: flex;
   }
 
   /* Each group is one row, with room around it for the ring of the chosen one. */
-  #background-choices .swatch-group > .swatches {
+  #background-choices .swatch-group > .swatches,
+  #patterns-on-top {
     margin-block: -5px;
     padding-block: 5px;
   }
 
-  #background-choices .swatch-group label {
+  :is(#background-choices .swatch-group, #patterns-on-top) label {
     flex: 0 0 44px;
   }
 

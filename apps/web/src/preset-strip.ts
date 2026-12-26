@@ -160,8 +160,8 @@ export function createPresetStrip(
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background, patternOnTop }: CollageLook): Partial<CollageChoices> {
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background, patternOnTop: patternOnTop ?? null }) };
   }
 
   let lastChosen = { presetId: "", at: 0 };
@@ -213,7 +213,7 @@ export function createPresetStrip(
     const staying = [...choices.lockedPhotoIds, ...large];
     const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
     // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
-    const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background }) } : ({
+    const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background, patternOnTop: null }) } : ({
       ...chosenPart(look()),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });

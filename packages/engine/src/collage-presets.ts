@@ -1,4 +1,5 @@
 import type { Background, Color, PatternBackground } from "./background.ts";
+import type { ChosenPattern } from "./pattern-on-top.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import type { BackgroundGroup } from "./background-presets.ts";
 import type { Layout } from "./collage.ts";
@@ -18,6 +19,8 @@ export interface CollageLook {
   readonly cornersFrom: string | null;
   readonly photoStyle: PhotoStyle;
   readonly background: Background;
+  /** On that background. */
+  readonly patternOnTop?: ChosenPattern | undefined;
 }
 
 /** Backgrounds that Shuffle treats alike. */
@@ -181,8 +184,8 @@ function colorFromHex(hex: string): Color {
 }
 
 export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
-  const { id, layout, photoStyle, background } = preset;
-  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos) };
+  const { id, layout, photoStyle, background, patternOnTop } = preset;
+  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 
 /** With up to this many photos, a preset has its own spaces. */

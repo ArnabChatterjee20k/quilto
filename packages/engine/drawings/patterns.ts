@@ -1,26 +1,9 @@
 /** What the drawn patterns are made of. All lengths are in hundredths of a drawing's side, from its top left corner. */
+import type { PatternPart } from "../src/pattern-on-top.ts";
 
 /** Points in pairs of x and y. */
 type Points = readonly number[];
-
-interface Line {
-  readonly kind: "line";
-  readonly points: Points;
-  /** Widths at the start and at the end. */
-  readonly from: number;
-  readonly to: number;
-  /** Paint that has run: its edge is sharp, also where the other lines are sprayed. */
-  readonly isWet?: boolean;
-}
-
-interface Area {
-  readonly kind: "area";
-  readonly points: Points;
-  /** Taken out of the areas before it. */
-  readonly isHole?: boolean;
-}
-
-export type PatternDrawing = readonly (Line | Area)[];
+type PatternDrawing = readonly PatternPart[];
 
 /** A smooth curve through these points. */
 function through(points: Points, isClosed = false, steps = 8): number[] {
@@ -41,19 +24,19 @@ function through(points: Points, isClosed = false, steps = 8): number[] {
   return curve;
 }
 
-const curve = (points: Points, from: number, to = from): Line => ({ kind: "line", points: through(points), from, to });
-const loop = (points: Points, width: number): Line => ({ kind: "line", points: through(points, true), from: width, to: width });
-const straight = (points: Points, from: number, to = from): Line => ({ kind: "line", points, from, to });
+const curve = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...through(points)];
+const loop = (points: Points, width: number): PatternPart => [0, width, width, ...through(points, true)];
+const straight = (points: Points, from: number, to = from): PatternPart => [0, from, to, ...points];
 const round = (x: number, y: number, radius: number, high = radius): Points => Array.from({ length: 25 }, (_, i) => [x + radius * Math.cos((i / 24) * 2 * Math.PI), y + high * Math.sin((i / 24) * 2 * Math.PI)]).flat();
-const ring = (x: number, y: number, radius: number, width: number, high = radius): Line => straight(round(x, y, radius, high), width);
-const dot = (x: number, y: number, radius: number): Line => straight([x, y, x + 0.01, y], radius * 2);
-const area = (points: Points): Area => ({ kind: "area", points });
-const soft = (points: Points): Area => ({ kind: "area", points: through(points, true) });
-const hole = (points: Points): Area => ({ kind: "area", points, isHole: true });
+const ring = (x: number, y: number, radius: number, width: number, high = radius): PatternPart => straight(round(x, y, radius, high), width);
+const dot = (x: number, y: number, radius: number): PatternPart => straight([x, y, x + 0.01, y], radius * 2);
+const area = (points: Points): PatternPart => [2, 0, 0, ...points];
+const soft = (points: Points): PatternPart => area(through(points, true));
+const hole = (points: Points): PatternPart => [3, 0, 0, ...points];
 /** Paint that ran down from here. */
-const drip = (x: number, y: number, length: number, width = 2.2): Line[] => [
-  { kind: "line", points: [x, y, x + 0.3, y + length * 0.6, x, y + length], from: width, to: width * 0.75, isWet: true },
-  { kind: "line", points: [x, y + length - 0.5, x, y + length + 0.8], from: width * 1.35, to: width * 1.5, isWet: true },
+const drip = (x: number, y: number, length: number, width = 2.2): PatternPart[] => [
+  [1, width, width * 0.75, x, y, x + 0.3, y + length * 0.6, x, y + length],
+  [1, width * 1.35, width * 1.5, x, y + length - 0.5, x, y + length + 0.8],
 ];
 const starPoints = (x: number, y: number, radius: number, inner = 0.42, points = 5, turn = 0): number[] => Array.from({ length: points * 2 }, (_, i) => {
   const [angle, far] = [turn + (i * Math.PI) / points, i % 2 === 0 ? radius : radius * inner];
@@ -156,7 +139,7 @@ function splash(seed: number): PatternDrawing {
   const next = numbersFrom(seed);
   const middle = 15 + next() * 7;
   const count = 15 + Math.floor(next() * 6);
-  const parts: (Line | Area)[] = [soft(Array.from({ length: 14 }, (_, i) => {
+  const parts: PatternPart[] = [soft(Array.from({ length: 14 }, (_, i) => {
     const angle = (i / 14) * 2 * Math.PI, far = middle * (0.85 + 0.4 * next());
     return [50 + far * Math.cos(angle), 50 + far * Math.sin(angle)];
   }).flat())];
@@ -170,7 +153,7 @@ function splash(seed: number): PatternDrawing {
   return parts;
 }
 
-function leaf(x: number, y: number, length: number, wide: number, degrees: number, hasVein = true): Area[] {
+function leaf(x: number, y: number, length: number, wide: number, degrees: number, hasVein = true): PatternPart[] {
   const angle = (degrees * Math.PI) / 180;
   const at = (along: number, across: number) => [x + along * Math.cos(angle) - across * Math.sin(angle), y + along * Math.sin(angle) + across * Math.cos(angle)];
   const side = (sign: number) => Array.from({ length: 11 }, (_, i) => at((i / 10) * length, sign * wide * Math.sin(Math.PI * (i / 10) ** 0.8) * (1 - 0.025 * i)));
@@ -194,7 +177,7 @@ const leaves: readonly PatternDrawing[] = [
   [...leaf(50, 64, 54, 13, -90), ...leaf(48, 68, 44, 11, -150), ...leaf(52, 68, 44, 11, -30), curve([50, 96, 50, 80, 50, 62], 2.4)],
 ];
 
-const sparkle = (x: number, y: number, high: number, wide: number): Area => area(Array.from({ length: 48 }, (_, i) => {
+const sparkle = (x: number, y: number, high: number, wide: number): PatternPart => area(Array.from({ length: 48 }, (_, i) => {
   const [across, up] = [Math.cos((i / 48) * 2 * Math.PI), Math.sin((i / 48) * 2 * Math.PI)];
   return [x + wide * Math.sign(across) * Math.abs(across) ** 3.4, y + high * Math.sign(up) * Math.abs(up) ** 3.4];
 }).flat());
@@ -221,77 +204,4 @@ const strokes: readonly PatternDrawing[] = [
   [curve([22, 78, 16, 40, 50, 16, 82, 38, 76, 72, 48, 82], 14, 8)],
 ];
 
-/** The patterns that are drawings, scattered over the background. */
 export const patternDrawings = { graffiti, doodles: [...doodles, ...between], splashes: [3, 17, 29, 41, 58, 77, 91].map(splash), strokes, leaves, sparkles, stars, hearts } as const;
-
-/** So much around a drawing is measured as well, for what is sprayed past its lines. */
-const AROUND = 30;
-/** Pixels on each side of a measured drawing. */
-export const MEASURED_SIDE = 128;
-
-/**
- * For each pixel four numbers: how far outside the drawing it is, in shares of its side, and negative inside. How far along the line, also
- * in sides. How far across the line, from -1 to 1. And 1 where the paint has run, else 0.
- */
-export function measure(drawing: PatternDrawing): Float32Array<ArrayBuffer> {
-  const measured = new Float32Array(MEASURED_SIDE * MEASURED_SIDE * 4);
-  const parts = drawing.map((part) => ({ part, pieces: part.kind === "line" ? piecesOf(part) : [] }));
-  for (let i = 0; i < MEASURED_SIDE * MEASURED_SIDE; i++) {
-    const x = (((i % MEASURED_SIDE) + 0.5) / MEASURED_SIDE) * (100 + 2 * AROUND) - AROUND;
-    const y = ((Math.floor(i / MEASURED_SIDE) + 0.5) / MEASURED_SIDE) * (100 + 2 * AROUND) - AROUND;
-    let [outside, along, across, wet] = [Infinity, 0, 0, 0];
-    for (const { part, pieces } of parts) {
-      if (part.kind === "area") {
-        const past = outsideArea(part.points, x, y);
-        outside = part.isHole ? Math.max(outside, -past) : Math.min(outside, past);
-        continue;
-      }
-      for (const piece of pieces) {
-        const [fromX, fromY] = [x - piece.x, y - piece.y];
-        const reached = fromX * piece.toX + fromY * piece.toY;
-        const at = Math.max(0, Math.min(piece.length, reached));
-        const [awayX, awayY] = [fromX - piece.toX * at, fromY - piece.toY * at];
-        const half = piece.half + piece.growing * at;
-        const farthest = outside + half;
-        const squared = awayX * awayX + awayY * awayY;
-        if (farthest <= 0 || squared >= farthest * farthest) continue;
-        [outside, along, across, wet] = [Math.sqrt(squared) - half, piece.before + reached, (piece.toX * fromY - piece.toY * fromX) / half, part.isWet ? 1 : 0];
-      }
-    }
-    measured.set([outside / 100, along / 100, across, wet], i * 4);
-  }
-  return measured;
-}
-
-/** The straight pieces of a line, each with its direction, and with half its width where it starts. */
-function piecesOf({ points, from, to }: Line) {
-  const whole = lengthOf(points);
-  const growing = (to - from) / whole / 2;
-  let before = 0;
-  return Array.from({ length: points.length / 2 - 1 }, (_, i) => {
-    const [x, y, endX, endY] = points.slice(i * 2, i * 2 + 4) as [number, number, number, number];
-    const length = Math.hypot(endX - x, endY - y);
-    const piece = { x, y, toX: (endX - x) / length, toY: (endY - y) / length, length, before, half: from / 2 + growing * before, growing };
-    before += length;
-    return piece;
-  });
-}
-
-function lengthOf(points: Points): number {
-  let length = 0;
-  for (let i = 0; i + 3 < points.length; i += 2) length += Math.hypot(points[i + 2]! - points[i]!, points[i + 3]! - points[i + 1]!);
-  return length;
-}
-
-function outsideArea(points: Points, x: number, y: number): number {
-  let [nearest, isInside] = [Infinity, false];
-  for (let i = 0, before = points.length - 2; i < points.length; before = i, i += 2) {
-    const [startX, startY, endX, endY] = [points[before]!, points[before + 1]!, points[i]!, points[i + 1]!];
-    const [sideX, sideY] = [endX - startX, endY - startY];
-    const at = Math.max(0, Math.min(1, ((x - startX) * sideX + (y - startY) * sideY) / (sideX * sideX + sideY * sideY || 1)));
-    const [awayX, awayY] = [x - startX - sideX * at, y - startY - sideY * at];
-    nearest = Math.min(nearest, awayX * awayX + awayY * awayY);
-    if (startY > y !== endY > y && x < startX + (sideX * (y - startY)) / sideY) isInside = !isInside;
-  }
-  return isInside ? -Math.sqrt(nearest) : Math.sqrt(nearest);
-}
