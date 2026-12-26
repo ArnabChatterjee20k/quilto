@@ -139,7 +139,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
   test.slow();
   await page.locator("#light-section > summary").click();
-  await page.locator("#light-kind").getByRole("radio", { name: "Window" }).click();
+  await page.locator("#light-group").getByRole("radio", { name: "Windows" }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Window", exact: true }).click();
   await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 20_000 });
   await page.locator("#text-section > summary").click();
   await page.locator("#add-title").click();
@@ -218,7 +219,7 @@ test("the preview moves with each look, and rests once the dialog is closed", as
 });
 
 test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000); // Three kinds.
   await openVideo(page);
   const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
   await openGroup(page, "Movement");
@@ -233,6 +234,15 @@ test("Light can be chosen once the collage has light and shadow, and then only t
   await expect(page.locator("#video-look-note")).toHaveText("Light: only light and shadow move.");
   await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  for (const name of ["Water", "Fairy lights"]) {
+    await page.locator("#light-kind").getByRole("radio", { name }).click();
+    await expect(page.locator("#light-summary")).toHaveText(name, { timeout: 20_000 });
+    await openVideo(page);
+    await expect(light).toBeChecked();
+    await expect.poll(() => previewMoves(page), { message: name, timeout: 60_000 }).toBe(true);
+    await page.keyboard.press("Escape");
+  }
   await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
   await openVideo(page);
   await expect(page.locator("#video-look").getByRole("radio", { name: "Fly in" })).toBeChecked();
