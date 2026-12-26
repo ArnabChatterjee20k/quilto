@@ -1200,6 +1200,45 @@ test("a copy opens at once with everything, and neither it nor the first one cha
   await expect(listed.locator("strong")).toHaveText("Porto");
 });
 
+test("a title from an older collage follows the background once that is changed, unless its color was chosen", async ({ page }) => {
+  await choose(page, await solidPhotos(page, 2));
+  await expectPhotos(page, 2);
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  await preset("Wedding").click();
+  await page.locator("#offered-title").click();
+  await kept(page);
+  await changeCollage(page, `for (const name of ["followsBackground", "withShadow"]) delete choices.texts[0][name];`);
+
+  const text = page.locator("#text-section");
+  const [white, ink, shadow, nothing] = ["White", "Ink", "Shadow", "Nothing"].map((name) => text.getByRole("radio", { name, exact: true })) as [Locator, Locator, Locator, Locator];
+  const expectLook = async (...look: Locator[]) => {
+    await text.evaluate((section: HTMLDetailsElement) => (section.open = true));
+    const title = text.locator("#text-list").getByRole("button").first();
+    if (await title.isVisible()) await title.click();
+    for (const one of look) await expect(one).toBeChecked();
+  };
+  const reopen = async () => {
+    await page.reload();
+    await expectPhotos(page, 2);
+  };
+  await reopen();
+  await expectLook(ink, nothing);
+  await preset("Holidays").click();
+  await expectLook(white, shadow);
+  await page.keyboard.press("Control+z");
+  await expect(preset("Wedding")).toBeChecked();
+  await expectLook(ink, nothing);
+
+  // One of Quilto's own colors stays as well when the person chose it, also in another visit.
+  await white.click();
+  await kept(page);
+  await reopen();
+  for (const name of ["Holidays", "Wedding"]) {
+    await preset(name).click();
+    await expectLook(white, nothing);
+  }
+});
+
 for (const [what, script] of [
   ["isn't enough room for all of it", "StorageManager.prototype.estimate = async () => ({ usage: 0, quota: globalThis.room ?? 1e12 });\nnew BroadcastChannel('disk').onmessage = () => (globalThis.room = 10_000);"],
   ["is room for a part of it only", `{

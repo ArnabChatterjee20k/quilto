@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
+import { INK, solid } from "../src/background-choices.ts";
 import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
@@ -41,6 +42,17 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   expect(editing.choices.captions).toBe(captions);
   editing.redo();
   expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
+});
+
+test("an older title follows another background in the same undo step", () => {
+  const texts: CollageText[] = [{ ...title, color: INK, titleAt: "top" }];
+  const editing = createEditing({ ...startingChoices, texts, background: solid("#ffffff") }, () => {});
+  editing.change("Space", { gap: 40 });
+  expect(editing.choices.texts).toBe(texts);
+  editing.change("Preset", { background: solid("#123524") });
+  expect(editing.choices.texts[0]).toMatchObject({ followsBackground: true, withShadow: true });
+  editing.undo();
+  expect(editing.choices.texts).toBe(texts);
 });
 
 test("typing in a caption and taking it back leaves no step", () => {

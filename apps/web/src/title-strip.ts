@@ -247,6 +247,23 @@ export function coloredTitle(title: CollageText, background: Background): Collag
   return text;
 }
 
+const following = new WeakMap<readonly CollageText[], readonly CollageText[]>();
+
+/** With another background than `before`, titles from an older Quilto follow it as well, unless the person chose their colors. */
+export function withTitlesFollowing<Choices extends { readonly texts: readonly CollageText[]; readonly background: Background }>(choices: Choices, before: Choices): Choices {
+  const { texts, background } = choices;
+  if (isSame(background, before.background) || !texts.some(hasOwnLook)) return choices;
+  if (!following.has(texts)) following.set(texts, texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)));
+  return { ...choices, texts: following.get(texts)! };
+}
+
+/** Whether it still looks as Quilto made it, but doesn't follow the background as titles do today. */
+function hasOwnLook({ titleAt, followsBackground, withShadow, color, backing }: CollageText): boolean {
+  if (!titleAt || withShadow || followsBackground === false) return false;
+  const isOwnColor = followsBackground || isSame(color, WHITE) || isSame(color, INK);
+  return isOwnColor && (backing.kind === "none" || (isSame(color, WHITE) && isSame(backing, darkShadow)));
+}
+
 /** What changes when a text goes into a strip. On the background it needs no box, unless the person chose its colors. */
 export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
   const { color, backing } = text;
@@ -259,7 +276,7 @@ export function asTitle(text: CollageText, side: TitleRoom["side"], background: 
 
 /** A text from a strip as one on the photos. Letters that suited the background get a box. */
 export function withoutStrip({ titleAt: _, clearOfApps: __, withShadow: ___, followsBackground, ...placed }: CollageText): CollageText {
-  const text = { ...placed, size: Math.max(textLimits.minSize, placed.size) };
+  const text = { ...placed, ...(followsBackground === false && { followsBackground }), size: Math.max(textLimits.minSize, placed.size) };
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }
 
