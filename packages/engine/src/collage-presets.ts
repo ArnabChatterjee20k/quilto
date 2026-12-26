@@ -51,8 +51,6 @@ export interface PhotosToSuit {
   /** How many there will be, when some are still being read. */
   readonly count?: number;
   readonly colors: readonly PhotoColor[];
-  /** Whether the canvas is clearly wider than high. */
-  readonly isWide?: boolean;
 }
 
 const rows: Layout = { kind: "justified", rows: "auto" };
@@ -241,14 +239,12 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
-/** "50" would cut fewer photos into thin pieces. In a 7 all stay nearly whole. */
-const MANY_FOR_50 = 24;
-/** On a wide canvas one 7 is small, and two have room for so many. */
-const FEWEST_FOR_77 = 8;
+const MANY_FOR_TWO_DIGITS = 24;
 
 export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
   const { id, photoStyle, background, patternOnTop } = preset, count = photos.count ?? photos.ids.length;
-  const layout = id === "big-number" && count > 0 && count < MANY_FOR_50 ? { ...preset.layout, example: photos.isWide && count >= FEWEST_FOR_77 ? "77" : "7" } as Layout : preset.layout;
+  // Two digits would cut few photos into thin pieces. In this one all stay nearly whole.
+  const layout = id === "big-number" && count > 0 && count < MANY_FOR_TWO_DIGITS ? { ...preset.layout, example: "7" } as Layout : preset.layout;
   return { layout, ...spacesOf(preset, count), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos), patternOnTop };
 }
 

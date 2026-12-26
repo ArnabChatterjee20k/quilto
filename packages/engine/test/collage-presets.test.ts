@@ -88,9 +88,8 @@ describe("collagePresets", () => {
   });
 
   it("Big number shows one digit with few photos, and two with many or none", () => {
-    const exampleWith = (count: number, isWide = false) => (lookOf(collagePresets.find(({ id }) => id === "big-number")!, { ...photos(count), isWide }).layout as { example?: string }).example;
-    expect([0, 1, 23, 24, 200].map((count) => exampleWith(count))).toEqual([undefined, "7", "7", undefined, undefined]);
-    expect([0, 1, 7, 8, 23, 24, 200].map((count) => exampleWith(count, true))).toEqual([undefined, "7", "7", "77", "77", undefined, undefined]);
+    const exampleWith = (count: number) => (lookOf(collagePresets.find(({ id }) => id === "big-number")!, photos(count)).layout as { example?: string }).example;
+    expect([0, 1, 23, 24, 200].map(exampleWith)).toEqual([undefined, "7", "7", undefined, undefined]);
   });
 
   it("have their spaces for all photos, also while only some are read", () => {

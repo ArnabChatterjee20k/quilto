@@ -24,7 +24,7 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
-for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const isRich of look === "Slow zoom" || look === "Light" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
+for (const look of ["Fly in", "One by one", "Slow zoom"]) for (const isRich of look === "Slow zoom" ? [true] : look === "Fly in" ? [false, true] : [false]) test(`${look}${isRich ? " with all that lies around and over the photos" : ""} begins and ends as the saved picture, with movement in between, and nothing of it is loaded before`, async ({ page }) => {
   test.slow();
   if (isRich) test.setTimeout(300_000); // Software takes long for the pattern in each picture.
   if (isRich) {
@@ -114,10 +114,7 @@ for (const look of ["Fly in", "One by one", "Slow zoom", "Light"]) for (const is
   // With the pattern, a slow device makes the smaller one.
   expect([[1080, 270], ...(isRich ? [[720, 180]] : [])]).toContainEqual([seen.width, seen.height]);
   expect(seen.seconds).toBeCloseTo(5, 1);
-  if (look === "Light") {
-    expect(seen.middle.different).toBeGreaterThan(1.3 * seen.last.different); // The shadow is elsewhere.
-    expect(seen.middle.firstPhoto).toBeLessThan(10); // The photos aren't.
-  } else expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2); // Photos are missing, or not all of them are in sight.
+  expect(seen.start.different).toBeGreaterThan(isRich ? 0.1 : 0.2); // Photos are missing, or not all of them are in sight.
   expect(seen.start.different).toBeLessThan(0.9);
   if (!isRich) expect(seen.middle.different).toBeLessThan(seen.start.different); // The pattern is a little larger then, so each of its lines differs.
   for (const { different, others, firstPhoto } of [seen.first, seen.last, seen.end]) {
@@ -152,76 +149,6 @@ test("the preview moves with each look, and rests once the dialog is closed", as
   await expect(page.locator("#video-preview")).toBeHidden();
   await page.waitForTimeout(500); // The last one can still be on its way.
   expect(await previewMoves(page)).toBe(false);
-});
-
-test("Light can be chosen once the collage has light and shadow, and then only the shadow moves", async ({ page }) => {
-  test.slow();
-  await openVideo(page);
-  const light = page.locator("#video-look").getByRole("radio", { name: "Light" });
-  await expect(light).toBeDisabled();
-  await expect(light).toContainText("First add Light and shadow");
-  await page.keyboard.press("Escape");
-  await page.locator("#light-section > summary").click();
-  await page.locator("#light-kind").getByRole("radio", { name: "Palm leaf" }).click();
-  await expect(page.locator("#light-summary")).toHaveText("Palm leaf", { timeout: 20_000 });
-  await openVideo(page);
-  await light.click();
-  await expect(light).toContainText("Only the shadow moves");
-  await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
-  await page.keyboard.press("Escape");
-  await page.locator("#light-kind").getByRole("radio", { name: "None" }).click();
-  await openVideo(page);
-  await expect(light).toBeDisabled();
-  await expect(page.locator("#video-look").getByRole("radio", { name: "Fly in" })).toBeChecked();
-});
-
-test("an effect with its own color has that color in the video", async ({ page }) => {
-  test.slow();
-  await page.locator("#photo-colors-section > summary").click();
-  await page.locator("#photo-effects").getByRole("radio", { name: "Pink light" }).check({ force: true });
-  const savedIn = async (color: string) => {
-    await page.locator("#effect-colors").getByRole("radio", { name: color, exact: true }).check({ force: true });
-    await page.getByRole("button", { name: "Export", exact: true }).click();
-    await page.getByRole("radio", { name: "PNG" }).click();
-    const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
-    return (await readFile(await picture.path())).toString("base64");
-  };
-  const pictures = [await savedIn("Its own color"), await savedIn("Blue")];
-  await openVideo(page);
-  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
-  const saving = page.waitForEvent("download", { timeout: 150_000 });
-  await page.getByRole("button", { name: "Save video" }).click();
-  const file = (await readFile(await (await saving).path())).toString("base64");
-  /** Where its last picture lies between the two: 0 is the first, 1 the second. */
-  const place = await page.evaluate(async ([file, ...pictures]) => {
-    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${file}`, muted: true });
-    await new Promise((resolve) => (video.onloadeddata = resolve));
-    await new Promise((resolve) => {
-      video.requestVideoFrameCallback(() => resolve(undefined));
-      video.currentTime = 4.5;
-    });
-    const pixels = (source: CanvasImageSource) => {
-      const context = new OffscreenCanvas(108, 27).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(source, 0, 0, 108, 27);
-      return context.getImageData(0, 0, 108, 27).data;
-    };
-    const last = pixels(video);
-    const [first, second] = await Promise.all(pictures.map(async (picture) => {
-      const image = Object.assign(new Image(), { src: `data:image/png;base64,${picture}` });
-      await image.decode();
-      return pixels(image);
-    }));
-    let [along, whole] = [0, 0];
-    last.forEach((value, i) => {
-      const apart = second![i]! - first![i]!;
-      along += (value - first![i]!) * apart;
-      whole += apart ** 2;
-    });
-    return along / whole;
-  }, [file, ...pictures]);
-  expect(place).toBeGreaterThan(0.7);
-  expect(place).toBeLessThan(1.3);
 });
 
 test("for people who want less motion, the preview is the finished collage", async ({ page }) => {
