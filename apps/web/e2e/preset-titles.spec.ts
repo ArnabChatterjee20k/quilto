@@ -250,3 +250,47 @@ for (const [width, height] of [[320, 568], [390, 844], [480, 320], [667, 375], [
     expect((await collage(page)).height).toEqual(before.height);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/change-${width}.png` });
   });
+
+test.describe("on a phone, the text after an offered title", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  const place = (page: Page, name: string) => page.locator("#title-place").getByRole("radio", { name, exact: true });
+
+  test("stands beside the photos, as after any other title", async ({ page }) => {
+    test.slow();
+    await addPhotos(page, [2026, 2026, 2026, 2026]);
+    const undo = page.locator("#undo");
+    const addNext = async () => {
+      await page.locator("[data-text=done]").click();
+      await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+      await page.locator("#add-text").click();
+      await page.keyboard.type("With love, Mia");
+    };
+    // The margin of Wedding is so wide that both texts share one edge.
+    for (const [name, at] of [["Birthday", "Bottom"], ["Wedding", "Top"]] as const) for (const isChanged of [false, true]) {
+      await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+      await preset(page, name).click();
+      await offer(page).click();
+      if (isChanged) {
+        await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+        await page.locator("#text-words").fill("Mia is 60");
+      }
+      await addNext();
+      await expect(place(page, at), `${name} ${isChanged}`).toBeChecked();
+      await place(page, "Bottom").click();
+      await expect(place(page, "Bottom")).toBeChecked();
+      while (!(await undo.getAttribute("title"))!.endsWith(": Preset")) await undo.click();
+    }
+    // Also when something else was changed meanwhile.
+    await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+    await preset(page, "Birthday").click();
+    await offer(page).click();
+    await page.locator("[data-text=done]").click();
+    await page.locator("#panel-choice").getByText("Presets", { exact: true }).click();
+    await page.locator("#shuffle").click();
+    await preset(page, "Love").click();
+    await page.locator("#panel-choice").getByText("Text", { exact: true }).click();
+    await page.locator("#add-text").click();
+    await page.keyboard.type("With love, Mia");
+    await expect(place(page, "Bottom")).toBeChecked();
+  });
+});

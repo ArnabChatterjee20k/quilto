@@ -23,7 +23,7 @@ import type { Area, TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { lookNameOf, lookOn } from "./text-looks.ts";
 import type { OfferedTitle } from "./preset-titles.ts";
-import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
+import { asTitle, coveredByApps, heightOfStrip, leftForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { asUnmovedAs, noteUnmoved, unmovedText } from "./unmoved-texts.ts";
@@ -64,6 +64,10 @@ const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, ba
 const NEXT_TITLE_SIZE = 0.06;
 /** The first text is mostly a title, and later ones say more in several lines, such as when, where and what to bring. On the photos it is a part of the shorter side, so that they cover little of a wide canvas, too. */
 const DETAILS_SIZE = 0.045;
+/** What photos keep of the canvas's height when details go to the edge where the title isn't. */
+const ABOUT_HALF = 0.48;
+/** With less, the details lie on the photos, as on a very wide canvas. */
+const LEAST_FOR_PHOTOS = 0.3;
 
 /** CSS pixels around what is drawn of a sticker, that still count as the sticker. */
 const STICKER_REACH = 12;
@@ -571,14 +575,18 @@ export function createTextPicking(
     return Math.max(SMALLEST_TEXT, DETAILS_SIZE * Math.min(1, height / width));
   }
 
-  /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos. */
+  /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos: at the other edge, or next to the title where that takes too much from them. */
   function detailsUnderPhotos(id: string): CollageText | undefined {
     const [title, ...others] = textsOf(editing.choices);
     if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
     const { font, color, backing, withShadow } = title;
     const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, ...(!withShadow && { backing }) };
     for (const name of ["followsBackground", "withShadow"] as const) if (!title[name]) delete (details as { -readonly [Name in keyof CollageText]: CollageText[Name] })[name];
-    return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
+    // As high as in the usual font, so a title in a taller one, as presets offer them, leads to the same place.
+    const leftWith = (details: CollageText) => leftForPhotos([title, withPlaceholder(details)].map((text) => ({ ...text, font: startingTitle.font })), shown.canvas, shown.margin);
+    if (leftWith(details) >= ABOUT_HALF) return details;
+    const besideTitle = { ...details, titleAt: title.titleAt };
+    return leftWith(besideTitle) >= LEAST_FOR_PHOTOS ? besideTitle : undefined;
   }
 
   function startWithSticker(drawing: StickerDrawingId): void {
