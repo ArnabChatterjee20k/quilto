@@ -14,6 +14,7 @@ import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { setText } from "./set-text.ts";
 import { cutToShape } from "./shape-cutting.ts";
 import { withOwnLetters } from "./shape-panel.ts";
 import { isTyping } from "./text-panel.ts";
@@ -382,7 +383,7 @@ export function createPresetStrip(
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     mark();
-    element("preset-name").textContent = presetsInOrder.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix";
+    setText(element("preset-name"), presetsInOrder.find(({ id }) => id === choices.presetId)?.name ?? "Your own mix");
     if (titleOffer.show(choices)) bringIntoSight(choices.presetId); // The row is shorter now.
     keepRoom(choices);
     isOutdated = true;

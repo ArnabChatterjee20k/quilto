@@ -6,6 +6,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
+import { setText } from "./set-text.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { isTyping } from "./text-panel.ts";
 
@@ -178,8 +179,8 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
       noDates.hidden = !isByDate(choices) || photoCount < 2 || !arrowDates.hasNone(choices);
       const words = shape.words ?? "";
       const [says, written] = changeButton.children as unknown as [HTMLElement, HTMLElement];
-      says.textContent = words ? "Change " : "Your number or letters";
-      written.textContent = words;
+      setText(says, words ? "Change " : "Your number or letters");
+      setText(written, words);
       written.hidden = words === "";
       field.placeholder = exampleOf(shape);
       writing.hidden = shape.form !== "letters";

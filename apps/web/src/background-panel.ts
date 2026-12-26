@@ -9,6 +9,7 @@ import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { patternFrom, patternName } from "./pattern-choices.ts";
 import { createPatternPanel } from "./pattern-panel.ts";
+import { setText } from "./set-text.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasOf, sizeName } from "./collage-choices.ts";
@@ -248,7 +249,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (chosen) scrollInRow(chosen.parentElement!, chosen); // On a small screen each group is one row.
 
     element("background-image").hidden = tab !== "image";
-    element("choose-background").textContent = addedImages.length > 0 ? "Choose another image" : "Choose an image";
+    setText(element("choose-background"), addedImages.length > 0 ? "Choose another image" : "Choose an image");
     fit.hidden = !(tab === "image" && background.kind === "image");
     if (background.kind === "image" && fit.value !== background.fit) fit.value = background.fit;
     part.hidden = !(tab === "pattern" && background.kind === "pattern");
@@ -297,7 +298,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       "image": showsColorBehind(current()) ? "The color shows wherever the image doesn’t." : "It stays on this device, like your photos.",
       "none": "The squares only mark what is see-through.",
     }[tab as string] ?? "";
-    element("background-note").textContent = note;
+    setText(element("background-note"), note);
     element("background-note").hidden = note === "";
   }
 
