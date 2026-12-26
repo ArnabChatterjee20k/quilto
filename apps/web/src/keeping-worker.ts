@@ -479,14 +479,15 @@ async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): P
       await write(["pictures"], (stores) => stores("pictures").delete([TAKEN_IN, id]));
       return undefined;
     }
-    for (const [name, fileId] of before.unread) if (!(await canRead((await stored<Blob>(name, (files) => files.get([id, fileId]), second))))) return undefined;
+    // All of it, because the first part can often be read where the rest can't (#1092).
+    for (const [name, fileId] of before.unread) if (!(await stored<Blob>(name, (files) => files.get([id, fileId]), second).then(madeAnew).catch(() => undefined))) return undefined;
   }
   if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return "leftOutCount";
   const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as [string, unknown]));
   const copy = async (name: "pictures" | "originals", files: typeof pictures) => {
     if (isClosing) throw new Error("Quilto is closing");
-    const made = await Promise.all(files.map(async ([[, fileId], file]) => ({ fileId, file: await madeAnew(file).catch(async (error: unknown) => {
-      if (await canRead(file)) throw error; // It isn't because of the file.
+    const made = await Promise.all(files.map(async ([[, fileId], file]) => ({ fileId, file: await madeAnew(file).catch((error: unknown) => {
+      if (isClosing) throw error; // It isn't because of the file.
       unread.push([name, fileId]);
     }) })));
     const readable = made.flatMap(({ fileId, file }) => (file ? [[[newId, fileId] as IDBValidKey, file] as const] : []));

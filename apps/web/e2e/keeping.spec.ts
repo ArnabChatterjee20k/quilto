@@ -2205,7 +2205,7 @@ test.describe("storage that doesn't answer at all", () => {
     await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["2,8,8", "0,0,0"]);
   });
 
-  for (const then of ["is taken in once it can be", "goes when the person deletes what could be read"]) test(`a photo in the second one that can't be read doesn't keep its collage out of reach, and ${then}`, async ({ page }) => {
+  for (const [then, isInPart] of [["is taken in once it can be", true], ["goes when the person deletes what could be read", false]] as const) test(`a photo in the second one that can't be read${isInPart ? " to its end" : ""} doesn't keep its collage out of reach, and ${then}`, async ({ page }) => {
     await openHanging(page);
     const others = await photos(page, 4, "other");
     others[1] = { ...others[1]!, buffer: Buffer.concat([others[1]!.buffer, Buffer.alloc(100_003)]) }; // To know it again.
@@ -2220,7 +2220,7 @@ test.describe("storage that doesn't answer at all", () => {
         const isGone = (file) => parts.has(file) || file.size === ${others[1]!.buffer.length};
         Blob.prototype.slice = function (...range) {
           const part = slice.apply(this, range);
-          if (isGone(this)) parts.add(part);
+          if (${!isInPart} && isGone(this)) parts.add(part);
           return part;
         };
         Blob.prototype.arrayBuffer = function () {
