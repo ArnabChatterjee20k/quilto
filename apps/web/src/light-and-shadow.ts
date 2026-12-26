@@ -205,10 +205,25 @@ export function coveredAt({ mask, side, channels }: Pick<DrawnLight, "mask" | "s
 }
 
 function sampled(mask: Uint8Array, side: number, channels: number, channel: number, across: number, down: number, isRepeated: boolean): number {
+  return channels === 1 ? sampledOne(mask, side, across, down, isRepeated) : sampledOf(mask, side, channels, channel, across, down, isRepeated);
+}
+
+function sampledOf(mask: Uint8Array, side: number, channels: number, channel: number, across: number, down: number, isRepeated: boolean): number {
   if (isRepeated) [across, down] = [mirrored(across), mirrored(down)];
   const x = Math.max(0, Math.min(side - 1, across * side - 0.5)), y = Math.max(0, Math.min(side - 1, down * side - 0.5));
   const left = Math.floor(x), top = Math.floor(y), right = left < side - 1 ? channels : 0, below = top < side - 1 ? side * channels : 0;
   const at = (top * side + left) * channels + channel, u = x - left, v = y - top;
+  const upper = mask[at]! + (mask[at + right]! - mask[at]!) * u;
+  const lower = mask[at + below]! + (mask[at + below + right]! - mask[at + below]!) * u;
+  return upper + (lower - upper) * v;
+}
+
+/** The same for one channel, as most sheets have. Kept apart because it runs for each pixel of a large picture. */
+function sampledOne(mask: Uint8Array, side: number, across: number, down: number, isRepeated: boolean): number {
+  if (isRepeated) [across, down] = [mirrored(across), mirrored(down)];
+  const x = Math.max(0, Math.min(side - 1, across * side - 0.5)), y = Math.max(0, Math.min(side - 1, down * side - 0.5));
+  const left = Math.floor(x), top = Math.floor(y), right = left < side - 1 ? 1 : 0, below = top < side - 1 ? side : 0;
+  const at = top * side + left, u = x - left, v = y - top;
   const upper = mask[at]! + (mask[at + right]! - mask[at]!) * u;
   const lower = mask[at + below]! + (mask[at + below + right]! - mask[at + below]!) * u;
   return upper + (lower - upper) * v;
@@ -237,6 +252,7 @@ export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: num
   const colors = shadeColors(moved.glow === undefined ? light : { ...light, brightness: brightnessOf(light) * moved.glow });
   const [reds, greens, blues] = [0, 1, 2].map((channel) => Float32Array.from({ length: STEPS + 1 }, (_, i) => brightnessAt(colors, channel, i / STEPS))) as [Float32Array, Float32Array, Float32Array];
   const isRepeated = repeats(light.kind), { width, height } = picture;
+  const isColored = channels > 1, isPlain = !isColored && !moved.parted;
   const stepAt = (channel: number, x: number, y: number) => {
     const covered = sampled(mask, side, channels, channel, x, y, isRepeated);
     return Math.round(((moved.parted ? (covered + sampled(mask, side, channels, channel, x + partX, y + partY, isRepeated)) / 2 : covered) * STEPS) / 255);
@@ -246,11 +262,11 @@ export function shadeRows(rgba: Uint8ClampedArray, picture: CanvasSize, top: num
     for (let x = 0; x < width; x++, i += 4) {
       if (rgba[i + 3] === 0) continue;
       const across = (x + 0.5) / width;
-      const [atX, atY] = [a * across + c * down + e, b * across + d * down + f];
-      let step = stepAt(0, atX, atY);
+      const atX = a * across + c * down + e, atY = b * across + d * down + f;
+      let step = isPlain ? Math.round((sampledOne(mask, side, atX, atY, isRepeated) * STEPS) / 255) : stepAt(0, atX, atY);
       const noise = grain(x, y);
       for (let channel = 0; channel < 3; channel++) {
-        if (channel > 0 && channels > 1) step = stepAt(channel, atX, atY);
+        if (isColored && channel > 0) step = stepAt(channel, atX, atY);
         const bright = (channel === 0 ? reds : channel === 1 ? greens : blues)[step]!, value = rgba[i + channel]!;
         rgba[i + channel] = Math.floor((bright <= 1 ? value * bright : 255 - (255 - value) * (2 - bright)) + noise);
       }
