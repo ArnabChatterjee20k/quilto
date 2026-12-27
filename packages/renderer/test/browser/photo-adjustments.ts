@@ -351,7 +351,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       for (let i = 0; i < 500 && readyCount < count; i++) await new Promise((resolve) => setTimeout(resolve, 20));
       expectEqual(readyCount, count, "times it was ready");
     };
-    const stage = await filled(openStage(70, 60, 1, undefined, false, () => void readyCount++));
+    const stage = await filled(openStage(70, 60, 1, undefined, false, { onShapeReady: () => void readyCount++ }));
     expectSame(show(stage, {}, placements), before!);
     expectSame(show(stage, heart, placements), before!); // The same task, so the element still has it.
     expectEqual(stage.renderer.isUpToDate, false, "up to date while it waits");
@@ -366,7 +366,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
 
     // Nothing is there that could stay: at the start, with another size, and where light is read from the element at once.
     for (const change of ["start", "size", "clear"]) {
-      const other = await filled(openStage(change === "size" ? 80 : 70, 60, 1, undefined, false, () => { throw new Error("nobody waits"); }));
+      const other = await filled(openStage(change === "size" ? 80 : 70, 60, 1, undefined, false, { onShapeReady() { throw new Error("nobody waits"); } }));
       if (change !== "start") show(other, {}, placements);
       if (change === "size") other.renderer.resize(70, 60, 1);
       const look = change === "clear" ? { ...heart, background: { kind: "transparent" } as const } : heart;
