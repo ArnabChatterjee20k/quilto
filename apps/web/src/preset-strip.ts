@@ -119,6 +119,8 @@ export interface IdeaCommands {
   spreadOverPages(): void;
   /** Whether this browser can make one. */
   canMakeVideo(choices: CollageChoices): Promise<boolean>;
+  /** The line below the collage offers that already, or will again. */
+  isSpreadingOffered(): boolean;
   openVideo(): void;
 }
 
@@ -306,7 +308,7 @@ export function createPresetStrip(
   }
   function showIdeas(isChosen = groups.value === FOR_YOU): void {
     const isReady = isChosen && suggestions.suggested !== undefined;
-    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && element("pages-note").hidden, year: true })[kind]) : [], isReady && roundCount() > 1);
+    ideaTiles.show(isReady ? suggestions.ideas.filter(({ kind }) => ({ video: canMakeVideo, photomosaic: !photomosaicIn(shown), pages: !shown.pages && !ideaCommands.isSpreadingOffered(), year: true })[kind]) : [], isReady && roundCount() > 1);
   }
   function showOnlyGroup(group: string): void {
     const suggested = showSuggested(group);
