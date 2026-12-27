@@ -338,7 +338,7 @@ export function sightOf(part: Element): { readonly panel: HTMLElement; readonly 
   return { panel, top: top + (name && getComputedStyle(name).position === "sticky" ? name.offsetHeight : 0), bottom };
 }
 
-/** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
+/** In CSS pixels, after scrolling: above the choice, for its ring, and below what comes into sight. */
 const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
 /** Scrolls down to what is below a choice, but only as far as the choice stays in sight. */
