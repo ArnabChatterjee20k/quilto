@@ -460,7 +460,6 @@ function allPhotoIds(): readonly string[] {
 let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
 let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
-/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
 const people = createPeopleComparison((id) => {
@@ -475,6 +474,7 @@ function noteFacesToSort(): void {
   sortingNote.noteFaces();
   allPhotos.noteFaces();
 }
+/** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
@@ -665,7 +665,7 @@ const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editi
     faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
     largePhoto: largest === undefined ? undefined : tileAreaOf(placed, largest),
     isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
-  }, otherCanvas.noteFound);
+  }, otherCanvas);
   return { ...page, texts };
 });
 let backgroundPanel: BackgroundPanel;
@@ -848,6 +848,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get tiles() {
     return drawn;
   },
+  sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {

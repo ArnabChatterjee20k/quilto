@@ -59,7 +59,7 @@ export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./
 export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
 export { addText, captionLimits, changeText, fontForOlder, keptFont, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
-export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
+export type { CollageText, FirstPlace, MadeSmaller, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
 export { breakLines, widthsNeeded } from "./text-lines.ts";
