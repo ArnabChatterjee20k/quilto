@@ -811,6 +811,9 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
 }
 
+/** Who was cut before the first of several removals in a row, by the photos that are left after one with more cut. So the next ones still try to do as well. */
+const cutEarlier = new WeakMap<readonly string[], { readonly ids: ReadonlySet<string>; readonly size: ChosenSize; readonly layout: ShapeLayout }>();
+
 /**
  * Once others have closed the gap of removed photos: locked ones stay as near as possible to where they were, and whoever was whole before and is cut now trades
  * places with one or two photos near them. If more are cut than before even then, all are arranged as after any other change, except for those the person placed.
@@ -838,19 +841,23 @@ function* withPeopleStillWhole(after: CollageChoices, before: CollageChoices, ph
   const there = yield* placed(after, now);
   yield;
   const was = yield* placed(before, former);
-  const closed = reordered(after, there, placesNearBefore(was, there, after.lockedPhotoIds));
+  const closed = reordered(after, there, yield* placesNearBefore(was, there, after.lockedPhotoIds));
   if (!hasPeople) return closed;
   const inPlaces = nowWith(closed);
   const staying = new Set([...after.lockedPhotoIds, ...Object.keys(after.crops), ...Object.keys(before.placesTaken)]); // One that was swapped with a removed photo has no other place any more.
   const cutIn = (placed: PhotosInPlaces) => photosCuttingFaces(placed).filter((i) => !staying.has(placed.ids[i]!)).length;
-  const { photoAt, wereCut, areCut } = yield* placesShowingAgain(was, inPlaces, staying);
-  if (isByDate(closed)) return cutIn(inPlaces) <= wereCut ? closed : { ...closed, layout: { ...(closed.layout as ShapeLayout), byDate: "due" } }; // Sorting looks for whole places nearby.
+  const earlier = cutEarlier.get(before.photoIds);
+  const isStillInRow = earlier && isSame(earlier.size, before.size) && isSameShapeIn(before.layout as ShapeLayout, earlier.layout);
+  const { photoAt, wereCut, areCut } = yield* placesShowingAgain(was, inPlaces, staying, isStillInRow ? earlier.ids : undefined);
+  if (isByDate(closed)) return cutIn(inPlaces) <= wereCut.size ? closed : { ...closed, layout: { ...(closed.layout as ShapeLayout), byDate: "due" } }; // Sorting looks for whole places nearby.
   const next = reordered(closed, inPlaces, photoAt);
-  if (areCut <= wereCut) return next;
+  if (areCut <= wereCut.size) return next;
   yield;
   const { rowsFor: _, ...shape } = closed.layout as ShapeLayout;
   const anew = { ...(yield* withPeopleWhole({ ...closed, layout: shape, lockedPhotoIds: [...staying] }, photosOf)), lockedPhotoIds: after.lockedPhotoIds };
-  return cutIn(nowWith(anew)) < areCut ? anew : next;
+  const areCutAnew = cutIn(nowWith(anew)), best = areCutAnew < areCut ? anew : next;
+  if (Math.min(areCut, areCutAnew) > wereCut.size) cutEarlier.set(best.photoIds, { ids: wereCut, size: best.size, layout: best.layout as ShapeLayout });
+  return best;
 }
 
 /** As in `collageFrom`, but without the gap, which takes long to find for letters. */
