@@ -87,6 +87,18 @@ for (const isDrawn of [true, false]) test(`all pages are saved in one ZIP file, 
     await page.getByRole("radio", { name: "Photomosaic", exact: true }).click();
     await expect(page.locator("#status")).toContainText("The photomosaic is ready");
     await beforeWorker(page, "picture-worker", TELLS_WHAT_IT_GETS);
+    // A page is saved as it is on screen, so without faces that weren't found yet.
+    await pagesOf(page).nth(0).click();
+    await expect(async () => {
+      await exportButton(page).click();
+      await page.getByRole("radio", { name: "This page", exact: true }).click();
+      const { bytes } = await saved(page);
+      await page.locator("#dismiss-saving-result").click(); // They wait for that.
+      expect(JSON.parse(bytes.toString()).crops.some((crop?: { faces?: unknown }) => crop?.faces)).toBe(true);
+    }).toPass({ timeout: 120_000, intervals: [3000] }); // Found faces are used once nothing was pressed for a second.
+    await exportButton(page).click();
+    await page.getByRole("radio", { name: "All 3 pages" }).click();
+    await page.keyboard.press("Escape");
   }
   await pagesOf(page).nth(1).click();
 
@@ -218,6 +230,10 @@ test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   await spread(page, 3);
   let downloads = 0;
   page.on("download", () => downloads++);
+  // The second page is never ready, or a fast computer would be at the third one already.
+  await beforeWorker(page, "picture-worker", `addEventListener("message", (event) => {
+    if (event.data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg")) event.stopImmediatePropagation();
+  });`);
   await exportButton(page).click();
   await page.locator("#save-picture").click();
   await expect(page.locator("#saving-text")).toHaveText("Saving your collage, page 2 of 3.", { timeout: 60_000 });
@@ -285,7 +301,7 @@ test("a folder that fails in the middle has the first pictures, and nothing is d
   await pagesOf(page).nth(2).click();
   await page.evaluate(() => (document.documentElement.dataset.folder = "is slow"));
   await save();
-  await expect(page.locator("#saving-percent")).not.toHaveText("0%"); // What is being written then can still get there.
+  await expect(page.locator("#saving-percent")).toHaveText("66%"); // The second one is being written, and can still get there.
   await page.locator("#cancel-saving").click();
   await expect(result(page)).toHaveText(/^Export canceled\. (1 of 3 pictures is|2 of 3 pictures are) in Trip already\.$/);
   await page.evaluate(() => delete document.documentElement.dataset.folder);
@@ -354,7 +370,7 @@ test("after sharing failed, saving them instead shows how far it is and can be c
   await expect(result(page)).toContainText("Sharing didn’t work.");
   await page.locator("#save-instead").click();
   await expect(page.locator("#saving-text")).toHaveText("Saving your collage.");
-  await expect(page.locator("#saving-percent")).not.toHaveText("0%"); // What is being written then can still get there.
+  await expect(page.locator("#saving-percent")).toHaveText("100%"); // As above.
   await expect(page.locator("#cancel-saving")).toBeFocused();
   await page.locator("#cancel-saving").click();
   await expect(result(page)).toHaveText(/^Export canceled\. (1 of 2 pictures is|2 of 2 pictures are) in Trip already\.$/);

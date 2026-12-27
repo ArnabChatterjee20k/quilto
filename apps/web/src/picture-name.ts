@@ -50,6 +50,9 @@ export function collageFileName(texts: readonly CollageText[], now: Date): strin
   return titleIn(texts) ?? `Quilto ${dayOf(now)}`;
 }
 
+/** What all pages are named after together: the first one that has a title. */
+export const textsForAll = (pages: readonly (readonly CollageText[])[]): readonly CollageText[] => pages.find((texts) => titleIn(texts) !== undefined) ?? [];
+
 function titleIn(texts: readonly CollageText[]): string | undefined {
   return textsForName(texts).map(({ words }) => titleFrom(words)).find((title) => title !== "");
 }
