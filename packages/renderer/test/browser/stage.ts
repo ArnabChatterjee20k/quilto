@@ -38,8 +38,8 @@ export interface Stage {
   readonly restored: Promise<void>;
   /** Also gives it again after a lost context, as the renderer asks. */
   set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }, sample?: Thumbnail): Promise<boolean>;
-  /** Draws and returns every pixel, top row first, premultiplied. */
-  pixels(): Uint8Array;
+  /** Draws and returns every pixel, top row first, premultiplied. `isRead` as in `Renderer.draw`. */
+  pixels(isRead?: boolean): Uint8Array;
 }
 
 /** All parts of it. */
@@ -85,9 +85,9 @@ export function openStage(
       thumbnails.set(photoId, [photoId, await bitmap, photoSize, sample]);
       return renderer.setThumbnail(photoId, await bitmap, photoSize, sample);
     },
-    pixels() {
+    pixels(isRead = false) {
       const { isUpToDate } = renderer;
-      renderer.draw();
+      renderer.draw(isRead);
       const stride = element.width * 4;
       const bottomFirst = new Uint8Array(stride * element.height);
       gl.readPixels(0, 0, element.width, element.height, gl.RGBA, gl.UNSIGNED_BYTE, bottomFirst);
@@ -95,7 +95,7 @@ export function openStage(
       for (let y = 0; y < element.height; y++) {
         topFirst.set(bottomFirst.subarray(y * stride, (y + 1) * stride), (element.height - 1 - y) * stride);
       }
-      if (isUpToDate && shown) expectSame(topFirst, shown);
+      if (isUpToDate && !isRead && shown) expectSame(topFirst, shown);
       shown = renderer.isUpToDate ? topFirst.slice() : undefined;
       return topFirst;
     },

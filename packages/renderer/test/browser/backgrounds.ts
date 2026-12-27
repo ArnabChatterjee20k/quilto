@@ -1256,6 +1256,17 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
             if ((isInside && alpha !== 255) || (isOutside && alpha !== 0)) throw new Error(`${x},${y} has opacity ${alpha} at ${scale}`);
           }
         }
+        // Who reads the picture gets a sharp one at once, also of the view that is shown already, and none is asked for later.
+        const expected = fresh(1.3, -60, -40);
+        fresh(1, -10, -25);
+        at(1, -10, -25);
+        drawn();
+        at(1.3, -60, -40);
+        expectEqual(drawn(), 0, "drawings while it is only moved");
+        const before = restCount;
+        expectSame(stage.pixels(true), expected);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expectEqual(restCount, before, "times it was asked for");
         // Another look is there at once.
         stage.renderer.setBackground([1, 0, 0, 1]);
         expectPixel(stage, stage.pixels(), 100, 75, RED);

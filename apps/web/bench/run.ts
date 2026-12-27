@@ -108,7 +108,7 @@ try {
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
   const drawsInSoftware = isSoftware((await page.evaluate(() => window.rendererStats())).gpuName);
-  const layoutChangeMs: Record<string, ReturnType<typeof summary> & { readonly processorMsOfLongest: number }> = {};
+  const layoutChangeMs: Record<string, ReturnType<typeof summary> & { readonly processorMsOfLongest: number; readonly usualProcessorMs: number }> = {};
   const longLayoutChanges: string[] = []; // Of all runs, for the end.
   const layoutVerdicts: Verdict[] = [];
   let heldUpChanges = 0;
@@ -123,7 +123,7 @@ try {
       return { wallMs, processorMs, long: processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS) };
     }, ({ long }) => ({ [layout]: changesVerdict(long, drawsInSoftware) }));
     const { wallMs, processorMs, long } = runs[0]!;
-    layoutChangeMs[layout] = { ...summary(wallMs), processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) };
+    layoutChangeMs[layout] = { ...summary(wallMs), processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!), usualProcessorMs: summary(processorMs).median };
     if (!layout.includes("Graffiti")) usualLayoutMs += summary(processorMs).median;
     if (runs.length === 1) heldUpChanges += long.length;
     else longLayoutChanges.push(`${layout}: ${runs.map((run) => run.long.map(round).join(" and ") || "none").join(", ")}`);
