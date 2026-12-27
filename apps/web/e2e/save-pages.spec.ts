@@ -244,6 +244,12 @@ test("pages with a photo over their cut are equally large, also where only one o
   expect(first).toEqual(second);
   expect(third![0]).toBeGreaterThan(2000); // Nothing goes over its cut.
   await expect(result(page)).toContainText(`not all as large as you chose: the smallest has ${second![0]} × ${second![1]} pixels.`);
+  // The other page isn't made with it now, so the person is told.
+  await pagesOf(page).nth(1).click();
+  await exportButton(page).click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await saved(page);
+  await expect(result(page)).toContainText("Save the page next to it in the same size, so that they fit together.");
 });
 
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {

@@ -184,6 +184,8 @@ interface Made {
   readonly count: number;
   /** When only one of several pages was saved, whichever is open now. */
   readonly page: PageOfPicture | undefined;
+  /** The file of the page next to it has to be as large, because they go on in each other. */
+  readonly hasToFit: boolean;
   /** Several pictures were saved as one file. */
   readonly isZip: boolean;
   /** These pages failed, and the others are there. */
@@ -858,7 +860,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const saved = place !== "canceled" && place?.kind === "saved" ? place : undefined;
     const isShareable = !problem && canShare(files);
     const isRefused = forSharing && !isShareable; // Such as for its size. Before, it was asked about a tiny one.
-    const about: Made = { isVideo, isPdf, count: done.length, page: works.length === 1 ? pageOf(works[0]!.number) : undefined, isZip: saved !== undefined && isZipped(saved), missing };
+    const about: Made = { isVideo, isPdf, count: done.length, page: works.length === 1 ? pageOf(works[0]!.number) : undefined, hasToFit: works.length === 1 && done[0]!.isJoined, isZip: saved !== undefined && isZipped(saved), missing };
     const outcome: PictureReady = { kind: "ready", picture: made, ...about, isSmallest: done.every(({ isSmallest }) => isSmallest), folder: saved?.folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize };
     if (!hasChanged && hasFonts && missing.length === 0 && !isRefused && canBeWrittenAgain(partly?.problem ?? problem, files)) finished = { outcome, madeFor, forSharing };
     stop();
@@ -1227,7 +1229,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (current && choices.forSharing) {
         current.cancel();
         stop();
-        showResult({ kind: "outdated", folder: undefined, isVideo: choices.video !== undefined, isPdf: choices.format === "pdf", count: 1, page: undefined, isZip: false, missing: [] });
+        showResult({ kind: "outdated", folder: undefined, isVideo: choices.video !== undefined, isPdf: choices.format === "pdf", count: 1, page: undefined, hasToFit: false, isZip: false, missing: [] });
       } else if (shownOutcome?.kind === "ready" && !(shareButton.hidden && saveInsteadButton.hidden)) showResult({ ...shownOutcome, kind: "outdated" });
     },
     async tellCutOff(backIds) {
@@ -1287,8 +1289,12 @@ const madeText = (made: Made) => (made.isVideo ? "video" : made.isPdf ? "PDF" : 
 /** Such as "Page 2" or "Pages 2, 3 and 5". */
 const pagesText = (numbers: readonly number[]) => (numbers.length === 1 ? `Page ${numbers[0]}` : `Pages ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`);
 
-const smallerThanChosen = (size: string | undefined, { isVideo, count }: Made) => (size === undefined ? ""
-  : isVideo ? `. It has ${size} pixels, because a larger one takes too long on this device.` : count > 1 ? `, but not all as large as you chose: the smallest has ${size} pixels. This device couldn’t make it larger.` : `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.`);
+function smallerThanChosen(size: string | undefined, { isVideo, count, hasToFit }: Made): string {
+  if (size === undefined) return "";
+  if (isVideo) return `. It has ${size} pixels, because a larger one takes too long on this device.`;
+  if (count > 1) return `, but not all as large as you chose: the smallest has ${size} pixels. This device couldn’t make it larger.`;
+  return `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.${hasToFit ? " Save the page next to it in the same size, so that they fit together." : ""}`;
+}
 
 /** Only for a size in pixels: on paper, more of them would show nothing. And only for a page alone, because one that goes on with another has to fit it. */
 const sizeOfZoom = (picture: Picture, size: ChosenSize) => (sheetOf(size) || picture.isJoined ? { scale: 1, pixelsAcross: 0 } : sizeToZoomIn(picture));
