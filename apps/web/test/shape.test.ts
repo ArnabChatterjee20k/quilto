@@ -73,12 +73,14 @@ it("only closes the gap when a photo is removed, except for people it would cut,
       expect(placesOf(remove(shape, gone, nobody))).toEqual(left);
       const after = remove(shape, gone), moved = left.filter((id, i) => id !== placesOf(after)[i]);
       expect(isByDate(after)).toBe(shape === byDate);
-      expect(isOrderDue(after)).toBe(false); // It is still in the order of dates.
+      const wereCut = cutIn(shape);
       if (shape === byDate) {
-        expect(moved).toEqual([]);
+        const isWorse = cutIn(remove(shape, gone, nobody)).length > wereCut.filter((id) => !gone.includes(id)).length;
+        expect(isOrderDue(after)).toBe(isWorse); // Sorted again, people find a whole place near them in time.
+        if (!isWorse) expect(moved).toEqual([]);
         continue;
       }
-      const wereCut = cutIn(shape), inGap = cutIn(remove(shape, gone, nobody)).filter((id) => !wereCut.includes(id));
+      const inGap = cutIn(remove(shape, gone, nobody)).filter((id) => !wereCut.includes(id));
       expect(cutIn(after).filter((id) => !wereCut.includes(id))).toEqual([]);
       expect(moved.length).toBeLessThanOrEqual(2 * inGap.length);
       trades += inGap.length;
@@ -93,10 +95,33 @@ it("only closes the gap when a photo is removed, except for people it would cut,
       }
     }
     const locked = { ...shape, lockedPhotoIds: [before[7]!, before[29]!] };
-    const after = placesOf(remove(locked, [before[2]!]));
-    expect([after[7], after[28]]).toEqual([before[7], before[29]]); // The last place is gone.
+    const after = remove(locked, [before[2]!]);
+    for (const id of locked.lockedPhotoIds) expect(movedFrom(locked, after, id)).toBeLessThanOrEqual(nearestTo(locked, after, id) + 0.01);
   }
   expect(trades).toBeGreaterThan(2);
+});
+
+const middlesOf = (choices: CollageChoices) => shapePlaces(photosOf(choices), collageFrom(choices, choices.photoIds.length)).map(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }));
+const whereIs = (choices: CollageChoices, id: string) => middlesOf(choices)[placesOf(choices).indexOf(id)]!;
+const movedFrom = (before: CollageChoices, after: CollageChoices, id: string) => Math.hypot(whereIs(after, id).x - whereIs(before, id).x, whereIs(after, id).y - whereIs(before, id).y);
+/** How far the nearest place is from where the photo was. */
+const nearestTo = (before: CollageChoices, after: CollageChoices, id: string) => Math.min(...middlesOf(after).map(({ x, y }) => Math.hypot(x - whereIs(before, id).x, y - whereIs(before, id).y)));
+
+it("keeps a locked photo in the place nearest to where it was, in each removal, also when nobody is in the photos", () => {
+  const nobody = (choices: Pick<CollageChoices, "photoIds">) => photosOf(choices).map(({ crop: _, ...photo }) => photo);
+  for (const known of [nobody, photosOf]) {
+    const laid = withShapeOrder({ ...grid, layout: { kind: "shape", form: "heart" } }, grid, known);
+    for (const place of [4, 5, 10, 12, 20]) {
+      const id = placesOf(laid)[place]!;
+      let now: CollageChoices = { ...laid, lockedPhotoIds: [id] };
+      for (const gone of [1, 3, 9, 14, 0, 7]) {
+        const next = withShapeOrder(withoutPhotos(now, new Set([placesOf(now).filter((other) => other !== id)[gone]!])), now, known);
+        expect(movedFrom(now, next, id)).toBeLessThanOrEqual(nearestTo(now, next, id) + 0.01);
+        expect(next.lockedPhotoIds).toEqual([id]);
+        now = next;
+      }
+    }
+  }
 });
 
 /** In every other photo, people stand on both sides. */
@@ -118,13 +143,57 @@ it("leaves a photo that was swapped by hand where it is, also when others go aft
   }
 });
 
+/** Portraits, a few groups and a few photos without people, in many shapes. */
+const mixed = ({ photoIds }: Pick<CollageChoices, "photoIds">): Photo[] => photoIds.map((id) => {
+  const i = Number(id.slice(6)), side = [900, 1200, 1500][(i * 7) % 3]!;
+  if (i % 9 === 4) return { id, width: 1500, height: side };
+  const faces = i % 10 === 7 ? [0.05, 0.4, 0.76].map((x) => ({ x, y: 0.2 + (i % 3) * 0.05, width: 0.18, height: 0.3 })) : [{ x: 0.2 + (i % 5) * 0.1, y: 0.1 + (i % 4) * 0.08, width: 0.22 + (i % 3) * 0.06, height: 0.3 + (i % 3) * 0.05 }];
+  return { id, width: i % 10 === 7 ? 1500 : 1000, height: i % 10 === 7 ? 1000 : side, crop: { zoom: 1, faces } };
+});
+const cutAmong = (choices: CollageChoices, photosOf: (choices: Pick<CollageChoices, "photoIds">) => Photo[]) => {
+  const photos = photosOf(choices), order = orderOf(choices) ?? photos.map((_, i) => i), collage = collageFrom(choices, photos.length);
+  const inOrder = order.map((photo) => photos[photo]!), places = shapePlaces(photos, collage);
+  const cut = photosCuttingFaces({ collage, photos: inOrder, placements: Float32Array.from(places.flatMap(({ x, y, width, height }) => [x, y, width, height])), angles: undefined, crops: inOrder.map(({ crop }) => crop) });
+  return cut.map((i) => inOrder[i]!.id);
+};
+
+it.each([{ form: "letters", words: "50" }, { form: "star" }, { form: "arrow" }, { form: "arrow", byDate: "due" }, { form: "heart" }] as const)("never cuts more people than before a removal, or than arranging all anew would, in $form", (shape) => {
+  const many = { ...grid, photoIds: idsOf(60) }, at = (id: string) => 1000 - Number(id.slice(6));
+  const sorted = (choices: CollageChoices) => (isOrderDue(choices) ? withArrowByDate(choices, at, mixed) : choices);
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 16807) % 2147483647) % below;
+  let now = sorted(withShapeOrder({ ...many, layout: { kind: "shape", ...shape } }, many, mixed));
+  const start = now;
+  for (let i = 0; i < 100; i++) {
+    if (i % 12 === 0) now = start; // Some one after the other.
+    const gone = now.photoIds[random(now.photoIds.length)]!;
+    const without = withoutPhotos(now, new Set([gone]));
+    const [next, anew] = [sorted(withShapeOrder(without, now, mixed)), sorted(withShapeOrder(without, now, mixed, true))];
+    const were = cutAmong(now, mixed).filter((id) => id !== gone), are = cutAmong(next, mixed), wouldBe = cutAmong(anew, mixed);
+    expect(are.length, `${i}: ${gone}, ${were.length} before, ${wouldBe.length} anew`).toBeLessThanOrEqual(Math.max(were.length, wouldBe.length));
+    now = next;
+  }
+});
+
 it("trades with the nearest photo that shows everybody", () => {
   const ids = ["far", "near", "group", "next"];
   const at = (widths: readonly number[]) => ({
     collage: collageFrom({ ...grid, photoIds: ids }, 4), ids, angles: undefined, placements: Float32Array.from([0, 1200, 1800, 2400].flatMap((x, i) => [x, 0, widths[i]!, 400])),
     photos: ids.map((id) => ({ id, width: 900, height: 600 })), crops: ids.map((id) => (id === "group" ? { zoom: 1, faces: [0.02, 0.78].map((x) => ({ x, y: 0.3, width: 0.2, height: 0.3 })) } : undefined)),
   });
-  expect(inOneGo(placesShowingAgain(at([600, 600, 600, 600]), at([600, 600, 300, 300]), new Set()))).toEqual([0, 2, 1, 3]);
+  expect(inOneGo(placesShowingAgain(at([600, 600, 600, 600]), at([600, 600, 300, 300]), new Set())).photoAt).toEqual([0, 2, 1, 3]);
+});
+
+it("sends three photos around when no two of them can trade places", () => {
+  const ids = ["wide group", "narrow group", "nobody"];
+  const groups: Record<string, readonly number[]> = { "wide group": [0.02, 0.83], "narrow group": [0.16, 0.69] };
+  const at = (widths: readonly number[]) => ({
+    collage: collageFrom({ ...grid, photoIds: ids }, 3), ids, angles: undefined, placements: Float32Array.from([0, 700, 1400].flatMap((x, i) => [x, 0, widths[i]!, 400])),
+    photos: ids.map((id) => ({ id, width: 900, height: 600 })), crops: ids.map((id) => (groups[id] ? { zoom: 1, faces: groups[id].map((x) => ({ x, y: 0.3, width: 0.15, height: 0.3 })) } : undefined)),
+  });
+  const round = (staying: readonly string[]) => inOneGo(placesShowingAgain(at([600, 600, 420]), at([280, 600, 420]), new Set(staying)));
+  expect(round([])).toEqual({ photoAt: [2, 0, 1], wereCut: 0, areCut: 0 });
+  expect(round(["nobody"])).toEqual({ photoAt: [0, 1, 2], wereCut: 0, areCut: 1 });
 });
 
 it("places everybody after a removal when their faces weren't known before it", () => {

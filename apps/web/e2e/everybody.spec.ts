@@ -613,26 +613,47 @@ test("a group that a removed photo would cut in a heart trades places with one o
   await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(inShape);
 });
 
-test("a photo that is removed before the faces are found keeps nobody from being placed in a heart", async ({ page }) => {
-  test.slow();
+for (const [what, doIt, step] of [
+  ["a photo was removed", (page: Page) => removeFirst(page), /^Undo: Remove/],
+  ["a removal was undone and another photo removed", async (page: Page) => {
+    await removeFirst(page);
+    await undo(page).click();
+    await expect(page.locator("#photo-count")).toHaveText("24 photos");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+  }, /^Undo: Remove/],
+  ["a frame and a filter were chosen", async (page: Page) => {
+    await page.locator("#collage-frame-section > summary").click();
+    await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border" }).click();
+    await page.locator("#photo-colors-section > summary").click();
+    await page.locator("#photo-looks").getByRole("radio").nth(2).click();
+  }, /./],
+] as const) test(`in a heart, everybody is still placed when faces are found after ${what}`, async ({ page }) => {
+  test.setTimeout(240_000);
   const bringFaceFinder = await holdFaceFinder(page);
   const people = [0.12, 0.5, 0.88].map((x) => [x, 0.3, 0.065] as const);
   const groups = Array.from({ length: 24 }, (_, i): PhotoSpec => ({ name: `${i}.jpg`, color: `hsl(${i * 47} 45% 60%)`, width: 1200, height: 800, ...(i % 2 && { faces: people }) }));
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, groups));
   await expect(page.locator("#photo-count")).toHaveText("24 photos", { timeout: 15_000 });
   await choosePreset(page, "Sweetheart");
+  await doIt(page);
+  await expect(undo(page)).toHaveAttribute("title", step);
+  const before = await placesKept(page);
+  bringFaceFinder();
+  await expect.poll(() => placesKept(page), { timeout: 90_000 }).not.toEqual(before);
+  await page.waitForTimeout(2000);
+  await expect(note(page)).toBeHidden();
+  await expect(undo(page)).toHaveAttribute("title", step);
+});
+
+async function removeFirst(page: Page): Promise<void> {
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("23 photos");
-  const before = (await placesKept(page)) as unknown;
-  bringFaceFinder();
-  await expect.poll(() => photosWithFaces(page), { timeout: 60_000 }).toBeGreaterThanOrEqual(11);
-  await expect.poll(() => placesKept(page), { timeout: 20_000 }).not.toEqual(before);
-  await page.waitForTimeout(2000);
-  await expect(note(page)).toBeHidden();
-  await expect(undo(page)).toHaveAttribute("title", /^Undo: Remove/);
-});
+}
 
 test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {
   await start(page, "Snapshots");

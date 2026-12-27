@@ -22,7 +22,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { arePhotosRemoved, captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, placesPhotosAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -401,15 +401,21 @@ const editing = createEditing(startingChoices, (before) => {
   hasOnlyTurned &&= isTurningPage;
   noteChange();
   arrowDates.sort();
+  if (isWaitingForFaces(editing.choices)) facesAreDue = true; // Also after Undo.
 }, (after, before) => {
   const written = withOwnLetters(fitting.fittedToSpace(after, before));
-  // Photos removed before their faces were found: everybody is still placed once they are.
-  const isStillWaiting = isWaitingForFaces(before) && arePhotosRemoved(written, before);
-  const next = shapeLaying.begin(written, laidAnew(written, before, isStillWaiting && areFacesKnown(written.photoIds)), isDragging(), before);
+  // Whoever was laid without their faces is still placed once those are found, whatever else changes meanwhile.
+  const isStillWaiting = isWaitingForFaces(before) && shapeIn(written) !== undefined && isWaitingForFaces({ ...written, layout: before.layout });
+  const isPlaced = isStillWaiting && areFacesKnown(written.photoIds);
+  const laid = shapeLaying.begin(written, laidAnew(written, before, isPlaced), isDragging(), before);
+  // Undo brings back the layout from before, for other photos.
+  const next = isStillWaiting && laid.layout === before.layout && laid.photoIds !== before.photoIds ? { ...laid, layout: { ...laid.layout } } : laid;
+  if (isPlaced && next.layout === before.layout) laidWithoutFaces.delete(next.layout);
+  if (shapeIn(next) && !areFacesKnown(next.photoIds) && (isStillWaiting || placesPhotosAnew(written, before))) laidWithoutFaces.set(next.layout, isStillWaiting ? laidWithoutFaces.get(before.layout)! : next.crops);
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (isStillWaiting || next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
     laidInShape = next;
-    layAgain = areFacesKnown(next.photoIds) ? undefined : () => laidAnew(written, before, isStillWaiting);
+    layAgain = areFacesKnown(next.photoIds) ? undefined : { steps: () => laidAnew(written, before, isStillWaiting), placesEverybody: isStillWaiting || placesPhotosAnew(written, before) };
   }
   return next;
 }, (choices) => placesToKeep(choices), (changed) => shapeLaying.settle(editing.history, changed?.layout, isTyping));
@@ -422,7 +428,9 @@ function correctLaid(from: Layout, to: Layout): void {
   if (isLast) laidInShape = { ...laidInShape!, layout: to };
   if (placedEarly?.layout === from) placedEarly = { ...placedEarly, layout: to };
   editing.finishLayout(from, to);
-  if (isLast && layAgain) useFacesSoon(); // They can have been found meanwhile.
+  const crops = laidWithoutFaces.get(from);
+  if (crops) laidWithoutFaces.set(to, crops);
+  if (crops || (isLast && layAgain)) useFacesSoon(); // They can have been found meanwhile.
   requestFrame();
 }
 /** Lays the photos of now by these steps, which is no step of its own for Undo. */
@@ -459,7 +467,9 @@ function allPhotoIds(): readonly string[] {
 /** The last choices whose photos were laid in a shape by themselves. */
 let laidInShape: CollageChoices | undefined;
 /** Lays them as if their faces had been known then. Unset when they were. */
-let layAgain: (() => Iterator<void, CollageChoices>) | undefined;
+let layAgain: { readonly steps: () => Iterator<void, CollageChoices>; readonly placesEverybody: boolean } | undefined;
+/** Layouts whose photos were laid without their faces, with the crops that there were then. Until the person arranges photos, they are due to be laid once more. */
+const laidWithoutFaces = new WeakMap<Layout, CollageChoices["crops"]>();
 /** Faces have been looked for in all of these photos, and count. In some it isn't possible. */
 /** Faces are still to be looked for in one of them, or their people to be compared. */
 const areFacesToCome = (photoIds: readonly string[]) => photoIds.some((id) => library.foundFacesOf(id) === "to come") || people.isUnderway(photoIds);
@@ -477,8 +487,12 @@ function noteFacesToSort(): void {
 }
 const areFacesKnown = (photoIds: readonly string[]) => !library.isImporting && photoIds.every((id) => library.facesOf(id) !== undefined || library.foundFacesOf(id) === undefined);
 const isAsLaidInShape = ({ layout, photoIds }: CollageChoices) => layout === laidInShape?.layout && photoIds === laidInShape.photoIds;
-/** Its photos were laid without their faces, and are laid again once those are known. Not after the person placed one. */
-const isWaitingForFaces = (choices: CollageChoices) => layAgain !== undefined && !isByDate(choices) && isAsLaidInShape(choices) && choices.lockedPhotoIds.length === 0 && Object.keys(choices.placesTaken).length === 0;
+const isArrangedByHand = ({ lockedPhotoIds, placesTaken }: CollageChoices) => lockedPhotoIds.length > 0 || Object.keys(placesTaken).length > 0;
+/** Nobody in it was placed for their faces yet, nor by the person. */
+function isWaitingForFaces(choices: CollageChoices): boolean {
+  const crops = laidWithoutFaces.get(choices.layout);
+  return crops !== undefined && shapeIn(choices) !== undefined && !isByDate(choices) && !isArrangedByHand(choices) && Object.entries(choices.crops).every(([id, crop]) => isSame(crop, crops[id]));
+}
 const photosWithFaces = (choices: CollageChoices) => photosInPlaces(library.photosOf(choices.photoIds), choices).map((photo) => {
   const crop = cropOf(photo.id, choices.crops);
   return crop ? { ...photo, crop } : photo;
@@ -487,9 +501,12 @@ const arrowDates = createArrowDates(editing, library, photosWithFaces, layNow);
 /** All faces are known now, and weren't when the photos were laid in the shape: they move once. After the person has locked or moved a photo, all stay, and so they do in a kept collage. */
 function showFoundPeopleInShape(): void {
   const { choices } = editing;
-  if (shapeLaying.isUnderway || !isWaitingForFaces(choices) || !areFacesKnown(choices.photoIds)) return;
-  const steps = layAgain!();
-  layAgain = undefined;
+  if (shapeLaying.isUnderway || isByDate(choices) || isArrangedByHand(choices) || !areFacesKnown(choices.photoIds)) return;
+  const [isWaiting, isLast] = [isWaitingForFaces(choices), layAgain !== undefined && isAsLaidInShape(choices)];
+  if (!isWaiting && !isLast) return;
+  const steps = isLast && (!isWaiting || layAgain!.placesEverybody) ? layAgain!.steps() : laidAnew(choices, choices, true);
+  if (isLast) layAgain = undefined;
+  laidWithoutFaces.delete(choices.layout);
   layNow(steps);
 }
 /** What there was once photos began this collage or a preset was chosen, if their faces weren't known then, and what Undo brings back since. */
