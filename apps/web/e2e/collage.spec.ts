@@ -5081,6 +5081,20 @@ test.describe("puts nothing in the page anew that stays the same, because the br
     await page.mouse.up();
   });
 
+  test("the collage fits a window that gets smaller while a photo is held", async ({ page }) => {
+    await page.getByRole("radio", { name: "Freeform", exact: true }).click();
+    await nextFrame(page);
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    await page.mouse.move(x + width / 3, y + height / 3);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 3 + 20, y + height / 3 + 20, { steps: 3 });
+    await nextFrame(page);
+    const before = (await page.locator("#picked-ring").boundingBox())!;
+    await page.setViewportSize({ width: 700, height: 460 });
+    await expect.poll(async () => (await page.locator("#picked-ring").boundingBox())?.width ?? before.width).toBeLessThan(before.width * 0.8);
+    await page.mouse.up();
+  });
+
   test("zooming and panning", async ({ page }) => {
     const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
     await page.mouse.move(x + width / 2, y + height / 2);

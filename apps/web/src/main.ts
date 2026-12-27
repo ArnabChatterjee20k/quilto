@@ -2467,6 +2467,7 @@ function drawCollageFrame(): void {
     // Only where it is used: on the page, it would be worked out again for every element, for 5 ms in the first frame with photos.
     element("collage-facts").style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
+    sizeInDrag = undefined; // The window can also change while a photo is held.
     hasMoved = true;
     makeRoomForMessages(); // They can have more lines now. Before this frame is drawn, so that the collage doesn't move right after it.
   }
