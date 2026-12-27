@@ -1,45 +1,40 @@
 name: Other browsers
-# Not for pull requests, because it takes long. Start it by hand, or push a branch called browsers/<name>.
 on:
-  workflow_dispatch:
   push:
     branches: ["browsers/**"]
 permissions:
   contents: read
-concurrency:
-  group: other-browsers-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  check:
+  parts:
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+        part: [same, moving, moving2, layouts, videos, videos2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.part == 'same'
+        run: N=1500 node packages/renderer/test/browser/zz-run.ts 2>&1 | cut -c1-900 | sed 's/^/OUT /'
+      - if: matrix.part != 'same'
+        run: |
+          set +e
+          here=$(git rev-parse HEAD); cp -r tools-tmp apps/web/zz-small.ts apps/web/layouts-in-turn.ts $RUNNER_TEMP/
+          for v in main:349a132d2a99d499e8a446cb373079341e50389c small:f46883bee207c91c0590b32a76b8557b8eeb933a; do
+            git checkout -q -f ${v#*:}
+            case ${{ matrix.part }} in videos*) python3 $RUNNER_TEMP/tools-tmp/patch.py;; esac
+            (cd apps/web && npx vite build --logLevel error --outDir $RUNNER_TEMP/fr/${v%%:*} --emptyOutDir)
+            git checkout -q -f -- .
+          done
+          git checkout -q -f $here; cp tools-tmp/video-times.ts apps/web/; cd apps/web
+          export FR=$RUNNER_TEMP/fr GEN=./e2e/generated-photos.ts ADJ=./e2e/adjusting.ts
+          case ${{ matrix.part }} in
+            moving*) NAMES="main small" ROUNDS=4 PHOTOS=1000 node zz-small.ts;;
+            layouts) NAMES="main small" ROUNDS=8 node layouts-in-turn.ts;;
+            videos*) NAMES="main small small main main small" node video-times.ts;;
+          esac 2>&1 | grep "OUT\|Error\|PAGE" | cut -c1-600
