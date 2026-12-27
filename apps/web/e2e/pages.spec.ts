@@ -225,6 +225,36 @@ test("only another open page is no change: the collage file still has it all, an
   expect(again.suggestedFilename()).toBe(picture.suggestedFilename());
 });
 
+test("Make again finds the page that was saved after it was moved, and isn't there once it is gone", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => (navigator.canShare = () => true));
+  await start(page, [2, 3, 4]);
+  await spread(page, 3);
+  await pagesOf(page).nth(2).click();
+  await page.locator("#export").click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
+  const [news, again] = [page.locator("#saving-result-text"), page.locator("#remake-picture")];
+  await expect(news).toContainText("The picture of page 3 of 3 is now in Downloads");
+  await pagesOf(page).nth(2).focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+  expect(await labelsOf(page)).toEqual(["4 photos", "2 photos", "3 photos"]);
+  await expect(news).toHaveText("Saved, but your collage has changed since");
+  await pagesOf(page).nth(2).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), again.click()]);
+  expect(download.suggestedFilename()).toMatch(/^1 /);
+  await expect(news).toContainText("The picture of page 1 of 3 is now in Downloads");
+  await expect(pagesOf(page).nth(0)).toHaveAttribute("aria-current", "page");
+  await page.locator("#remove-page").click();
+  await expect(pagesOf(page)).toHaveCount(2);
+  await expect(news).toHaveText("Saved, but your collage has changed since");
+  await expect(again).toBeHidden(); // The page beside it has its photos now, and is another one.
+  await expect(news).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(pagesOf(page)).toHaveCount(3);
+  await expect(again).toBeVisible();
+});
+
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
   test.setTimeout(240_000);
   await start(page, [3, 2]);

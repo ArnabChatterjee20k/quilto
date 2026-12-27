@@ -1,5 +1,5 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
+import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -116,6 +116,8 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** Of the open page, so that it is known after it was moved. Another one has it after each start. */
+  readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
@@ -205,6 +207,8 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
   "A5 portrait": { width: 14.8, height: 21 },
   "A5 landscape": { width: 21, height: 14.8 },
 };
+/** Such as "A4" or "10 × 15 cm". */
+export const uprightPapers = Object.entries(sheets).filter(([, { width, height }]) => width < height).map(([name, sheet]) => ({ name: name.replace(/^(A\d) .*/, "$1"), sheet }));
 /** An older Quilto doesn't know these names, so they are kept as the person's own size. */
 const laterNames = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
 /** What people also call a size, below its name. With large letters, a line can break before the "×". */
@@ -254,7 +258,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -305,6 +309,7 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pageId: "",
   pages: null,
   fromLook: [],
 };
@@ -723,10 +728,29 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
-  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
-  const { order, ...unordered } = shape;
-  if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
-  return yield* withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
+  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return withRowsKept(after, before);
+  const { order, rowsFor: _, ...unordered } = shape, shaped = isSameShape && order ? { ...unordered, order } : unordered;
+  if (isByDate(after)) return { ...after, layout: { ...shaped, byDate: "due" } };
+  return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
+}
+
+/** As in `collageFrom`, but without the gap, which takes long to find for letters. */
+function areaFrom(choices: CollageChoices): Area {
+  const canvas = insideOf(choices);
+  return areaForPhotos({ canvas, margin: (marginFor(choices) * canvas.width) / 1000, titleRoom: titlesIn(choices)?.room });
+}
+
+/** A slider that changes the space for a shape leaves the photos in their rows: those that suit the new space best can differ, and many photos would change places. */
+function withRowsKept(after: CollageChoices, before: CollageChoices): CollageChoices {
+  const shape = shapeIn(after);
+  if (!shape || !shapeIn(before)) return after;
+  const [now, former] = [after, before].map(areaFrom);
+  if (isSame(now, former)) return after;
+  const { rowsFor, ...rest } = shape;
+  const partsIn = ({ texts, collageFrame }: CollageChoices) => [texts.map(({ titleAt }) => titleAt).filter(Boolean), collageFrame?.kind];
+  const rows = isSame(partsIn(after), partsIn(before)) ? rowsFor ?? former : undefined; // With a title or a frame more, they are found anew.
+  if (isSame(rows, rowsFor) && !isSame(rows, now)) return after;
+  return { ...after, layout: rows && !isSame(rows, now) ? { ...rest, rowsFor: rows } : rest };
 }
 
 /**

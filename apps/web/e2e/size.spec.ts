@@ -53,6 +53,7 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
 test("a usual poster is one press away, and stays picked when it is turned", async ({ page }) => {
   const summary = page.locator("#size-summary");
   const tile = (name: string) => page.getByRole("group", { name: "To print" }).getByRole("radio", { name, exact: true });
+  await page.getByRole("radio", { name: "Story 9:16", exact: true }).click();
   await tile("50 × 70 cm").click();
   await expect(summary).toHaveText("50 × 70 cm");
   await expectShape(page, 5 / 7);
@@ -66,12 +67,41 @@ test("a usual poster is one press away, and stays picked when it is turned", asy
   await expect(summary).toHaveText("50 × 70 cm");
   await turn.click();
   await tile("A3").click();
-  await expect(summary).toHaveText("A3 portrait");
-  await expect(tile("50 × 70 cm")).not.toBeChecked(); // Upright again, like the others.
-  await turn.click();
   await expect(summary).toHaveText("A3 landscape");
+  await expect(tile("50 × 70 cm")).not.toBeChecked();
+  await turn.click();
+  await expect(summary).toHaveText("A3 portrait");
   await expect(tile("A3")).toBeChecked();
 });
+
+for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  test(`at ${viewport.width} px, a print keeps the direction of the collage, and Turn stands beside it`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    if (viewport.width < 480) await page.locator("#panel-choice [value=settings]").click();
+    const summary = page.locator("#size-summary");
+    const prints = page.getByRole("group", { name: "To print" }).getByRole("radio");
+    const turn = page.locator("#turn-size");
+    await page.getByRole("radio", { name: "Wide 16:9", exact: true }).click();
+    for (const [index, name] of [[0, "15 × 10 cm"], [3, "A4 landscape"], [8, "100 × 70 cm"]] as const) {
+      await prints.nth(index).click();
+      await expect(summary).toHaveText(name);
+      await expect(turn).toHaveText("Turn upright");
+      const [tile, button] = [(await prints.nth(index).boundingBox())!, (await turn.boundingBox())!];
+      expect(button.y - tile.y - tile.height).toBeLessThan(12); // In the same row, or the next.
+      await expect(turn).toBeInViewport({ ratio: 1 });
+      expect(await turn.evaluate(({ scrollWidth, clientWidth, scrollHeight, clientHeight }) => scrollWidth <= clientWidth && scrollHeight <= clientHeight)).toBe(true);
+    }
+    await turn.focus();
+    await page.keyboard.press("Enter");
+    await expect(summary).toHaveText("70 × 100 cm");
+    await expect(turn).toBeFocused();
+    await page.getByRole("radio", { name: "Square", exact: true }).click();
+    await expect(turn).toBeDisabled();
+    await prints.nth(0).click();
+    await expect(summary).toHaveText("10 × 15 cm"); // A square has no direction to keep.
+    await page.screenshot({ path: test.info().outputPath("sizes.png") });
+  });
+}
 
 test("photo prints and cards come first among the prints, with their size in both units, and are found again", async ({ page }) => {
   const summary = page.locator("#size-summary");
@@ -80,9 +110,11 @@ test("photo prints and cards come first among the prints, with their size in bot
   const names = await prints.evaluateAll((tiles) => tiles.map((tile) => tile.scrollWidth <= tile.clientWidth));
   expect(names).toEqual(names.map(() => true));
   await prints.nth(0).click();
+  await expect(summary).toHaveText("15 × 10 cm");
+  await page.getByRole("button", { name: "Turn upright" }).click();
   await expect(summary).toHaveText("10 × 15 cm");
   await expectShape(page, 1181 / 1772);
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.getByRole("button", { name: "Turn sideways" }).click();
   await expect(summary).toHaveText("15 × 10 cm");
   await expectShape(page, 1772 / 1181);
   await expect(prints.nth(0)).toBeChecked();
@@ -170,6 +202,7 @@ test("after several Ctrl+Z and Escape, both fields still say the size of the col
   test.skip(browserName !== "chromium", "Only there can a test be allowed to use the clipboard.");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   await chooseOwn(page);
   await width.click();
@@ -240,6 +273,7 @@ test("two cells from a table fill both sides, and never become one number", asyn
 
 test("a size of one's own starts from the one before, in its unit", async ({ page }) => {
   const tile = (name: string) => page.getByRole("radio", { name, exact: true });
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await tile("A4").click();
   await tile("Your own").click();
   await expectSides(page, "21", "29.7");
@@ -286,6 +320,7 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
 });
 
 test("a number that is typed before the page shows the size that was just chosen counts", async ({ page }) => {
+  await page.getByRole("radio", { name: "Post 4:5", exact: true }).click(); // A print keeps this direction.
   await page.getByRole("radio", { name: "A4" }).click();
   await expect(page.locator("#size-summary")).toHaveText("A4 portrait");
   // Everything happens before the next frame.
@@ -459,7 +494,7 @@ for (const [size, width, height] of [["45 × 30 cm", "45", "30"], ["A4", "21", "
       const { width, height } = (await page.locator("#own-shape").evaluate(({ style }) => ({ width: parseFloat(style.width), height: parseFloat(style.height) })));
       return width / height;
     };
-    if (size === "A4") await page.getByRole("radio", { name: "A4", exact: true }).click();
+    if (size === "A4") for (const name of ["Post 4:5", "A4"]) await page.getByRole("radio", { name, exact: true }).click(); // A print keeps the direction.
     await chooseOwn(page);
     if (size !== "A4") {
       await page.getByRole("radio", { name: "Centimeters" }).click();

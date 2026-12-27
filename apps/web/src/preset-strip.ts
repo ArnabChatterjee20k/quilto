@@ -545,8 +545,10 @@ export function createPresetStrip(
     const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
     if (!item || item.value !== markedBefore) return;
     const preview = previews.find((preview) => preview.item === item)!;
-    const { background } = { ...editing.choices, ...preview.changes(library.photosOf(editing.choices.photoIds)) }; // The background can have been kept until now.
-    if (!preview.isForLetters || !isForLetters(shapeIn(editing.choices)) || !isSame(background, editing.choices.background)) choose(item.value, event);
+    const now = editing.choices, next = { ...now, ...preview.changes(library.photosOf(now.photoIds)) }; // The background can have been kept until now.
+    // Letters from an older Quilto stand as they did then, but the preview shows them as they would be today.
+    const isAsShown = isSame(next.background, now.background) && isSame(waysOf(next), waysOf(now));
+    if (!preview.isForLetters || !isForLetters(shapeIn(now)) || !isAsShown) choose(item.value, event);
     else if (!isJustChosen(item.value)) {
       event.preventDefault(); // Or a space would be written.
       writeLetters();
@@ -984,6 +986,9 @@ export function createPresetStrip(
     },
   };
 }
+
+/** How a shape is drawn and filled, which differs between versions of Quilto. */
+const waysOf = ({ layout }: Pick<CollageChoices, "layout">) => (layout.kind === "shape" ? [layout.isTall ?? false, layout.isNeat ?? false] : []);
 
 /** The photos have found their places in the shape that was chosen before, which is no change by the person. */
 const isOnlyLaid = (after: CollageChoices, before: CollageChoices) => after.layout.kind === "shape" && before.layout.kind === "shape" && isSame({ ...after.layout, order: undefined }, { ...before.layout, order: undefined })

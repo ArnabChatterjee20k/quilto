@@ -1,6 +1,6 @@
 export type * from "./collage.ts";
 export { wholeCanvas } from "./collage.ts";
-export { areaForPhotos, largeSizesFor, placeLayout, placeLayoutInSteps, placePhotos, placeRoughly } from "./place-photos.ts";
+export { areaForPhotos, largeSizesFor, placeLayout, placeLayoutInSteps, placePhotos } from "./place-photos.ts";
 export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
 export { backgroundLimits, glowForms, patternShapes, surfaceColors, surfaceNames } from "./background.ts";

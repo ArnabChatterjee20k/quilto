@@ -5669,7 +5669,7 @@ test("a field keeps every sign that is typed, and takes the number that the text
   await page.mouse.click(first.x, first.y);
   await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
   const width = page.getByRole("textbox", { name: "Photo width in cm" });
-  const [least, most] = [0.6, 36]; // On 30 cm.
+  const [least, most] = [0.8, 48]; // On 40 cm.
   const inCm = unitsFor("cm");
   let seed = 11;
   const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
@@ -5697,8 +5697,7 @@ test("a photo's width and height count in cm or inches when the collage does, an
   const [first] = await startFreeform(page, 4);
   const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
   await openSection("Size");
-  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click(); // It lies, as the collage does.
   await openSection("Layout");
   const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
   await page.mouse.click(first.x, first.y);
@@ -5807,7 +5806,7 @@ test("a tap on the unit beside a photo's size changes it, so the number keyboard
   expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) / 2.54, 1);
   await units.last().click();
   await expect(units).toHaveText(["%", "%"]);
-  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) * 2, 0);
+  expect(parseFloat(await width.inputValue())).toBeCloseTo((parseFloat(before[0]!) / 70) * 100, 0); // A print lies, as the collage does.
   await units.first().click();
   await expect(units).toHaveText(["cm", "cm"]);
   expect([await width.inputValue(), await height.inputValue()]).toEqual(before);

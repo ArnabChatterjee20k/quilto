@@ -58,6 +58,7 @@ export interface PageToExport {
   /** It has no photos that can be shown. */
   readonly isEmpty: boolean;
   readonly textsForName: readonly CollageText[];
+  readonly id: string;
   /** Its original files at once, and the picture when its turn comes. */
   prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
 }
@@ -112,6 +113,8 @@ export interface ExportedCollage {
   showCutPhotos(): void;
   /** Picks the first photo that is too small for this choice, and leads to the others. */
   showSoftPhotos(choice: PictureScale): void;
+  /** Opens the sizes that are for printing. */
+  showPrintSizes(): void;
   /** Picks the text with this id. */
   pickText(id: string): void;
 }
@@ -306,6 +309,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const remakeButton = element<HTMLButtonElement>("remake-picture");
   const copyReasonButton = element<HTMLButtonElement>("copy-reason");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
+  const choosePaperButton = element<HTMLButtonElement>("choose-paper");
   const blurButton = element<HTMLButtonElement>("blur-background");
   let blurThatHides: number | undefined;
   const showTextButton = element<HTMLButtonElement>("show-text");
@@ -317,7 +321,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
   /** The page that was open then. */
-  let savedPage = 1;
+  let savedPageId = "";
   /** What the last save was asked for. */
   let choices: SaveChoices = { forSharing: false, pages: "this", isCollageFile: false, video: undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
   /** Of the video that is being made, in words. */
@@ -469,8 +473,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     blurThatHides = blurForSoftBackground(picture, factor, dpi);
     const hasSoftBackground = blurThatHides !== undefined;
     const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale) || (isToZoomIn ? zoomNote(zoom.pixelsAcross) : "");
     isPrintSoft = soft.length > 0 || hasSoftBackground;
+    element("print-note").textContent = isToZoomIn && !isPrintSoft ? zoomNote(zoom.pixelsAcross) : printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale);
+    choosePaperButton.hidden = sheetOf(collage.size) !== undefined || isForMessages();
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
     writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
@@ -528,6 +533,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     pick();
   };
   showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  choosePaperButton.addEventListener("click", () => goBackTo(() => collage.showPrintSizes()));
   blurButton.addEventListener("click", () => {
     collage.blurBackground(blurThatHides!);
     showPrintNote();
@@ -617,7 +623,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (shownOutcome?.kind === "ready") void saveInstead(shownOutcome);
   });
   remakeButton.addEventListener("click", () => {
-    if (choices.pages === "this") collage.openPage(savedPage);
+    if (choices.pages === "this") collage.openPage(savedPage()!);
     void save();
     if (current) cancelButton.focus(); // This button is hidden now.
   });
@@ -685,7 +691,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return announce(emptyText());
     }
     const [size, texts, now, pageNow] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
-    savedPage = pageNow?.number ?? 1;
+    savedPageId = openPage().id;
     const isOfSeveralPages = works.length > 1;
     const pageOf = (number: number) => pageNow && { ...pageNow, number };
     const nameOf = (scale: PictureScale, factor: number, page: PageOfPicture | undefined, own = texts) => pictureName(size, scale, factor, own, now, page);
@@ -1075,7 +1081,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
     element("remade-kind").textContent = choices.video !== undefined ? "the video" : choices.format === "pdf" ? "the PDF" : "count" in outcome && outcome.count > 1 ? "the pictures" : "the picture";
     remakeButton.ariaLabel = `Make ${element("remade-kind").textContent} again`;
-    remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
+    showRemake(outcome);
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : !isOfEarlierCollage && "missing" in outcome ? [...new Set(outcome.missing.flatMap(({ problem }) => ("names" in problem ? problem.names : [])))] : [];
     copyReasonButton.hidden = !reasonIn(outcome) || !navigator.clipboard;
     copyReasonButton.textContent = "Copy details";
@@ -1091,6 +1097,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if ((focused === shareButton || focused === saveInsteadButton) && !isShown(focused as HTMLElement)) [shareButton, saveInsteadButton, element("dismiss-saving-result")].find(isShown)!.focus();
     announce(text);
     dismissLater(outcome);
+  }
+
+  /** Its number now, unless it was removed. */
+  const savedPage = () => collage.pages().find(({ id }) => id === savedPageId)?.number;
+
+  function showRemake({ kind }: Outcome): void {
+    remakeButton.hidden = !["outdated", "graphics stopped"].includes(kind) || isOfEarlierCollage || (choices.pages === "this" && savedPage() === undefined);
   }
 
   /** The website has other files now, and saving needs one that this page hadn't read yet. */
@@ -1203,6 +1216,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     noteChange() {
       hasChanged = true;
       forgetFinished();
+      if (shownOutcome) showRemake(shownOutcome);
       if (isWaitingForMatch) return;
       if (current && choices.forSharing) {
         current.cancel();
