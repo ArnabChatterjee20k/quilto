@@ -268,6 +268,16 @@ test("tape of a preset goes with its photo when the notebook changes, comes back
   const after = await ring(page);
   expect([after.x, after.y].map(Math.round)).toEqual([moved.x, moved.y].map(Math.round));
 
+  // Somebody who makes it blue still wants it on the photo.
+  await page.locator("#sticker-colors").getByRole("radio", { name: "Blue", exact: true }).check();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-adjustments > summary").click();
+  await page.locator("#background-surface-size input").first().focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");
+  await keep();
+  expect(Math.hypot((await ring(page)).x - moved.x, (await ring(page)).y - moved.y)).toBeGreaterThan(5);
+  expect((await photoBelow()).color).toEqual(color);
+
   const { at } = await photoBelow();
   await page.keyboard.press("Escape");
   await page.mouse.click(at.x, at.y + 25);

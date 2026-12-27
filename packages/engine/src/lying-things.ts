@@ -81,6 +81,10 @@ function photoAt({ placements, angles }: Photos, i: number) {
   return { x: x + wide / 2, y: y + tall / 2, wide, tall, turn, cos: Math.cos(radians(turn)), sin: Math.sin(radians(turn)) };
 }
 
+/** Whether it lies on its photo as Quilto puts it there. One that was left behind, or that is only near a photo, doesn't. */
+export const holdsWell = (thing: CollageSticker, { inside, along, turn }: OnPhoto) =>
+  Math.abs(inside - insideOf(thing)) < 0.05 && Math.abs(along) < 0.5 && Math.abs(turnOf(turn - (lying[thing.drawing]?.angle ?? 0))) < 1;
+
 /** The photo that a thing holds: the one whose upper edge is nearest to it, and turned most like it. */
 export function photoHeldBy(thing: CollageSticker, photos: Photos): OnPhoto | undefined {
   const { width, height } = photos.canvas, length = thing.size * width, usual = lying[thing.drawing]?.angle ?? 0;
@@ -167,8 +171,7 @@ export function* placeThingsInSteps(things: readonly CollageSticker[], { canvas,
   function onEdge(thing: CollageSticker, { size, angle }: Lying): void {
     const isClip = thing.drawing === "paper-clip";
     const held = thing.x > 0 && thing.y > 0 ? photoHeldBy(thing, { canvas, placements, angles }) : undefined;
-    // One that was left behind by its photo holds none.
-    const own = held && Math.abs(held.inside - insideOf(thing)) < 0.05 && Math.abs(held.along) < 0.5 && Math.abs(turnOf(held.turn - angle)) < 1 ? sizable.indexOf(held.photo) : -1;
+    const own = held && holdsWell(thing, held) ? sizable.indexOf(held.photo) : -1;
     if (own >= 0) {
       const [atX, atY, length] = [thing.x * width, thing.y * height, thing.size * width], parts = pointsOf(thing, length, thing.angle), area = around(parts, atX, atY);
       if (area.left >= 0 && area.right <= width && area.top >= 0 && isFree(area) && !parts.points.some(([dx, dy]) => isPhotoAt(atX + dx, atY + dy, 0, (other) => other > own))) {

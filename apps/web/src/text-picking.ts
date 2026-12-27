@@ -94,6 +94,7 @@ export interface ShownCollage {
   readonly takenAreas: Omit<TakenAreas, "texts">;
   /** The stickers, with those that belong to a photo where it is now. */
   withPhotos(stickers: readonly CollageSticker[]): readonly CollageSticker[];
+  isOnPhoto(sticker: CollageSticker): boolean;
   readonly tiles: Pick<AroundThings, "placements" | "angles">;
   /** See `OtherCanvas`. */
   readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "noteFound">;
@@ -341,8 +342,10 @@ export function createTextPicking(
   }
 
   function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
-    const { stickers } = editing.choices;
-    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined }) });
+    const { stickers } = editing.choices, before = stickers.find(({ id }) => id === pickedId);
+    // Tape on a photo is the person's own once it lies in another way. In another color it still goes with its photo.
+    const isPut = before !== undefined && shown.isOnPhoto(before) && (["x", "y", "size", "angle"] as const).some((name) => name in changes);
+    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, { ...changes, fromPreset: undefined, ...(isPut && { findsPlace: undefined }) }) });
     requestFrame();
   }
 
@@ -802,16 +805,18 @@ export function createTextPicking(
     const texts = textsOf(editing.choices).map(frameOf).map(areaIn);
     const put = stickersPutByPerson();
     let stickers = shown.withPhotos(before);
-    const ofPreset = stickers.filter(({ fromPreset }) => fromPreset);
+    const isKeptByPhotos = (sticker: CollageSticker) => sticker.fromPreset === true || shown.isOnPhoto(sticker);
+    const ofPreset = stickers.filter(isKeptByPhotos);
     if (ofPreset.length > 0) {
-      const others = stickers.filter(({ fromPreset }) => !fromPreset);
+      const others = stickers.filter((sticker) => !isKeptByPhotos(sticker));
       const taken = [...texts, ...takenAreas.faces, ...takenAreas.captions, ...others.map(frameOf).map(areaIn)];
       const placed = placeThings(ofPreset, { canvas, ...shown.tiles, taken });
-      if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (sticker.fromPreset ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
+      if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (isKeptByPhotos(sticker) ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
     }
+    const kept = new Set(ofPreset.map(({ id }) => id));
     const areas = new Map(stickers.map((sticker) => [sticker.id, areaIn(frameOf(sticker))]));
     for (const sticker of stickers) {
-      if (sticker.fromPreset || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
+      if (kept.has(sticker.id) || put.has(sticker.id) || shown.inOtherSizes.isBack(sticker, editing.choices)) continue;
       const own = areas.get(sticker.id)!;
       areas.delete(sticker.id);
       const taken = { ...takenAreas, texts: [...texts, ...areas.values()] };

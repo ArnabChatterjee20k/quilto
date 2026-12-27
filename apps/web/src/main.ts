@@ -116,7 +116,7 @@ import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
-import { belongsToPhoto, createThingsOnPhotos } from "./things-on-photos.ts";
+import { canBelongToPhoto, createThingsOnPhotos } from "./things-on-photos.ts";
 import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
 import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
@@ -403,7 +403,7 @@ const editing = createEditing(startingChoices, (before) => {
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
-  const written = withOwnLetters(fitting.fittedToSpace(after, before));
+  const written = freeform.withPlacesOnPaper(withOwnLetters(fitting.fittedToSpace(after, before)), before);
   const next = shapeLaying.begin(written, laidAnew(written, before), isDragging(), before);
   // Writing the same letters again gives another layout, in which nobody has moved.
   if (next !== written || (shapeLaying.isUnderway && next.layout !== before.layout) || (isAsLaidInShape(before) && next.photoIds === before.photoIds && isSame(shapeIn(next)?.order, shapeIn(before)?.order))) {
@@ -855,6 +855,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return drawn;
   },
   withPhotos: withThingsOnPhotos,
+  isOnPhoto: thingsOnPhotos.isOnPhoto,
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {
@@ -2473,12 +2474,12 @@ function drawCollageFrame(): void {
 function pagesWithThingsOnPhotos(): CollageChoices["pages"] {
   const { choices, history: { gesture, undoSteps } } = editing;
   const before = (gesture ?? undoSteps.at(-1))?.state;
-  if (!choices.pages || !before || ![...choices.pages.before, ...choices.pages.after].some(({ stickers }) => stickers.some(belongsToPhoto))) return choices.pages;
+  if (!choices.pages || !before || ![...choices.pages.before, ...choices.pages.after].some(({ stickers }) => stickers.some(canBelongToPhoto))) return choices.pages;
   if (isSame([paperUnder(before), before.size], [paperUnder(choices), choices.size])) return choices.pages;
   const pagesBefore = pagesOf(before);
   const follow = (page: Page): Page => {
     const then = pagesBefore.find(({ photoIds }) => photoIds === page.photoIds);
-    if (!then || page.isFreeform || !page.stickers.some(belongsToPhoto) || (page.stickers !== then.stickers && !followedOnPages.has(page.stickers))) return page;
+    if (!then || page.isFreeform || !page.stickers.some(canBelongToPhoto) || (page.stickers !== then.stickers && !followedOnPages.has(page.stickers))) return page;
     const placedIn = (all: CollageChoices, one: Page) => {
       const { placed: { photoIds: ids, placements, angles }, collage: { canvas } } = placedPage(inLookOf(all, one));
       return { ids, placements, angles, canvas };

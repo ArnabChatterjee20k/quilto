@@ -27,12 +27,22 @@ test("it goes away with its photo, and stays on the one that comes in its place"
 });
 
 test("what somebody moved or added stays, and nothing changes while photos are missing or shown many times", () => {
-  const things = createThingsOnPhotos(), own = [{ ...tape, fromPreset: undefined } as unknown as CollageSticker, { ...tape, id: "pencil", drawing: "pencil" } as CollageSticker], stickers = [tape];
+  const things = createThingsOnPhotos(), own = [{ ...tape, fromPreset: undefined, findsPlace: undefined } as unknown as CollageSticker, { ...tape, id: "pencil", drawing: "pencil" } as CollageSticker], stickers = [tape];
   things.follow(own, ["a", "b"], start);
   things.follow(stickers, ["a", "b"], start);
   expect(things.follow(own, ["b"], placed({ b: [0, 0, 600, 700] }))).toBe(own);
   expect(things.follow(stickers, ["a", "b"], placed({ b: [0, 0, 600, 700] }))).toBe(stickers);
   expect(things.follow(stickers, ["a"], placed({ a: [0, 0, 60, 70] }))[0]!.x).toBeCloseTo(0.03);
+});
+
+test("in another color it still goes with its photo, but one that somebody added near a photo doesn't", () => {
+  const things = createThingsOnPhotos(), { fromPreset: _, ...own } = tape, blue = [{ ...own, color: [0, 0, 1, 1] } as CollageSticker], added = [{ ...own, angle: 0, y: 0.25 } as CollageSticker];
+  things.follow(blue, ["a", "b"], start);
+  things.follow(added, ["a", "b"], start);
+  expect([blue[0]!, added[0]!].map(things.isOnPhoto)).toEqual([true, false]);
+  const later = placed({ a: [100, 400, 300, 400], b: [500, 200, 300, 400] });
+  expect(things.follow(blue, ["a", "b"], later)[0]).toMatchObject({ y: expect.closeTo(0.4), color: [0, 0, 1, 1] });
+  expect(things.follow(added, ["a", "b"], later)).toBe(added);
 });
 
 test("tape that was left behind in an older collage stays until its photo moves", () => {
