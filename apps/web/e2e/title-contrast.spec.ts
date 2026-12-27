@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-/** What all but a fifth of what is around the letters needs. The least on a preset today is 2.4, white with a shadow over the white squares of Checkerboard. */
-const READABLE = 2.2;
+/** What all but a fifth of what is around the letters needs. White letters with a shadow over the white squares of Checkerboard have 2.4, and can be read. The next preset has 4.1. */
+const needed = (preset: string) => (preset === "Checkerboard" ? 2.2 : 3.5);
 
 /** The contrast that all but a fifth of what is right around the letters has at least. `marked` is the same picture with the letters in green, which tells where they are. */
 function contrastAround(blank: Page, shown: Buffer, marked: Buffer): Promise<number | undefined> {
@@ -68,8 +68,9 @@ for (let part = 0; part < PARTS; part++) test(`a title that nobody changed can b
   const count = await presets.count(), hardToRead: string[] = [];
   expect(count).toBeGreaterThan(75);
   for (let i = part; i < count; i += PARTS) {
+    const name = await presets.nth(i).getAttribute("aria-label") ?? "";
     const contrast = await contrastOn(presets.nth(i));
-    if (contrast < READABLE) hardToRead.push(`${await presets.nth(i).getAttribute("aria-label")}: ${contrast.toFixed(1)}`);
+    if (contrast < needed(name)) hardToRead.push(`${name}: ${contrast.toFixed(1)}`);
   }
   expect(hardToRead).toEqual([]);
 });
@@ -80,7 +81,7 @@ test("a title with nothing behind it can be read on squares of black and white, 
   const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
   await behind("Shadow").click();
   await behind("Nothing").click();
-  for (const name of ["Checkerboard", "Love notes"]) expect(await contrastOn(presets.and(page.getByRole("radio", { name, exact: true }))), name).toBeGreaterThan(READABLE);
+  for (const name of ["Checkerboard", "Love notes"]) expect(await contrastOn(presets.and(page.getByRole("radio", { name, exact: true }))), name).toBeGreaterThan(needed(name));
   await page.locator("#text-section").getByRole("button", { name: "Our summer" }).click();
   await expect(behind("Nothing")).toBeChecked();
 });

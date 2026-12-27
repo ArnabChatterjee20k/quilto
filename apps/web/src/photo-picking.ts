@@ -1,7 +1,7 @@
-import { largeCount, mostLarge } from "@quilto/engine";
+import { largeCount, lettersOf, mostLarge } from "@quilto/engine";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, shapeIn, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { SWAP_PHOTOS } from "./editing.ts";
 import type { Editing } from "./editing.ts";
@@ -81,6 +81,8 @@ export interface PhotoPicking extends PhotoCommands {
   readonly needsPress: boolean;
   /** Whether a drag that starts here is for a handle of the picked photo. */
   hasHandleAt(point: Point, source: DragSource): boolean;
+  /** Picks the photo there for its menu, or takes the picked one. Gives where the menu opens. */
+  pickForMenu(at: Point | undefined): Point | undefined;
   /** As if it was pressed, and moves the view until all of it is in sight. */
   pick(photoId: string): void;
   unpick(): void;
@@ -212,6 +214,8 @@ export function createPhotoPicking(
 
   /** What the button would make of the photo, and why it can't. */
   function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
+    const shape = shapeIn(editing.choices);
+    if (shape) return { size: "large", whyNot: `That would take your ${shape.form !== "letters" ? "shape" : /^\d+$/.test(lettersOf(shape)) ? "number" : "letters"} away. For a larger place, use Swap.` };
     const large = largePhotos();
     const most = mostLarge(shown.count);
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
@@ -635,6 +639,15 @@ export function createPhotoPicking(
     },
     pinch: cropping.pinch,
     wheel: cropping.wheel,
+    pickForMenu(at) {
+      if (isCarrying) return undefined;
+      if (!at) return picked ? middleOf(shown.boxOf(picked)!) : undefined;
+      const id = shown.idAt(at);
+      if (id === undefined) return undefined;
+      shown.pickCopy(at);
+      show(id);
+      return at;
+    },
     press(at) {
       if (cropping.photoId) {
         if (!cropping.isOnPhoto(at)) finishCropping();

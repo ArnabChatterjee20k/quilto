@@ -118,6 +118,8 @@ import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captio
 import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
+import { createThingMenu } from "./thing-menu.ts";
+import { createKeyList, isDialogOpen, isInTextField } from "./key-list.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { textsApart } from "./texts-apart.ts";
 import { clearlyLargest } from "./text-place.ts";
@@ -1287,9 +1289,12 @@ const noteOpened = listenForBack([
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
+  dialogClosedBy("keys-dialog", "ui-dialog-close button"),
 ], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 phone.addEventListener("change", noteOpened);
-listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
+listenForViewInput(canvas, { pan, scroll, zoom, fit }, textPicking);
+createThingMenu(canvas, (at) => (allPhotos.isOpen ? undefined : textPicking.pickForMenu(at)));
+createKeyList();
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
@@ -1341,6 +1346,11 @@ addEventListener("keydown", (event) => {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "s") {
+    if (!isDialogOpen()) element("export").click(); // The browser would save the web page.
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "a") {
+    if (isInTextField(event.target)) return;
+    if (allPhotos.isOpen && !allPhotos.isLooking && !isDialogOpen()) allPhotos.tickAll(); // The browser would mark all words of the page.
   } else if ((key === "pageup" || key === "pagedown") && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
     // Elsewhere they scroll or move a slider.
     if (editing.choices.pages === null || allPhotos.isOpen || !(event.target === document.body || (event.target as HTMLElement).closest("#collage, #page-strip, #preset-strip, header"))) return;
@@ -1869,6 +1879,15 @@ function pan(dx: number, dy: number): void {
   keepView();
   viewMoved = true;
   requestFrame();
+}
+
+/** A collage that is larger than its place moves no farther than to its ends, and one that a drag took farther only comes back. */
+function scroll(dx: number, dy: number): void {
+  if (viewIsFitted) return;
+  const { scale, offsetX, offsetY } = ofWhole(view), { width, height } = wholeCanvas(collageNow()), free = freeArea(roomForMessages());
+  const within = (offset: number, by: number, size: number, start: number, room: number) =>
+    size <= room * 1.001 ? 0 : Math.min(Math.max(start, offset), Math.max(Math.min(start + room - size, offset), offset + by)) - offset;
+  pan(within(offsetX, dx, width * scale, free.x, free.width), within(offsetY, dy, height * scale, free.y, free.height));
 }
 
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {

@@ -150,6 +150,8 @@ export interface TextPicking extends PhotoCommands {
   stickersOnFaces(): StickersOnFaces;
   /** Puts the picked text in the strip at the top or bottom, or on the photos. */
   moveTitle(to: TitleRoom["side"] | undefined): void;
+  /** Picks what is there for its menu, or takes what is picked. Gives where the menu opens. */
+  pickForMenu(at: Point | undefined): Point | undefined;
   /** A text or a sticker. */
   pick(id: string | undefined): void;
   /** Changes the picked text, or the one with this id. One undo step with this label, or part of the open drag with the same one. */
@@ -1124,6 +1126,17 @@ export function createTextPicking(
         if (typeOnFrame) photos.unpick();
         else photos.press(at);
       }
+    },
+    pickForMenu(at) {
+      if (photos.needsPress || drag) return undefined;
+      const id = at ? idAt(at) : pickedId;
+      if (id === undefined) {
+        const there = photos.pickForMenu(at);
+        if (there) pick(undefined);
+        return there;
+      }
+      pick(id);
+      return at ?? middleOf(boxOf(picked()!));
     },
     pickUp(at, source) {
       const [idBefore, draftBefore, pickPhotoAgain] = [pickedId, draft, photos.rememberPick()];
