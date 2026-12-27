@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { kept } from "./kept.ts";
 
@@ -105,7 +106,7 @@ test("after Reset or a tap on a name, the spaces follow the number of photos aga
 
 test("a border at 0 is none, and the slider sets the width of the photo frame that is chosen", async ({ page }) => {
   await start(page, 4);
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   const [paper, frame] = [page.locator("#frame").getByRole("radio", { name: "Paper" }), page.locator("#photo-style-summary")];
   await paper.click();
   const { slider, track, number } = await adjusting(page, "Border");
