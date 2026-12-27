@@ -1557,6 +1557,12 @@ const openCollageFile = createCollageFileChoosing(() => askForTools(noteTools).t
   return true;
 });
 
+/** All parts that come later and that a kept collage is never shown without. They are loaded side by side. */
+function untilShowable({ pages }: CollageChoices): Promise<unknown> | undefined {
+  const parts = [...(pages && !areToolsReady ? [askForTools(noteTools)] : [])];
+  return parts.length > 0 ? Promise.all(parts) : undefined;
+}
+
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
   /** The page can have said so before the scripts were there. */
@@ -1568,7 +1574,10 @@ async function bringBack(): Promise<void> {
       if (!hasSaidOpening()) announce(OPENING);
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   }, openLate, {
-    readyFor: ({ pages }) => (pages && !areToolsReady ? askForTools(noteTools) : undefined),
+    loadAhead({ hasPages }) {
+      if (hasPages) void askForTools(noteTools);
+    },
+    untilShowable,
     sayNotLoaded() {
       clearTimeout(timer);
       return sayNotLoaded();
