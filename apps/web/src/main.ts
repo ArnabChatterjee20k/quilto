@@ -112,6 +112,7 @@ import { tonesOf } from "./shade-place.ts";
 import type { FaceInLight } from "./shade-place.ts";
 import { captionFont, captionsAsText, captionsIn, captionStrips } from "./captions.ts";
 import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
+import { onOpenOrClose } from "./section-opening.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
@@ -1329,7 +1330,14 @@ listenForFiles(dropTargets, async (reading, { droppedOn, isFolder = false }) => 
   if (completedIds.length > 0) finishPhotos(completedIds);
   noteOthers();
 });
+/** The sections that are all there is in their panel on a narrow screen. The panel "settings" has the others. */
+const panelsOfTheirOwn: Readonly<Record<string, string>> = { "photo-colors-section": "filters", "text-section": "text", "sticker-section": "stickers" };
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+// Only one is open at a time. When something opens another one than that of the panel, the panel would be empty.
+for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) onOpenOrClose(section, () => {
+  const { panel = "presets" } = document.body.dataset, itsPanel = panelsOfTheirOwn[section.id] ?? "settings";
+  if (section.open && panel !== itsPanel && Object.values(panelsOfTheirOwn).includes(panel)) showPanel(itsPanel);
+});
 const dialogClosedBy = (id: string, button: string) => {
   const dialog = element<HTMLElementTagNameMap["ui-dialog"]>(id);
   return { get isOpen() { return dialog.open; }, close: () => dialog.querySelector<HTMLElement>(button)!.click() };
@@ -2341,11 +2349,10 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-  const isAlone = ["text-section", "sticker-section", "photo-colors-section"].includes(open?.id ?? ""); // These have a panel of their own.
+  const isAlone = open !== undefined && open.id in panelsOfTheirOwn;
   if (!isAlone) sectionBefore = open;
-  if (name === "filters") element<HTMLDetailsElement>("photo-colors-section").open = true;
-  else if (name === "text") element<HTMLDetailsElement>("text-section").open = true;
-  else if (name === "stickers") element<HTMLDetailsElement>("sticker-section").open = true;
+  const own = Object.keys(panelsOfTheirOwn).find((id) => panelsOfTheirOwn[id] === name);
+  if (own) element<HTMLDetailsElement>(own).open = true;
   else if (name === "settings" && isAlone) (sectionBefore ?? document.querySelector<HTMLDetailsElement>("aside > details")!).open = true;
   requestFrame(); // Previews are only drawn while they show.
 }
