@@ -38,6 +38,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
+import { createEdgeNote } from "./edge-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
@@ -64,8 +65,8 @@ import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
-import { createPageStrip } from "./page-strip.ts";
-import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withPageAdded } from "./pages.ts";
+import { createPageStrip, KEEP_ON_PAGE } from "./page-strip.ts";
+import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withoutPhotoOver, withPageAdded } from "./pages.ts";
 import { textsForAll } from "./picture-name.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -80,7 +81,8 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
-import { adjustmentsOnPage, canGoOver, captionOnPage, edgesOf, isJoined, photoIdsOnPage, shareFor } from "./over-cut.ts";
+import { adjustmentsOnPage, captionOnPage, edgesOf, isFaceCut, isJoined, pageOfCutFace, photoIdsOnPage, shareFor } from "./over-cut.ts";
+import type { KnownPhotos, PhotoAtEdge } from "./over-cut.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { canMakeVideo } from "./save-video.ts";
 import { createPresetStrip } from "./preset-strip.ts";
@@ -738,6 +740,7 @@ const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, f
   }, () => isPressed || !searchPause.isQuiet);
 /** With the places of photos that nobody has moved in Freeform yet, so that they stay when another page opens. */
 const choicesToLeave = () => (editing.choices.isFreeform ? { ...editing.choices, arrangement: freeform.kept } : editing.choices);
+const knownPhotos: KnownPhotos = { photoOf: (id) => library.photosOf([id])[0], facesOf: (id) => library.facesOf(id) };
 const pageStrip = createPageStrip(editing, choicesToLeave, {
   draw: pictureOfPage,
   isReady: ({ photoIds }) => !library.isBringingBack && library.photosOf(photoIds).every(({ id }) => library.hasThumbnail(id)),
@@ -745,7 +748,7 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
     const { width, height } = photoOf(photoId)!;
     return shareFor(width / height, editing.choices);
   },
-  canGoOver: (photoId) => canGoOver(photoId, editing.choices, { photoOf: (id) => library.photosOf([id])[0], facesOf: library.facesOf }),
+  pageOfCutFace: (photoId) => pageOfCutFace(photoId, editing.choices, knownPhotos),
   looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
   get shape() {
     const { width, height } = wholeCanvas(collageNow());
@@ -1184,7 +1187,7 @@ const everybodyNote = createEverybodyNote({
   },
   get isWaiting() {
     // A hidden face is worse than one that is cut off, and photos that go change all places.
-    return coveringNote.isShown || sortingNote.goesFirst;
+    return coveringNote.isShown || edgeNote.isShown || sortingNote.goesFirst;
   },
   showEverybody() {
     const { choices } = editing;
@@ -1211,6 +1214,7 @@ const everybodyNote = createEverybodyNote({
 }, () => {
   photoRounds.follow();
   presetStrip.notePeopleFound();
+  edgeNote.look();
 }, keepFocus, announce);
 const coveringNote = createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
@@ -1219,6 +1223,18 @@ const coveringNote = createCoveringNote({
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
+const edgeNote = createEdgeNote({
+  find() {
+    const { choices } = editing;
+    const { left, right } = edgesOf(choices);
+    const [open, isOn] = [openPageIndex(choices), (edge: PhotoAtEdge) => ({ photoId: edge.photoId, isFaceCut: isFaceCut(edge, choices, knownPhotos) })];
+    return [...(right ? [{ ...isOn(right), page: open + 1, isOpenPage: true }] : []), ...(left ? [{ ...isOn(left), page: open, isOpenPage: false }] : [])];
+  },
+  keepOnItsPage({ page }) {
+    editing.change(KEEP_ON_PAGE, withoutPhotoOver(editing.choices, page - 1));
+    announce("The photo is on its page only");
+  },
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
 const sortingNote = createSortingNote({
   sortOut: sortedOut,

@@ -717,6 +717,12 @@ test("keys and presses right after another page or preset are for what is there 
   await expect(page.locator("#status")).toHaveText(/^Photo \d of 3: day-/);
   await nextFrame(page);
   await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  // In the grid from before, the middle is between photos.
+  await inOneGo("#preset-strip [role=radio][aria-label=Sweetheart]", [], { x: 0.5, y: 0.5 });
+  await nextFrame(page);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
 });
 
 /** Of two photos beside each other. */
@@ -725,6 +731,60 @@ async function pickRight(page: Page): Promise<void> {
   await page.mouse.click(x + width * 0.7, y + height * 0.5);
   await expect(page.locator("#photo-toolbar")).toBeVisible();
 }
+
+test("both pages say when the edge cuts a face that was found later, or in another size, and the photo can go back", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.goto("/");
+  const photos = await generatePhotos(page, [0, 1, 2, 3].map((i) => ({ name: `${i}.jpg`, width: 900, height: 600, color: colors[i]!, face: [0.5, 0.45, 0.085] as const })));
+  await page.setInputFiles("#choose-photos", photos.map((photo, i) => taken(photo, `2026:07:1${i >> 1} 1${i}:00:00`)));
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.locator("#show-size").click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await spread(page, 2);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  const note = page.locator("#edge-note"), says = page.locator("#edge-note-text");
+  await expect(note).toBeHidden();
+  bringFaceFinder();
+  await expect(says).toHaveText("The edge cuts a face.", { timeout: 60_000 });
+  await expect(note).toBeVisible();
+  // Each page says it once.
+  await note.getByRole("button", { name: "Dismiss" }).click();
+  await expect(note).toBeHidden();
+  await pagesOf(page).nth(1).click();
+  await expect(says).toHaveText("The edge cuts a face in the photo from page 1.");
+  await expect(note).toBeVisible();
+  await pagesOf(page).nth(0).click();
+  await expect(note).toBeHidden();
+  // A wide canvas has a better place, so it is told about again when that is gone.
+  const choose = async (size: string) => page.getByRole("radio", { name: size }).click();
+  await choose("Square");
+  await page.waitForTimeout(900);
+  await expect(note).toBeHidden();
+  await choose("Story 9:16");
+  await expect(note).toBeVisible();
+  await pagesOf(page).nth(1).click();
+  await expect(says).toHaveText("The edge cuts a face in the photo from page 1.");
+  await note.getByRole("button", { name: "Keep it on its page" }).click();
+  await expect(note).toBeHidden();
+  await expect(page.locator("#undo")).toHaveAttribute("title", /Keep photo on its page/);
+  await pagesOf(page).nth(0).click();
+  await page.waitForTimeout(900);
+  await expect(note).toBeHidden();
+  for (const [width, height] of [[390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator("#undo").click();
+    await expect(note).toBeVisible();
+    await expect(note.getByRole("button", { name: "Keep it on its page" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`edge-${width}.png`) });
+    await note.getByRole("button", { name: "Keep it on its page" }).click();
+    await expect(note).toBeHidden();
+  }
+});
 
 test("a photo whose face would be cut says so where the button is, before a tap, also when the face is found later", async ({ page }) => {
   test.slow();

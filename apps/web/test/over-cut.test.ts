@@ -5,9 +5,9 @@ import type { CollageText, FaceBox, Photo } from "@quilto/engine";
 import { captionsIn } from "../src/captions.ts";
 import { collageFrom, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { canGoOver, captionOnPage, cropAtEdge, edgesOf, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
+import { captionOnPage, cropAtEdge, edgesOf, isFaceCut, pageOfCutFace, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
 import { photosCuttingFaces } from "../src/cut-faces.ts";
-import { choicesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage, withPhotoOver } from "../src/pages.ts";
+import { choicesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withoutPhotoOver, withPhotoOnPage, withPhotoOver } from "../src/pages.ts";
 
 const photos = new Map(Array.from({ length: 12 }, (_, i): [string, Photo] => [`photo-${i}`, { id: `photo-${i}`, width: i % 2 ? 1000 : 1500, height: i % 2 ? 1500 : 1000 }]));
 const dayOf = (id: string) => Math.floor(Number(id.slice(6)) / 4) * 86_400_000;
@@ -161,8 +161,8 @@ describe("a photo that goes over from one page to the next", () => {
     expect(closer.zoom).toBeLessThan(1.3);
     expect(closer.x! <= face.x || closer.x! >= face.x + face.width).toBe(true);
     const withFaces = (faces: Record<string, FaceBox[]>) => ({ photoOf: (id: string) => photos.get(id), facesOf: (id: string) => faces[id] });
-    expect(canGoOver("photo-0", three(), withFaces({ "photo-0": [{ x: 0.02, y: 0.2, width: 0.96, height: 0.6 }] }))).toBe(false);
-    expect(canGoOver("photo-0", three(), withFaces({}))).toBe(true);
+    expect(pageOfCutFace("photo-0", three(), withFaces({ "photo-0": [{ x: 0.02, y: 0.2, width: 0.96, height: 0.6 }] }))).toBe(0);
+    expect(pageOfCutFace("photo-0", three(), withFaces({}))).toBeUndefined();
     expect(shareFor(3, choices)).toBe(0.4);
   });
 
@@ -172,10 +172,26 @@ describe("a photo that goes over from one page to the next", () => {
     const known = (width: number) => ({ photoOf: wide, facesOf: (id: string) => (id === "photo-0" ? [{ x: 0.5 - width / 2, y: 0.2, width, height: 0.3 }] : []) });
     const second = withPageOpen(over(three(), "photo-0"), 1);
     const widths = Array.from({ length: 60 }, (_, i) => 0.01 + i / 200);
-    const alone = widths.filter((width) => canGoOver("photo-0", three(), known(width)));
-    const besideAnother = widths.filter((width) => canGoOver("photo-4", second, known(width)));
+    const alone = widths.filter((width) => pageOfCutFace("photo-0", three(), known(width)) === undefined);
+    const besideAnother = widths.filter((width) => pageOfCutFace("photo-4", second, known(width)) === undefined);
     expect(besideAnother.length).toBeGreaterThan(0);
     expect(besideAnother.length).toBeLessThan(alone.length);
+    // It is the face of the photo from the first page, and not of the one that is asked about.
+    for (const width of alone.filter((width) => !besideAnother.includes(width))) expect(pageOfCutFace("photo-4", second, known(width))).toBe(0);
+  });
+
+  it("knows on both pages when another size leaves no place for the cut beside a face, and it can be taken back from both", () => {
+    const known = { photoOf: (id: string) => photos.get(id), facesOf: (id: string) => (id === "photo-0" ? [{ x: 0.425, y: 0.3, width: 0.15, height: 0.225 }] : []) };
+    const onBoth = (choices: CollageChoices) => [edgesOf(choices).right!, edgesOf(withPageOpen(choices, 1)).left!].map((edge) => isFaceCut(edge, choices, known));
+    const wide = over({ ...three(), size: "Post 4:5" }, "photo-0");
+    expect(onBoth(wide)).toEqual([false, false]);
+    expect(onBoth({ ...wide, size: "Story 9:16" })).toEqual([true, true]);
+    for (const open of [0, 1]) {
+      const back = withoutPhotoOver(withPageOpen(wide, open), 0);
+      expect(withPageOpen(back, 0).goesOver).toBeNull();
+      expect(edgesOf(withPageOpen(back, 1))).toEqual({});
+      expect(back.pages!.before.length).toBe(open);
+    }
   });
 
   it("brings its caption to both pages, which agree on where it stands", () => {

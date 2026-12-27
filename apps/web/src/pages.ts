@@ -171,3 +171,9 @@ function pageWith(choices: CollageChoices, photoIds: readonly string[]): Page {
 
 /** The photo goes over to the next page from now on, or no photo does. */
 export const withPhotoOver = (choices: CollageChoices, goesOver: CollageChoices["goesOver"]): CollageChoices => ({ ...choices, goesOver });
+
+/** No photo goes over from the page at `index` any more. */
+export function withoutPhotoOver(choices: CollageChoices, index: number): CollageChoices {
+  const all = pagesOf(choices);
+  return withPages(choices, all.with(index, { ...all[index]!, goesOver: null }), openPageIndex(choices));
+}

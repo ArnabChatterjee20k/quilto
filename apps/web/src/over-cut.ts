@@ -161,17 +161,21 @@ export interface KnownPhotos {
   facesOf(photoId: string): readonly FaceBox[] | undefined;
 }
 
-/** Whether all faces are whole when the photo goes on. A page with two of them has less room for each, so the ones next to it are asked about too. */
-export function canGoOver(photoId: string, choices: CollageChoices, known: KnownPhotos): boolean {
+/** The page of the photo whose face would be cut if this one goes on, or undefined. A page with two of them has less room for each, so the ones next to it are asked about too. */
+export function pageOfCutFace(photoId: string, choices: CollageChoices, known: KnownPhotos): number | undefined {
   const { width, height } = known.photoOf(photoId)!;
   const { pages } = choices;
   const all = [...(pages?.before ?? []), { ...choices, goesOver: { photoId, share: shareFor(width / height, choices) } }, ...(pages?.after ?? [])];
   const at = pages?.before.length ?? 0;
-  return [at - 1, at, at + 1].every((index) => {
+  return [at, at - 1, at + 1].find((index) => {
     const edge = all[index] && edgesAt(all, index).right;
-    if (!edge) return index !== at;
-    const photo = known.photoOf(edge.photoId), faces = known.facesOf(edge.photoId) ?? [];
-    const crop = edge.crop ?? (faces.length > 0 ? { zoom: 1, faces, hasRoomBelow: choices.hasRoomBelowFaces } : undefined);
-    return !photo || cropAtEdge(photo, crop, choices, edge, faces, choices.photoStyle) !== undefined;
+    return edge ? isFaceCut(edge, choices, known) : index === at;
   });
+}
+
+/** Whether no crop leaves the faces of a photo at an edge whole. */
+export function isFaceCut(edge: PhotoAtEdge, choices: CollageChoices, known: KnownPhotos): boolean {
+  const photo = known.photoOf(edge.photoId), faces = known.facesOf(edge.photoId) ?? [];
+  const crop = edge.crop ?? (faces.length > 0 ? { zoom: 1, faces, hasRoomBelow: choices.hasRoomBelowFaces } : undefined);
+  return photo !== undefined && cropAtEdge(photo, crop, choices, edge, faces, choices.photoStyle) === undefined;
 }

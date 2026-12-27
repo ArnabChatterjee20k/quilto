@@ -8,6 +8,8 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, withPageMoved, withPhotoOnPage, withPhotoOver } from "./pages.ts";
 
+/** The undo step. */
+export const KEEP_ON_PAGE = "Keep photo on its page";
 /** So long without a change before a picture is drawn again. */
 const PAUSE_MS = 400;
 /** A finger that stays so long takes the page along. Before that, it scrolls the strip. */
@@ -39,8 +41,8 @@ interface ShownPictures {
   looksOf(page: CollageChoices): readonly unknown[];
   /** How much of each page the photo takes when it goes over to the next one. */
   shareOf(photoId: string): number;
-  /** False when every cut goes through a face. */
-  canGoOver(photoId: string): boolean;
+  /** The page of the photo whose face would be cut if this one goes on. */
+  pageOfCutFace(photoId: string): number | undefined;
   /** Width by height. */
   readonly shape: number;
   readonly isInUse: boolean;
@@ -193,10 +195,12 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   continueButton.addEventListener("click", () => {
     const { goesOver } = editing.choices;
     const isOver = goesOver?.photoId === picked;
-    editing.change(isOver ? "Keep photo on its page" : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
+    editing.change(isOver ? KEEP_ON_PAGE : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
     announce(isOver ? "The photo is on its page only" : `The photo goes on on page ${openPageIndex(editing.choices) + 2}`);
     showContinue();
   });
+
+  const reasonOfFace = (page: number | undefined) => page === undefined ? "" : page === openPageIndex(editing.choices) ? "A face would be cut in this photo" : `A face would be cut in the photo that goes on from page ${page + 1}`;
 
   function showContinue(): void {
     const { choices } = editing;
@@ -204,7 +208,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
       : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : !hasOthers(choices, picked) ? "Photos go on to the next page when this one has others too" : !hasOthers(next, next.goesOver?.photoId) ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
-      : choices.goesOver?.photoId !== picked && !pictures.canGoOver(picked!) ? "A face would be cut in this photo" : "";
+      : choices.goesOver?.photoId !== picked ? reasonOfFace(pictures.pageOfCutFace(picked!)) : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";
     setText(continueHint, reason);
