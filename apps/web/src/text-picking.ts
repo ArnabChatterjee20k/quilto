@@ -92,6 +92,8 @@ export interface ShownCollage {
   readonly arrangement: Arrangement;
   /** What a new text or sticker should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
+  /** The stickers, with those that belong to a photo where it is now. */
+  withPhotos(stickers: readonly CollageSticker[]): readonly CollageSticker[];
   readonly tiles: Pick<AroundThings, "placements" | "angles">;
   /** See `OtherCanvas`. */
   readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "noteFound">;
@@ -750,7 +752,7 @@ export function createTextPicking(
       for (const { thing } of together) {
         moved.add(thing.id);
         const to = { x: thing.x + (place.x - middle.x) / canvas.width, y: thing.y + (place.y - middle.y) / canvas.height };
-        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true }); // Off faces in the next looks, too.
+        if (isSticker(thing)) stickers = changeSticker(stickers, thing.id, { ...to, findsPlace: true, fromPreset: undefined }); // Off faces in the next looks, too.
         else texts = changeText(texts, thing.id, to);
       }
     }
@@ -774,7 +776,7 @@ export function createTextPicking(
         const { x, y } = placeForSticker(right - left, bottom - top, wholeCanvas(), taken, EDGE_MARGIN * canvas.width, near);
         const placed = { size: smaller.size, x: x / canvas.width, y: y / canvas.height };
         if (coversFace(areaIn(frameOf({ ...smaller, ...placed })), takenAreas.faces)) continue;
-        stickers = changeSticker(stickers, id, placed);
+        stickers = changeSticker(stickers, id, { ...placed, fromPreset: undefined });
         break;
       }
     }
@@ -799,13 +801,13 @@ export function createTextPicking(
     const { canvas, takenAreas } = shown;
     const texts = textsOf(editing.choices).map(frameOf).map(areaIn);
     const put = stickersPutByPerson();
-    let stickers = before;
-    const ofPreset = before.filter(({ fromPreset }) => fromPreset);
+    let stickers = shown.withPhotos(before);
+    const ofPreset = stickers.filter(({ fromPreset }) => fromPreset);
     if (ofPreset.length > 0) {
-      const others = before.filter(({ fromPreset }) => !fromPreset);
+      const others = stickers.filter(({ fromPreset }) => !fromPreset);
       const taken = [...texts, ...takenAreas.faces, ...takenAreas.captions, ...others.map(frameOf).map(areaIn)];
       const placed = placeThings(ofPreset, { canvas, ...shown.tiles, taken });
-      if (!isSame(placed, ofPreset)) stickers = before.flatMap((sticker) => (sticker.fromPreset ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
+      if (!isSame(placed, ofPreset)) stickers = stickers.flatMap((sticker) => (sticker.fromPreset ? placed.filter(({ id }) => id === sticker.id) : [sticker]));
     }
     const areas = new Map(stickers.map((sticker) => [sticker.id, areaIn(frameOf(sticker))]));
     for (const sticker of stickers) {
