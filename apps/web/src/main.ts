@@ -223,6 +223,8 @@ let personMovedView = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
+/** Instead of the start page, and no frame has been drawn since. */
+let editorOpened = false;
 let savingRowHeight = 0;
 /** How far the lowest message reaches up from the bottom. */
 let otherMessagesTop = 0;
@@ -2438,11 +2440,9 @@ function drawCollageFrame(): void {
   if (captionStripsNow() !== sentStrips) cropsChanged = true; // They need more or less of their photos.
   matchedPhotos.follow(allPhotoIds(), editing.choices.matching);
   // With the first photos, the browser lays out the whole editor, which takes as long as placing a thousand of them. So each has a frame.
-  if (layoutChanged && !isComingBack && document.body.hasAttribute("data-empty") && photosNow().length > 0) {
-    keepFocus(showScreen);
-    requestFrame();
-    return;
-  }
+  const hasJustOpened = editorOpened && !isComingBack;
+  editorOpened = false;
+  if (hasJustOpened) return requestFrame();
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
@@ -2743,7 +2743,7 @@ function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   const isEmpty = library.photosOf(allPhotoIds()).length === 0;
   if (isEmpty && !document.body.hasAttribute("data-empty")) keeping.listOthers();
-  if (document.body.hasAttribute("data-empty") !== isEmpty) stageResized = true; // The observer tells only after this frame.
+  if (document.body.hasAttribute("data-empty") !== isEmpty) [stageResized, editorOpened] = [true, !isEmpty]; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", isEmpty);
   element("empty").hidden = !isEmpty;
   canvas.hidden = isEmpty;
