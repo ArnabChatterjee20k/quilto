@@ -1737,7 +1737,7 @@ function addPhotos(files: readonly File[]): void {
     presetStrip.useWaitingLook();
     notePlaced();
   }
-  if (!presetStrip.isForYouComing) pageSpreading.offer(); // Now, so that the collage doesn't move once all are there.
+  if (!presetStrip.isForYouComing(isBeginning)) pageSpreading.offer(); // Now, so that the collage doesn't move once all are there.
   textPicking.letStickersFollow();
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
@@ -2600,6 +2600,7 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (keptIds.length > 0 || isOnOther) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name), isOnOther));
   for (const id of [...unreadableIds, ...untriedIds]) replacements.delete(id);
   editing.forgetPhotos([...unreadableIds, ...untriedIds]);
+  if (isBeginning && allPhotoIds().length === 1) choosesSize ??= allPhotoIds()[0]; // Also when others couldn't be opened.
   chooseSizeForPhoto(true);
   if (editing.choices.isFreeform && !isComingBack) editing.notePlaces(freeform.kept);
   keeping.notePlaces();

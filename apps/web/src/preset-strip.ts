@@ -58,7 +58,7 @@ export interface PresetStrip {
   /** What fits the photos, unless the person has opened a group. */
   openForYou(): void;
   /** It is open, or opens once the photos are there. It suggests several pages itself. */
-  readonly isForYouComing: boolean;
+  isForYouComing(isNewCollage: boolean): boolean;
   /** For the first photos after a look was opened on the start page. */
   useWaitingLook(): void;
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
@@ -995,9 +995,7 @@ export function createPresetStrip(
       noteForYou(true);
       showGroup(FOR_YOU);
     },
-    get isForYouComing() {
-      return groups.value === FOR_YOU || (!isGroupOpen && groups.value === ALL && (hasHadNone() || wasForYouOpen()));
-    },
+    isForYouComing: (isNewCollage) => groups.value === FOR_YOU || (!isGroupOpen && groups.value === ALL && (hasHadNone() || (isNewCollage && wasForYouOpen()))),
     useWaitingLook() {
       const id = myLooks.takeWaiting();
       if (!id) return;
