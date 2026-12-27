@@ -4100,6 +4100,7 @@ test("each step of the slider for the large photos makes them larger, by keyboar
   await page.getByRole("radio", { name: "Large photos" }).click();
   const size = page.getByRole("slider", { name: "Size of the large photos" });
   const shownSize = page.locator("#large-size ui-slider-value");
+  await page.locator("#large-size").scrollIntoViewIfNeeded(); // It finds its ends only in sight.
   await expect.poll(() => size.getAttribute("min")).not.toBe("-100");
   const part = async () => (await whereColorsAre(page, ["#ff0000"]))[0]!.part;
   await size.press("Home");
@@ -4150,6 +4151,7 @@ test("the slider for the large photos finds its ends only while it is in sight",
   await page.waitForTimeout(1500);
   await expect(size).toHaveJSProperty("min", -100);
   await page.locator("summary:has(#layout-summary)").click();
+  await size.scrollIntoViewIfNeeded();
   await expect.poll(() => size.evaluate(({ min }: HTMLElementTagNameMap["ui-slider"]) => min)).toBeGreaterThan(-100);
 });
 

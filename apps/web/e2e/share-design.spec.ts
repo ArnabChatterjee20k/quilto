@@ -228,7 +228,7 @@ test("a preset on a table comes with its small things, and with several pages bo
 
   // An empty page is no start page.
   await page.locator("#add-page").click();
-  await expect(page.locator("#fill-page button")).toBeVisible();
+  await expect(page.locator("#fill-page [data-choose=photos]")).toBeVisible();
   await page.evaluate((hash) => (location.hash = hash), hash);
   await expect(question(page)).toBeVisible();
   await expect(designPicture(page, "The design, with drawn photos")).toBeVisible(DRAWN);

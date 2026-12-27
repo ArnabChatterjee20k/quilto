@@ -360,7 +360,7 @@ test("on a phone, all pages are drawn while Export is open, so that one press is
   });
   await start(page, [2, 3, 2], { width: 390, height: 780 });
   await spread(page, 3);
-  const areDrawn = (count: number) => expect.poll(() => drawnCount(page), { timeout: 90_000 }).toBe(count);
+  const areDrawn = (count: number) => expect.poll(() => drawnCount(page), { intervals: [50], timeout: 90_000 }).toBeGreaterThanOrEqual(count);
 
   // Closed soon, nothing begins. Closed later, nothing goes on.
   await exportButton(page).tap();

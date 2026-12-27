@@ -465,6 +465,7 @@ test("a pattern on a glow is on the screen and in the saved picture", async ({ p
   await page.waitForTimeout(500);
   const alone = await colorsAtTop(page);
   await page.locator("#pattern-on-top > summary").click();
+  await page.locator("#pattern-group").getByRole("radio", { name: "Nature" }).click();
   await page.locator("#patterns-on-top label", { hasText: /^Leaves/ }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(alone * 1.5);
   await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");

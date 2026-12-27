@@ -336,10 +336,11 @@ async function openVisibleBrowser() {
 async function openPages(url: string, paths: readonly string[]): Promise<Record<"openingPage" | "otherLayout", ReturnType<typeof summary>>> {
   const page = await openPage(url);
   await importPhotos(page, paths);
-  await page.locator("#show-size").click();
-  await page.locator("#page-count input").press("End");
-  await page.locator("#spread-photos").click();
+  await page.evaluate(() => (document.querySelector<HTMLDetailsElement>("#pages-section")!.open = true));
+  await page.locator("#pages-switch").getByRole("radio", { name: "Several pages" }).click();
   await page.locator("#page-strip").waitFor();
+  const more = page.locator("#more-pages");
+  while (await more.isEnabled()) await more.click();
   await page.waitForTimeout(5000); // Until the pictures of all pages are drawn.
   const timesOf = (selector: string) => page.evaluate(async (selector) => {
     const buttons = [...document.querySelectorAll<HTMLElement>(selector)];

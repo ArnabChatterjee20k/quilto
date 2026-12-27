@@ -3,9 +3,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { photoEffects, photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
+import { openMore } from "./more-for-photo.ts";
 import { resizeWindow } from "./window-size.ts";
 import { kept } from "./kept.ts";
-import { openMore } from "./more-for-photo.ts";
 
 test.use({ actionTimeout: 20_000 }); // The first change of colors can take seconds on software graphics (#409).
 
@@ -772,11 +772,13 @@ test("on a phone, Move and resize after Colors leads to the settings of the phot
   await page.locator("#text-toolbar [data-text=done]").click();
 
   await pickFirst(page);
+  await openMore(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(tab("Filters")).toBeChecked();
+  await openMore(page);
   await page.getByRole("button", { name: "Move and resize" }).click();
   await expect(tab("Settings")).toBeChecked();
-  await expect(page.locator("#layout")).toBeInViewport();
+  await expect(page.getByLabel("Photo width in percent")).toBeInViewport();
   await tab("Filters").click();
   await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
 });

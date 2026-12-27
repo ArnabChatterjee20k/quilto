@@ -2949,6 +2949,7 @@ test.describe.serial("sliders", () => {
         await expect(page.locator("#show-frame-color")).toBeVisible();
       }
       // Only a pattern on top has a strength, a size and a turn.
+      if (layout === "Columns") await page.locator("#pattern-group").getByRole("radio", { name: "Shapes" }).click();
       await page.locator("#patterns-on-top label", { hasText: layout === "Columns" ? "Hearts" : "None" }).click();
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible({ visible: layout === "Columns" });
       await page.locator("#collage-frame-kind").getByRole("radio", { name: layout === "Columns" ? "Mac window" : "None", exact: true }).click();

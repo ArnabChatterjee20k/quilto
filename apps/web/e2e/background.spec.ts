@@ -135,14 +135,15 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await page.keyboard.press("Tab");
   const onTop = page.locator("#pattern-on-top");
   await expect(onTop.locator("> summary")).toBeFocused();
-  // Its sixteen patterns are one stop, too.
+  // Its groups are one stop, and the patterns of a group, too.
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#pattern-group").getByRole("radio", { checked: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(onTop.getByRole("radio", { name: "None" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#background-adjustments > summary")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter"); // Closes it again.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter"); // Opens Fine-tune.
