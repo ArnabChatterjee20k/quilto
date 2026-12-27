@@ -5006,9 +5006,6 @@ body[data-keyboard] {
     min-width: 44px;
   }
 
-  #share .wide {
-    display: none;
-  }
 }
 
 /* Below each other, the number of photos and the size fit beside all buttons. */
@@ -5043,6 +5040,7 @@ body[data-keyboard] {
 
   #show-size::after {
     right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
   }
 }
 
@@ -5551,12 +5549,17 @@ body[data-keyboard] {
     padding-left: 4px;
   }
 
+  header #photo-count {
+    padding-right: 0;
+  }
+
   header #show-size {
     padding-right: 22px;
   }
 
   #show-size::after {
     right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
   }
 
   header button:not(.icon, #show-size) {
