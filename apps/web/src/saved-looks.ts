@@ -10,7 +10,7 @@ const partNames = {
   layout: "layout", gap: "gap", margin: "padding", spacesFrom: "spaces", corners: "corners", cornersFrom: "corners", photoStyle: "photo frame", collageFrame: "frame", lightAndShadow: "light and shadow",
   adjustments: "filter", matching: "Match photos", captionLook: "look of captions", background: "background", patternOnTop: "pattern on top", texts: "look of texts",
 } as const satisfies Partial<Record<keyof CollageChoices, string>>;
-type Part = keyof typeof partNames;
+export type Part = keyof typeof partNames;
 const parts = Object.keys(partNames) as Part[];
 
 /** Everything in it is about how a collage looks, nothing about what is in it. What is missing stays as the collage has it. */
@@ -33,7 +33,7 @@ export const MOST_LOOK_BYTES = 250_000;
 /** How many of the parts that can't be used are named. */
 const MOST_NAMED = 4;
 const KEY = "saved-looks";
-const newId = () => `mine-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+export const newLookId = () => `mine-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
 /** Stands for whichever photo comes first in the collage that gets the look. */
 const FIRST_PHOTO = "photo-0";
@@ -41,7 +41,7 @@ const FIRST_PHOTO = "photo-0";
 const NO_WORDS = "Text";
 
 /** What the look keeps of these choices. */
-function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
+export function lookIn(choices: CollageChoices): Pick<CollageChoices, Part> {
   const { layout, spacesFrom, cornersFrom, background, texts } = choices;
   // As they are with a few photos, so that they follow the number of photos in the next collage.
   const few = (id: string | null) => (arrangementOf(id) ? spacesOf(arrangementOf(id)!, 1) : undefined);
@@ -90,7 +90,7 @@ export function lookToSave(choices: CollageChoices, name: string): SavedLook {
   const { background, ...look } = lookIn(choices);
   const kept: LookChoices = background.kind === "image" ? look : { ...look, background };
   return readLook({
-    id: newId(), name, format: formatFor(kept), parts: Object.fromEntries(Object.keys(kept).map((part) => [part, partNames[part as Part]])),
+    id: newLookId(), name, format: formatFor(kept), parts: Object.fromEntries(Object.keys(kept).map((part) => [part, partNames[part as Part]])),
     choices: JSON.parse(JSON.stringify(writtenDown(kept as CollageChoices))) as unknown,
   })!;
 }
@@ -228,7 +228,7 @@ export async function lookFrom(file: File): Promise<SavedLook | undefined> {
   if (file.size > MOST_LOOK_BYTES) return undefined;
   try {
     const { kind, id: _, name, format, parts: names, choices } = fieldsOf(JSON.parse(await file.text())) ?? {};
-    const look = kind === "quilto look" ? readLook({ id: newId(), name, format, parts: names, choices }) : undefined;
+    const look = kind === "quilto look" ? readLook({ id: newLookId(), name, format, parts: names, choices }) : undefined;
     JSON.stringify(look?.stored); // It has to be written with the others.
     return look;
   } catch {
