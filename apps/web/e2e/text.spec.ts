@@ -6,6 +6,7 @@ import { inPhotoSize } from "./photo-size.ts";
 import { carried, drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { moveView } from "./moving-view.ts";
 import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
@@ -885,10 +886,8 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
   await page.keyboard.insertText("ЛЕТО");
   await expect.poll(() => asked).toBe(1);
   await page.keyboard.press("Escape");
-  const { x, y } = await ring(page);
-  await page.mouse.move(x, y);
   for (let i = 0; i < 20; i++) {
-    await page.mouse.wheel(0, i % 2 ? 40 : -40);
+    await moveView(page, 0, i % 2 ? -40 : 40);
     await nextFrame(page);
   }
   await page.keyboard.press("ArrowRight"); // A change to the texts.

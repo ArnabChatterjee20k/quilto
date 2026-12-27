@@ -64,6 +64,7 @@ function text(value: unknown, name: string): CollageText {
     ...(from.followsBackground === false && { followsBackground: false }),
     ...(from.followsBackground === true && { followsBackground: true, ...(from.withShadow === true && { withShadow: true }) }),
     ...(typeof from.followsBackground === "boolean" && from.hasUsualColor === true && { hasUsualColor: true }),
+    ...(from.clearOfPattern === true && { clearOfPattern: true }),
     ...(from.clearOfApps === true && { clearOfApps: true }),
     ...madeSmaller(from.madeSmaller),
   };

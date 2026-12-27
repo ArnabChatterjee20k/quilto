@@ -22,6 +22,7 @@ import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 import { carried, edge, swipe } from "./picked-frame.ts";
+import { moveView } from "./moving-view.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
@@ -494,8 +495,7 @@ test("zooming keeps what is under the cursor in place, and 0 fits the canvas aga
   ];
 
   // Off center first, so zooming at the middle of the window would not pass.
-  await page.mouse.move(meeting.x, meeting.y);
-  await page.mouse.wheel(150, -120);
+  await moveView(page, -150, 120);
   meeting.x -= 150;
   meeting.y += 120;
   await page.mouse.move(meeting.x, meeting.y);
@@ -555,14 +555,13 @@ test("the collage can't be moved out of sight", async ({ page }) => {
   await (await adjusting(page, "Padding")).slider.press("Home");
   const stage = (await page.locator("#stage").boundingBox())!;
   const top = stage.y + 20;
-  await page.mouse.move(200, 200);
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(-400, -400);
+  for (let i = 0; i < 4; i++) await moveView(page, 350, 250);
   await expectColors(page, [[{ x: stage.width - 20, y: stage.y + stage.height - 100 }, colors[0]!]]);
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(400, 400);
+  for (let i = 0; i < 8; i++) await moveView(page, -350, -250);
   await expectColors(page, [[{ x: 20, y: top }, colors[0]!]]);
 
   // A smaller window must not lose it either.
-  for (let i = 0; i < 30; i++) await page.mouse.wheel(-400, -400);
+  for (let i = 0; i < 8; i++) await moveView(page, 350, 250);
   await page.setViewportSize({ width: 900, height: 500 });
   const smaller = (await page.locator("#stage").boundingBox())!;
   await expectColors(page, [[{ x: smaller.width - 20, y: smaller.y + smaller.height - 80 }, colors[0]!]]);
@@ -2155,8 +2154,7 @@ test("a locked photo has a mark, says why it won't move, and keeps its place", a
   await page.keyboard.press("Control+z");
   await expectPhotoColors(page, colors.slice(0, 4), grid);
   // Moves with the view.
-  await page.mouse.move(second.x, second.y);
-  await page.mouse.wheel(-60, 0);
+  await moveView(page, 60, 0);
   await expectColors(page, [[{ x: mark.x + 60, y: mark.y }, "#f4f3f1"], [mark, colors[2]!]]);
 });
 
@@ -2773,8 +2771,7 @@ test("colors from the photos that are found late still reach the previews", asyn
   await importFinished(page, "9 photos");
   // Frames in the meantime, here from moving the view, draw the previews with the new photos but the old colors.
   await page.waitForTimeout(400);
-  await page.locator("#collage").hover();
-  await page.mouse.wheel(0, 40);
+  await moveView(page, 0, -40);
   await expect.poll(lastPreview).not.toBe(before);
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
@@ -3214,8 +3211,7 @@ test("pressing where nothing changes doesn't draw the collage", async ({ page })
   await page.keyboard.press("Escape");
   await page.waitForTimeout(2000); // A second without input counts as quiet.
   expect(await drawn()).toBe(0);
-  await page.locator("#collage").hover();
-  await page.mouse.wheel(0, 30);
+  await moveView(page, 0, -30);
   await expect.poll(drawn).toBeGreaterThan(0);
 });
 
@@ -3795,7 +3791,7 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
     document.querySelector<HTMLElement>("#keep-layout")!.click();
     const canvas = document.querySelector("#collage")!;
     for (let i = 0; i < 10; i++) {
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 3, cancelable: true }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 3, ctrlKey: true, cancelable: true }));
       await new Promise(requestAnimationFrame);
     }
     return (window as unknown as { previews: number }).previews;
@@ -4515,6 +4511,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await page.mouse.click(middles[0]!.x, middles[0]!.y);
     await page.keyboard.press("Delete");
     await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    await expect(page.locator("#photo-note")).toBeHidden(); // It lies over the locked one.
     // The locked one is still fifth.
     await expectPhotoColors(page, [seen[4]!, seen[2]!, seen[3]!, seen[5]!, seen[1]!, seen[6]!], choices);
     await page.keyboard.press("Control+z");

@@ -413,7 +413,7 @@ test("a face that is found too late moves nothing, and the same photo chosen aga
   expect(await changedTiles(page, later, await collagePicture(page))).toBe(0);
 });
 
-test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
+test("a photo in the mosaic can be locked but not made large, and it stays there through Shuffle", async ({ page }) => {
   test.slow();
   await open(page, 40);
   await expect(page.locator("#photomosaic-note")).toContainText("better with more photos");
@@ -424,6 +424,9 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
   await page.mouse.click(at.x, at.y);
   const lock = page.locator('[data-photo="lock"]');
   await expect(page.getByRole("button", { name: "Swap", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "Make large" }).press("Enter");
+  await expect(page.locator("#photo-note")).toHaveText("A large photo would take your photomosaic away. For one, choose the layout Large photos.");
+  await expect(page.getByRole("radio", { name: "Photomosaic", exact: true })).toBeChecked();
   await lock.click();
   await expect(lock).toHaveAccessibleName("Unlock place");
   await page.locator("[data-photo=done]").click();

@@ -138,7 +138,7 @@ import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
 import { noteUnkeptBackground, takeLostBackground } from "./unkept-background.ts";
 import { partBesidePhotos } from "./unreadable-texts.ts";
-import { listenForViewInput } from "./view-input.ts";
+import { isMac, listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
@@ -1064,7 +1064,7 @@ const allPhotos = later<AllPhotos>(({ createAllPhotos }) => createAllPhotos(rend
   if (pickedId) canvas.focus({ preventScroll: true });
   else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
   requestFrame();
-}, announce, requestFrame), { isOpen: false, isLooking: false, open() {}, openGroups() {}, noteCompared() {}, noteFaces() {}, close() {}, stepBack() {}, noteReplaced() {}, place() {}, prepare: () => false, drawNames() {} });
+}, announce, requestFrame), { isOpen: false, isLooking: false, open() {}, openGroups() {}, noteCompared() {}, noteFaces() {}, close() {}, stepBack() {}, noteReplaced() {}, place() {}, tickAll() {}, prepare: () => false, drawNames() {} });
 void sectionsReady.then(() => (element<HTMLButtonElement>("show-all-photos").disabled = false));
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
@@ -1455,6 +1455,7 @@ const noteOpened = listenForBack([
   dialogClosedBy("leave-dialog", "#stay"),
   dialogClosedBy("share-dialog", "ui-dialog-close button"),
   dialogClosedBy("design-dialog", "#leave-design"),
+  dialogClosedBy("keys-dialog", "ui-dialog-close button"),
 ], [document.body, element("photo-look"), element("more-for-photo"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
 const isTyped = (part: Element | null) => part?.matches("textarea, input:not([type=range], [type=checkbox], [type=color])") ?? false;
 /** The panel that has this in a narrow window. */
@@ -1485,7 +1486,9 @@ phone.addEventListener("change", () => {
   noteOpened();
 });
 for (const type of ["pointerdown", "keydown"]) canvas.addEventListener(type, showNewPlaces, { capture: true });
-listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
+listenForViewInput(canvas, { pan, scroll, zoom, fit }, textPicking);
+// After all else, because the toolbars offer the same. Without the menu, the browser's own comes.
+void sectionsReady.then(() => import("./keys-and-menu.ts")).then(({ listenForMore }) => listenForMore(canvas, isMac, allPhotos, textPicking), () => {});
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
@@ -2244,6 +2247,15 @@ function pan(dx: number, dy: number): void {
   keepView();
   viewMoved = true;
   requestFrame();
+}
+
+/** A collage that is larger than its place moves no farther than to its ends, and one that a drag took farther only comes back. */
+function scroll(dx: number, dy: number): void {
+  if (viewIsFitted) return;
+  const { scale, offsetX, offsetY } = ofWhole(view), { width, height } = wholeCanvas(collageNow()), free = freeArea(roomForMessages());
+  const within = (offset: number, by: number, size: number, start: number, room: number) =>
+    size <= room * 1.001 ? 0 : Math.min(Math.max(start, offset), Math.max(Math.min(start + room - size, offset), offset + by)) - offset;
+  pan(within(offsetX, dx, width * scale, free.x, free.width), within(offsetY, dy, height * scale, free.y, free.height));
 }
 
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {

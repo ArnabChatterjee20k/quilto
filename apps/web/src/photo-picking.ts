@@ -1,8 +1,8 @@
 import { largeCount, mostLarge } from "@quilto/engine";
 import { edgesOf } from "./page-edges.ts";
-import type { Layout, Outline, Point, View } from "@quilto/engine";
+import type { Layout, Outline, Point, ShapeLayout, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
-import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, shapeIn, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { SWAP_PHOTOS } from "./editing.ts";
 import type { Editing } from "./editing.ts";
@@ -86,6 +86,8 @@ export interface PhotoPicking extends PhotoCommands {
   readonly needsPress: boolean;
   /** Whether a drag that starts here is for a handle of the picked photo. */
   hasHandleAt(point: Point, source: DragSource): boolean;
+  /** Picks the photo there for its menu, or takes the picked one. Gives where the menu opens. */
+  pickForMenu(at: Point | undefined): Point | undefined;
   /** As if it was pressed, and moves the view until all of it is in sight. */
   pick(photoId: string): void;
   unpick(): void;
@@ -117,6 +119,11 @@ export const DIRECTIONS: Record<string, Point> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
+
+function nameOfShape({ form, words, example }: ShapeLayout): string {
+  if (form !== "letters") return form;
+  return /^\p{Nd}*$/u.test(words ?? example ?? "") ? "number" : "letters";
+}
 
 /**
  * Picking a photo with its toolbar, and swapping two photos by dragging, with the toolbar or with the keyboard.
@@ -264,6 +271,9 @@ export function createPhotoPicking(
 
   /** What the button would make of the photo, and why it can't. */
   function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
+    const shape = shapeIn(editing.choices);
+    if (shape) return { size: "large", whyNot: `A large photo would take your ${nameOfShape(shape)} away. With Swap, it can go to a larger place.` };
+    if (isMosaic()) return { size: "large", whyNot: "A large photo would take your photomosaic away. For one, choose the layout Large photos." };
     const large = largePhotos();
     const most = mostLarge(shown.count);
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
@@ -701,6 +711,15 @@ export function createPhotoPicking(
     },
     pinch: cropping.pinch,
     wheel: cropping.wheel,
+    pickForMenu(at) {
+      if (isCarrying) return undefined;
+      if (!at) return picked ? middleOf(shown.boxOf(picked)!) : undefined;
+      const id = shown.idAt(at);
+      if (id === undefined) return undefined;
+      shown.pickCopy(at);
+      show(id);
+      return at;
+    },
     press(at) {
       if (cropping.photoId) {
         if (!cropping.isOnPhoto(at)) finishCropping();

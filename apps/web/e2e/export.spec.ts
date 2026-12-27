@@ -21,6 +21,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { moveView } from "./moving-view.ts";
 import { kept } from "./kept.ts";
 import { openMore } from "./more-for-photo.ts";
 import { showGroupOf } from "./preset-group.ts";
@@ -1033,8 +1034,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
-  await canvas.hover();
-  await page.mouse.wheel(0, 6);
+  await moveView(page, 0, -6);
   await startExport(page, "PNG", "Quick share");
   await expect(page.locator("#saving")).toBeVisible();
 
@@ -1593,22 +1593,26 @@ async function copyDetails(page: Page): Promise<string> {
 
 test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
   test.slow();
+  // Only its script can say that it runs. WebKit doesn't tell what a worker of a worker writes to the console, and can use a script again that it has from before.
+  await page.addInitScript(() => {
+    const counted = Object.assign(window, { encoding: 0 });
+    new BroadcastChannel("encoding").onmessage = () => counted.encoding++;
+  });
+  const running = () => page.evaluate(() => (window as unknown as { encoding: number }).encoding);
+  await page.route(/encoding-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `new BroadcastChannel("encoding").postMessage("runs");${await response.text()}` });
+  });
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
   const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
-  let running = 0;
-  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
-  await page.route(/encoding-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
-  });
   await page.reload();
   const beside = await files();
-  expect(running).toBe(2);
+  expect(await running()).toBe(2);
   await page.route(/encoding-worker/, (route) => route.abort());
   await page.reload();
   const inBetween = await files();
-  expect(running).toBe(2);
+  expect(await running()).toBe(0);
   for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
 });
 

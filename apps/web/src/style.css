@@ -1707,7 +1707,7 @@ button.kept-collage:hover {
 }
 
 /* Then there is no more room beside the zoom buttons than before. */
-:is(.message, #nothing-new-note):not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
+:is(.message, #nothing-new-note):not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level, #show-keys),
 #stage:has(#photo-toolbar:not([hidden]) #back-to-all-photos:not([hidden])) #show-all-photos {
   display: none;
 }
@@ -2420,6 +2420,100 @@ details.names > div {
   text-align: center;
   color: var(--quiet);
   font-variant-numeric: tabular-nums;
+}
+
+/* Without a keyboard there is nothing to show. */
+@media (hover: none) {
+  #show-keys {
+    display: none;
+  }
+}
+
+#show-keys {
+  color: var(--quiet);
+}
+
+#keys-dialog h3 {
+  margin: 4px 0 -8px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+#keys-dialog dl {
+  margin: 0;
+}
+
+#keys-dialog dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 5px 0;
+}
+
+#keys-dialog dt {
+  flex: none;
+}
+
+#keys-dialog dd {
+  margin: 0;
+  color: var(--quiet);
+  text-align: right;
+}
+
+kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+#thing-menu {
+  position: fixed;
+  z-index: 3;
+  min-width: 200px;
+  max-height: calc(100% - 16px);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  outline: 0;
+  background: var(--tile);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+}
+
+#thing-menu > [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  outline: 0;
+  cursor: default;
+  user-select: none;
+}
+
+#thing-menu > :focus {
+  background: rgb(255 255 255 / 10%);
+}
+
+#thing-menu > [aria-disabled] {
+  opacity: 0.45;
+}
+
+#thing-menu > hr {
+  margin: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+#thing-menu kbd {
+  border: 0;
+  padding: 0;
+  color: var(--quiet);
 }
 
 #drop-hint {
@@ -6356,6 +6450,7 @@ body[data-keyboard] {
   }
 
   #show-all-photos span,
+  #show-keys,
   #zoom-level {
     display: none;
   }
