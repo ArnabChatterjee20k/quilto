@@ -16,6 +16,7 @@ export function fitTestsTo(browserType: BrowserType): void {
         ? await browserType.launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-test-")), { ...options, ...ofTest })
         : await newContext(ofTest?.isMobile ? { ...ofTest, isMobile: false } : ofTest); // Firefox has no phone mode, only touch.
       if (browserType.name() === "webkit") {
+        if (typeof ofTest?.storageState === "object") await context.setStorageState(ofTest.storageState); // It isn't an option of those.
         context.on("page", pressAsOnMac);
         context.on("page", withoutCanceledRequests);
         await context.route(/\.woff2/, withoutCache);

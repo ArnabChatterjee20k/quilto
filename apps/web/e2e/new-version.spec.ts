@@ -267,18 +267,22 @@ test("on a small phone with large text, the message about the photomosaic waits 
 });
 
 test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {
+  // Others are started meanwhile, for the previews.
+  await page.addInitScript(() => {
+    const started: string[] = [];
+    Object.assign(window, { started, Worker: class extends Worker { constructor(url: string | URL, options?: WorkerOptions) { super(url, options); started.push(options?.name ?? ""); } } });
+  });
+  const started = () => page.evaluate(() => (window as unknown as { started: string[] }).started.filter((name) => name === "picture-worker").length);
   await page.context().route(/quilto_imaging/, (route) => route.fulfill({ status: 404, body: "" }));
   await addPhotos(page);
-  let started = 0;
-  page.on("worker", (worker) => void (started += Number(worker.url().startsWith("blob:"))));
   await save(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. A part of Quilto couldn’t be loaded. Check your connection, then try again.");
-  expect(started).toBe(0);
+  expect(await started()).toBe(0);
   await publishAnother(page);
   await save(page);
   await expect(page.locator("#new-version span")).toHaveText(failed);
   await expect(page.locator("#saving-result")).toBeHidden();
-  expect(started).toBe(0);
+  expect(await started()).toBe(0);
 });
 
 test("an open page of an older version still saves and makes a photomosaic", async ({ page }) => {
