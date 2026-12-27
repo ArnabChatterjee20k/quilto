@@ -26,7 +26,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -64,7 +64,8 @@ import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.t
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
 import { createPageStrip } from "./page-strip.ts";
-import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, withPageAdded } from "./pages.ts";
+import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withPageAdded } from "./pages.ts";
+import { textsForAll } from "./picture-name.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
@@ -115,7 +116,10 @@ import { sizeGroupsOf, stripsInDrag } from "./caption-strips.ts";
 import { isShown } from "./shown.ts";
 import { listenForFontFiles, loadedFileCount } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
-import { areaOf, clearlyLargest } from "./text-place.ts";
+import { clearlyLargest } from "./text-place.ts";
+import { facesForCaption, facesIn, photoPlacementIn, tileAreaOf, wholePlacementIn } from "./faces-on-collage.ts";
+import type { PlacedPhotos } from "./faces-on-collage.ts";
+import { createPagePictures, cropIn } from "./page-pictures.ts";
 import type { Area } from "./text-place.ts";
 import { coveredByApps } from "./title-strip.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -374,15 +378,21 @@ const preparation = createGraphicsPreparation([
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
+let isTurningPage = false;
+/** Since the choices were given to be kept: every change was only another open page. */
+let hasOnlyTurned = true;
 const editing = createEditing(startingChoices, (before) => {
   stepSaid = undefined;
   noteLarge(editing.choices);
   noteShape(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
-    exporting.noteChange();
-    keepingNotes.noteChange();
+    if (!isTurningPage) { // Each page is as it was.
+      exporting.noteChange();
+      keepingNotes.noteChange();
+    }
   }
   showChange(before);
+  hasOnlyTurned &&= isTurningPage;
   noteChange();
   arrowDates.sort();
 }, (after, before) => {
@@ -501,7 +511,8 @@ function noteChange(isLast = false): void {
   isKeptLater = !isLast && (shapeLaying.isUnderway || isLaidRoughly || (layoutChanged && shapeIn(editing.choices) !== undefined && !layoutPlaces.prepare(photosNow(), shownChoices())));
   if (isKeptLater) return;
   const { gesture, undoSteps, redoSteps } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0, hasOnlyTurned); // Typing can take minutes.
+  hasOnlyTurned = true;
   askBeforeLosing();
 }
 
@@ -570,7 +581,9 @@ function openPage(index: number): void {
   if (index === openPageIndex(editing.choices) || index < 0 || index >= pageCount(editing.choices)) return;
   settlePicked();
   if (editing.choices.isFreeform) editing.notePlaces(freeform.kept);
+  isTurningPage = true;
   editing.openPage(index);
+  isTurningPage = false;
   keepFocus(showScreen);
   const { photoIds } = editing.choices;
   announce(`Page ${index + 1} of ${pageCount(editing.choices)}, ${photoIds.length === 0 ? "no photos yet" : photoCountText(photoIds.length)}`);
@@ -927,13 +940,18 @@ const allPhotos = createAllPhotos(renderer, {
 }, announce, requestFrame);
 for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
+const pagePictures = createPagePictures({ photosOf: library.photosOf, fileOf: library.fileOf, pictureOf: library.pictureOf, facesOf: library.facesOf, findFacesFirst: library.findFacesFirst, matchOf: matchedPhotos.matchOf, alikeTo: (id) => alikePhotos.to(id) });
+/** No photo on it can be shown. */
+const isPageEmpty = ({ photoIds }: Pick<CollageChoices, "photoIds">) => library.photosOf(photoIds).length === 0;
+/** An empty page is left out as long as another one has photos. */
+const hasPageToExport = () => editing.choices.photoIds.length > 0 || !isPageEmpty({ photoIds: allPhotoIds() });
 const exporting = createExporting({
   picture() {
-    if (library.isImporting || library.hasArrivals || editing.choices.photoIds.length === 0) return undefined;
+    if (library.isImporting || library.hasArrivals || !hasPageToExport()) return undefined;
     if (textPicking.waitingTitle) textPicking.pick(undefined); // Its strip would be empty in the picture.
     makeRoomForTitle();
     if (layoutChanged || isLaidRoughly) placeAll();
-    if (isMosaicDue) return undefined;
+    if (isMosaicDue && !isPageEmpty(editing.choices)) return undefined;
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), frame: frameNow(), light: editing.choices.lightAndShadow, photos, photoIds: drawn.ids, focus: videoFocus(), stops: photomosaicIn(editing.choices) ? [] : chooseStops(drawn.placements, (i) => editing.choices.lockedPhotoIds.includes(drawn.ids[i]!), (i) => facesAt(i)), placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf), matches: drawn.ids.map(matchedPhotos.matchOf), tints: drawn.tints,
@@ -992,12 +1010,21 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  openPage: (number) => openPage(number - 1),
   get textsForName() {
-    return textsOfAllPages(editing.choices);
+    const { choices } = editing;
+    return textsForAll(Array.from({ length: pageCount(choices) }, (_, index) => textsOf(choicesOfPage(choices, index))));
   },
   get page() {
     const count = pageCount(editing.choices);
     return count > 1 ? { number: openPageIndex(editing.choices) + 1, count } : undefined;
+  },
+  pages() {
+    const { choices } = editing;
+    return Array.from({ length: pageCount(choices) }, (_, index) => {
+      const page = choicesOfPage(choices, index);
+      return { number: index + 1, isOpen: index === openPageIndex(choices), isEmpty: isPageEmpty(page), textsForName: textsOf(page), prepare: () => pagePictures.prepare(page, placesOfPage(choices, index), backgroundPictures.originalOf(page.background)) };
+    });
   },
   asFile: () => keeping.packed(),
   get inFile() {
@@ -1968,7 +1995,10 @@ function captionsNow() {
   const { captions } = editing.choices;
   return {
     ...captionsWithoutFaces(),
-    faces: drawn.ids.map((id, index) => (captions[id] && showsCaptions() ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
+    faces: drawn.ids.map((id, index) => {
+      const photo = captions[id] && showsCaptions() ? photoWith(id) : undefined;
+      return photo && facesForCaption(placedNow(), photo, index, library.facesOf(id) ?? []);
+    }),
   };
 }
 
@@ -2094,8 +2124,7 @@ const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[pho
 
 /** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
 function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
-  const faces = library.facesOf(photoId);
-  return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: editing.choices.hasRoomBelowFaces } : undefined);
+  return cropIn({ crops: chosen, hasRoomBelowFaces: editing.choices.hasRoomBelowFaces }, photoId, library.facesOf(photoId));
 }
 
 /** Whether the photo shows another part than it would without its faces. */
@@ -2113,33 +2142,21 @@ function photoWith(photoId: string, chosen = editing.choices.crops): Photo | und
   return photo && crop ? { ...photo, crop } : photo;
 }
 
-/** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
-function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
-  const collage = collageNow();
-  const [tileRadius, frame, strip] = [cornerRadiusOf(collage), collage.photoStyle?.frame, stripUnder(collage, index)];
-  const tile = drawn.placements.subarray(index * 4, index * 4 + 4);
-  return {
-    placement: photoInTile(tile, drawn.angles[index]!, tileRadius, frame, drawn.outline, strip),
-    cornerRadius: photoArea(tile[2]!, tile[3]!, tileRadius, frame, drawn.outline, strip).cornerRadius,
-  };
-}
+const placedNow = (): PlacedPhotos => ({ collage: collageNow(), placements: drawn.placements, angles: drawn.angles });
+const photoPlacementOf = (index: number) => photoPlacementIn(placedNow(), index);
 
 /** Where all of the photo would be, also what is cut off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index] = [photoWith(photoId), drawn.indexes.get(photoId)];
-  if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
+  return photo && index !== undefined ? wholePlacementIn(placedNow(), photo, index) : undefined;
 }
 
-function tileArea(index: number): Area {
-  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
-  return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
-}
+const tileArea = (index: number): Area => tileAreaOf(drawn, index);
 
 /** Where a slow zoom begins: the largest face, or else the largest photo. In a photomosaic, the photos in its middle. */
 function videoFocus(): Area {
   const { width, height } = collageNow().canvas;
-  if (photomosaicIn(editing.choices)) return { left: width / 2, right: width / 2, top: height / 2, bottom: height / 2 };
+  if (photomosaicIn(editing.choices) || drawn.ids.length === 0) return { left: width / 2, right: width / 2, top: height / 2, bottom: height / 2 };
   const faces = facesOnCollage();
   const sizeOf = ({ left, right, top, bottom }: Area) => (right - left) * (bottom - top);
   return (faces.length > 0 ? faces : drawn.ids.map((_, i) => tileArea(i))).reduce((largest, area) => (sizeOf(area) > sizeOf(largest) + 1 ? area : largest));
@@ -2165,25 +2182,10 @@ function frameNow(choices = editing.choices): DrawnFrame | undefined {
   return frame && withMarksBesideFaces(frame, wholeCanvas(collageNow()));
 }
 
-/** In a box around a face. Hair and ears are outside. */
-const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: -0.15, y: -0.3, width: 1.3, height: 1.3 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
-
-/** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
-function facesAt(index: number, part = WHOLE_FACE, faces = library.facesOf(drawn.ids[index]!)): Area[] {
-  const id = drawn.ids[index]!;
-  const whole = faces?.length ? wholePlacementOf(id) : undefined;
-  if (!faces || !whole) return [];
-  const tile = tileArea(index);
-  const [x, y, width, height] = whole;
-  const turn = (drawn.angles[index]! * Math.PI) / 180;
-  return faces.flatMap((face) => {
-    const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
-    const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
-    const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
-    if (!isSeen) return [];
-    const [right, below] = [(part.x + part.width / 2 - 0.5) * face.width * width, (part.y + part.height / 2 - 0.5) * face.height * height];
-    return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, drawn.angles[index]!);
-  });
+/** Where found faces of the photo at this index can be seen, in canvas pixels. */
+function facesAt(index: number, faces = library.facesOf(drawn.ids[index]!)): Area[] {
+  const photo = faces?.length ? photoWith(drawn.ids[index]!) : undefined;
+  return faces && photo ? facesIn(placedNow(), photo, index, faces) : [];
 }
 
 /** As `facesOnCollage`, with how bright each is. */
@@ -2191,7 +2193,7 @@ function facesInLight(): FaceInLight[] {
   const { x, y } = collageNow().within ?? { x: 0, y: 0 };
   return photomosaicIn(editing.choices) ? [] : drawn.ids.flatMap((id, index) => {
     const sample = library.pictureOf(id)?.sample;
-    return (library.facesOf(id) ?? []).flatMap((face) => facesAt(index, WHOLE_FACE, [face]).map((area) => ({
+    return (library.facesOf(id) ?? []).flatMap((face) => facesAt(index, [face]).map((area) => ({
       area: { left: area.left + x, right: area.right + x, top: area.top + y, bottom: area.bottom + y }, ...tonesOf(sample, face),
     })));
   });
@@ -2337,7 +2339,8 @@ function drawCollageFrame(): void {
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
   finishStep();
-  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
+  const isOnOtherPage = (photoId: string) => !drawn.indexes.has(photoId) && Boolean(library.facesOf(photoId)?.length);
+  if (withNewFaces.some((id) => isMovedByFaces(id) || isOnOtherPage(id))) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
@@ -2645,15 +2648,12 @@ function showScreen(): void {
   const [first, last] = pages > 1
     ? [`Page ${openPageIndex(editing.choices) + 1} of ${pages}`, `, ${number} of ${photoCountText(library.photosOf(allPhotoIds()).length)}`]
     : [number, ` ${word}`];
-  setText(document.querySelector("#export-dialog ui-dialog-title")!, pages > 1 ? `Export page ${openPageIndex(editing.choices) + 1} of ${pages}` : "Export your collage");
-  element("export-page").hidden = pages === 1;
-  setText(element("export-page"), `Saves page ${openPageIndex(editing.choices) + 1} of ${pages}, not the other pages.`);
   setText(element("photo-count").firstElementChild!, first);
   setText(element("photo-count").lastElementChild!, last);
   const words = frameInWords(frameIn(editing.choices));
   canvas.ariaLabel = count === 0 ? "A page without photos" : `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}${words ? ` On its frame: ${words}` : ""}`;
   keepingNotes.follow(!isEmpty);
-  exporting.follow(allPhotoIds(), (count > 0 || isPageWithout) && !library.isImporting && !isMosaicDue, isPageWithout ? whyNoPicture() : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
+  exporting.follow(allPhotoIds(), (count > 0 || isPageWithout) && !library.isImporting && !isMosaicDue, isPageWithout ? (isPageEmpty({ photoIds: allPhotoIds() }) ? whyNoPicture() : "") : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
   if (isOrderDue(editing.choices)) setTimeout(() => arrowDates.sort()); // Photos have come.
   const { undoSteps, redoSteps, gesture } = editing.history;

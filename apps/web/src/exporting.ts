@@ -18,12 +18,18 @@ import { isOffered, paperScaleOf, pictureDpi, pictureScales, pictureSize } from 
 import type { Picture, PictureFormat, PictureSize } from "./picture.ts";
 import { withoutNames } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
+import { problemOf } from "./picture-problem.ts";
 import { collageFileName, pictureName, videoName } from "./picture-name.ts";
 import type { PageOfPicture } from "./picture-name.ts";
+import { pdfFile } from "./pdf-file.ts";
 import { captionNote, textNote, printNote, purposeOf, zoomNote } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
+import { joined } from "./joined-file.ts";
+import type { JoinedFile } from "./joined-file.ts";
 import type { PackedCollageFile } from "./collage-keeping.ts";
 import type { EmptiedChosenFile, SavedCollageFile } from "./save-collage-file.ts";
+import { canChooseFolder, chooseFolder, saveFiles } from "./save-files.ts";
+import type { ChosenFolder, PartlySaved } from "./save-files.ts";
 import { pictureFile, savePicture, saveToFolder, saveWithLeastMemory } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { canMakeVideo, saveVideo, timeText, videoFile, videoKinds } from "./save-video.ts";
@@ -40,7 +46,20 @@ import { hasTextFonts } from "./text-fonts.ts";
 import { createVideoPreview } from "./video-preview.ts";
 import { createVideoLookTiles } from "./video-look-tiles.ts";
 import type { VideoLook, VideoStill } from "./video-looks.ts";
+import { zipOf } from "./zip-file.ts";
 import { sizeToZoomIn } from "./zoom-size.ts";
+
+/** A page of the collage, as it is when it was asked for. */
+export interface PageToExport {
+  /** Counted from 1. */
+  readonly number: number;
+  readonly isOpen: boolean;
+  /** It has no photos that can be shown. */
+  readonly isEmpty: boolean;
+  readonly textsForName: readonly CollageText[];
+  /** Its original files at once, and the picture when its turn comes. */
+  prepare(): { readonly files: readonly File[]; readonly picture: () => Promise<Picture> };
+}
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -58,6 +77,10 @@ export interface ExportedCollage {
   readonly textsForName: readonly CollageText[];
   /** The page that is saved. Undefined when there is only one. */
   readonly page: PageOfPicture | undefined;
+  /** All of them in their order. Only the one when there are no others. */
+  pages(): readonly PageToExport[];
+  /** Counted from 1. */
+  openPage(number: number): void;
   /** The whole collage as it is on the screen, at once and with what is loaded, so that it fills the canvas. */
   drawFromScreen(context: CanvasRenderingContext2D): void;
   /** The first photos of the collage at these places, without the background, for small pictures. */
@@ -107,7 +130,28 @@ export interface Exporting {
   readonly hasPicture: boolean;
 }
 
-type Outcome = CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+type PageProblem = PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+type Outcome = CutOff | StoppedInFolder | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile | PageProblem;
+
+/** Files that can be shared or saved, until they are released. */
+interface MadeFiles {
+  readonly files: readonly File[];
+  /** Counted from 1, one for each file. A PDF has all pages. */
+  readonly numbers: readonly number[];
+  /** All of them in one file. Made only once. */
+  asZip(signal: AbortSignal, onProgress: (part: number) => void): Promise<File>;
+  release(): void;
+}
+
+type ShareableFiles = Pick<MadeFiles, "files" | "release">;
+
+/** The person canceled while the pictures were put into a folder, and `count` of them are there. */
+interface StoppedInFolder {
+  readonly kind: "stopped in folder";
+  readonly folder: string;
+  readonly count: number;
+  readonly of: number;
+}
 
 interface CutOff {
   readonly kind: "cut off";
@@ -117,18 +161,38 @@ interface CutOff {
 /** `failed`: the device didn't take it. `unanswered`: it never said how it went, and the person pressed Share again. */
 type SharingSoFar = "none" | "failed" | "unanswered";
 
+/** A PDF has the pictures as JPEGs in it. */
+type FileFormat = PictureFormat | "pdf";
+type ChosenPages = "all" | "this";
+
 interface SaveChoices {
   readonly forSharing: boolean;
+  /** A video only has the open one. */
+  readonly pages: ChosenPages;
   readonly isCollageFile: boolean;
   /** Only for a video. */
   readonly video: VideoChoices | undefined;
-  readonly format: PictureFormat;
+  readonly format: FileFormat;
   readonly scale: PictureScale;
 }
 
-interface PictureReady {
+/** What a save made, for the words in its message. */
+interface Made {
+  readonly isVideo: boolean;
+  readonly isPdf: boolean;
+  /** Of pages. */
+  readonly count: number;
+  /** When only one of several pages was saved, whichever is open now. */
+  readonly page: PageOfPicture | undefined;
+  /** Several pictures were saved as one file. */
+  readonly isZip: boolean;
+  /** These pages failed, and the others are there. */
+  readonly missing: readonly { readonly number: number; readonly problem: PageProblem }[];
+}
+
+interface PictureReady extends Made {
   readonly kind: "ready";
-  readonly picture: FinishedPicture;
+  readonly picture: MadeFiles;
   /** There is no choice with fewer pixels. */
   readonly isSmallest: boolean;
   /** Where it was saved, if it was. */
@@ -138,22 +202,19 @@ interface PictureReady {
   readonly hasFonts: boolean;
   /** Its size, when that is a smaller one than the person chose, or than videos usually have. */
   readonly smallerSize: string | undefined;
-  readonly isVideo: boolean;
-  /** The one that was saved, whichever is open now. */
-  readonly page: PageOfPicture | undefined;
 }
 
 /** It could be shared, but the collage changed since. */
-interface PictureOutdated {
+interface PictureOutdated extends Made {
   readonly kind: "outdated";
   readonly folder: string | undefined;
   readonly smallerSize?: string | undefined;
-  readonly isVideo: boolean;
 }
 
 /** The collage itself, to open it again. `names` are of photos that aren't in it in full, first the `absentCount` that aren't in it at all. */
-interface CollageFileSaved extends Pick<SavedCollageFile, "where" | "copy"> {
+interface CollageFileSaved extends Pick<SavedCollageFile, "where"> {
   readonly kind: "collage file";
+  readonly copy: Pick<MadeFiles, "files" | "release"> | undefined;
   readonly sharing: SharingSoFar;
   readonly names: readonly string[];
   readonly absentCount: number;
@@ -195,8 +256,12 @@ const LONG_WAIT_SECONDS = 180;
 
 /** What the device can share, while its message is there. */
 const shareableOf = (outcome: Outcome | undefined) => (outcome?.kind === "ready" ? outcome.picture : outcome?.kind === "collage file" ? outcome.copy : undefined);
-/** Phones and some computers can hand a file to other apps. */
-const canShare = (file: File) => navigator.canShare?.({ files: [file] }) ?? false;
+/** Phones and some computers can hand files to other apps. */
+const canShare = (files: readonly File[]) => navigator.canShare?.({ files: [...files] }) ?? false;
+/** There, sharing is how a picture gets to the others, or to the other apps. */
+const isTouched = matchMedia("(pointer: coarse)");
+/** How much of the bar is for the pictures, when several files are written after that. */
+const DRAWING_PART = 0.9;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -210,6 +275,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const kind = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-kind");
   const length = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-length");
   const look = element<HTMLElementTagNameMap["ui-segmented-control"]>("video-look");
+  const pagesChoice = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-pages");
+  const savePictureButton = element<HTMLButtonElement>("save-picture");
+  const sharePictureButton = element<HTMLButtonElement>("share-picture");
   const looks = createVideoLookTiles(collage.drawSamples);
   const preview = createVideoPreview(document.querySelector("#video-preview canvas")!, collage.drawFromScreen, collage.drawSmall);
   const isForVideo = () => !kind.hidden && kind.value === "video";
@@ -217,7 +285,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
   /** The file type that the person picked last, for all sizes. Until then a picture for messages, or with many pixels and not for paper, is a JPEG. */
-  let chosenFormat: PictureFormat | undefined;
+  let chosenFormat: FileFormat | undefined;
+  const drawnFormat = (): PictureFormat => (format.value === "png" ? "png" : "jpeg");
+  const chosenPages = (): ChosenPages => (pagesChoice.hidden || pagesChoice.value === "this" ? "this" : "all");
+  const pagesFor = (which: ChosenPages) => collage.pages().filter(({ isOpen, isEmpty }) => (which === "all" ? !isEmpty : isOpen));
+  /** How many files a press on Save would make now. */
+  let pictureCount = 1;
   const zoomOf = (picture: Picture) => sizeOfZoom(picture, collage.size);
   const scaleOf = (picture: Picture, name: PictureScale) => pictureScales[name](wholeCanvas(picture.collage), zoomOf(picture).scale);
   const isForMessages = () => scale.value === "quick-share";
@@ -243,10 +316,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** The ones in the last save. */
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
+  /** The page that was open then. */
+  let savedPage = 1;
   /** What the last save was asked for. */
-  let choices: SaveChoices = { forSharing: false, isCollageFile: false, video: undefined, format: format.value as PictureFormat, scale: scale.value as PictureScale };
+  let choices: SaveChoices = { forSharing: false, pages: "this", isCollageFile: false, video: undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
   /** Of the video that is being made, in words. */
   let timeLeft: string | undefined;
+  /** Such as "page 2 of 4", while there are several. */
+  let pageUnderway: string | undefined;
   /** The collage looks different than when the last save began. */
   let hasChanged = false;
   /** Of the files in it. */
@@ -254,9 +331,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** The first try to save it ended for an unknown reason. */
   let isTryingAgain = false;
   /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. With `isDoubted`, the person pressed Share again since. */
-  let unanswered: { readonly file: File; ignoredUntil: number; isDoubted?: true } | undefined;
+  let unanswered: { readonly files: readonly File[]; ignoredUntil: number; isDoubted?: true } | undefined;
   /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
-  const beingSaved = new Set<FinishedPicture>();
+  const beingSaved = new Set<ShareableFiles>();
   /** The last picture, until the collage changes, so that it needn't be made again. `madeFor` is what was chosen. */
   let finished: { readonly outcome: PictureReady; readonly madeFor: string; readonly forSharing: boolean } | undefined;
   /** Nothing is drawn yet, so nothing can be outdated. */
@@ -291,30 +368,61 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showForFormat();
   };
   const showForFormat = () => {
-    element("jpeg-note").textContent = format.value === "jpeg" && isSeeThrough() ? "A JPEG can’t be see-through, so the background turns white." : "";
-    element("jpeg-credit").hidden = format.value !== "jpeg";
+    element("jpeg-note").textContent = format.value !== "png" && isSeeThrough() ? `A ${format.value === "pdf" ? "PDF" : "JPEG"} can’t be see-through, so the background turns white.` : "";
+    element("jpeg-credit").hidden = format.value === "png";
+    showPages();
     showSizes();
-    showShare();
   };
-  const showShare = () => (element("share-picture").hidden = !canShare(isForVideo() ? videoFile("collage", ["x"]) : pictureFile("collage", format.value as PictureFormat, ["x"])));
+  const openPage = () => collage.pages().find(({ isOpen }) => isOpen)!;
+  const emptyText = () => `Page ${openPage().number} is open and has no photos, so there is nothing to save.`;
+  /** What is saved, on the buttons too. */
+  const showPages = () => {
+    const pages = collage.pages();
+    const isPdf = format.value === "pdf";
+    pagesChoice.hidden = pages.length === 1;
+    pagesChoice.querySelector("[value=all]")!.textContent = `All ${pages.length} pages`;
+    const isAll = chosenPages() === "all";
+    pictureCount = isPdf || isForVideo() || !isAll ? 1 : pagesFor("all").length;
+    const isSeveral = pictureCount > 1;
+    const [isOpenEmpty, isOnlyOpen] = [openPage().isEmpty, isForVideo() || !isAll];
+    for (const button of [savePictureButton, sharePictureButton]) button.disabled = isOpenEmpty && isOnlyOpen;
+    const empty = isAll ? pages.filter(({ isEmpty }) => isEmpty).map(({ number }) => number) : [];
+    element("export-pages-note").textContent = isOpenEmpty && !isAll ? emptyText() : [
+      ...(empty.length > 0 ? [`${pagesText(empty)} ${empty.length === 1 ? "has no photos and is" : "have no photos and are"} left out.`] : []),
+      ...(isSeveral && canChooseFolder() ? ["You pick a folder for the pictures."] : isSeveral ? ["Save puts the pictures in one ZIP file."] : []),
+    ].join(" ");
+    element("notes-page").textContent = isAll && !isOpenEmpty ? `About page ${openPage().number}, which is open:` : "";
+    const files = isForVideo() ? [videoFile("collage", ["x"])] : isPdf ? [new File(["x"], "collage.pdf", { type: "application/pdf" })]
+      : Array.from({ length: pictureCount }, (_, i) => pictureFile(`collage ${i}`, drawnFormat(), ["x"]));
+    sharePictureButton.hidden = !canShare(files);
+    const onlyPage = isOnlyOpen ? collage.page : undefined;
+    writeOnButton(sharePictureButton, onlyPage ? `Share page ${onlyPage.number}` : "Share");
+    writeOnButton(savePictureButton, onlyPage ? `Save page ${onlyPage.number}` : isForVideo() ? "Save video" : isPdf ? "Save PDF" : !isSeveral ? "Save image" : canChooseFolder() ? `Save ${pictureCount} images…` : "Save as ZIP");
+    const sharesFirst = isSeveral && isTouched.matches && !sharePictureButton.hidden;
+    sharePictureButton.classList.toggle("primary", sharesFirst);
+    savePictureButton.classList.toggle("primary", !sharesFirst);
+  };
   let areLooksShown = false;
   const showKind = () => {
     content.toggleAttribute("data-video", isForVideo());
-    const { page } = collage;
-    writeOnButton(element<HTMLButtonElement>("save-picture"), page ? `Save page ${page.number}` : isForVideo() ? "Save video" : "Save image");
-    writeOnButton(element<HTMLButtonElement>("share-picture"), page ? `Share page ${page.number}` : "Share");
-    showShare();
+    showPages();
     const picture = collage.picture();
     if (!picture || !isForVideo() || !dialog.open) {
       looks.rest();
       areLooksShown = false;
       return preview.stop();
     }
+    if (openPage().isEmpty) {
+      looks.rest();
+      areLooksShown = false;
+      element("video-note").textContent = emptyText();
+      return preview.stop();
+    }
     if (!areLooksShown) looks.show(picture, collage.isPhotomosaic);
     areLooksShown = true;
     preview.play(picture, looks.chosen, Number(length.value));
     const [{ width, height, bitsPerSecond }] = videoKinds(wholeCanvas(picture.collage));
-    element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}`;
+    element("video-note").textContent = `${width} × ${height} pixels, about ${sizeText((Number(length.value) * bitsPerSecond) / 8)}, without sound.${isSeeThrough() ? " A video can’t be see-through, so the background turns white." : ""}${pagesChoice.hidden ? "" : " It has only the page that is open."}`;
   };
   /** Videos are only there where this browser can make them. */
   const showWhetherVideo = async (canvas: CanvasSize) => {
@@ -330,7 +438,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!picture) return;
     for (const [name, item] of Object.entries(scaleItems)) {
       const size = pictureSize(picture.collage, scaleOf(picture, name as PictureScale));
-      item.lastElementChild!.textContent = `${size.width} × ${size.height}, about ${sizeText(roughSize(pixelsIn(size), format.value as PictureFormat))}`;
+      const isPerPage = chosenPages() === "all" && name === "full-quality" && !sheetOf(collage.size); // Smaller photos need more of it.
+      const text = `${size.width} × ${size.height}`, bytes = sizeText(roughSize(pixelsIn(size), drawnFormat()));
+      item.lastElementChild!.textContent = isPerPage && openPage().isEmpty ? `${text} or larger, from about ${bytes}` : `${isPerPage ? "This page " : ""}${text}, about ${bytes}${chosenPages() === "all" && !isPerPage ? " each" : ""}`;
     }
   };
 
@@ -418,7 +528,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   blurButton.addEventListener("click", () => {
     collage.blurBackground(blurThatHides!);
     showPrintNote();
-    element("save-picture").focus({ preventScroll: true }); // The button is gone.
+    savePictureButton.focus({ preventScroll: true }); // The button is gone.
   });
   element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
   showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
@@ -470,9 +580,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     });
   });
   format.addEventListener("valuechange", ({ detail }) => {
-    chosenFormat = detail.value as PictureFormat;
+    chosenFormat = detail.value as FileFormat;
     queueMicrotask(showForFormat);
   });
+  pagesChoice.addEventListener("valuechange", () => queueMicrotask(showForFormat));
   for (const control of [kind, look, length]) control.addEventListener("valuechange", () => queueMicrotask(showKind));
   shorterButton.addEventListener("click", () => {
     cancelButton.focus(); // This button goes.
@@ -481,15 +592,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     choices = { ...choices, video: { ...choices.video!, seconds: SHORTEST_VIDEO_SECONDS } };
     void save();
   });
-  element("save-picture").addEventListener("click", () => saveAsChosen(false));
+  savePictureButton.addEventListener("click", () => saveAsChosen(false));
   // Making the picture takes longer than the browser lets a click open the sheet for sharing. So that needs one more click.
   element("save-collage-file").addEventListener("click", () => void saveAsFile());
-  element("share-picture").addEventListener("click", () => saveAsChosen(true));
+  sharePictureButton.addEventListener("click", () => saveAsChosen(true));
   shareButton.addEventListener("click", () => {
     if (shownOutcome?.kind !== "ready" && shownOutcome?.kind !== "collage file") return;
-    const file = shareableOf(shownOutcome)?.file;
-    if (!file) return;
-    if (unanswered?.file === file) {
+    const files = shareableOf(shownOutcome)?.files;
+    if (!files) return;
+    if (unanswered?.files === files) {
       if (performance.now() < unanswered.ignoredUntil) return;
       if (shownOutcome.sharing !== "unanswered") {
         unanswered.ignoredUntil = performance.now() + SHARE_ASKS_MS;
@@ -497,12 +608,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
         return showResult({ ...shownOutcome, sharing: "unanswered" }); // It can be shared already, so the person decides.
       }
     }
-    void share(file);
+    void share(files);
   });
   saveInsteadButton.addEventListener("click", () => {
     if (shownOutcome?.kind === "ready") void saveInstead(shownOutcome);
   });
   remakeButton.addEventListener("click", () => {
+    if (choices.pages === "this") collage.openPage(savedPage);
     void save();
     if (current) cancelButton.focus(); // This button is hidden now.
   });
@@ -525,7 +637,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   void removeOldPictures();
 
   function saveAsChosen(forSharing: boolean): void {
-    choices = { forSharing, isCollageFile: false, video: isForVideo() ? { look: looks.chosen, seconds: Number(length.value) } : undefined, format: format.value as PictureFormat, scale: scale.value as PictureScale };
+    choices = { forSharing, pages: isForVideo() ? "this" : chosenPages(), isCollageFile: false, video: isForVideo() ? { look: looks.chosen, seconds: Number(length.value) } : undefined, format: format.value as FileFormat, scale: scale.value as PictureScale };
     void save();
   }
 
@@ -544,112 +656,209 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return undefined;
   }
 
+  /** For several pictures. While the person picks, nothing else can begin. */
+  async function askForFolder(): Promise<ChosenFolder | "canceled" | undefined> {
+    if (isChoosingPlace) return "canceled";
+    isChoosingPlace = true;
+    const folder = await chooseFolder();
+    isChoosingPlace = false;
+    return folder;
+  }
+
   async function save(): Promise<void> {
-    const { forSharing } = choices;
+    const { forSharing, format, video } = choices;
+    const [isVideo, isPdf] = [video !== undefined, video === undefined && format === "pdf"];
+    if (!collage.picture()) return sayWhatItWaitsFor();
+    // First of all, because the browser only asks right after a press.
+    const folder = !forSharing && !isPdf && pagesFor(choices.pages).length > 1 ? await askForFolder() : undefined;
+    if (folder === "canceled") return; // The dialog is as it was.
     if (collage.isMatchingDue && collage.picture() && (await waitUntilMatched()) === "canceled") return;
-    const picture = collage.picture();
-    if (!picture) return sayWhatItWaitsFor();
-    const canvas = wholeCanvas(picture.collage);
-    const { page } = collage; // Another one can be opened meanwhile.
-    const { format, video } = choices;
-    const isVideo = video !== undefined;
-    const fileFor = (scale: PictureScale) => {
-      const factor = scaleOf(picture, scale);
-      return { factor, dpi: pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(scale, factor)), name: pictureName(collage.size, scale, factor, collage.textsForName, new Date(), page) };
-    };
-    const madeFor = JSON.stringify(isVideo ? ["video", video] : [format, fileFor(choices.scale)]);
+    const open = collage.picture();
+    if (!open) return sayWhatItWaitsFor();
+    const canvas = wholeCanvas(open.collage);
+    const works = pagesFor(choices.pages).map((page) => ({ number: page.number, texts: page.textsForName, ...(page.isOpen ? { files: originalsOf(open), picture: async () => open } : page.prepare()) }));
+    if (works.length === 0) { // The page became empty since.
+      collage.showWhyNot();
+      return announce(emptyText());
+    }
+    const [size, texts, now, pageNow] = [collage.size, collage.textsForName, new Date(), collage.page]; // Later, another page can be open, or another collage.
+    savedPage = pageNow?.number ?? 1;
+    const isOfSeveralPages = works.length > 1;
+    const pageOf = (number: number) => pageNow && { ...pageNow, number };
+    const nameOf = (scale: PictureScale, factor: number, page: PageOfPicture | undefined, own = texts) => pictureName(size, scale, factor, own, now, page);
+    const factorOf = (picture: Picture, scale: PictureScale) => pictureScales[scale](canvas, sizeOfZoom(picture, size).scale);
+    // The same whichever page is open. How far it can be zoomed in is up to each page.
+    const wholeFactor = isOfSeveralPages ? pictureScales[choices.scale](canvas, 1) : factorOf(open, choices.scale);
+    const wholeName = nameOf(choices.scale, wholeFactor, isOfSeveralPages ? undefined : pageOf(works[0]!.number), isOfSeveralPages ? texts : works[0]!.texts);
+    const madeFor = JSON.stringify(isVideo ? ["video", video, pageNow?.number] : [format, works.map(({ number }) => number), wholeFactor, wholeName]);
     // A smaller one than chosen is only used to share what was saved, or the other way round. The same press again can be meant as another try.
-    if (finished?.madeFor === madeFor && (isVideo || finished.outcome.smallerSize === undefined || finished.forSharing !== forSharing)) return useFinished(finished.outcome);
+    if (finished?.madeFor === madeFor && (isVideo || finished.outcome.smallerSize === undefined || finished.forSharing !== forSharing)) return useFinished(finished.outcome, folder);
     forgetFinished();
-    const originals = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])];
-    savedNames = originals.map(({ file }) => file.name);
-    const incomplete = originals.filter(({ file }) => isStandIn(file));
-    if (incomplete.length > 0) {
+    savedNames = works.flatMap(({ files }) => files.map(({ name }) => name));
+    const incomplete = works.map(({ files }) => [...new Set(files.filter(isStandIn).map(({ name }) => name))]);
+    if (incomplete.every((names) => names.length > 0)) {
       dialog.open = false;
       savedIds = new Set(photoIds);
       showWhichCollage();
-      showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
+      showResult({ kind: "only small copies", names: [...new Set(incomplete.flat())] });
       return;
     }
-    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]);
-    const stopsBefore = collage.graphicsStops;
-    let videoKind: VideoProgress["kind"];
-    const saveAt = (scale: PictureScale) => {
-      if (isVideo) return saveVideo(picture, video, videoName(collage.textsForName, new Date(), page), (progress) => {
-        videoKind = progress.kind ?? videoKind;
-        showVideoProgress(progress);
-      });
-      const { factor, dpi, name } = fileFor(scale);
-      return savePicture(picture, { format, scale: factor }, dpi, name, showPart, noteTryingAgain);
-    };
-    let drawnScale = choices.scale;
-    let thisSaving = saveAt(drawnScale);
+
     const writing = new AbortController();
+    let thisSaving: PictureSaving | undefined;
+    const done: { readonly drawn: FinishedPicture; readonly size: PictureSize; readonly dpi: number; readonly hasFonts: boolean; readonly isUsualSize: boolean; readonly isSmallest: boolean }[] = [];
     begin(() => {
       writing.abort();
-      thisSaving.cancel();
+      thisSaving?.cancel();
+      for (const { drawn } of done) drawn.release();
     });
     const leaving = watchLeaving();
     writing.signal.addEventListener("abort", leaving.end);
-    /** One that failed only because the page was about to go begins again when the person stays. If the page goes, the next visit tells of it. */
-    const result = async () => {
-      let drawn = await thisSaving.result; // Never settles when it is canceled.
-      while (drawn.kind !== "finished" && await leaving.hasStayed() && !writing.signal.aborted) {
-        noteTryingAgain();
+    const drawingPart = isPdf || (!forSharing && isOfSeveralPages) ? DRAWING_PART : 1;
+    const showPartOfWriting = (part: number) => showPart(drawingPart + (1 - drawingPart) * part);
+
+    /** One page, smaller than chosen if this device can't make more. Never settles when it is canceled. */
+    async function draw(picture: Picture, number: number, ownTexts: typeof texts, showPartOfPage: (part: number) => void): Promise<(typeof done)[number] | PictureProblem> {
+      const stopsBefore = collage.graphicsStops;
+      let videoKind: VideoProgress["kind"];
+      let drawnScale = choices.scale;
+      const dpiAt = (scale: PictureScale) => pictureDpi(picture.collage, factorOf(picture, scale), sheetOf(size), paperScaleOf(scale, factorOf(picture, scale)));
+      const saveAt = (scale: PictureScale) => {
+        if (isVideo) return saveVideo(picture, video!, videoName(ownTexts, now, pageOf(number)), (progress) => {
+          videoKind = progress.kind ?? videoKind;
+          showVideoProgress(progress);
+        });
+        const factor = factorOf(picture, scale);
+        return savePicture(picture, { format: isPdf ? "jpeg" : format as PictureFormat, scale: factor }, dpiAt(scale), nameOf(scale, factor, pageOf(number), ownTexts), showPartOfPage, tryAgain);
+      };
+      const tryAgain = () => noteTryingAgain(() => showPartOfPage(0));
+      /** One that failed only because the page was about to go begins again when the person stays. If the page goes, the next visit tells of it. */
+      const result = async () => {
         thisSaving = saveAt(drawnScale);
-        drawn = await thisSaving.result;
+        let drawn = await thisSaving.result;
+        while (drawn.kind !== "finished" && await leaving.hasStayed() && !writing.signal.aborted) {
+          tryAgain();
+          thisSaving = saveAt(drawnScale);
+          drawn = await thisSaving.result;
+        }
+        return drawn;
+      };
+      let drawn = await result();
+      const reasons: string[] = [];
+      while (!isVideo && drawn.kind === "unknown" && drawn.hasStarted && !writing.signal.aborted && collage.graphicsStops === stopsBefore) {
+        reasons.push(drawn.reason);
+        const smaller = nextSmaller(drawnScale, canvas, sizeOfZoom(picture, size).scale);
+        if (!smaller) break;
+        drawnScale = smaller;
+        tryAgain();
+        drawn = await result();
       }
-      return drawn;
-    };
-    let drawn = await result();
-    const reasons: string[] = [];
-    while (!isVideo && drawn.kind === "unknown" && drawn.hasStarted && !writing.signal.aborted && collage.graphicsStops === stopsBefore) {
-      reasons.push(drawn.reason);
-      const smaller = nextSmaller(drawnScale, canvas, zoomOf(picture).scale);
-      if (!smaller) break;
-      drawnScale = smaller;
-      noteTryingAgain();
-      thisSaving = saveAt(smaller);
-      drawn = await result();
+      if (drawn.kind === "unknown") return collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : { ...drawn, ...(reasons.length > 0 && { reason: reasons.join("\n") }) };
+      if (drawn.kind !== "finished") return drawn;
+      const { width, height } = videoKind ?? pictureSize(picture.collage, factorOf(picture, drawnScale));
+      return {
+        drawn, size: { width, height }, dpi: dpiAt(drawnScale),
+        hasFonts: hasTextFonts([...picture.texts, ...captionsAsText(picture), ...frameAsText(picture.frame), ...wordsOnStickers(picture.stickers)]),
+        isUsualSize: isVideo ? width === videoKinds(canvas)[0].width : drawnScale === choices.scale,
+        isSmallest: isVideo || factorOf(picture, drawnScale) <= pictureScales["quick-share"](canvas),
+      };
+    }
+
+    const missing: Made["missing"][number][] = [];
+    const numbers: number[] = [];
+    // One after the other, so that several take no more memory than one.
+    for (const [i, { number, texts, picture }] of works.entries()) {
+      const showPartOfPage = (part: number) => showPart(((i + part) / works.length) * drawingPart);
+      if (works.length > 1) {
+        pageUnderway = `page ${number} of ${pageNow!.count}`;
+        isTryingAgain = false;
+        showPartOfPage(0);
+        showWhichCollage();
+      }
+      const isDiskFull = missing.at(-1)?.problem.kind === "no room"; // The others wouldn't fit either.
+      const page = isDiskFull ? { kind: "no room" } as const
+        : incomplete[i]!.length > 0 ? { kind: "only small copies", names: incomplete[i]! } as const
+        : await picture().then((picture) => writing.signal.aborted ? { kind: "unknown", reason: "canceled" } as const : draw(picture, number, texts, showPartOfPage), problemOf);
+      if (writing.signal.aborted) {
+        if ("drawn" in page) page.drawn.release();
+        return;
+      }
+      if ("drawn" in page) {
+        done.push(page);
+        numbers.push(number);
+      } else missing.push({ number, problem: page });
     }
     leaving.end();
-    if (drawn.kind !== "finished") {
-      const isOutdated = await needsNewVersion(drawn);
+    if (done.length === 0) {
+      const { problem } = byProblem(missing)[0]!;
+      const isOutdated = await needsNewVersion(problem);
       if (writing.signal.aborted) return;
       stop();
       if (isOutdated) return tellNewVersion(whatFailed());
-      if (drawn.kind === "unknown" && reasons.length > 0) drawn = { ...drawn, reason: reasons.join("\n") };
-      showResult(drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
+      showResult(problem);
       return;
     }
-    const { width, height } = videoKind ?? pictureSize(picture.collage, scaleOf(picture, drawnScale));
-    const isUsualSize = isVideo ? width === videoKinds(canvas)[0].width : drawnScale === choices.scale;
-    const smallerSize = isUsualSize ? undefined : `${width} × ${height}`;
-    const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
-    if (writing.signal.aborted) return drawn.release();
-    const problem = place === "canceled" || (place && place.kind !== "saved") ? place : undefined;
-    const folder = place !== "canceled" && place?.kind === "saved" ? place.folder : undefined;
-    const isShareable = !problem && canShare(drawn.file);
+    const pdf = !isPdf ? undefined : await joined(pdfFile(done.map(({ drawn, size: { width, height }, dpi }) => ({ jpeg: drawn.file, width, height, points: sheetOf(size) ? (width / dpi) * POINTS_PER_INCH : (canvas.width / Math.max(canvas.width, canvas.height)) * LONGER_SIDE_POINTS })), `${wholeName}.pdf`, wholeName), writing.signal, showPartOfWriting).catch(() => undefined);
+    if (writing.signal.aborted) return pdf?.release();
+    const files = pdf ? [pdf.file] : done.map(({ drawn }) => drawn.file);
+    let zip: JoinedFile | undefined;
+    const made: MadeFiles = {
+      files, numbers,
+      async asZip(signal, onProgress) {
+        zip ??= await joined(await zipOf(files, `${wholeName}.zip`, signal, (part) => onProgress(part / 2)), signal, (part) => onProgress((1 + part) / 2));
+        return zip.file;
+      },
+      release() {
+        for (const { drawn } of done) drawn.release();
+        pdf?.release();
+        zip?.release();
+      },
+    };
+    const smaller = done.find(({ isUsualSize }) => !isUsualSize)?.size;
+    const smallerSize = smaller && `${smaller.width} × ${smaller.height}`;
+    const hasFonts = done.every(({ hasFonts }) => hasFonts);
+    const place = forSharing ? undefined
+      : folder || files.length > 1 ? await saveFiles(files, folder, made.asZip, writing.signal, showPartOfWriting)
+      : await saveToFolder(files[0]!, writing.signal);
+    if (writing.signal.aborted) {
+      made.release();
+      if (folder) tellStopped(place, files.length);
+      return;
+    }
+    const partly = place !== "canceled" && place?.kind === "partly saved" ? place : undefined;
+    const problem = place === "canceled" || (place && place.kind !== "saved" && place.kind !== "partly saved") ? place : undefined;
+    const saved = place !== "canceled" && place?.kind === "saved" ? place : undefined;
+    const isShareable = !problem && canShare(files);
     const isRefused = forSharing && !isShareable; // Such as for its size. Before, it was asked about a tiny one.
-    const outcome: PictureReady = { kind: "ready", picture: drawn, isVideo, isSmallest: isVideo || scaleOf(picture, drawnScale) <= pictureScales["quick-share"](canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize, page };
-    if (!hasChanged && hasFonts && !isRefused && (!problem || problem === "canceled")) finished = { outcome, madeFor, forSharing };
+    const about: Made = { isVideo, isPdf, count: done.length, page: works.length === 1 ? pageOf(works[0]!.number) : undefined, isZip: saved !== undefined && isZipped(saved), missing };
+    const outcome: PictureReady = { kind: "ready", picture: made, ...about, isSmallest: done.every(({ isSmallest }) => isSmallest), folder: saved?.folder, sharing: isRefused ? "failed" : "none", hasFonts, smallerSize };
+    if (!hasChanged && hasFonts && missing.length === 0 && !isRefused && canBeWrittenAgain(partly?.problem ?? problem, files)) finished = { outcome, madeFor, forSharing };
     stop();
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
-    else if (hasChanged && isShareable) showResult({ kind: "outdated", folder, smallerSize, isVideo });
-    else showResult(outcome);
-    releaseUnused(drawn);
+    else {
+      const shown = partly ? partlyIn(outcome, partly) : outcome;
+      showResult(hasChanged && isShareable ? { ...shown, kind: "outdated" } : shown);
+    }
+    releaseUnused(made);
+  }
+
+  /** After Cancel, about the files that are in the folder already. */
+  function tellStopped(place: PictureProblem | PartlySaved | { readonly kind: "saved"; readonly folder: string } | "canceled" | undefined, of: number): void {
+    if (!place || place === "canceled" || current || shownOutcome) return;
+    if (place.kind === "partly saved") showResult({ kind: "stopped in folder", folder: place.folder, count: place.count, of });
+    else if (place.kind === "saved") showResult({ kind: "stopped in folder", folder: place.folder, count: of, of });
   }
 
   /** The press is still fresh, so the device lets it be shared right away. */
-  async function useFinished(outcome: PictureReady): Promise<void> {
+  async function useFinished(outcome: PictureReady, folder: ChosenFolder | undefined): Promise<void> {
     dialog.open = false;
     dismissResult();
     element("new-version").hidden = true; // Nothing has to be loaded for this.
     savedIds = new Set(photoIds);
     showWhichCollage();
     if (!choices.forSharing) {
-      if ((await saveInstead(outcome)) === "canceled") announce("Export canceled");
+      if ((await saveInstead(outcome, folder)) === "canceled") announce("Export canceled");
       return;
     }
     showResult({ ...outcome, sharing: "none" });
@@ -663,16 +872,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   /** Once nobody can share or save it any more. */
-  function releaseUnused(picture: ReturnType<typeof shareableOf>): void {
+  function releaseUnused(picture: ShareableFiles | undefined): void {
     const canBeTaken = picture === shareableOf(shownOutcome) && !(shareButton.hidden && saveInsteadButton.hidden);
-    if (picture && picture !== finished?.outcome.picture && !canBeTaken && ![...beingSaved].some((other) => other === picture)) picture.release();
+    if (picture && picture !== finished?.outcome.picture && !canBeTaken && !beingSaved.has(picture)) picture.release();
   }
 
   function begin(cancel: () => void): void {
     setCurrent({ cancel });
     isWaitingForMatch = false;
     hasChanged = isTryingAgain = wasLong = false;
-    timeLeft = undefined;
+    timeLeft = pageUnderway = undefined;
     shorterButton.hidden = true;
     saving.toggleAttribute("data-video", choices.video !== undefined);
     element("saving-hint").textContent = choices.video !== undefined ? "Keep Quilto open." : "You can keep editing.";
@@ -690,9 +899,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   /** The bar starts again, and this says why. */
-  function noteTryingAgain(): void {
+  function noteTryingAgain(startAgain: () => void): void {
     isTryingAgain = true;
-    showPart(0);
+    startAgain();
     showWhichCollage();
     announce(element("saving-text").textContent!);
   }
@@ -753,20 +962,21 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else if (!isSaved) showResult(saved);
     else {
       packed!.noteSaved();
-      const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
-      if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing });
+      const { copy } = saved;
+      const isShareable = copy !== undefined && canShare([copy.file]);
+      if (!isShareable) copy?.release();
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? { files: [copy.file], release: copy.release } : undefined, sharing: "none", names: [...packed!.absent, ...packed!.incomplete], absentCount: packed!.absent.length, areStillComing: packed!.areStillComing });
     }
   }
 
-  async function share(file: File): Promise<void> {
+  async function share(files: readonly File[]): Promise<void> {
     const before = unanswered;
-    const asked = unanswered = { file, ignoredUntil: performance.now() + SHARE_OPENS_MS };
-    const error: unknown = await navigator.share({ files: [file] }).then(() => undefined, (error: unknown) => error ?? "unknown");
+    const asked = unanswered = { files, ignoredUntil: performance.now() + SHARE_OPENS_MS };
+    const error: unknown = await navigator.share({ files: [...files] }).then(() => undefined, (error: unknown) => error ?? "unknown");
     const wasLast = unanswered === asked;
     // The browser refuses a second one while the first is open, and that can still answer.
     if (wasLast) unanswered = error instanceof DOMException && error.name === "InvalidStateError" ? before : undefined;
-    if (shownOutcome?.kind !== "ready" && shownOutcome?.kind !== "collage file" || shareableOf(shownOutcome)?.file !== file) return;
+    if (shownOutcome?.kind !== "ready" && shownOutcome?.kind !== "collage file" || shareableOf(shownOutcome)?.files !== files) return;
     if (!error) {
       const hadFocus = result.contains(document.activeElement);
       dismissResult();
@@ -781,19 +991,39 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   /** What happened to the message meanwhile doesn't matter: the person is told where the picture is. */
-  async function saveInstead(outcome: PictureReady): Promise<"canceled" | undefined> {
+  async function saveInstead(outcome: PictureReady, chosen?: ChosenFolder): Promise<"canceled" | undefined> {
     const { picture } = outcome;
     if (beingSaved.has(picture)) return undefined;
     beingSaved.add(picture);
-    const place = await saveToFolder(picture.file, new AbortController().signal);
+    const isSeveral = picture.files.length > 1;
+    const folder = chosen ?? (isSeveral ? await askForFolder() : undefined);
+    const writing = new AbortController();
+    const wasInMessage = shareableOf(shownOutcome) === picture;
+    const hasSign = isSeveral && folder !== "canceled" && !current;
+    if (hasSign) {
+      const [had, ids, hadFocus] = [hasChanged, savedIds, result.contains(document.activeElement)];
+      choices = { ...choices, forSharing: false };
+      begin(() => writing.abort());
+      [hasChanged, savedIds] = [had, ids];
+      showWhichCollage();
+      if (hadFocus) cancelButton.focus(); // Its message is gone.
+    }
+    const place = folder === "canceled" ? folder : isSeveral ? await saveFiles(picture.files, folder, picture.asZip, writing.signal, (part) => hasSign && !writing.signal.aborted && showPart(part)) : await saveToFolder(picture.files[0]!, writing.signal);
     beingSaved.delete(picture);
-    const isInMessage = shareableOf(shownOutcome) === picture;
+    if (writing.signal.aborted) {
+      if (folder) tellStopped(place, picture.files.length);
+      releaseUnused(picture);
+      return undefined;
+    }
+    if (hasSign) stop();
+    const isInMessage = hasSign ? wasInMessage : shareableOf(shownOutcome) === picture;
     if (place !== "canceled") {
       if (isInMessage && unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
-      const saved = { ...outcome, folder: place.kind === "saved" ? place.folder : undefined, sharing: "none" } as const;
-      if (current || (shownOutcome && !isInMessage && shownOutcome.kind !== "outdated")) announce(place.kind === "saved" ? newsOf(saved) : failureOf(place)); // Another message is there.
-      else if (place.kind !== "saved") showResult(place);
-      else showResult(hasChanged ? { kind: "outdated", folder: place.folder, smallerSize: outcome.smallerSize, isVideo: outcome.isVideo } : saved);
+      const saved: PictureReady = place.kind === "partly saved" ? partlyIn(outcome, place) : { ...outcome, folder: place.kind === "saved" ? place.folder : undefined, isZip: isZipped(place), sharing: "none" };
+      const isThere = place.kind === "saved" || place.kind === "partly saved";
+      if (current || (shownOutcome && !isInMessage && shownOutcome.kind !== "outdated")) announce(isThere ? newsOf(saved) : failureOf(place)); // Another message is there.
+      else if (!isThere) showResult(place);
+      else showResult(hasChanged ? { ...saved, kind: "outdated" } : saved);
       if (place.kind === "saved" && finished?.outcome.picture === picture) finished = { ...finished, outcome: saved };
     }
     releaseUnused(picture);
@@ -806,7 +1036,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
     const text = choices.video === undefined ? `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`
       : `${isTryingAgain ? "Retrying" : "Making"} ${isOfEarlierCollage ? "the video of the earlier collage" : "your video"}`;
-    setText(element("saving-text"), `${text}${timeLeft === undefined ? "" : `, ${timeLeft} left`}.`);
+    setText(element("saving-text"), `${text}${pageUnderway === undefined ? "" : `, ${pageUnderway}`}${timeLeft === undefined ? "" : `, ${timeLeft} left`}.`);
     progress.ariaLabel = text;
   }
 
@@ -831,18 +1061,19 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       : outcome.kind === "collage file" ? fileNewsOf(outcome)
       : outcome.kind === "cut off" ? `Your ${outcome.saved} was not saved, because Quilto was closed before it was ready. Export again${outcome.saved === "picture" ? ", and pick a smaller size if that happens once more" : outcome.saved === "video" ? ", and keep Quilto open until it is ready" : ""}.`
       : outcome.kind === "emptied chosen file" ? `${outcome.problem === "canceled" ? "Nothing was saved." : failureOf(outcome.problem)} If you chose an existing file, it is gone${outcome.problem !== "canceled" || isOfEarlierCollage ? "" : ", so save again"}.`
+      : outcome.kind === "stopped in folder" ? `Export canceled. ${outcome.count} of ${outcome.of} pictures ${outcome.count === 1 ? "is" : "are"} in ${outcome.folder} already.`
       : failureOf(outcome);
     element("saving-result-text").textContent = text;
     const focused = document.activeElement;
     const sharing = "sharing" in outcome ? outcome.sharing : undefined;
-    const file = shareableOf(outcome)?.file;
-    shareButton.hidden = !sharing || sharing === "failed" || !file || !canShare(file);
+    const files = shareableOf(outcome)?.files;
+    shareButton.hidden = !sharing || sharing === "failed" || !files || !canShare(files);
     writeOnButton(shareButton, sharing === "unanswered" ? "Share again" : "Share");
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
-    element("remade-kind").textContent = choices.video !== undefined ? "the video" : "the picture";
+    element("remade-kind").textContent = choices.video !== undefined ? "the video" : choices.format === "pdf" ? "the PDF" : "count" in outcome && outcome.count > 1 ? "the pictures" : "the picture";
     remakeButton.ariaLabel = `Make ${element("remade-kind").textContent} again`;
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
-    const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
+    const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : !isOfEarlierCollage && "missing" in outcome ? [...new Set(outcome.missing.flatMap(({ problem }) => ("names" in problem ? problem.names : [])))] : [];
     copyReasonButton.hidden = !reasonIn(outcome) || !navigator.clipboard;
     copyReasonButton.textContent = "Copy details";
     names.hidden = unreadable.length < 2;
@@ -852,7 +1083,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       item.textContent = name;
       return item;
     }));
-    result.toggleAttribute("data-asks", sharing === "unanswered" || outcome.kind === "cut off" || !names.hidden || !copyReasonButton.hidden || ("smallerSize" in outcome && outcome.smallerSize !== undefined)); // More words and buttons than the others.
+    result.toggleAttribute("data-asks", sharing === "unanswered" || outcome.kind === "cut off" || !names.hidden || !copyReasonButton.hidden || ("smallerSize" in outcome && outcome.smallerSize !== undefined) || ("missing" in outcome && outcome.missing.length > 0)); // More words and buttons than the others.
     result.hidden = false;
     if ((focused === shareButton || focused === saveInsteadButton) && !isShown(focused as HTMLElement)) [shareButton, saveInsteadButton, element("dismiss-saving-result")].find(isShown)!.focus();
     announce(text);
@@ -867,13 +1098,24 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${whatFailed()} ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined, collage.isKept, choices.video !== undefined)}`;
   }
 
-  function newsOf({ isSmallest, folder, sharing, hasFonts, smallerSize, isVideo, page }: PictureReady): string {
-    if (sharing === "unanswered") return folder !== undefined ? `It is in ${folder}. If it wasn’t shared, share it again.` : "If it wasn’t shared, share it again or save it.";
-    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : `Sharing didn’t work. Save it${isSmallest ? " instead" : ", or try a smaller size"}.`;
-    if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.${smallerSize === undefined ? "" : ` It is also smaller than ${isVideo ? "usual" : "you chose"}: ${smallerSize} pixels.`}`;
-    const smaller = smallerThanChosen(smallerSize, isVideo);
-    const what = isVideo ? "video" : "picture";
-    return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : page ? `The ${what} of page ${page.number} of ${page.count}` : `Your ${what}`} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}${smaller}`;
+  /** Such as "Page 3 is missing. The file lake.jpg can’t be read now." */
+  function missingIn({ missing }: Made): string {
+    if (missing.length === 0) return "";
+    const text = (numbers: readonly number[]) => ` ${pagesText(numbers)} ${numbers.length === 1 ? "is" : "are"} missing.`;
+    if (isOfEarlierCollage) return `.${text(missing.map(({ number }) => number))}`;
+    return `.${byProblem(missing).map(({ numbers, problem }) => `${text(numbers)} ${explanationOf(problem, undefined, collage.isKept, false)}`).join("")}`;
+  }
+
+  function newsOf(outcome: PictureReady): string {
+    const { isSmallest, folder, sharing, hasFonts, smallerSize, isVideo, isZip, page } = outcome;
+    const isSeveral = isOfSeveral(outcome);
+    const [they, them, are, were] = isSeveral ? ["they", "them", "are", "weren’t"] : ["it", "it", "is", "wasn’t"];
+    if (sharing === "unanswered") return folder !== undefined ? `${isSeveral ? "They are" : "It is"} in ${folder}. If ${they} ${were} shared, share ${them} again.` : `If ${they} ${were} shared, share ${them} again or save ${them}.`;
+    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but ${they} ${are} in ${folder}${missingIn(outcome) || "."}` : `Sharing didn’t work. Save ${them}${isSmallest ? " instead" : ", or try a smaller size"}.`;
+    const missing = missingIn(outcome);
+    if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again${missing || "."}${smallerSize === undefined ? "" : ` It is also smaller than ${isVideo ? "usual" : "you chose"}: ${smallerSize} pixels.`}`;
+    const what = madeText(outcome);
+    return `${isOfEarlierCollage ? `The ${what} of the earlier collage` : page ? `The ${what} of page ${page.number} of ${page.count}` : `Your ${what}`} ${are} ${folder !== undefined ? `now in ${folder}${isZip ? ", in one ZIP file" : ""}` : "ready to share"}${smallerThanChosen(smallerSize, outcome)}${missing}`;
   }
 
   function fileNewsOf({ where, sharing, names, absentCount, areStillComing }: CollageFileSaved): string {
@@ -891,18 +1133,20 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     ].join(". ") + ".";
   }
 
-  function changeOf({ folder, smallerSize, isVideo }: PictureOutdated): string {
-    if (isOfEarlierCollage) return `The ${isVideo ? "video" : "picture"} of the earlier collage is now in ${folder}${smallerThanChosen(smallerSize, isVideo)}`;
-    if (folder !== undefined && smallerSize !== undefined) return `Saved${smallerThanChosen(smallerSize, isVideo)} Your collage has changed since.`;
-    return folder !== undefined ? "Saved, but your collage has changed since" : "Your collage has changed";
+  function changeOf(outcome: PictureOutdated): string {
+    const { folder, smallerSize } = outcome;
+    const missing = missingIn(outcome);
+    if (isOfEarlierCollage) return `The ${madeText(outcome)} of the earlier collage ${isOfSeveral(outcome) ? "are" : "is"} now in ${folder}${smallerThanChosen(smallerSize, outcome)}${missing}`;
+    if (folder !== undefined && smallerSize !== undefined) return `Saved${smallerThanChosen(smallerSize, outcome)} Your collage has changed since${missing || "."}`;
+    return folder !== undefined ? `Saved, but your collage has changed since${missing}` : "Your collage has changed";
   }
 
   /** A problem stays, and so does a picture that is nowhere else yet. */
   function dismissLater(outcome: Outcome): void {
     clearTimeout(resultTimer);
     waiting?.abort();
-    const isDone = outcome.kind === "collage file" ? isOfEarlierCollage || outcome.names.length === 0
-      : "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || (outcome.smallerSize === undefined && (outcome.kind === "outdated" || outcome.hasFonts)));
+    const isDone = outcome.kind === "stopped in folder" ? true : outcome.kind === "collage file" ? isOfEarlierCollage || outcome.names.length === 0
+      : "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || (outcome.smallerSize === undefined && outcome.missing.length === 0 && (outcome.kind === "outdated" || outcome.hasFonts)));
     if (!isDone && !isOfEarlierCollage) return;
     const ms = !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden && outcome.kind !== "collage file" ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS;
     const begin = () => void (resultTimer = setTimeout(dismissWhenLeftAlone, ms));
@@ -924,7 +1168,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   function dismissWhenLeftAlone(): void {
-    const isSharing = unanswered !== undefined && unanswered.file === shareableOf(shownOutcome)?.file && !(unanswered.isDoubted && "sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
+    const isSharing = unanswered !== undefined && unanswered.files === shareableOf(shownOutcome)?.files && !(unanswered.isDoubted && "sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
     if (isSharing || result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
     else dismissResult();
   }
@@ -955,8 +1199,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (current && choices.forSharing) {
         current.cancel();
         stop();
-        showResult({ kind: "outdated", folder: undefined, isVideo: choices.video !== undefined });
-      } else if (shownOutcome?.kind === "ready" && !(shareButton.hidden && saveInsteadButton.hidden)) showResult({ kind: "outdated", folder: shownOutcome.folder, smallerSize: shownOutcome.smallerSize, isVideo: shownOutcome.isVideo });
+        showResult({ kind: "outdated", folder: undefined, isVideo: choices.video !== undefined, isPdf: choices.format === "pdf", count: 1, page: undefined, isZip: false, missing: [] });
+      } else if (shownOutcome?.kind === "ready" && !(shareButton.hidden && saveInsteadButton.hidden)) showResult({ ...shownOutcome, kind: "outdated" });
     },
     async tellCutOff(backIds) {
       const saves = await takeCutOffSaves();
@@ -975,8 +1219,48 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-const smallerThanChosen = (size: string | undefined, isVideo: boolean) => (size === undefined ? ""
-  : isVideo ? `. It has ${size} pixels, because a larger one takes too long on this device.` : `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.`);
+/** Points are the units in a PDF. */
+const POINTS_PER_INCH = 72;
+/** For a size in pixels: the longer side of an A4 page, so that it prints well as it is. */
+const LONGER_SIDE_POINTS = 842;
+
+const originalsOf = ({ photos, backgroundPhoto }: Picture): readonly File[] => [...photos, ...(backgroundPhoto ? [backgroundPhoto] : [])].map(({ file }) => file);
+
+const isZipped = (place: object) => "isZip" in place && place.isZip === true;
+
+/** Each kind of problem once, with all its pages and files. */
+function byProblem(missing: Made["missing"]): { readonly numbers: readonly number[]; readonly problem: PageProblem }[] {
+  const kinds = new Map<string, { readonly numbers: readonly number[]; readonly problem: PageProblem }>();
+  for (const { number, problem } of missing) {
+    const kind = "undecoded" in problem ? `${problem.kind} ${problem.undecoded}` : problem.kind;
+    const before = kinds.get(kind);
+    kinds.set(kind, {
+      numbers: [...(before?.numbers ?? []), number],
+      problem: before && "names" in before.problem && "names" in problem ? { ...before.problem, names: [...new Set([...before.problem.names, ...problem.names])] } : before?.problem ?? problem,
+    });
+  }
+  return [...kinds.values()];
+}
+
+/** A save that put only the first files into the folder. */
+const partlyIn = (outcome: PictureReady, { folder, count, problem }: PartlySaved): PictureReady => ({
+  ...outcome, folder, count, isZip: false, sharing: "none",
+  missing: [...outcome.missing, ...outcome.picture.numbers.slice(count).map((number) => ({ number, problem }))].sort((a, b) => a.number - b.number),
+});
+
+/** Nothing has to be drawn again after the folder of several was a wrong one. On a full disk their room is needed. */
+const canBeWrittenAgain = (problem: PictureProblem | "canceled" | undefined, files: readonly File[]) => !problem || problem === "canceled" || (files.length > 1 && problem.kind !== "no room");
+
+const isOfSeveral = ({ count, isPdf }: Made) => count > 1 && !isPdf;
+
+/** Such as "video" or "4 pictures". */
+const madeText = (made: Made) => (made.isVideo ? "video" : made.isPdf ? "PDF" : isOfSeveral(made) ? `${made.count} pictures` : "picture");
+
+/** Such as "Page 2" or "Pages 2, 3 and 5". */
+const pagesText = (numbers: readonly number[]) => (numbers.length === 1 ? `Page ${numbers[0]}` : `Pages ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`);
+
+const smallerThanChosen = (size: string | undefined, { isVideo, count }: Made) => (size === undefined ? ""
+  : isVideo ? `. It has ${size} pixels, because a larger one takes too long on this device.` : count > 1 ? `, but not all as large as you chose: one has ${size} pixels. This device couldn’t make the larger one.` : `, but smaller than you chose: ${size} pixels. This device couldn’t make the larger one.`);
 
 /** Only for a size in pixels: on paper, more of them would show nothing. */
 const sizeOfZoom = (picture: Picture, size: ChosenSize) => (sheetOf(size) ? { scale: 1, pixelsAcross: 0 } : sizeToZoomIn(picture));
@@ -1001,7 +1285,7 @@ function reasonIn(outcome: Outcome): string | undefined {
 /** Asks the website, so only after a problem that can come from a missing file. */
 const needsNewVersion = async ({ kind }: { readonly kind: string }) => ["unknown", "no font", "no sticker", "missing part"].includes(kind) && await hasNewVersion();
 
-function explanationOf(problem: Exclude<Outcome, CutOff | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined, isKept: boolean, isVideo: boolean): string {
+function explanationOf(problem: Exclude<Outcome, CutOff | StoppedInFolder | PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined, isKept: boolean, isVideo: boolean): string {
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
     case "unreadable photos": {
