@@ -1,3 +1,4 @@
+import { logHint } from "./hint-log.ts";
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { addSticker, collagePresets, figuresOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeThings, placeThingsInSteps, placeTiles, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, stickerDrawings, tileCornerRadiusOf, wholeCanvas } from "@quilto/engine";
@@ -391,6 +392,7 @@ export function createPresetStrip(
     const preview = previews.find(({ id }) => id === presetId)!;
     const { choices } = editing;
     const isPressedAgain = lastPressed === presetId;
+    logHint("preset", presetId);
     lastPressed = presetId;
     const look = widePart(preview.changes(library.photosOf(choices.photoIds))), chosen = fittedPart(look);
     if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom, fromLook: choices.fromLook }, choices)) {
@@ -640,6 +642,7 @@ export function createPresetStrip(
       findColorsForTexts();
       return;
     }
+    if (isMarkNew) logHint("strip moves", strip.value);
     if (isMarkNew) previews.find(({ item }) => item.value === strip.value)?.item.scrollIntoView({ inline: "center", block: "nearest" });
     isMarkNew = false;
     // Nothing can be drawn now. The frame after that changes comes back here.

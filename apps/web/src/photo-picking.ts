@@ -1,3 +1,4 @@
+import { logHint } from "./hint-log.ts";
 import { largeCount, mostLarge } from "@quilto/engine";
 import { edgesOf } from "./over-cut.ts";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
@@ -168,6 +169,7 @@ export function createPhotoPicking(
     if (cropping.photoId && nextPicked !== cropping.photoId) endCrop();
     if (nextPicked && nextPicked !== picked) announce(shown.describe(nextPicked));
     const isAnother = nextPicked !== picked;
+    if (isAnother) logHint("pick", nextPicked?.slice(0, 4), picked?.slice(0, 4));
     picked = nextPicked;
     if (!picked) isSwapping = false;
     if (!isSwapping && !isCarrying) swapTarget = undefined;
@@ -644,6 +646,7 @@ export function createPhotoPicking(
         return;
       }
       const id = shown.idAt(at);
+      logHint("press", at, id?.slice(0, 4), editing.choices.layout.kind, shown.collage);
       if (id === undefined && shown.openPageOfPhoto(at)) return;
       // Handles only take drags, so a click on one picks the other photo that is seen there.
       if ((id === undefined || id === picked) && handleOfPicked(at, HANDLE_REACH)) return;

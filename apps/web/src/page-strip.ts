@@ -1,3 +1,4 @@
+import { logHint } from "./hint-log.ts";
 import { isSame } from "@quilto/engine";
 import { pageAmongOf } from "./background-across.ts";
 import { edgesOf, hasOthers, hasEdges } from "./over-cut.ts";
@@ -207,6 +208,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       : choices.goesOver?.photoId !== picked && !pictures.canGoOver(picked!) ? "A face would be cut in this photo" : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";
+    logHint("hint", reason, picked?.slice(0, 4), next?.photoIds.length, isChoosing, choices.layout.kind, choices.presetId, continueButton.hidden);
     setText(continueHint, reason);
     continueButton.ariaPressed = `${choices.goesOver?.photoId === picked}`;
   }

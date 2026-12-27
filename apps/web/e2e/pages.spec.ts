@@ -656,8 +656,10 @@ test("a photo goes on on the next page, and both files meet exactly", async ({ p
   await page.locator("#preset-strip").getByRole("radio", { name: "Sweetheart", exact: true }).click();
   await press(0.5);
   // On a busy computer the hint was missing now and then (#1261), so a failure tells what was pressed and picked.
-  const seen = await page.evaluate(() => JSON.stringify([(window as unknown as { pressed: string[] }).pressed, document.querySelector("#status")!.textContent, document.querySelector<HTMLElement>("#photo-toolbar")!.hidden]));
-  await expect(page.locator("#continue-hint"), seen).toHaveText("Photos go on to the next page with rows, columns and grids");
+  const seen = await page.evaluate(() => JSON.stringify([(window as unknown as { hintLog: string[] }).hintLog.slice(-24), (window as unknown as { pressed: string[] }).pressed, document.querySelector("#status")!.textContent, document.querySelector<HTMLElement>("#photo-toolbar")!.hidden]));
+  await expect(page.locator("#continue-hint"), seen).toHaveText("Photos go on to the next page with rows, columns and grids").catch(async () => {
+    throw new Error(`hintLog ${seen} THEN ${await page.evaluate(() => JSON.stringify([(window as unknown as { hintLog: string[] }).hintLog.slice(-8), document.querySelector("#status")!.textContent, document.querySelector<HTMLElement>("#continue-photo")!.hidden]))}`);
+  });
   await expect(goOn).toBeHidden();
 });
 
