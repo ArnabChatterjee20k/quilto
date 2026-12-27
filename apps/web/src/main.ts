@@ -7,7 +7,7 @@ import "./controls/others.ts";
 import "@ui-sdk/web/progress";
 import { collageAt, inDrawingOrder, numbersInDrawingOrder } from "./video-frame.ts";
 import { chooseStops } from "./video-looks.ts";
-import { areaForPhotos, cornerRadiusOf, coverCrop, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stickerDrawings, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -2162,16 +2162,6 @@ function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | un
   return cropIn({ crops: chosen, hasRoomBelowFaces: editing.choices.hasRoomBelowFaces }, photoId, library.facesOf(photoId));
 }
 
-/** Whether the photo shows another part than it would without its faces. */
-function isMovedByFaces(photoId: string): boolean {
-  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
-  if (!photo || index === undefined || !crop?.faces) return false;
-  const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
-  const startWith = (one: PhotoCrop | undefined) => coverCrop(photo.width, photo.height, frameWidth, frameHeight, one, drawn.outline);
-  const [[x, y], [usualX, usualY]] = [startWith(crop), startWith(undefined)];
-  return Math.abs(x - usualX) > photo.width * 1e-6 || Math.abs(y - usualY) > photo.height * 1e-6; // Rounding is less.
-}
-
 function photoWith(photoId: string, chosen = editing.choices.crops): Photo | undefined {
   const [photo, crop] = [photoOf(photoId), cropOf(photoId, chosen)];
   return photo && crop ? { ...photo, crop } : photo;
@@ -2375,8 +2365,8 @@ function drawCollageFrame(): void {
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
   finishStep();
-  const isOnOtherPage = (photoId: string) => !drawn.indexes.has(photoId) && Boolean(library.facesOf(photoId)?.length);
-  if (withNewFaces.some((id) => isMovedByFaces(id) || isOnOtherPage(id))) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
+  // Also when no photo moves: captions, the marks of a frame and a video go by them, too. The picture that was saved before isn't handed out again.
+  if (withNewFaces.length > 0) exporting.noteChange();
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
