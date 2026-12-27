@@ -93,7 +93,9 @@ export interface ShownCollage {
   /** What a new text or sticker should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
   /** See `OtherCanvas`. */
-  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "noteFound">;
+  /** Some texts cover others, because the new size has no room for all. */
+  sayNoRoom(): void;
+  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "noteFound">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
   /** For the words on the collage's frame that are here: opens their field. */
@@ -677,8 +679,10 @@ export function createTextPicking(
       return "text";
     }
     const read = textsToRead(step.besideIds ?? new Set());
-    const texts = needsRoomInSize() ? textsApart({ ...editing.choices, texts: read }, beforeStep(), { ...shown.takenAreas, isBesidePhotos: shown.isBesidePhotos }, shown.inOtherSizes.noteFound) : read;
+    let hasRoom = true;
+    const texts = needsRoomInSize() ? textsApart({ ...editing.choices, texts: read }, beforeStep(), { ...shown.takenAreas, isBesidePhotos: shown.isBesidePhotos }, shown.inOtherSizes, () => (hasRoom = false)) : read;
     if (texts !== editing.choices.texts) editing.finishStep({ texts });
+    if (!hasRoom) shown.sayNoRoom(); // After that, because a change takes such a line away.
     if (step.stickers.length === 0) return undefined;
     const stickers = step.isAdded ? step.stickers : stickersInPlace(step.stickers); // An added one is in the best place that can be seen.
     if (stickers !== editing.choices.stickers) editing.finishStep({ stickers });

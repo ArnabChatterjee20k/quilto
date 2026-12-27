@@ -637,7 +637,7 @@ const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editi
     faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
     largePhoto: largest === undefined ? undefined : tileAreaOf(placed, largest),
     isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
-  }, otherCanvas.noteFound);
+  }, otherCanvas);
   return { ...page, texts };
 });
 let backgroundPanel: BackgroundPanel;
@@ -814,6 +814,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
+  sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {

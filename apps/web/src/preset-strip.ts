@@ -59,6 +59,8 @@ export interface PresetStrip {
   drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
+  /** Says once that the size has no room for all texts, which lie on each other now. */
+  sayNoRoom(): void;
   /** Somebody has looked whether people are cut off. What there is to say about the chosen look comes after that, or once the note about them is gone. */
   notePeopleFound(): void;
   /** These choices with the photos where choosing a preset would put them now. */
@@ -376,7 +378,8 @@ export function createPresetStrip(
     isMarkNew = false;
     // Under a pointer it stays where it is, so that a double click is one on the same preset.
     if (!(event instanceof MouseEvent && event.detail > 0)) bringIntoSight(presetId);
-    hint = !choices.keepLayout && hintForFew() ? "due" : undefined;
+    crowded = undefined;
+    hint = !choices.keepLayout && hintNow() ? "due" : undefined;
     isHintReady = false;
     return true;
   }
@@ -497,14 +500,16 @@ export function createPresetStrip(
     if (hint === "shown") hint = undefined;
   }
 
-  /** How many photos the chosen look is best with. It is due until it can be said, and waits while a note with buttons is in its place. */
+  /** How many photos the chosen look is best with, or that a size has no room for all texts. It is due until it can be said, and waits while a note with buttons is in its place. */
   let hint: "due" | "shown" | undefined;
   /** It is known by now whether the new look needs a note about people. */
   let isHintReady = false;
-  const hintForFew = () => noteForFew(editing.choices, editing.choices.photoIds.length);
+  /** The choices in which there is no room, as long as size and texts stay. */
+  let crowded: Pick<CollageChoices, "size" | "texts"> | undefined;
+  const hintNow = () => (crowded?.size === editing.choices.size && crowded.texts === editing.choices.texts ? "Not enough room for all texts in this size" : noteForFew(editing.choices, editing.choices.photoIds.length));
   const notesWithButtons = [...note.parentElement!.querySelectorAll<HTMLElement>(":scope > .message:not([role=toolbar])")];
   function sayHint(): void {
-    const says = hintForFew();
+    const says = hintNow();
     if (hint !== "due" || notesWithButtons.some(isShown)) return;
     hint = undefined;
     if (!says) return; // There are more photos by now, or they form something else.
@@ -525,7 +530,7 @@ export function createPresetStrip(
   turnWheelSideways(groups);
 
   function show(choices: CollageChoices): void {
-    if (choices !== shown && !isOnlyLaid(choices, shown) && !(hint === "shown" && hintForFew() === note.textContent)) hideNote(); // Found faces can move photos while it is there.
+    if (choices !== shown && !isOnlyLaid(choices, shown) && !(hint === "shown" && hintNow() === note.textContent)) hideNote(); // Found faces can move photos while it is there.
     const keepsOthers = shown.keepLayout !== choices.keepLayout || shown.keepBackground !== choices.keepBackground;
     shown = choices;
     if (keepsOthers && groups.value === FOR_YOU) showSuggested(FOR_YOU); // The six stay, but not all reasons.
@@ -766,6 +771,11 @@ export function createPresetStrip(
       choose(id, undefined);
     },
     noteFaces: () => show(editing.choices),
+    sayNoRoom() {
+      crowded = editing.choices;
+      hint = "due";
+      sayHint();
+    },
     notePeopleFound() {
       isHintReady = true;
       sayHint();
