@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { placeLayout, recordEdit, startHistory, undo } from "@quilto/engine";
-import type { Photo } from "@quilto/engine";
+import type { FaceBox, Photo } from "@quilto/engine";
+import { captionsIn } from "../src/captions.ts";
 import { collageFrom, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { canGoOver, cropAtEdge, edgesOf, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
+import { canGoOver, captionOnPage, cropAtEdge, edgesOf, photoIdsOnPage, placedWithEdges, shareFor } from "../src/over-cut.ts";
 import { choicesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage, withPhotoOver } from "../src/pages.ts";
 
 const photos = new Map(Array.from({ length: 12 }, (_, i): [string, Photo] => [`photo-${i}`, { id: `photo-${i}`, width: i % 2 ? 1000 : 1500, height: i % 2 ? 1500 : 1000 }]));
@@ -110,8 +111,28 @@ describe("a photo that goes over from one page to the next", () => {
     expect(closer.zoom).toBeGreaterThan(1);
     expect(closer.zoom).toBeLessThan(1.3);
     expect(closer.x! <= face.x || closer.x! >= face.x + face.width).toBe(true);
-    expect(canGoOver(photo, undefined, [{ x: 0.02, y: 0.2, width: 0.96, height: 0.6 }], choices)).toBe(false);
-    expect(canGoOver(photo, undefined, [], choices)).toBe(true);
+    const withFaces = (faces: Record<string, FaceBox[]>) => ({ photoOf: (id: string) => photos.get(id), facesOf: (id: string) => faces[id] });
+    expect(canGoOver("photo-0", three(), withFaces({ "photo-0": [{ x: 0.02, y: 0.2, width: 0.96, height: 0.6 }] }))).toBe(false);
+    expect(canGoOver("photo-0", three(), withFaces({}))).toBe(true);
     expect(shareFor(3, choices)).toBe(0.4);
+  });
+
+  it("isn't offered where it would leave a photo at the page's other edge too little room for its face", () => {
+    const wide = (id: string) => ({ ...photos.get(id)!, width: 2400, height: 1000 });
+    // As wide as half of the photo at a usual share, and wider than half of it when two photos share a page.
+    const known = (width: number) => ({ photoOf: wide, facesOf: (id: string) => (id === "photo-0" ? [{ x: 0.5 - width / 2, y: 0.2, width, height: 0.3 }] : []) });
+    const second = withPageOpen(over(three(), "photo-0"), 1);
+    const widths = Array.from({ length: 60 }, (_, i) => 0.01 + i / 200);
+    const alone = widths.filter((width) => canGoOver("photo-0", three(), known(width)));
+    const besideAnother = widths.filter((width) => canGoOver("photo-4", second, known(width)));
+    expect(besideAnother.length).toBeGreaterThan(0);
+    expect(besideAnother.length).toBeLessThan(alone.length);
+  });
+
+  it("brings its caption to both pages, which agree on where it stands", () => {
+    const caption = { words: "Lake" };
+    const choices = over({ ...three(), captions: { "photo-0": caption } }, "photo-0");
+    expect([0, 1, 2].map((i) => captionOnPage(choicesOfPage(choices, i), "photo-0"))).toEqual([caption, caption, undefined]);
+    expect(captionsIn(choicesOfPage(choices, 1), ["photo-4", "photo-0"]).captions).toEqual([undefined, "Lake"]);
   });
 });

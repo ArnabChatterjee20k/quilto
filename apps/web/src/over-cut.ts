@@ -12,6 +12,7 @@ export interface PhotoAtEdge {
   readonly margin: number;
   readonly crop: PhotoCrop | undefined;
   readonly adjustments: PhotoAdjustments | undefined;
+  readonly caption: CollageChoices["captions"][string] | undefined;
 }
 
 /** On the left the photo of the page before, and on the right one of the page itself. */
@@ -20,7 +21,7 @@ export interface Edges {
   readonly right?: PhotoAtEdge;
 }
 
-type OfPage = Pick<Page, "goesOver" | "photoIds" | "isFreeform" | "layout" | "margin" | "crops" | "ownAdjustments">;
+type OfPage = Pick<Page, "goesOver" | "photoIds" | "isFreeform" | "layout" | "margin" | "crops" | "ownAdjustments" | "captions">;
 
 /** Layouts that fill the page to its edges. The others make a figure in its middle, or places of another outline. */
 const withEdges: ReadonlySet<string> = new Set(["grid", "justified", "masonry", "mosaic", "feature"]);
@@ -39,10 +40,10 @@ export function edgesAt(pages: readonly OfPage[], index: number): Edges {
   const goesFrom = (at: number) => goesOn(pages[at], pages[at + 1]);
   const from = (at: number): PhotoAtEdge | undefined => {
     if (!goesFrom(at)) return undefined;
-    const { goesOver, margin, crops, ownAdjustments } = pages[at]!;
+    const { goesOver, margin, crops, ownAdjustments, captions } = pages[at]!;
     const { photoId, share } = goesOver!;
     const hasTwo = goesFrom(at - 1) || goesFrom(at + 1);
-    return { photoId, share: hasTwo ? Math.min(share, MOST_WITH_TWO) : share, margin, crop: crops[photoId], adjustments: ownAdjustments[photoId] };
+    return { photoId, share: hasTwo ? Math.min(share, MOST_WITH_TWO) : share, margin, crop: crops[photoId], adjustments: ownAdjustments[photoId], caption: captions[photoId] };
   };
   const [left, right] = [from(index - 1), from(index)];
   return { ...(left && { left }), ...(right && { right }) };
@@ -96,13 +97,19 @@ export function adjustmentsOnPage(choices: CollageChoices, photoId: string): Pho
   return left?.photoId === photoId ? left.adjustments : choices.ownAdjustments[photoId];
 }
 
+/** Also of the photo that comes over from the page before. Both pages have to know it, so that it stands on one of them. */
+export function captionOnPage(choices: CollageChoices, photoId: string): PhotoAtEdge["caption"] {
+  const { left } = edgesOf(choices);
+  return left?.photoId === photoId ? left.caption : choices.captions[photoId];
+}
+
 /** Those that the layout arranges. The same list if there is no other. */
 export function withoutEdges(photos: readonly Photo[], choices: CollageChoices): readonly Photo[] {
   const { left, right } = edgesOf(choices);
   return left || right ? photos.filter(({ id }) => id !== left?.photoId && id !== right?.photoId) : photos;
 }
 
-/** The crop of a photo at an edge, in which the cut goes through no face. `crop` is the one it would have, and undefined comes back where every cut goes through a face. */
+/** The crop of a photo at an edge, in which the cut and no edge goes through a face. `crop` is the one it would have, and undefined comes back where there is none. */
 export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: CollageChoices, edge: PhotoAtEdge, faces: readonly FaceBox[], style: Collage["photoStyle"]): { readonly crop: PhotoCrop | undefined } | undefined {
   const [, , width, height] = placeOf(choices, edge).first;
   const area = photoArea(width, height, 0, style?.frame, "rectangle");
@@ -114,8 +121,23 @@ export function cropAtEdge(photo: Photo, crop: PhotoCrop | undefined, choices: C
 /** How much of each page a photo with this width over height takes. */
 export const shareFor = (shape: number, choices: CollageChoices): number => overCutShare(shape, insideOf(choices), pixelsOf(choices, marginFor(choices)));
 
-/** Whether the cut can go past all of its faces. */
-export function canGoOver(photo: Photo, crop: PhotoCrop | undefined, faces: readonly FaceBox[], choices: CollageChoices): boolean {
-  const edge = { photoId: photo.id, share: shareFor(photo.width / photo.height, choices), margin: choices.margin, crop, adjustments: undefined };
-  return cropAtEdge(photo, crop, choices, edge, faces, undefined) !== undefined;
+/** What is known of each photo. */
+export interface KnownPhotos {
+  photoOf(photoId: string): Photo | undefined;
+  facesOf(photoId: string): readonly FaceBox[] | undefined;
+}
+
+/** Whether all faces are whole when the photo goes on. A page with two of them has less room for each, so the ones next to it are asked about too. */
+export function canGoOver(photoId: string, choices: CollageChoices, known: KnownPhotos): boolean {
+  const { width, height } = known.photoOf(photoId)!;
+  const { pages } = choices;
+  const all = [...(pages?.before ?? []), { ...choices, goesOver: { photoId, share: shareFor(width / height, choices) } }, ...(pages?.after ?? [])];
+  const at = pages?.before.length ?? 0;
+  return [at - 1, at, at + 1].every((index) => {
+    const edge = all[index] && edgesAt(all, index).right;
+    if (!edge) return index !== at;
+    const photo = known.photoOf(edge.photoId), faces = known.facesOf(edge.photoId) ?? [];
+    const crop = edge.crop ?? (faces.length > 0 ? { zoom: 1, faces, hasRoomBelow: choices.hasRoomBelowFaces } : undefined);
+    return !photo || cropAtEdge(photo, crop, choices, edge, faces, choices.photoStyle) !== undefined;
+  });
 }

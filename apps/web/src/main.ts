@@ -74,7 +74,7 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
-import { adjustmentsOnPage, canGoOver, edgesOf, isJoined, photoIdsOnPage, shareFor } from "./over-cut.ts";
+import { adjustmentsOnPage, canGoOver, captionOnPage, edgesOf, isJoined, photoIdsOnPage, shareFor } from "./over-cut.ts";
 import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
@@ -685,7 +685,7 @@ const pageStrip = createPageStrip(editing, choicesToLeave, {
     const { width, height } = photoOf(photoId)!;
     return shareFor(width / height, editing.choices);
   },
-  canGoOver: (photoId) => canGoOver(photoOf(photoId)!, cropOf(photoId), library.facesOf(photoId) ?? [], editing.choices),
+  canGoOver: (photoId) => canGoOver(photoId, editing.choices, { photoOf: (id) => library.photosOf([id])[0], facesOf: library.facesOf }),
   looksOf: ({ photoIds, matching }) => [...photoIds.map(library.facesOf), ...(matching.strength > 0 ? photoIds.map((id) => JSON.stringify(matchedPhotos.matchOf(id))) : [])],
   get shape() {
     const { width, height } = wholeCanvas(collageNow());
@@ -1720,7 +1720,7 @@ function keepPictureOfCollage(): Promise<void> {
 
 /** Small, as in the list of collages. A photomosaic has its photos in their order until its page was open. */
 async function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
-  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, page.photoIds))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
+  await loadTextFonts([...page.texts, ...captionsAsText(captionsIn(page, photoIdsOnPage(page)))]).catch(() => {}); // Another font has other lines, and a title can leave the photos more or less room.
   const photos = photosInPlaces(library.photosOf(photoIdsOnPage(page)), page);
   const places = createLayoutPlaces();
   const { before = [], after = [] } = editing.choices.pages ?? {};
@@ -1969,11 +1969,10 @@ const isMosaicDrawn = () => drawn.ids.length > drawn.photoCount;
 const showsCaptions = () => !isMosaicDrawn() && !shapeIn(shownChoices());
 
 function captionsNow() {
-  const { captions } = editing.choices;
   return {
     ...captionsWithoutFaces(),
     faces: drawn.ids.map((id, index) => {
-      const photo = captions[id] && showsCaptions() ? photoWith(id) : undefined;
+      const photo = captionOnPage(editing.choices, id) && showsCaptions() ? photoWith(id) : undefined;
       return photo && facesForCaption(placedNow(), photo, index, library.facesOf(id) ?? []);
     }),
   };
@@ -2023,7 +2022,7 @@ function captionStripsNow(): CaptionStrips | undefined {
 /** The same object until something about them changes. None while a photo is cropped, which is over everything. */
 function shownCaptions(): ShownCaptions | undefined {
   const { captions, captionLook, crops } = editing.choices;
-  if (cropping.photoId !== undefined || !showsCaptions() || Object.keys(captions).length === 0) return (captionsShown = undefined);
+  if (cropping.photoId !== undefined || !showsCaptions() || !drawn.ids.some((id) => captionOnPage(editing.choices, id))) return (captionsShown = undefined);
   const strips = captionStripsNow();
   const isSamePhotos = captionsShown?.ids.length === drawn.ids.length && drawn.ids.every((id, i) => id === captionsShown!.ids[i]);
   const isSameCaptions = captionsShown && isSamePhotos && captionsShown.madeFrom[0] === captions;

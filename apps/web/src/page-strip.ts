@@ -193,7 +193,6 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   continueButton.addEventListener("click", () => {
     const { goesOver } = editing.choices;
     const isOver = goesOver?.photoId === picked;
-    if (!isOver && !pictures.canGoOver(picked!)) return announce("Every place for the cut goes through a face in this photo. Try another photo, or a smaller zoom.");
     editing.change(isOver ? "Keep photo on its page" : "Continue photo on next page", withPhotoOver(choicesNow(), isOver ? null : { photoId: picked!, share: pictures.shareOf(picked!) }));
     announce(isOver ? "The photo is on its page only" : `The photo goes on on page ${openPageIndex(editing.choices) + 2}`);
     showContinue();
@@ -204,7 +203,8 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
     const next = choices.pages?.after[0];
     const isPossible = Boolean(picked && next && !isChoosing); // The pages need the room then.
     const reason = !isPossible || !next ? "" : choices.collageFrame ? "Photos don’t go on to the next page with a collage frame"
-      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid" : "";
+      : !hasEdges(choices) ? "Photos go on to the next page with rows, columns and grids" : next.photoIds.length === 0 ? "Photos go on when the next page has some of its own" : !hasEdges(next) ? "Photos go on when the next page has rows, columns or a grid"
+      : choices.goesOver?.photoId !== picked && !pictures.canGoOver(picked!) ? "A face would be cut in this photo" : "";
     continueButton.hidden = !isPossible || reason !== "";
     continueHint.hidden = reason === "";
     setText(continueHint, reason);
@@ -330,7 +330,10 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
 
   return {
     show,
-    noteLooks: () => drawSoon(),
+    noteLooks() {
+      drawSoon();
+      showContinue(); // Faces can have been found.
+    },
     showPicked(photoId) {
       if (photoId === picked) return;
       picked = photoId;
