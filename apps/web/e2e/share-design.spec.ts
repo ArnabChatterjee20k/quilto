@@ -341,6 +341,22 @@ test("nothing that a stranger wrote in a link is run or fetched", async ({ page 
   expect([await page.title(), await page.locator("img[src*=example]").count(), strange]).toEqual([expect.stringContaining("Quilto"), 0, []]);
 });
 
+test("the link is really on the clipboard after one press, and is what opens the design", async ({ baseURL, browserName }) => {
+  test.slow();
+  const other = await friendWith(baseURL!); // Its clipboard is the browser's own, without the stand-in of the other tests.
+  if (browserName === "chromium") await other.context().grantPermissions(["clipboard-write"]); // Without a window it allows nobody by itself. The others don't know this permission.
+  await makeDesign(other);
+  await other.getByRole("button", { name: "Share the design" }).click();
+  await expect(sheet(other).getByRole("heading")).toHaveText("Link copied");
+  await expect(other.locator("#design-link")).toBeHidden();
+  await sheet(other).getByRole("button", { name: "Close" }).click();
+  await other.evaluate(() => document.body.prepend(Object.assign(document.createElement("textarea"), { id: "pasted" })));
+  await other.locator("#pasted").focus();
+  await other.keyboard.press("ControlOrMeta+v");
+  await expect(other.locator("#pasted")).toHaveValue(/^http.*#design=[\w-]{50,}$/);
+  await expect(start(await friendWith(await other.locator("#pasted").inputValue()))).toBeVisible(DRAWN);
+});
+
 test("a browser that doesn't let the page copy shows the link to copy by hand", async ({ page }) => {
   await makeDesign(page);
   await page.evaluate(() => {
