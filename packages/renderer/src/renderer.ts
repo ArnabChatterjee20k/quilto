@@ -140,8 +140,11 @@ export interface Renderer {
   prepareGlow(): Promise<void>;
   /** The element shows everything that was given, so drawing would change nothing. With software graphics each drawing can hold up the page. */
   readonly isUpToDate: boolean;
-  /** Draws now. The caller decides when, once per animation frame at most. */
-  draw(): void;
+  /**
+   * Draws now. The caller decides when, once per animation frame at most. With `isRead`, somebody reads the element right after,
+   * so it never leaves the picture from before there, see `onShapeReady`.
+   */
+  draw(isRead?: boolean): void;
   /**
    * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
    * element nor what it shows next changes. What the graphics have to build for it is built first, on its own. The picture arrives when the GPU has got that far, so nothing waits for it.
@@ -707,9 +710,9 @@ export function createRenderer(
     instanceCount = instances.length;
   }
 
-  function draw(): void {
+  function draw(isRead = false): void {
     askedCount++;
-    if (disposed || isWaitingForShape()) return;
+    if (disposed || (!isRead && isWaitingForShape())) return;
     const startedAt = performance.now();
     drawCalls = 0;
     if (collage) backgroundDrawing.prepare(background, wholeCanvas(collage), apart !== undefined);
