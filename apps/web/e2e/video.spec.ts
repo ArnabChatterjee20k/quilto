@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Download, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { showGroupOf } from "./preset-group.ts";
 
@@ -84,7 +85,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     await page.keyboard.press("Escape");
   }
   if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
-    await page.locator(`#${section}-section > summary`).click();
+    if (section === "collage-frame") await openFrames(page, "Whole collage");
+    else await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
   }
