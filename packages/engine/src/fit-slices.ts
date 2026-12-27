@@ -55,12 +55,13 @@ const ROUGH_ROUNDS = 14;
  */
 export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape, large, alike, rowsStay, isRough = false }: Wanted): Fitted {
   // One entry for every part of every cut. Those within a part come after it.
+  const ratioOf = ratiosOf(photos);
   const parents: number[] = [], across: boolean[] = [], leafOf: (Leaf | undefined)[] = [], start: number[] = [];
   /** Where the parts of each cut begin and end. */
   const cuts: { readonly from: number; readonly to: number }[] = [];
   const wholes = new Set<Slice>();
   const visit = (slice: Slice, parent: number): void => {
-    const leaf = leafFor(slice, photos, count, rowsStay);
+    const leaf = leafFor(slice, ratioOf, count, rowsStay);
     if (leaf) {
       wholes.add(slice);
       if (parent >= 0) leafOf[parent] = leaf;
@@ -167,15 +168,30 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
   return { slice: fitted(slice), cost: least };
 }
 
+/** The logarithms of the photos' shapes, which stay the same while many arrangements of them are fitted. */
+const knownRatios = new WeakMap<readonly Photo[], Float64Array>();
+function ratiosOf(photos: readonly Photo[]): Float64Array {
+  let ratios = knownRatios.get(photos);
+  if (!ratios) knownRatios.set(photos, ratios = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.4, 4))));
+  return ratios;
+}
+
 /** Undefined for a slice whose own cuts can move. */
-function leafFor(slice: Slice, photos: readonly Photo[], count: number, rowsStay: boolean): Leaf | undefined {
-  const ratioOf = (photo: number) => Math.log(cellRatio(photos[photo]!, 0.4, 4));
-  if (typeof slice === "number") return { large: slice < count ? slice : undefined, count: 1, ratio: ratioOf(slice), above: 0, below: 0, part: 0, mostPart: 0 };
+function leafFor(slice: Slice, ratioOf: Float64Array, count: number, rowsStay: boolean): Leaf | undefined {
+  if (typeof slice === "number") return { large: slice < count ? slice : undefined, count: 1, ratio: ratioOf[slice]!, above: 0, below: 0, part: 0, mostPart: 0 };
   if (!rowsStay || !slice.parts.every((part) => typeof part === "number" && part >= count)) return undefined;
-  const shares = slice.shares.map(Math.log);
-  // How wide the whole row has to be for each photo.
-  const ratios = shares.map((share, i) => ratioOf(slice.parts[i] as number) - (slice.across ? share : -share));
-  const own = shares.length, mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / own;
-  const ratio = mean(ratios);
-  return { large: undefined, count: own, ratio, above: Math.max(...ratios) - ratio, below: ratio - Math.min(...ratios), part: mean(shares), mostPart: Math.max(...shares) };
+  const own = slice.parts.length;
+  let ratios = 0, most = -Infinity, least = Infinity, parts = 0, mostPart = -Infinity;
+  for (let i = 0; i < own; i++) {
+    const share = Math.log(slice.shares[i]!);
+    // How wide the whole row has to be for this photo.
+    const ratio = ratioOf[slice.parts[i] as number]! - (slice.across ? share : -share);
+    ratios += ratio;
+    most = Math.max(most, ratio);
+    least = Math.min(least, ratio);
+    parts += share;
+    mostPart = Math.max(mostPart, share);
+  }
+  const ratio = ratios / own;
+  return { large: undefined, count: own, ratio, above: most - ratio, below: ratio - least, part: parts / own, mostPart };
 }
