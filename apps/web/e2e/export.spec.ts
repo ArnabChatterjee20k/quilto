@@ -13,6 +13,7 @@ import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { openRow } from "./export-rows.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openAllFonts } from "./fonts.ts";
 import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
@@ -290,6 +291,7 @@ test("texts are saved as they are on screen", async ({ page, browserName }) => {
   for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
     await page.locator("#add-text").click();
     await page.keyboard.type(words);
+    await openAllFonts(page);
     await page.getByRole("radio", { name: font }).click();
     await page.locator("#text-backing").getByRole("radio", { name: backing }).click();
   }
@@ -1578,6 +1580,27 @@ async function copyDetails(page: Page): Promise<string> {
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   return page.evaluate(() => (window as unknown as { copied: string }).copied);
 }
+
+test("a large picture is encoded beside the drawing, and the file is the same without that", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 }); // Or only small copies are there after the reload.
+  const files = async () => [await exportPicture(page, "PNG", "Large print"), await exportPicture(page, "JPEG", "Large print")];
+  let running = 0;
+  page.on("console", (message) => message.text() === "encoding beside" && running++); // Only its script can say it, as the picture's worker starts it.
+  await page.route(/encoding-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `console.log("encoding beside");${await response.text()}` });
+  });
+  await page.reload();
+  const beside = await files();
+  expect(running).toBe(2);
+  await page.route(/encoding-worker/, (route) => route.abort());
+  await page.reload();
+  const inBetween = await files();
+  expect(running).toBe(2);
+  for (const [i, file] of beside.entries()) expect(file.equals(inBetween[i]!)).toBe(true);
+});
 
 /** A device that has no memory for a canvas with more pixels than this. */
 const withoutRoomFor = (pixels: number) => `{

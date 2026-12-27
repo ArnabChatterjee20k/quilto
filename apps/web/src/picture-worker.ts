@@ -1,5 +1,7 @@
-import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import { drawPicture, whenSilent } from "./picture-drawing.ts";
+import type { PictureSettings } from "../../../crates/imaging/web/picture-encoder.ts";
+import { startEncoding } from "./picture-encoding.ts";
+import type { PictureEncoding } from "./picture-encoding.ts";
 import { openPictureParts } from "./opened-parts.ts";
 import type { PictureParts } from "./opened-parts.ts";
 import { openPictureFile } from "./picture-file.ts";
@@ -23,6 +25,7 @@ export interface PictureRequest extends PictureChoices {
   /** Addresses of what the page holds. */
   readonly encoderUrl: string;
   readonly adjustingWorkerUrl: string | undefined;
+  readonly encodingWorkerUrl: string | undefined;
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -65,25 +68,31 @@ async function limitsFor(memory: PictureRequest["memory"]): Promise<SavingMemory
   return memory === "little" ? { ...limits, mostDecodedPhotos: Math.min(limits.mostDecodedPhotos, mostPhotosAtOnce(await tryReadingSmaller())) } : limits;
 }
 
-async function writePicture({ picture, format, scale, dpi, fileName, parts, memory, encoderUrl, adjustingWorkerUrl }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, parts, memory, encoderUrl, adjustingWorkerUrl, encodingWorkerUrl }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale), { shade } = parts;
   const module = await WebAssembly.compile(await (await fetch(encoderUrl)).arrayBuffer());
   await openPictureParts(picture, parts);
   tell({ progress: 0 }); // All files are there. What goes wrong from here on is not for lack of one.
   // JPEG can't be see-through: a clear background comes out white.
-  const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
+  const settings: PictureSettings = format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff };
+  const limits = await limitsFor(memory);
   const file = await openPictureFile(fileName);
+  let encoding: PictureEncoding | undefined;
   try {
+    encoding = await startEncoding(module, settings, (bytes) => file.write(bytes), encodingWorkerUrl, limits.mostWaitingBytes);
+    const { write, finish } = encoding;
     let top = 0;
     await drawPicture(picture, size, (rgba) => {
       if (shade) shadeRows(rgba, size, top, shade);
       top += rgba.length / 4 / size.width;
-      file.write(encoder.writeStrip(rgba));
-    }, (progress) => tell({ progress }), await limitsFor(memory), hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
-    file.write(encoder.finish());
+      return write(rgba);
+    }, (progress) => tell({ progress }), limits, hasWebGL() ? undefined : openTilesElsewhere, adjustingWorkerUrl);
+    await finish();
     return await file.finish(`image/${format}`);
   } catch (error) {
     await file.discard();
     throw error;
+  } finally {
+    encoding?.dispose();
   }
 }
