@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -1385,7 +1385,7 @@ button.kept-collage:hover {
 }
 
 /* They keep their size and place under it. */
-[data-photo-look] :is(#presets, #panel-choice, #filter-parts, aside) {
+[data-photo-look] :is(#presets, #panel-choice, aside) {
   visibility: hidden;
 }
 
@@ -2522,8 +2522,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
 /* Presets */
 
-#panel-choice,
-#filter-parts {
+#panel-choice {
   display: none;
 }
 
@@ -3653,8 +3652,8 @@ ui-checkbox svg {
   cursor: pointer;
 }
 
-/* The way from the frames of the photos to those of the collage, and back. */
-button.other-frames {
+/* The way to what is set elsewhere. */
+button.way-to {
   justify-self: start;
   padding: 0;
   white-space: normal;
@@ -3663,13 +3662,24 @@ button.other-frames {
   text-align: left;
 }
 
-.other-frames > span {
-  display: none; /* There are no panels here. */
-}
-
-.other-frames > b {
+.way-to > b {
   color: var(--accent-text);
   font-weight: 500;
+}
+
+/* Elsewhere, Frames is a few lines above. */
+#to-frames {
+  display: none;
+}
+
+/* The second name of two. */
+#collage-frame-summary {
+  text-transform: lowercase;
+}
+
+:is(#photo-style-section, #collage-frame-section):not([hidden]) {
+  display: grid;
+  gap: 18px;
 }
 
 #collage-frame-kind {
@@ -4509,7 +4519,7 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #filter-parts, #presets:not(:focus-within)),
+  & > :is(header, #panel-choice, #presets:not(:focus-within)),
   & #presets > :not(#own-letters),
   & #presets[data-naming] > #own-letters,
   & #layout-section > summary,
@@ -4791,24 +4801,15 @@ body[data-keyboard] {
 
   body:not([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
   :is([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
-  [data-panel="filters"] aside > details:not(#photo-colors-section, #photo-style-section),
-  [data-panel="settings"] :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section),
+  [data-panel="filters"] aside > details:not(#photo-colors-section),
+  [data-panel="settings"] :is(#photo-colors-section, #text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
-  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength, #match-switch, #match-photos, #match-note, #match-to),
-  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength, #effect-colors),
-  #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
-  #photo-effects-label,
-  #photo-adjustments > summary {
+  :is(#photo-colors-section, #text-section, #sticker-section) > summary {
     display: none;
   }
 
-  .other-frames > span {
-    display: inline;
-  }
-
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
+  :is(#photo-colors-section, #text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -4828,22 +4829,46 @@ body[data-keyboard] {
     padding-top: 8px;
   }
 
-  [data-panel="filters"] #filter-parts {
-    display: flex;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    padding: 0 16px;
-    background: var(--panel);
-  }
-
-  /* The row above takes its place, so that the collage stays as large as with the other panels. A small phone needs a little more for a filter and its strength. */
+  /* A small phone needs a little more for a filter and its strength. */
   [data-panel="filters"] aside {
-    height: calc(max(round(36dvh, 1px), 252px) - 44px);
+    height: max(round(36dvh, 1px), 252px);
   }
 
-  #filter-parts ui-segmented-control-item {
-    padding: 0 8px;
-    font-size: min(0.875rem, 5cqw);
+  /* Lines like those in Settings. */
+  #photo-colors-section .adjust {
+    margin: 0 -20px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  #photo-colors-section .adjust[open] {
+    padding-bottom: 14px;
+  }
+
+  #photo-colors-section .adjust > summary {
+    color: inherit;
+    font-weight: 600;
+  }
+
+  #photo-colors-section .adjust > summary::after {
+    color: var(--quiet);
+  }
+
+  #photo-colors-section .adjust > summary > span:empty::after {
+    content: "None";
+  }
+
+  #photo-colors-section .adjust + .adjust,
+  #see-original[hidden] + #same-colors[hidden] + .adjust {
+    margin-top: -8px;
+  }
+
+  #to-frames {
+    display: block;
+    min-height: 44px;
+    margin: 0 -20px -14px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
   }
 
   #panel-choice {
@@ -4873,7 +4898,7 @@ body[data-keyboard] {
   }
 
   /* They are for the collage, and the photos need the room. */
-  [data-all-photos] :is(#panel-choice, #filter-parts, #presets, aside) {
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
     display: none !important;
   }
 
