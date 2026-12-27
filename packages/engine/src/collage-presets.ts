@@ -231,6 +231,14 @@ const order = [
 /** As they are shown. Photo pile isn't: it was Snapshots with cut edges. Kept collages still have it. */
 export const presetsInOrder: readonly CollagePreset[] = order.map((id) => collagePresets.find((preset) => preset.id === id)!);
 
+/** Another one of their kind is better, so they show only in their group, in For you and in the collages that have them. */
+const onlyInGroup: readonly string[] = [
+  "quiet", "pastel-name", "picnic", "deckchair", "backdrop", "sherbet", "checkerboard", "matinee", "starry-night", "gold-initials",
+  "dark-walnut", "wrapping-paper", "bed-linen", "bare-concrete", "in-the-grass", "blue-denim", "terrazzo-floor", "cutting-mat",
+];
+/** Those under All, as they are shown there. */
+export const presetsInAll: readonly CollagePreset[] = presetsInOrder.filter(({ id }) => !onlyInGroup.includes(id));
+
 /** Under Occasions, what people need most often comes first, then the festivals. */
 const occasions = [
   "birthday", "sweetheart", "love", "love-notes", "wedding", "anniversary", "our-day", "baby", "graduation",

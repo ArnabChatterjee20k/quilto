@@ -7,7 +7,9 @@ import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 import { moveView } from "./moving-view.ts";
+import { openAllFonts } from "./fonts.ts";
 import { kept } from "./kept.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -313,6 +315,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   await preset("Classic");
   await under.click();
   await handwritten.click();
+  await showGroupOf(page, "Quiet");
   await preset("Quiet");
   await expect(under).toBeChecked();
   await expectUnder(page, colors[2]!, "#cfd5cd");
@@ -430,6 +433,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font, size and place of all captions").boundingBox())!.y; // The panel can be scrolled.
   const place = await fontsBelow();
   const inCaveat = await width();
+  await openAllFonts(page, "#caption-font");
   await fonts.getByRole("radio", { name: "Pacifico" }).click();
   await expect.poll(width).not.toBeCloseTo(inCaveat, 0);
   expect(await fontsBelow()).toBe(place); // The next font is still under the finger.
