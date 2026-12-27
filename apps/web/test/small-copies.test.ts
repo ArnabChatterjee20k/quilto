@@ -21,6 +21,17 @@ test("the faces come back with a small copy exactly as they were, and broken one
   expect(unpackCopy(packed.buffer)).toEqual(copy);
 });
 
+test("how sharp a photo is comes back too, also without faces", () => {
+  const copy = { small: Uint8Array.of(0xff, 1, 2), width: 4000, height: 3000 };
+  for (const sharpness of [0, 0.4, 1]) for (const faces of [undefined, [], [{ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }]]) {
+    const whole = { ...copy, sharpness, ...(faces && { faces }) };
+    expect(unpackCopy(packCopy(whole).buffer)).toEqual(whole);
+  }
+  const packed = packCopy({ ...copy, sharpness: 1 });
+  packed[0] = 255; // Broken, so nobody knows.
+  expect(unpackCopy(packed.buffer)).toEqual(copy);
+});
+
 test("a small copy from before faces were kept with it still works", () => {
   expect(unpackCopy(Uint8Array.of(0, 0, 15, 160, 0, 0, 11, 184, 0xff, 1, 2).buffer)).toEqual({ small: Uint8Array.of(0xff, 1, 2), width: 4000, height: 3000 });
 });
