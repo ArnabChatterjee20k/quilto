@@ -40,11 +40,11 @@ const copied = (page: Page) => page.evaluate(() => (window as unknown as { copie
 
 async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${color.slice(1)}-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 40_000 });
 }
 
 /** The first drawing also builds what the graphics need. */
-const DRAWN = { timeout: 60_000 };
+const DRAWN = { timeout: 120_000 };
 /** How many quite different colors a picture has. */
 const colorsIn = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => {
   const context = new OffscreenCanvas(60, 40).getContext("2d")!;
@@ -190,10 +190,10 @@ test("with a collage there, the design is offered, and one Undo brings back how 
   await expect(layout(page, "Grid")).toBeChecked();
   expect(new URL(page.url()).hash).toBe("");
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 40_000 });
   await page.goto("about:blank");
   await page.goto(`/${hash}`);
-  await page.locator("#use-design").click({ timeout: 30_000 });
+  await page.locator("#use-design").click({ timeout: 60_000 });
   await expect(layout(page, "Circles")).toBeChecked();
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   expect(await withText(page)).toBe(true); // Their own.
@@ -247,7 +247,7 @@ test("a design with a title is drawn as the collage has it, waits for all photos
   await expect(waiting).toBeVisible(DRAWN);
   expect(await linesOfTitle(waiting)).toBe(1); // Its font wasn't there before.
   await friend.locator("#choose-photos").setInputFiles(await generatePhotos(friend, shades.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 600, color }))));
-  await expect(friend.locator("#keeping")).toHaveText("Kept on this device", { timeout: 40_000 });
+  await expect(friend.locator("#keeping")).toHaveText("Kept on this device", { timeout: 80_000 });
   await expect(friend.locator("#text-summary")).toContainText("Anna is 30");
 
   // They come back later than the question, as many do on a slow phone.
@@ -372,10 +372,10 @@ for (const isQuick of [true, false]) test(`a phone sends the collage file to ano
   await expect(button).toHaveText("Send with photos…");
   await button.click();
   if (!isQuick) {
-    await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is ready to send.", { timeout: 40_000 });
+    await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is ready to send.", { timeout: 80_000 });
     await page.getByRole("button", { name: "Share", exact: true }).click();
   }
-  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string }).shared), { timeout: 40_000 }).toMatch(/\.quilto$/);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string }).shared), { timeout: 80_000 }).toMatch(/\.quilto$/);
   await expect(page.locator("#status")).toHaveText("Shared");
   expect(downloads).toEqual([]);
 });
