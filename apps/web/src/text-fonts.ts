@@ -1,4 +1,5 @@
 import type { CollageText, TextFont } from "@quilto/engine";
+import { createLaterCode } from "./later-code.ts";
 
 /** How a font is drawn. Lengths are shares of the text's size. */
 export interface FontShape {
@@ -42,8 +43,12 @@ const LETTERS: Readonly<Record<string, string>> = {
   vietnamese: "U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB",
 };
 
+/** `ownLetters` says that Hindi and Bengali ones go with the font. */
+export type WordsInFont = Pick<CollageText, "font" | "words" | "ownLetters">;
+type ScriptLetters = typeof import("./script-letters.ts");
+
 /** Only looked up when a text needs one: tests outside the browser have no such list. */
-const files = () => import.meta.glob<string>("./fonts/text/*.woff2", { query: "?url&no-inline", import: "default", eager: true });
+const files = () => import.meta.glob<string>(["./fonts/text/*.woff2", "./fonts/scripts/*.woff2"], { query: "?url&no-inline", import: "default", eager: true });
 
 /** The page's or the worker's fonts. */
 const known: FontFaceSet = "document" in globalThis ? document.fonts : (globalThis as unknown as { fonts: FontFaceSet }).fonts;
@@ -54,27 +59,27 @@ const faces = new Map<string, FontFace>();
 export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
 
 /** Whether these texts are drawn with our fonts now, as far as those have their letters. The browser isn't asked, because Safari also says so when a file could not be read. */
-export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): boolean {
-  return texts.every(({ font, words }) => faces.has(`${font} latin`) && Object.entries(LETTERS).every(([letters, unicodeRange]) => {
+export function hasTextFonts(texts: readonly WordsInFont[]): boolean {
+  return texts.every((text) => !text.ownLetters || (scripts && scriptsOf(text).every(isScriptThere))) && texts.every(({ font, words }) => faces.has(`${font} latin`) && Object.entries(LETTERS).every(([letters, unicodeRange]) => {
     const face = faces.get(`${font} ${letters}`);
     return !face || face.status === "loaded" || !Array.from(words).some((letter) => isInRange(letter, unicodeRange));
   }));
 }
 
 /** Whether a file that one of these texts needs could not be read, and nothing asks for it now. */
-export const isFontMissing = (texts: readonly Pick<CollageText, "font" | "words">[]): boolean => texts.some(({ font, words }) => Object.entries(LETTERS).some(([letters, unicodeRange]) =>
+export const isFontMissing = (texts: readonly WordsInFont[]): boolean => texts.some((text) => text.ownLetters && (scripts ? scriptsOf(text).some((name) => faces.get(`${name} script`)?.status === "error") : scriptsFailedAfter === comeBacks)) || texts.some(({ font, words }) => Object.entries(LETTERS).some(([letters, unicodeRange]) =>
   faces.get(`${font} ${letters}`)?.status === "error" && Array.from(words).some((letter) => isInRange(letter, unicodeRange))));
 
 /** The files that these texts can be drawn with now, or without `texts` all that are here, for `readFontFiles`. */
-export function loadedFontFiles(texts?: readonly Pick<CollageText, "font">[]): readonly string[] {
-  const fonts = texts && new Set<string>(texts.map(({ font }) => font));
+export function loadedFontFiles(texts?: readonly WordsInFont[]): readonly string[] {
+  const fonts = texts && new Set<string>(texts.flatMap((text) => [text.font, ...scriptsOf(text)]));
   return Array.from(faces).filter(([name, { status }]) => status === "loaded" && (!fonts || fonts.has(name.split(" ")[0]!))).map(([name]) => name);
 }
 
 /** The address of one of `loadedFontFiles`. */
 export function fontAddress(name: string): string {
-  const [font, letters] = name.split(" ") as [TextFont, string];
-  return files()[`./fonts/text/${font}-${letters}.woff2`]!;
+  const [font, letters] = name.split(" ") as [string, string];
+  return files()[letters === "script" ? `./fonts/scripts/${font}.woff2` : `./fonts/text/${font}-${letters}.woff2`]!;
 }
 
 /**
@@ -87,8 +92,10 @@ export async function readFontFiles(addresses: ReadonlyMap<string, string>): Pro
     const [font, letters] = name.split(" ") as [TextFont, string];
     const response = await fetch(address);
     if (!response.ok) throw new Error("A font file could not be read");
-    const face = new FontFace(familyOf(font), await response.arrayBuffer(), { weight: `${fontShapes[font].weight}`, unicodeRange: LETTERS[letters]! });
+    const file = await response.arrayBuffer();
+    const face = letters === "script" ? new FontFace(familyOfScript(font), file) : new FontFace(familyOf(font), file, { weight: `${fontShapes[font].weight}`, unicodeRange: LETTERS[letters]! });
     known.add(await face.load());
+    faces.set(name, face);
   }));
 }
 
@@ -99,16 +106,59 @@ export function cssFont(font: TextFont): string {
 }
 
 const familyOf = (font: TextFont) => `quilto-${font}`;
+export const familyOfScript = (name: string) => `quilto-script-${name}`;
+
+/** How Hindi and Bengali letters are drawn. The page only gets it when a text has some. */
+let scripts: ScriptLetters | undefined;
+let scriptsFailedAfter: number | undefined;
+const importScripts = createLaterCode(() => import("./script-letters.ts"));
+/** For a worker, which brings the code along. */
+export function useScripts(code: ScriptLetters): void {
+  scripts = code;
+}
+
+export const isScriptThere = (name: string): boolean => faces.get(`${name} script`)?.status === "loaded";
+const scriptsOf = ({ words, font, ownLetters }: WordsInFont): readonly string[] => (ownLetters && scripts ? scripts.partsIn(words, font).flatMap(({ letters }) => letters?.name ?? []) : []);
+/** Unset where the font alone draws all letters, or the device those that it lacks. */
+export const scriptLettersFor = ({ ownLetters }: Pick<CollageText, "ownLetters">): ScriptLetters | undefined => (ownLetters ? scripts : undefined);
+
+async function loadScripts(texts: readonly WordsInFont[], retries: boolean): Promise<void> {
+  if (!scripts) {
+    if (scriptsFailedAfter === comeBacks && !retries) throw new Error("Letters can't be loaded");
+    const askedAfter = comeBacks;
+    try {
+      scripts = await importScripts();
+    } catch (error) {
+      scriptsFailedAfter = askedAfter;
+      onFontFile(() => false);
+      throw error;
+    }
+  }
+  await Promise.all(Array.from(new Set(texts.flatMap(scriptsOf)), (name) => {
+    const key = `${name} script`;
+    let face = faces.get(key);
+    if (!face || failedBeforeComeBack(face) || (retries && face.status === "error")) {
+      if (face) known.delete(face);
+      face = new FontFace(familyOfScript(name), `url(${JSON.stringify(fontAddress(key))})`);
+      known.add(face);
+      void face.loaded.then(() => onFontFile((texts) => texts.some((text) => scriptsOf(text).includes(name))), () => onFontFile(() => false));
+      askedAfter.set(face, comeBacks);
+      faces.set(key, face);
+    }
+    return face.load();
+  }));
+}
 
 /**
  * Reads the font files that these texts need. Before that, they are drawn with the device's fonts.
  * It fails when a file can't be read. That file is asked for again only with `retries`, for something the person does
  * about it or a connection that is back, or when `noteComeBack` was called since.
  */
-export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "words">[], retries = false): Promise<void> {
+export async function loadTextFonts(texts: readonly WordsInFont[], retries = false): Promise<void> {
+  const inScripts = texts.filter(({ ownLetters }) => ownLetters);
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
-  await Promise.all(Array.from(words, async ([font, words]) => {
+  await Promise.all([inScripts.length > 0 && loadScripts(inScripts, retries), ...Array.from(words, async ([font, words]) => {
     addFaces(font, (face) => failedBeforeComeBack(face) || (retries && face.status === "error"));
     for (const face of facesOf(font)) if (face.status !== "loading") askedAfter.set(face, comeBacks);
     // Each file is asked for once more at most for each time the person came back, so this ends.
@@ -124,11 +174,11 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
       });
       addFaces(font, failedBeforeComeBack);
     }
-  }));
+  })]);
 }
 
 /** Whether any of these texts has a letter that is drawn from the file. */
-type HasLettersIn = (texts: readonly Pick<CollageText, "font" | "words">[]) => boolean;
+type HasLettersIn = (texts: readonly WordsInFont[]) => boolean;
 let onFontFile = (_hasLettersIn: HasLettersIn) => {};
 /** `run` is called each time a file has arrived, also when others of its font are missing or still on their way, and when one has failed, which no text has letters in. */
 export function listenForFontFiles(run: (hasLettersIn: HasLettersIn) => void): void {

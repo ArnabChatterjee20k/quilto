@@ -1,7 +1,8 @@
 import { breakLines, textLimits, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
 import { isCutOff } from "./text-dragging.ts";
-import { cssFont, fontShapes, loadedFileCount } from "./text-fonts.ts";
+import { cssFont, fontShapes, loadedFileCount, scriptLettersFor } from "./text-fonts.ts";
+import type { WordsInFont } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -37,6 +38,19 @@ const ROOM_STEP = EM / 200;
 const MOST_SHADOW_PIXELS = 500_000;
 /** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
 const MOST_KEPT = textLimits.texts + 10;
+
+/** What decides how letters look. */
+type Letters = Pick<WordsInFont, "font" | "ownLetters">;
+/** A line that is written from right to left can be in another order than its letters, so it isn't drawn in parts. */
+const scriptsIn = (letters: Letters, words: string) => (RIGHT_TO_LEFT.test(words) ? undefined : scriptLettersFor(letters));
+/** Instead of `measureText`, for a context after `prepareLetters`. */
+export const measureLetters = (context: Context, letters: Letters, words: string) => scriptsIn(letters, words)?.measureInParts(context, words, letters.font) ?? context.measureText(words);
+/** Instead of `fillText` and `strokeText`. */
+export function writeLetters(context: Context, how: "fillText" | "strokeText", letters: Letters, words: string, x: number, y: number): void {
+  const scripts = scriptsIn(letters, words);
+  if (scripts) scripts.writeInParts(context, how, words, x, y, letters.font);
+  else context[how](words, x, y);
+}
 
 /** A sign with colors of its own. Without the mark U+FE0F, a sign like the plain heart is drawn as a letter. */
 const EMOJI = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\p{Emoji_Modifier}\ufe0f\u200d])|[\d#*]\ufe0f?\u20e3)[\p{Emoji_Modifier}\ufe0f]*(?:\u200d\p{Extended_Pictographic}[\p{Emoji_Modifier}\ufe0f]*)*/u;
@@ -78,11 +92,11 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Word
     const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0, parts }] : parts.map((part) => ({ ...part, parts: [part] }));
     return words.map(({ word, index, parts }) => {
       // Emoji have no outline.
-      const heights = parts.map(({ word }) => ({ ...reachOf(context.measureText(word)), beside: EMOJI.test(word) ? 0 : outline }));
+      const heights = parts.map(({ word }) => ({ ...reachOf(measureLetters(context, text, word)), beside: EMOJI.test(word) ? 0 : outline }));
       const beside = Math.max(...heights.map(({ beside }) => beside));
-      const letters = context.measureText(word);
+      const letters = measureLetters(context, text, word);
       // Up to its end, so that it is as close to the one before as when it is drawn.
-      const start = leftOf(line) + context.measureText(line.words.slice(0, index + word.length)).width - letters.width;
+      const start = leftOf(line) + measureLetters(context, text, line.words.slice(0, index + word.length)).width - letters.width;
       const [left, right] = [start - letters.actualBoundingBoxLeft - beside, start + letters.actualBoundingBoxRight + beside];
       const [top, bottom] = [baselineOf(i) - Math.max(...heights.map(({ up, beside }) => up + beside)), baselineOf(i) + Math.max(...heights.map(({ down, beside }) => down + beside))];
       const [x, y] = [((left + right) / 2) * scale, ((top + bottom) / 2) * scale];
@@ -94,7 +108,7 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Word
   });
 }
 
-const reachOf = ({ actualBoundingBoxAscent: up, actualBoundingBoxDescent: down }: TextMetrics) => ({ up, down });
+const reachOf = ({ actualBoundingBoxAscent: up, actualBoundingBoxDescent: down }: Pick<TextMetrics, "actualBoundingBoxAscent" | "actualBoundingBoxDescent">) => ({ up, down });
 
 /** Pixels on each side of the picture that `isWordCutOff` looks at. */
 const LOOKED_AT = 512;
@@ -149,7 +163,7 @@ export function textFit(text: CollageText): TextFit {
   const lines = linesOf(text);
   const context = toMeasure();
   prepareLetters(context, text);
-  const needed = widthsNeeded(text.words, (words) => context.measureText(words).width);
+  const needed = widthsNeeded(text.words, (words) => measureLetters(context, text, words).width);
   const share = (width: number) => ((width + PADDING_X * 2 + ROOM_STEP) * text.size) / EM; // `roomOf` can round it down.
   return {
     lineCount: lines.length, isBroken: lines.length > text.words.split("\n").length,
@@ -204,17 +218,17 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
     context.lineJoin = "round";
     context.strokeStyle = cssColor(backing.color);
     context.lineWidth = OUTLINE_WIDTH + bolder * EM;
-    eachLine(context, (words, x, y) => context.strokeText(words, x, y));
+    eachLine(context, (words, x, y) => writeLetters(context, "strokeText", text, words, x, y));
     if (bolder > 0) {
       context.strokeStyle = cssColor(text.color);
       context.lineWidth = bolder * EM;
-      eachLine(context, (words, x, y) => context.strokeText(words, x, y));
+      eachLine(context, (words, x, y) => writeLetters(context, "strokeText", text, words, x, y));
     }
   } else if (backing.kind === "shadow" && backing.isHard) {
     context.lineJoin = "round";
     context.strokeStyle = cssColor([backing.color[0], backing.color[1], backing.color[2], 1]);
     context.lineWidth = HARD_SHADOW_LINE + bolder * EM;
-    for (let part = 0; part <= 4; part++) eachLine(context, (words, x, y) => context.strokeText(words, x + (HARD_SHADOW_FALL * part) / 4, y + (HARD_SHADOW_FALL * part) / 4));
+    for (let part = 0; part <= 4; part++) eachLine(context, (words, x, y) => writeLetters(context, "strokeText", text, words, x + (HARD_SHADOW_FALL * part) / 4, y + (HARD_SHADOW_FALL * part) / 4));
   } else if (backing.kind === "shadow") {
     const area = {
       left: Math.min(...lines.map(leftOf)) - SHADOW_REACH, right: Math.max(...lines.map((line) => leftOf(line) + line.width)) + SHADOW_REACH,
@@ -231,7 +245,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   }
   context.fillStyle = cssColor(text.color);
   // All shadows and outlines are below all letters, also those of the line above.
-  eachLine(context, (words, x, y) => context.fillText(words, x, y));
+  eachLine(context, (words, x, y) => writeLetters(context, "fillText", text, words, x, y));
   context.restore();
 }
 
@@ -254,7 +268,7 @@ function shadowOf(
   context.shadowOffsetX = canvas.width;
   for (const blur of SHADOW_BLURS) {
     context.shadowBlur = blur * scale;
-    eachLine(context, (words, x, y) => context.fillText(words, x - left - aside, y - top));
+    eachLine(context, (words, x, y) => writeLetters(context, "fillText", text, words, x - left - aside, y - top));
   }
   return canvas;
 }
@@ -263,7 +277,7 @@ function linesOf(text: CollageText): readonly TextLine[] {
   return kept(keptLines, shapeOf(text), () => {
     const context = toMeasure();
     prepareLetters(context, text);
-    return breakLines(text.words, roomOf(text), (words) => context.measureText(words).width);
+    return breakLines(text.words, roomOf(text), (words) => measureLetters(context, text, words).width);
   });
 }
 
@@ -271,7 +285,7 @@ function linesOf(text: CollageText): readonly TextLine[] {
 const roomOf = ({ width, size }: CollageText) => Math.round(((width / size) * EM - PADDING_X * 2) / ROOM_STEP) * ROOM_STEP;
 
 /** Everything that decides where its letters are. Loaded fonts change it too. */
-const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), loadedFileCount()]);
+const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, text.ownLetters, roomOf(text), loadedFileCount()]);
 
 export function kept<T>(all: Map<string, T>, key: string, make: () => T, most = MOST_KEPT): T {
   const known = all.get(key);

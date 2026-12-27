@@ -5,7 +5,8 @@ import { loadStickers } from "./later-stickers.ts";
 import type { DrawnLight } from "./light-and-shadow.ts";
 import { MissingFont, MissingPart, MissingSticker } from "./picture-problem.ts";
 import type { Picture } from "./picture.ts";
-import { readFontFiles } from "./text-fonts.ts";
+import * as scriptLetters from "./script-letters.ts";
+import { readFontFiles, useScripts } from "./text-fonts.ts";
 
 /** What a worker can't find by itself. The addresses are of what the page holds. */
 export interface PictureParts {
@@ -21,6 +22,7 @@ export interface PictureParts {
 
 /** In a worker, before it draws the picture or the video. What can't be read is a problem to tell, so that nothing is just left out. */
 export async function openPictureParts(picture: Picture, { fontFiles, stickersUrl, patternsUrl }: PictureParts): Promise<void> {
+  useScripts(scriptLetters);
   await readFontFiles(fontFiles).catch((cause: unknown) => {
     throw new MissingFont("A font can't be read", { cause });
   });
