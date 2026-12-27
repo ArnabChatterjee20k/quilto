@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { adjusting } from "./adjusting.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos, taken } from "./generated-photos.ts";
 import { openKeyboard } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -50,8 +52,7 @@ test("photos form a heart, a star, a circle or what the person writes, which is 
   await expect(field).toBeHidden();
   await page.getByRole("radio", { name: "Shape", exact: true }).click();
   await expect(field).toHaveValue("MI♥Á");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expect(summary).toContainText("Shape", { timeout: 20_000 });
   await section(page, "Layout");
@@ -133,8 +134,7 @@ test("letters from a font come back after a reload and with Undo, without their 
   await form(page, "Number or letters").click();
   await expect(field).toHaveValue("प्रे");
   await field.blur();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   const before = await canvas.screenshot();
   const asked = letterFontsOf(page);
   await page.reload();
@@ -180,7 +180,7 @@ test("a shape offers a square when much stays empty, and says what it can't have
   await expect(page.locator("#show-size")).toContainText("Square");
   await expect((await adjusting(page, "Shadow")).slider).toBeHidden();
   await expect(page.locator("#shadow-note")).toContainText("no shadows");
-  await section(page, "Photo frame");
+  await openFrames(page, "Each photo");
   await page.locator("#frame").getByRole("radio", { name: "Film", exact: true }).click();
   await expect(page.locator("#frame-note")).toHaveText("This photo frame needs photos with four corners. In a shape it is plain, without holes.");
   await page.locator("#collage").focus();

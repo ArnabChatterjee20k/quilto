@@ -2,9 +2,11 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { holdFaceFinder } from "./face-finder.ts";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
 import { edge } from "./picked-frame.ts";
+import { kept } from "./kept.ts";
 
 const DRAWINGS = /later-frame-drawings/;
 const fields: Readonly<Record<string, readonly string[]>> = {
@@ -38,6 +40,22 @@ test("each unusual frame shows, has a field for each of its lines, and is kept w
   await expect(page.locator("#collage-frame-summary")).toHaveText("Slide", { timeout: 20_000 });
   await openSection(page);
   await expect(page.getByLabel("Words above", { exact: true })).toHaveValue("Words above!");
+});
+
+test("words on the frame are kept while they are typed, not only once the field is left", async ({ page }) => {
+  test.slow();
+  await start(page);
+  await openSection(page);
+  await kind(page, "Slide").click();
+  const field = page.getByLabel("Words above", { exact: true });
+  await field.pressSequentially("Lake");
+  await expect(field).toBeFocused();
+  await kept(page);
+  await expect(field).toBeFocused();
+  await field.pressSequentially("side");
+  await page.keyboard.press("Enter");
+  await page.locator("#undo").click();
+  await expect(field).toHaveValue(""); // It is still one step.
 });
 
 test("a calendar page begins with this month, and another can be chosen and undone", async ({ page }) => {
@@ -117,6 +135,7 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
   test.slow();
   const bringFaceFinder = await holdFaceFinder(page);
   await start(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 1200, height: 800, face: [0.12, 0.22, 0.11] }]);
+  await page.locator("#preset-groups").getByRole("radio", { name: "All", exact: true }).click();
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic", exact: true }).click(); // Up to the edge.
   await openSection(page);
   await kind(page, "Viewfinder").click();
@@ -222,7 +241,7 @@ for (const isPhone of [false, true])
       await song.fill("Our summer by the sea");
       await page.keyboard.press("Enter");
       if (isPhone) await page.locator("#panel-choice [value=presets]").click();
-      else await page.locator("#collage-frame-section > summary").click();
+      else await page.locator("#frames-section > summary").click();
       const at = await placeOfWords(page);
       await (isPhone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
       await expect(song).toBeFocused();
@@ -237,55 +256,71 @@ for (const isPhone of [false, true])
   });
 
 for (const width of [320, 390, 1280])
-  test(`at ${width} px, the frames of photos and those of the collage say what they go around, and lead to each other`, async ({ page }) => {
+  test(`at ${width} px, all frames are in one section, which says what is chosen and opens where it is`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await start(page);
-    const isPhone = width < 480, toCollage = page.locator("#to-collage-frame"), toPhotos = page.locator("#to-photo-frames");
-    if (isPhone) {
+    const section = page.locator("#frames-section"), said = page.locator("#frames-summary"), summary = section.locator("> summary");
+    const ofPhotos = page.locator("#frame").getByRole("radio"), side = (name: string) => page.locator("#frames-of").getByRole("radio", { name });
+    if (width < 480) {
+      // Where they were before.
       await page.locator("#panel-choice").getByRole("radio", { name: "Filters" }).click();
-      await page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" }).click();
-      const [name, box] = await page.locator("#filter-parts [value=frames]").evaluate((item) => {
-        const words = document.createRange();
-        words.selectNodeContents(item);
-        return [words.getBoundingClientRect().toJSON(), item.getBoundingClientRect().toJSON()] as DOMRect[];
-      });
-      expect(name!.left).toBeGreaterThanOrEqual(box!.left);
-      expect(name!.right).toBeLessThanOrEqual(box!.right);
-    } else await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
-    await expect(toCollage).toHaveText(isPhone ? "Around the whole collage: Settings, Collage frame" : "Around the whole collage: Collage frame", { useInnerText: true });
-    await expect(toCollage).toBeInViewport({ ratio: 0.99 });
-    await toCollage.click();
-    await expect(kind(page, "None")).toBeInViewport({ ratio: 0.99 });
-    await expect(page.locator("#collage-frame-section > summary")).toBeFocused();
-    await expect(page.locator("#photo-style-section")).not.toHaveAttribute("open");
+      await page.getByRole("button", { name: "Frames are in Settings" }).click();
+      await expect(page.locator("#panel-choice").getByRole("radio", { name: "Settings" })).toBeChecked();
+      await expect(summary).toBeInViewport({ ratio: 0.99 });
+    } else {
+      await expect(page.locator("#to-frames")).toBeHidden();
+      await summary.click();
+    }
+    await expect(said).toHaveText("None", { useInnerText: true });
+    await expect(ofPhotos).toHaveText(["None", "Border", "Print", "Paper", "Double", "Framed", "Film", "Stamp", "Tape", "Magnet", "Torn"]);
+    await expect(ofPhotos.first()).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator("#to-border")).toBeHidden();
+    await ofPhotos.filter({ hasText: "Print" }).click();
+    await expect(said).toHaveText("Print", { useInnerText: true });
 
-    await expect(toPhotos).toHaveText(isPhone ? "Around each photo: Filters, Photo frame" : "Around each photo: Photo frame", { useInnerText: true });
-    await toPhotos.click();
-    await expect(page.locator("#frame").getByRole("radio", { name: "Print" })).toBeInViewport({ ratio: 0.99 });
-    if (isPhone) await expect(page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" })).toBeChecked();
-    expect(await page.evaluate(() => document.activeElement !== document.body && document.querySelector("#photo-style-section")!.contains(document.activeElement))).toBe(true);
+    await side("Whole collage").click();
+    await expect(ofPhotos.first()).toBeHidden();
+    await expect(kind(page, "None")).toBeInViewport({ ratio: 0.99 });
+    await kind(page, "Wood").click();
+    await expect(said).toHaveText("Print · Wood", { useInnerText: true });
+    await side("Each photo").click();
+    await ofPhotos.filter({ hasText: "None" }).click();
+    await expect(said).toHaveText("Wood around it", { useInnerText: true });
+
+    // Closed and open again, also after a reload, it shows the only frame there is.
+    await summary.click();
+    await summary.click();
+    await expect(side("Whole collage")).toBeChecked();
+    await expect(kind(page, "Wood")).toBeInViewport({ ratio: 0.9 });
+    await kept(page);
+    await page.reload();
+    if (width < 480) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    await expect(said).toHaveText("Wood around it", { useInnerText: true, timeout: 20_000 });
+    if (!(await section.evaluate((details: HTMLDetailsElement) => details.open))) await summary.click();
+    await expect(kind(page, "Wood")).toBeInViewport({ ratio: 0.9 });
+
+    // The width of a border is in Adjust.
+    await side("Each photo").click();
+    await ofPhotos.filter({ hasText: "Border" }).click();
+    await page.getByRole("button", { name: "Width and color: Adjust, Border" }).click();
+    await expect(page.locator("#frame-width ui-slider-track")).toBeInViewport({ ratio: 0.99 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     // Also in what is read out. Each place has a name of its own, and "frame" alone could be both.
-    const said = await page.locator("#photo-style-section, #collage-frame-section").evaluateAll((sections) => sections.map((section) => [...section.querySelectorAll("[aria-label]")].map(({ ariaLabel }) => ariaLabel!).filter((name) => /frame/i.test(name))));
-    expect(said[0]).toContain("Collage frame");
-    expect(said[0]!.filter((name) => !/collage frame/i.test(name))).toEqual([]);
-    expect(said[1]!.filter((name) => !/photo frame/i.test(name))).toEqual([]);
+    const labels = await page.locator("#photo-style-section, #collage-frame-section").evaluateAll((sections) => sections.map((section) => [...section.querySelectorAll("[aria-label]")].map(({ ariaLabel }) => ariaLabel!).filter((name) => /frame/i.test(name))));
+    expect(labels[1]).toContain("Collage frame");
+    expect(labels[1]!.filter((name) => !/collage frame/i.test(name))).toEqual([]);
+    expect(labels[0]!.filter((name) => !/photo frame/i.test(name))).toEqual([]);
   });
 
 async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
 }
 
-const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
+const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
-
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-}
 
 /** How many pixels of the frame are drawn. */
 const inkOf = (page: Page) => page.locator("#collage-frame").evaluate((canvas: HTMLCanvasElement) => {
