@@ -228,6 +228,61 @@ test("a page that fails is named, and the others are saved", async ({ page }) =>
   expect([...filesIn(zip.bytes).keys()].map((name) => name.replace(/ .*\./, "."))).toEqual(["1.png", "3.png"]);
 });
 
+test("pages with a photo over their cut are equally large, also where only one of them can't be made large", async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page, [2, 2, 2]);
+  await spread(page, 3);
+  await pickPhoto(page);
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await beforeWorker(page, "picture-worker", `let isSecond = false;
+  addEventListener("message", ({ data }) => (isSecond ||= Boolean(data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg"))));
+  Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
+    return isSecond && this.width > 2000 ? null : getContext.apply(this, asked);
+  })(OffscreenCanvas.prototype.getContext) });`);
+  await exportButton(page).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  await page.getByRole("radio", { name: "Full quality" }).click();
+  const zip = await saved(page);
+  const [first, second, third] = [...filesIn(zip.bytes).values()].map((file) => [file.readUInt32BE(16), file.readUInt32BE(20)] as const);
+  expect(second![0]).toBeLessThanOrEqual(2000);
+  expect(first).toEqual(second);
+  expect(third![0]).toBeGreaterThan(2000); // Nothing goes over its cut.
+  await expect(result(page)).toContainText(`not all as large as you chose: the smallest has ${second![0]} × ${second![1]} pixels.`);
+  // The other page isn't made with it now, so the person is told.
+  await pagesOf(page).nth(1).click();
+  await exportButton(page).click();
+  await page.getByRole("radio", { name: "This page", exact: true }).click();
+  await saved(page);
+  await expect(result(page)).toContainText("Save the page next to it in the same size, so that they fit together.");
+});
+
+test("a page that can't be made again as small as the one it goes on in is still saved, and the person is told", async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page, [2, 2]);
+  await spread(page, 2);
+  await pickPhoto(page);
+  await page.getByRole("button", { name: "Continue on next page" }).click();
+  await beforeWorker(page, "picture-worker", `let isSecond = false;
+  addEventListener("message", (event) => {
+    const { picture, scale } = event.data;
+    if (!picture) return;
+    isSecond = picture.photos.some(({ file }) => file.name === "day-1-0.jpg");
+    if (isSecond || scale >= 1) return;
+    event.stopImmediatePropagation();
+    postMessage({ problem: { kind: "unknown", reason: "Tried" } });
+  });
+  Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
+    return isSecond && this.width > 2000 ? null : getContext.apply(this, asked);
+  })(OffscreenCanvas.prototype.getContext) });`);
+  await exportButton(page).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  await page.getByRole("radio", { name: "Full quality" }).click();
+  const [first, second] = [...filesIn((await saved(page)).bytes).values()].map((file) => file.readUInt32BE(16));
+  expect(second).toBeLessThanOrEqual(2000);
+  expect(first).toBeGreaterThan(2000);
+  await expect(result(page)).toContainText("Page 1 couldn’t be made as small, so its edges don’t fit the other pages.");
+});
+
 test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   test.setTimeout(180_000); // A finished picture stays for a minute.
   await start(page, [2, 2, 2]);

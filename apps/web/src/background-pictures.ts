@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, ImageBackground, PatternOnTop, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Background, CanvasSize, ImageBackground, PageAmong, PatternOnTop, PhotoColor, Thumbnail } from "@quilto/engine";
 import { needsDrawings } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
@@ -45,7 +45,7 @@ export interface BackgroundPictures {
   prepare(part: PreparedPart): Promise<unknown>;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
   /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
-  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize, patternOnTop?: PatternOnTop): Promise<ImageBitmap | null>;
+  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize, patternOnTop?: PatternOnTop, pageAmong?: PageAmong): Promise<ImageBitmap | null>;
   /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
   drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize, patternOnTop?: PatternOnTop): void;
 }
@@ -282,7 +282,7 @@ export function createBackgroundPictures(
     },
     prepare: (part) => ask<"prepare">({ task: "prepare", part }),
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
-    drawWhole: (background, canvas, size, patternOnTop) => draw({ background, patternOnTop, canvas, size, picture: pictureOf(background) }),
+    drawWhole: (background, canvas, size, patternOnTop, pageAmong) => draw({ background, patternOnTop, pageAmong, canvas, size, picture: pictureOf(background) }),
     drawSwatch,
   };
 }

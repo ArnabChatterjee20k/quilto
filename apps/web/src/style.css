@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #edges-note, #open-cut-page, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -539,6 +539,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #export-pages-note:empty,
+#edges-note:empty,
 #notes-page:empty,
 /* It is about the notes below it. */
 ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
@@ -550,6 +551,7 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
 }
 
 #export-pages-note,
+#edges-note,
 #notes-page,
 #jpeg-note,
 #print-note,
@@ -560,6 +562,7 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
   font-size: 0.875rem;
 }
 
+#open-cut-page,
 #show-soft-photo,
 #blur-background,
 #show-cut-faces,
@@ -1572,6 +1575,11 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+/* Its photo goes on on the next page. */
+.ring[data-goes-on] {
+  clip-path: inset(-6px 0 -6px -6px);
+}
+
 #swap-target-ring:not([data-is-hexagon]) {
   outline-style: dashed;
 }
@@ -1931,22 +1939,23 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note, #edge-note, #sorting-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #sorting-note),
-#stage:has(:is(#everybody-note, #covering-note, #mosaic-note):not([hidden])) #sorting-note,
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #edge-note, #sorting-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #edge-note, #sorting-note),
+#stage:has(#covering-note:not([hidden])) #edge-note,
+#stage:has(:is(#everybody-note, #covering-note, #edge-note, #mosaic-note):not([hidden])) #sorting-note,
 [data-all-photos] #sorting-note,
-#stage:has([data-sorting]) :is(#everybody-note, #covering-note),
+#stage:has([data-sorting]) :is(#everybody-note, #covering-note, #edge-note),
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note, #photo-round),
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #edge-note, #sorting-note, #photo-round),
 #stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
@@ -2099,6 +2108,7 @@ ui-progress-indicator {
 #new-version,
 #everybody-note,
 #covering-note,
+#edge-note,
 #sorting-note {
   padding: 4px 4px 4px 16px;
 }
@@ -2337,7 +2347,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     max-height: 56px;
   }
 
-  & span {
+  & li span {
     position: absolute;
     right: 3px;
     bottom: 3px;
@@ -2348,6 +2358,19 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     font-size: 0.75rem;
     line-height: 18px;
     text-align: center;
+  }
+
+  /* A face is cut at one of its edges. */
+  & [data-cuts-face]::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f0b44c;
+    box-shadow: 0 0 0 2px rgb(0 0 0 / 65%);
   }
 
   & [aria-current] {
@@ -2369,9 +2392,22 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   font-size: 1.375rem;
 }
 
-#move-to-page {
+#move-to-page,
+#continue-photo {
   flex: none;
   margin-left: 4px;
+}
+
+#continue-photo[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
+  outline: 1.5px solid var(--accent);
+}
+
+#continue-hint {
+  max-width: 230px;
+  margin-left: 8px;
+  font-size: 0.8125rem;
 }
 
 #page-strip[data-choosing] li button:not([aria-current]) {
@@ -2380,6 +2416,25 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
 #page-strip[data-choosing] li button[aria-current] {
   opacity: 0.45;
+}
+
+/* Beside two buttons in full, no page would be in sight. */
+@media (width < 480px) {
+  #move-to-page,
+  #continue-photo {
+    width: 88px;
+    padding: 0 6px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  #continue-hint {
+    max-width: 130px;
+    margin-left: 4px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
 }
 
 [data-empty] #page-strip,
@@ -2469,8 +2524,13 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   gap: 8px;
   justify-items: center;
   width: max-content;
-  max-width: calc(100% - 48px);
+  max-width: min(100% - 48px, max(7rem, var(--page-width, 100%) - 16px)); /* Within the page, also a narrow one on a phone. */
   translate: -50% -50%;
+
+  & button {
+    text-wrap: balance;
+    white-space: normal;
+  }
 
   & button,
   & p {
@@ -2486,6 +2546,19 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
     font-size: 0.875rem;
     text-align: center;
     text-wrap: balance;
+  }
+}
+
+/* A low page has room for both only when they are small. */
+#fill-page[data-is-low] {
+  gap: 4px;
+
+  & button {
+    min-height: 0;
+    height: auto;
+    padding: 5px 8px;
+    font-size: 0.8125rem;
+    line-height: 1.2;
   }
 }
 
@@ -2540,8 +2613,9 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
       height: 44px;
     }
 
-    & #move-to-page {
-      width: 64px;
+    & #move-to-page,
+    & #continue-photo {
+      width: 78px;
       margin: 0;
       padding: 0 4px;
       font-size: 0.75rem;
@@ -3320,7 +3394,8 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
-#by-date-row:not([hidden]) {
+#by-date-row:not([hidden]),
+#background-across-row:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5808,7 +5883,7 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #sorting-note, #photo-round) button,
+  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #edge-note, #sorting-note, #photo-round) button,
   :is(#added-twice, #kept-note) summary {
     padding-inline: 9px;
   }
@@ -5831,13 +5906,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #edge-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #edge-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

@@ -1,41 +1,30 @@
 import { holdsPhoto, takeLyingCode } from "@quilto/engine";
 import type { CollageSticker } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
-import { createLaterCode } from "./later-code.ts";
+import { createLaterFile } from "./later-file.ts";
+import type { LaterState } from "./later-file.ts";
 import { pagesOf } from "./pages.ts";
 
 type Lying = typeof import("./lying.ts");
 
-/** Without an answer, the next one who needs it asks anew. */
-const STALLED_AFTER_MS = 15_000;
-/** What nobody waits for isn't asked for again before. */
-const NEXT_TRY_AFTER_MS = 5000;
-
-const importCode = createLaterCode(() => import("./lying.ts"));
+const file = createLaterFile(() => import("./lying.ts"));
+export const tryLyingNow = file.tryNow;
 let arrived: Lying | undefined;
-let underway: Promise<Lying> | undefined;
-let failedAt = -Infinity;
-
-/** What places photos on a surface, and the small things there. Undefined until `loadLying` is done. */
-export const lying = () => arrived;
-
-/** Fails when it can't be loaded. The next call tries again. */
-export function loadLying(): Promise<Lying> {
-  return arrived ? Promise.resolve(arrived) : underway ??= new Promise<Lying>((resolve, reject) => {
-    setTimeout(() => reject(new Error("The connection stalled")), STALLED_AFTER_MS);
-    importCode().then((code) => {
-      takeLyingCode(code);
-      resolve(arrived = code);
-    }).catch(reject);
-  }).catch((error: unknown) => {
-    failedAt = performance.now();
-    throw error;
-  }).finally(() => (underway = undefined));
+let isAsked = false;
+let tellState: (state: LaterState) => void = () => {};
+/** `tell` says when it takes long or can't be loaded. */
+export function listenForLying(tell: typeof tellState): void {
+  tellState = tell;
 }
 
-/** For what can be shown without it for a while. `then` runs once it is there. */
-export function askForLying(then: () => void): void {
-  if (performance.now() - failedAt > NEXT_TRY_AFTER_MS) loadLying().then(then, () => undefined);
+/** What places photos on a surface, and the small things there. Undefined until somebody asked for it and it came. */
+export const lying = () => arrived;
+
+/** Resolves once it is there. It is asked for until then. */
+export function askForLying(): Promise<unknown> {
+  if (!isAsked) file.load(Promise.resolve(), (state) => tellState(state));
+  isAsked = true;
+  return file.ready.then((code) => takeLyingCode(arrived = code));
 }
 
 /** Of one that didn't come with the preset, or got another color, the place tells. */

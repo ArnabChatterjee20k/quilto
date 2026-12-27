@@ -252,11 +252,11 @@ test("a kept collage on a surface says when what places its photos doesn't come,
   let isGoneNow = true;
   await page.context().route(LYING, (route) => (isGoneNow ? isGone(route) : route.continue()));
   await page.reload();
-  await expect(page.locator("#not-loaded")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator("#not-loaded")).toContainText("Your collage is still on this device.");
+  await expect(message(page)).toContainText("Presets on a surface couldn’t be loaded. Check your connection.", { timeout: 20_000 });
+  await expect(page.locator("#opening")).toBeVisible();
   isGoneNow = false;
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
-  await expect(page.locator("#not-loaded")).toBeHidden();
+  await expect(message(page)).toBeHidden();
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
   await expect.poll(() => pictureOf(page), { timeout: 30_000 }).toBe(before);
 });
@@ -270,10 +270,10 @@ test("a preset on a surface is there once it can be placed, says so when it can'
   await showGroupOf(page, "Journal page");
   const name = page.locator("#preset-name"), before = (await name.textContent())!;
   await preset(page, "Journal page").click();
-  await expect(page.locator("#nothing-new-note")).toHaveText("Journal page couldn’t be loaded. Check your connection, then choose it again.");
+  await expect(message(page)).toContainText("Presets on a surface couldn’t be loaded. Check your connection.");
   await expect(name).toHaveText(before);
   isGoneNow = false;
-  await preset(page, "Journal page").click();
+  await message(page).getByRole("button", { name: "Try again" }).click();
   await expect(name).toHaveText("Journal page");
   await expect(preset(page, "Journal page")).toBeChecked();
   await page.locator("#undo").click();

@@ -1,6 +1,8 @@
 import { cornerRadiusOf, photoArea, photoInTile, stripUnder, wholePhotoPlacement } from "@quilto/engine";
 import type { Collage, FaceBox, Photo, PhotoCrop, Placements } from "@quilto/engine";
+import { collageFrom } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { edgesOf, overCut } from "./page-edges.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 
@@ -58,6 +60,10 @@ export function facesIn(placed: PlacedPhotos, photo: Photo, index: number, faces
 export const facesForCaption = (placed: PlacedPhotos, photo: Photo, index: number, faces: readonly FaceBox[]): Area[] =>
   PARTS_FOR_CAPTIONS.flatMap((part) => facesIn(placed, photo, index, faces, part));
 
-/** What the person chose, and only without that where the faces are. */
-export const cropIn = ({ crops, hasRoomBelowFaces }: Pick<CollageChoices, "crops" | "hasRoomBelowFaces">, photoId: string, faces: readonly FaceBox[] | undefined): PhotoCrop | undefined =>
-  crops[photoId] ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: hasRoomBelowFaces } : undefined);
+/** What the person chose, and only without that where the faces are. `photo` is for one at an edge of the page, whose cut goes past its faces. */
+export function cropIn(page: CollageChoices, photoId: string, faces: readonly FaceBox[] | undefined, photo?: Photo): PhotoCrop | undefined {
+  const { left, right } = edgesOf(page);
+  const edge = left?.photoId === photoId ? left : right?.photoId === photoId ? right : undefined;
+  const crop = (edge ? edge.crop : page.crops[photoId]) ?? (faces?.length ? { zoom: 1, faces, hasRoomBelow: page.hasRoomBelowFaces } : undefined);
+  return (edge && photo && overCut().cropAtEdge(photo, crop, page, edge, faces ?? [], collageFrom(page, page.photoIds.length).photoStyle)?.crop) ?? crop;
+}

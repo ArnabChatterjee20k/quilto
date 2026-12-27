@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, PatternOnTop, Thumbnail } from "@quilto/engine";
+import type { Background, CanvasSize, PageAmong, PatternOnTop, Thumbnail } from "@quilto/engine";
 import { createRenderer, needsDrawings } from "@quilto/renderer";
 import { loadPattern } from "./later-patterns.ts";
 import { bitmapOf } from "./photo-sample.ts";
@@ -21,6 +21,8 @@ export interface Swatch {
   readonly picture?: SwatchPicture;
   /** The whole canvas in this many pixels, instead of a swatch. */
   readonly size?: CanvasSize;
+  /** The part of a background across pages. Only with `size`. */
+  readonly pageAmong?: PageAmong | undefined;
 }
 
 /** Pixels along each side of a swatch. */
@@ -43,7 +45,7 @@ export interface SwatchDrawing {
 export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas): SwatchDrawing {
   const renderer = createRenderer(element, { showsCheckerboard: true, startsWithoutPhotos: true, onRestored() {} });
   const side = SWATCH_SIZE / PIXELS_PER_CSS_PIXEL;
-  function draw({ background, patternOnTop, canvas, picture, size }: Swatch): void {
+  function draw({ background, patternOnTop, canvas, picture, size, pageAmong }: Swatch): void {
     // Pictures are shown as on the collage's canvas, patterns close enough to see, anything else on a square.
     const area = picture || size ? canvas : { width: side, height: side };
     const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 }
@@ -53,7 +55,7 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
     const fromCorner = size !== undefined || (background.kind === "image" && background.fit === "tile");
     if (size) renderer.resize(size.width, size.height, 1);
     else renderer.resize(side, side, PIXELS_PER_CSS_PIXEL);
-    renderer.setCollage({ canvas: area, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: shown, ...(onTop && { patternOnTop: onTop }) }, [], new Float32Array());
+    renderer.setCollage({ canvas: area, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: shown, ...(onTop && { patternOnTop: onTop }), ...(size && pageAmong && { pageAmong }) }, [], new Float32Array());
     if (picture && (background.kind === "image" || background.kind === "photo")) {
       const bitmap = bitmapOf(picture.sample);
       const id = background.kind === "image" ? background.imageId : background.photoId;

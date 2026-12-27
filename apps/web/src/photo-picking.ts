@@ -1,4 +1,5 @@
 import { largeCount, mostLarge } from "@quilto/engine";
+import { edgesOf } from "./page-edges.ts";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
 import { writeOnButton } from "./button-words.ts";
 import { clearedIfEmpty, DATE_ORDER_OFF, isByDate, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
@@ -44,6 +45,8 @@ export interface ShownPhotos {
   /** Of photos, not of tiles. */
   readonly count: number;
   idAt(point: Point): string | undefined;
+  /** Where a photo comes over from the page before, that page opens and has it picked. False if there is none. */
+  openPageOfPhoto(at: Point): boolean;
   /** Whether a shape leaves the photos there. Without one it leaves them everywhere. */
   readonly isInShape: (at: Point) => boolean;
   /** In a photomosaic, of the copy that was picked. */
@@ -641,6 +644,7 @@ export function createPhotoPicking(
         return;
       }
       const id = shown.idAt(at);
+      if (id === undefined && shown.openPageOfPhoto(at)) return;
       // Handles only take drags, so a click on one picks the other photo that is seen there.
       if ((id === undefined || id === picked) && handleOfPicked(at, HANDLE_REACH)) return;
       if (id !== undefined) shown.pickCopy(at);
@@ -709,7 +713,10 @@ export function createPhotoPicking(
         ring.hidden = box === undefined || (cropping.photoId !== undefined && (ring === pickedRing || dropTarget === undefined));
         if (!box) continue;
         ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
-        ring.style.width = `${box.width}px`;
+        const [end, edge] = [box.x + box.width, shown.collage.x + shown.collage.width];
+        const goesOn = id === edgesOf(editing.choices).right?.photoId && end > edge;
+        ring.style.width = `${goesOn ? edge - box.x : box.width}px`;
+        ring.toggleAttribute("data-goes-on", goesOn);
         ring.style.height = `${box.height}px`;
         // Handles are on the sides and corners of the whole box, so with them the ring shows the box.
         const isBox = outline !== "rectangle" && id === picked && hasHandles;

@@ -62,6 +62,8 @@
             <ui-segmented-control-item value="this">This page</ui-segmented-control-item>
           </ui-segmented-control>
           <p id="export-pages-note" aria-live="polite"></p>
+          <p id="edges-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="open-cut-page" hidden></button>
           <details id="export-file" class="folded" open>
             <summary><span><span class="visually-hidden">File: </span><span id="export-file-name"></span> <span id="export-file-size" class="note"></span></span></summary>
             <div>
@@ -219,6 +221,7 @@
 
       <div id="fill-page" hidden>
         <button type="button" data-choose="photos">Add photos</button>
+        <button type="button" id="fill-pages" hidden></button>
         <p id="page-note" hidden></p>
       </div>
 
@@ -467,6 +470,12 @@
         <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
       </div>
 
+      <div id="edge-note" class="message" hidden>
+        <span id="edge-note-text"></span>
+        <button type="button" id="keep-on-page" class="quiet accent">Keep it on its page</button>
+        <button type="button" id="dismiss-edge-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="covering-note" class="message" hidden>
         <span id="covering-note-text"></span>
         <button type="button" id="move-covering" class="quiet accent"></button>
@@ -564,6 +573,8 @@
       <ol></ol>
       <button type="button" id="add-page" aria-label="Add a page" title="Add a page">+</button>
       <button type="button" id="move-to-page" aria-pressed="false" hidden>Move photo…</button>
+      <button type="button" id="continue-photo" aria-pressed="false" hidden>Continue on next page</button>
+      <span id="continue-hint" class="hint" hidden></span>
     </nav>
 
     <div id="pages-note" hidden>
@@ -878,7 +889,7 @@
           <p id="size-hint" role="status"></p>
           <div id="pages" role="group" aria-labelledby="pages-title">
             <h2 id="pages-title">Pages</h2>
-            <ui-slider id="page-count" min="2" max="10" default-value="2">
+            <ui-slider id="page-count" min="2" max="10" default-value="2" disabled>
               <div class="row"><span>Number of pages</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
@@ -889,7 +900,7 @@
             </ui-slider>
             <p id="page-plan" aria-live="polite"></p>
             <div class="page-buttons">
-              <button type="button" id="spread-photos"></button>
+              <button type="button" id="spread-photos" disabled>Spread over pages</button>
               <button type="button" id="join-pages" class="quiet" hidden>All on one page</button>
               <button type="button" id="remove-page" class="quiet" hidden>Remove this page</button>
             </div>
@@ -1205,6 +1216,7 @@
             </details>
           </ui-color-picker>
           <p id="background-note"></p>
+          <label id="background-across-row" hidden><ui-checkbox id="background-across"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>One background across all pages</label>
           <details id="pattern-on-top" class="adjust">
             <summary>Pattern on top<span></span></summary>
             <div>
