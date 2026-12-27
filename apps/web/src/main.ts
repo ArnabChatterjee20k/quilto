@@ -1160,7 +1160,7 @@ const exporting = later<Exporting>(({ createExporting }) => createExporting({
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();
-}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
+}), { isSaving: false, hasPicture: false, follow() {}, noteChange() {}, openVideo() {}, openAllPages() {}, tellCutOff: async () => {} }, ["follow", "tellCutOff"]);
 
 const photoRounds = createPhotoRounds((id) => {
   textPicking.pick(undefined);
