@@ -30,6 +30,23 @@
       <span id="keeping"></span>
       <button type="button" id="new-collage" class="quiet" aria-label="New collage">New</button>
       <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
+      <ui-dialog id="share-dialog">
+        <ui-dialog-trigger><button type="button" id="share" aria-label="Share the design" disabled><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 12.5V3M6.5 6.2 10 2.8l3.5 3.4M6 9H4v8h12V9h-2" /></svg><span class="wide">Share</span></button></ui-dialog-trigger>
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content initial-focus="content" aria-describedby="share-text" hidden>
+          <ui-dialog-title id="share-title"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m4 10.5 4 4L16 6" /></svg><span>Share</span></ui-dialog-title>
+          <p id="share-text">The link holds the whole design itself, so nothing is uploaded. Your photos aren’t in it: whoever opens it adds their own.</p>
+          <label id="share-texts-row" hidden><ui-checkbox id="share-texts"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>With my texts</label>
+          <p id="share-note" role="status"></p>
+          <input type="text" id="design-link" readonly aria-label="Link to your design" hidden>
+          <button type="button" id="copy-link" class="primary">Copy link</button>
+          <div id="share-photos">
+            <p>To send your photos too, use the collage file. It opens in Quilto.</p>
+            <button type="button" id="send-with-photos">Send with photos…</button>
+            <ui-dialog-close><button type="button" class="quiet">Close</button></ui-dialog-close>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
       <ui-dialog id="export-dialog">
         <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
         <ui-dialog-backdrop hidden></ui-dialog-backdrop>
@@ -120,6 +137,19 @@
           <div class="dialog-buttons">
             <button type="button" id="leave-anyway" class="quiet">Leave anyway</button>
             <button type="button" id="stay" class="primary"></button>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="design-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="design-text" hidden>
+          <ui-dialog-title id="design-title"></ui-dialog-title>
+          <img id="offered-design" alt="" hidden />
+          <p class="not-drawn" hidden><span>The picture of the design couldn’t be drawn.</span> <button type="button">Try again</button></p>
+          <p id="design-text"></p>
+          <div class="dialog-buttons">
+            <button type="button" id="leave-design" class="quiet"></button>
+            <button type="button" id="use-design" class="primary">Use it</button>
           </div>
         </ui-dialog-content>
       </ui-dialog>
@@ -381,9 +411,20 @@
 
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <p id="damaged-design" hidden></p>
+        <img id="waiting-design" alt="The design, with drawn photos" hidden />
+        <p class="not-drawn" hidden><span>The picture of the design couldn’t be drawn.</span> <button type="button">Try again</button></p>
         <div>
-          <h1>Make a collage from your photos</h1>
-          <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
+          <div id="start-usual">
+            <h1>Make a collage from your photos</h1>
+            <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
+          </div>
+          <div id="start-with-design" hidden>
+            <h1>Somebody shared a design with you</h1>
+            <p>Choose photos to see them in it. They never leave your device, and nobody else sees them.</p>
+            <p id="design-waits-note"></p>
+            <button type="button" id="start-without-design" class="quiet accent" disabled>Start without it</button>
+          </div>
           <p id="before-start"></p>
         </div>
         <div class="choices">

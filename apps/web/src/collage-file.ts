@@ -61,7 +61,7 @@ export function packCollageFile(collage: KeptCollage, pictures: readonly { reado
     id, pictureBytes: picture?.size ?? 0, originalBytes: original?.size ?? 0, type: original?.type ?? "", lastModified: original instanceof File ? original.lastModified : 0,
   }));
   // Pages that wait behind a single one can't be seen, so nobody would know that others get to read them.
-  const choices = collage.choices.pages ? collage.choices : { ...collage.choices, aside: null };
+  const choices = { ...collage.choices, aside: null };
   const text = new TextEncoder().encode(JSON.stringify({ collage: { ...collage, choices: writtenDown(choices), format: formatFor(choices) }, pictures: listed }));
   const length = new DataView(new ArrayBuffer(4));
   length.setUint32(0, text.length, true);
@@ -118,7 +118,7 @@ export async function readCollageFile(size: number, read: (start: number, end: n
 }
 
 /** Before the text is parsed. */
-function isTooDeep(text: Uint8Array): boolean {
+export function isTooDeep(text: Uint8Array): boolean {
   let depth = 0;
   let isInWords = false;
   for (let i = 0; i < text.length; i++) {

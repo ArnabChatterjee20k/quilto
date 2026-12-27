@@ -812,7 +812,10 @@ test("photos that haven't arrived are named, and their places stay for the same 
   await page.waitForTimeout(1500); // `kept` waits until nothing would be lost, which isn't so yet.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const willMiss = async (count: number, words: string) => {
-    await page.getByRole("button", { name: "Export" }).click();
+    await expect(async () => { // Right after a photo has come, a press only says that photos are still being added.
+      await page.getByRole("button", { name: "Export" }).click();
+      await expect(page.locator("#collage-file-size")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
     await expect(page.locator("#collage-file-size")).toHaveText(new RegExp(`^The file has about [\\d.]+ [kKM]B\\.${words}$`));
     await page.keyboard.press("Escape");
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);

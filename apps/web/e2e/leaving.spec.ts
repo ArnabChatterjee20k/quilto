@@ -255,7 +255,7 @@ test("after Back, a collage file still names photos that haven't arrived, and th
     };
     Reflect.deleteProperty(window, "showSaveFilePicker");
   });
-  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
+  await page.route(/assets\/(start|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });

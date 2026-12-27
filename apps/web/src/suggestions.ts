@@ -47,6 +47,8 @@ export function createSuggestions(
   let hasWaitedLong = false;
   const dates = createPhotoDates(library.fileOf, () => find());
 
+  /** In a turn of its own: the frame of the last photo has enough to do. */
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
   function begin(now: readonly string[]): void {
     photoIds = now;
     if (now.length === known.size && now.every((id) => known.has(id))) return; // Quick, because it is for every change of the order.
@@ -104,7 +106,10 @@ export function createSuggestions(
   return {
     goOn(now) {
       if (now !== photoIds) begin(now);
-      find();
+      findTimer ??= setTimeout(() => {
+        findTimer = undefined;
+        find();
+      });
     },
     get suggested() {
       return suggested;

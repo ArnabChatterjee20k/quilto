@@ -3,6 +3,7 @@ import type { CollageSticker, CollageText } from "@quilto/engine";
 import { photoIdsOfAllPages, photoReplaced, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile } from "../src/collage-file.ts";
+import { designLink } from "../src/design-link.ts";
 import { looksTheSame } from "../src/editing.ts";
 import { formatFor, KEPT_FORMAT, readCollage, writtenDown } from "../src/kept-collage.ts";
 import { arePagesArranged, canHaveMorePages, spreadByDate, withOnePage, withPageAdded, withPageLess, withPageMore, withPageMoved, withPhotoOnPage, withSeveralPages, withoutPage } from "../src/page-changes.ts";
@@ -198,6 +199,14 @@ describe("what waits", () => {
     expect(file).toContain("photo-5");
     for (const hidden of ["Secret", "HIDDEN", "usualSpaces"]) expect(file).not.toContain(hidden);
     expect(await files(pages)).toContain("Secret of page two"); // There it is in sight.
+    // Neither the single page behind several nor what waits is in a file or a link.
+    const shape = single(6, { layout: { kind: "shape", form: "letters", words: "SECRET" } as CollageChoices["layout"] });
+    const spread = withSeveralPages(shape, 3, takenAt);
+    expect(JSON.stringify(spread.aside)).toContain("SECRET");
+    expect(await files(onPage(onPage(onPage(spread, 0, { layout: { kind: "honeycomb" } }), 1, { layout: { kind: "honeycomb" } }), 2, { layout: { kind: "honeycomb" } }))).not.toContain("SECRET");
+    const hidden = withOnePage(onPage(several(), 1, { texts: [text("SECRET")] }));
+    expect(JSON.stringify(hidden.aside)).toContain("SECRET");
+    expect(await designLink(hidden, true)).toBe(await designLink({ ...hidden, aside: null }, true));
   });
 
   it("follows another background, needs no picture of its own, and is gone with the last photo", () => {

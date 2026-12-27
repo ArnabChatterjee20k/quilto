@@ -1532,8 +1532,9 @@ function adjustmentsOfPhotos(
   if (!ofCollage && !own && !matches) return undefined;
   const all = new Float32Array(count * FLOATS_PER_ADJUSTMENT);
   let isAny = false;
+  const ofMost = adjustmentAmounts(ofCollage); // Few have their own, so it isn't worked out a thousand times.
   for (let i = 0; i < count; i++) {
-    const amounts = adjustmentAmounts(ofCollage, own?.[i], matches?.[i]);
+    const amounts = own?.[i] || matches?.[i] ? adjustmentAmounts(ofCollage, own?.[i], matches?.[i]) : ofMost;
     if (!amounts) continue;
     all.set(amounts, i * FLOATS_PER_ADJUSTMENT);
     isAny = true;
