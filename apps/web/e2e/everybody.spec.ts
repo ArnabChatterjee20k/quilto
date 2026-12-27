@@ -558,7 +558,7 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await expect(note(page)).toContainText("show everybody.", FACE_WAIT);
 });
 
-test("when a photo is removed, the others close the gap in a heart and hardly anybody moves, and the same groups stay wide in a grid", async ({ page }) => {
+test("when a photo is removed, the others only close the gap in a heart, and the same groups stay wide in a grid", async ({ page }) => {
   await start(page, "Classic");
   await expect.poll(() => photosWithFaces(page), FACE_WAIT).toBe(photos.length);
   /** With the keyboard, the one that is so many steps from the first. Gives its id. */
@@ -582,24 +582,34 @@ test("when a photo is removed, the others close the gap in a heart and hardly an
   await choosePreset(page, "Sweetheart");
   await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(11);
   const { inShape } = await keptPlaces(page);
-  const changed: number[] = [];
-  for (const steps of [1, 4, 8]) {
-    const gone = await remove(steps);
-    await page.waitForTimeout(1500); // Whoever would be cut now trades places with one other.
-    const [left, now] = [inShape.filter((id) => id !== gone), (await keptPlaces(page)).inShape];
-    expect(now.toSorted()).toEqual(left.toSorted());
-    changed.push(now.filter((id, i) => id !== left[i]).length);
-    await undo(page).click(); // In one step.
-    await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(inShape);
-  }
-  expect(Math.max(...changed)).toBeLessThanOrEqual(4);
-  await remove(1);
-  await page.waitForTimeout(1500);
-  const after = (await keptPlaces(page)).inShape;
+  const gone = await remove(1);
+  const left = inShape.filter((id) => id !== gone);
+  expect((await keptPlaces(page)).inShape).toEqual(left);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("10 photos", { timeout: 15_000 });
   await page.waitForTimeout(1500); // Looking at the faces again, and keeping.
-  expect((await keptPlaces(page)).inShape).toEqual(after);
+  expect((await keptPlaces(page)).inShape).toEqual(left);
+});
+
+test("a group that a removed photo would cut in a heart trades places with one other, and one Undo brings all back", async ({ page }) => {
+  const people = [0.12, 0.5, 0.88].map((x) => [x, 0.3, 0.065] as const);
+  const groups = Array.from({ length: 24 }, (_, i): PhotoSpec => ({ name: `${i}.jpg`, color: `hsl(${i * 47} 45% 60%)`, width: 1200, height: 800, ...(i % 2 && { faces: people }) }));
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, groups));
+  await expect.poll(() => photosWithFaces(page), { timeout: 60_000 }).toBe(12);
+  await choosePreset(page, "Classic");
+  await choosePreset(page, "Sweetheart");
+  await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(24);
+  const { inShape } = await keptPlaces(page);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await keptPlaces(page)).inShape.length).toBe(23);
+  await page.waitForTimeout(1000); // Looking for a place, and keeping.
+  const now = (await keptPlaces(page)).inShape, left = inShape.filter((id) => now.includes(id));
+  expect(now.filter((id, i) => id !== left[i])).toHaveLength(2);
+  await expect(note(page)).toBeHidden();
+  await undo(page).click();
+  await expect.poll(async () => (await keptPlaces(page)).inShape).toEqual(inShape);
 });
 
 test("after Show everybody, no preset asks again, and each shows everybody it can in its own step", async ({ page }) => {
