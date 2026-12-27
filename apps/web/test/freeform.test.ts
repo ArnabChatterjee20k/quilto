@@ -568,20 +568,20 @@ describe("freeform", () => {
 
   it("knows which photos were moved, turned or resized", () => {
     const { editing, freeform, drag } = startWith(["a", "b", "c", "d"]);
-    expect([...freeform.movedIds]).toEqual([]);
+    expect([...freeform.movedIn(editing.choices)]).toEqual([]);
     freeform.start();
-    expect([...freeform.movedIds]).toEqual([]);
+    expect([...freeform.movedIn(editing.choices)]).toEqual([]);
     drag("b", 60, 30);
     freeform.drop();
-    expect([...freeform.movedIds]).toEqual(["b"]);
+    expect([...freeform.movedIn(editing.choices)]).toEqual(["b"]);
     drag("d", 40, 40, "se");
     freeform.drop();
-    expect([...freeform.movedIds].sort()).toEqual(["b", "d"]);
+    expect([...freeform.movedIn(editing.choices)].sort()).toEqual(["b", "d"]);
     editing.undo();
-    expect([...freeform.movedIds]).toEqual(["b"]);
+    expect([...freeform.movedIn(editing.choices)]).toEqual(["b"]);
     // Nobody knows it of an arrangement from before its layout was noted.
     const { startedIn: _, ...old } = editing.choices.arrangement!;
     editing.change("Older", { arrangement: old });
-    expect(freeform.movedIds.size).toBe(4);
+    expect(freeform.movedIn(editing.choices).size).toBe(4);
   });
 });

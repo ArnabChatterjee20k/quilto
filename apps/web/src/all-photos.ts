@@ -5,17 +5,20 @@ import { writeOnButton } from "./button-words.ts";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { USUAL_LINE, cellAt, HEADING_HEIGHT, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt, ungrouped } from "./photo-list.ts";
+import { USUAL_LINE, cellAt, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, nearestTo, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt, ungrouped } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { smallPictureOf } from "./small-picture.ts";
-import { groupsWith, kindsText } from "./sorting-out.ts";
-import type { Doubt, SortGroup } from "./sorting-out.ts";
+import { doubtAmong, doubtText, groupsWith, kindsText, suggestedIn } from "./sorting-out.ts";
+import type { SortGroup } from "./sorting-out.ts";
 
 /** What it needs to know about the page. */
 export interface ListedPhotos {
   /** In the order of the collage. */
   readonly photos: readonly Photo[];
+  /** One page after the other. The groups are of all of them. */
+  readonly ofAllPages: readonly Photo[];
+  /** On all pages. */
   readonly lockedIds: readonly string[];
   /** Whether the person did something with it: it is never ticked by itself then. */
   isChosen(photoId: string): boolean;
@@ -87,11 +90,7 @@ const PINCHED = 1.3;
 const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
-/** Beside it, when nothing is ticked because of it. */
-const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "different picture": "Not sure these are the same, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
-/** When there is no doubt about others of the group. */
-const doubtsInSome: Readonly<Record<Doubt, string>> = { ...doubts, "different people": "Maybe different people where nothing is ticked", "different picture": "Not sure the unticked ones are the same", "faces unknown": "Faces unknown where nothing is ticked" };
-const doubtIn = ({ doubt, doubtfulIds, photoIds }: SortGroup) => doubt && (doubtfulIds!.length < photoIds.length - 1 ? doubtsInSome : doubts)[doubt];
+const nameOf = ({ kind, page }: SortGroup) => (page ? `Page ${page}: ${headings[kind].toLowerCase()}` : headings[kind]);
 const [SORTING_HINT, COMPARING_HINT] = ["Nothing goes until you remove it. What is ticked is only a suggestion.", "Still comparing. Photos that look alike come here once that is done."];
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
@@ -143,7 +142,11 @@ export function createAllPhotos(
   let sorting: { groups: readonly SortGroup[]; readonly isFromList: boolean; readonly ticked: Set<string>; readonly tickedBefore: Set<string>; readonly onlyIds: ReadonlySet<string> | undefined; readonly scrollTop: number } | undefined;
   /** Those of them that are listed. */
   let groups: readonly SortGroup[] | undefined;
+  /** One above each group, at the right. */
+  const groupButtons: HTMLButtonElement[] = [];
   let bestIds: ReadonlySet<string> = new Set();
+  /** Those, and the first one of what is left where the best is gone. */
+  let bestIdsNow: ReadonlySet<string> = new Set();
   /** The suggestions that the person didn't want, whichever photos are alike later. */
   const unticked = new Set<string>();
   /** Where the list was before it showed only these. */
@@ -205,21 +208,33 @@ export function createAllPhotos(
     const keptIndex = indexOf(kept?.id);
     const photosBefore = sorting ? photos : allInOrder;
     const goneFrom = photosBefore.findIndex(({ id }) => id === currentId);
-    if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
+    orderAll();
     const orderNote = element("photo-order-note");
     orderNote.hidden = sorting !== undefined || !isByDate() || !(dates.isReading || dates.hasFailed);
     orderNote.toggleAttribute("data-failed", dates.hasFailed);
     const [start, middle] = dates.hasFailed ? ["", DATES_FAILED] : ["Reading ", "dates…"];
     if (orderNote.children[1]!.textContent !== middle) [start, middle].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
-    allInOrder = isByDate() ? dates.sorted(listed.photos) : listed.photos;
     noteWhatIsThere();
     groups = sorting && groupsWith(new Set(allInOrder.map(({ id }) => id)), sorting.groups);
+    const wereBest = bestIdsNow;
+    bestIdsNow = new Set(groups?.flatMap(({ kind, photoIds }) => (kind === "alike" ? [photoIds.find((id) => bestIds.has(id)) ?? photoIds[0]!] : [])));
+    if (groups) {
+      // Its tick was meant for one that has a better one beside it.
+      for (const id of bestIdsNow) if (!bestIds.has(id) && !wereBest.has(id)) ticked.delete(id);
+      // What isn't in a group any more can't be seen, so it must not go with the others. Its tick comes back with its group.
+      const inGroups = new Set(groups.flatMap(({ photoIds }) => photoIds));
+      for (const id of ticked) if (!inGroups.has(id) && ticked.delete(id)) tickedBefore.add(id);
+    }
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
     const isNoneListed = groups ? groups.length === 0 : onlyIds !== undefined && !allInOrder.some(isListed);
     // The person looked through the ticked ones, so it doesn't go on with others.
     const hasLookedAtAll = isNoneListed && look.isOpen;
     if (hasLookedAtAll) closeLook();
-    if (groups && isNoneListed) stopSorting();
+    if (groups && isNoneListed) {
+      stopSorting();
+      orderAll();
+      noteWhatIsThere();
+    }
     else if (isNoneListed || (ticked.size === 0 && onlyIds && !look.isOpen)) listAll();
     if (groups) {
       const byId = new Map(allInOrder.map((photo) => [photo.id, photo]));
@@ -280,6 +295,12 @@ export function createAllPhotos(
     return false;
   }
 
+  function orderAll(): void {
+    const all = sorting ? listed.ofAllPages : listed.photos;
+    if (isByDate()) dates.find(all.map(({ id }) => id));
+    allInOrder = isByDate() ? dates.sorted(all) : all;
+  }
+
   /** Photos that went take their ticks with them, and bring them back. */
   function noteWhatIsThere(): void {
     const present = new Set(allInOrder.map(({ id }) => id));
@@ -297,8 +318,8 @@ export function createAllPhotos(
     ticked = new Set(here);
   }
 
-  const notTheBestIn = (group: SortGroup) => (group.kind === "alike" ? group.photoIds.slice(1).filter((id) => !group.doubtfulIds?.includes(id) && !listed.isChosen(id)) : []);
-  const suggestedIn = (group: SortGroup) => notTheBestIn(group).filter((id) => !unticked.has(id));
+  const notTheBestIn = (group: SortGroup) => suggestedIn(group, listed.isChosen);
+  const toTickIn = (group: SortGroup) => notTheBestIn(group).filter((id) => !unticked.has(id));
 
   function noteUnticked(): void {
     for (const id of ticked) unticked.delete(id);
@@ -310,16 +331,18 @@ export function createAllPhotos(
     if (!sorting || !groups) return;
     const listedGroups = groups;
     let hasChanged = false;
-    sorting.groups = sorting.groups.map((group) => {
+    sorting.groups = sorting.groups.flatMap((group) => {
       const photoIds = listedGroups.find(({ photoIds }) => group.photoIds.includes(photoIds[0]!))?.photoIds;
       if (group.doubt !== "faces to come" || !photoIds || listed.areFacesToCome(photoIds)) return group;
       hasChanged = true;
-      const now = listed.sortOut(photoIds).find(({ kind }) => kind === "alike"), { doubt: _, doubtfulIds: __, ...settled } = group;
-      if (now?.photoIds.length === photoIds.length && !photoIds.some((id) => ticked.has(id))) {
-        bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), now.photoIds[0]!]);
-        for (const id of suggestedIn(now)) ticked.add(id);
-      }
-      return now?.doubt ? { ...settled, doubt: now.doubt, doubtfulIds: now.doubtfulIds! } : settled;
+      const parts = listed.sortOut(photoIds).filter(({ kind }) => kind === "alike"), { doubt: _, doubtfulIds: __, ...settled } = group;
+      const best = photoIds.find((id) => bestIds.has(id)) ?? photoIds[0]!;
+      if (photoIds.some((id) => ticked.has(id)) || parts.length === 0) return { ...settled, ...doubtAmong(photoIds, best, parts) };
+      bestIds = new Set([...[...bestIds].filter((id) => !group.photoIds.includes(id)), ...parts.map((part) => part.photoIds[0]!)]);
+      for (const id of parts.flatMap(toTickIn)) ticked.add(id);
+      const [now] = parts;
+      if (now!.photoIds.length < photoIds.length) return parts; // With and without somebody. A single one with others in it isn't alike any more.
+      return { ...settled, ...(now!.doubt && { doubt: now!.doubt, doubtfulIds: now!.doubtfulIds! }) };
     });
     if (hasChanged) placeAnew();
   }
@@ -333,10 +356,10 @@ export function createAllPhotos(
     const added = listed.sortOut().filter(({ kind, photoIds }) => kind === "alike" && !photoIds.some((id) => before.has(id)));
     if (added.length === 0) return;
     const ids = new Set(added.flatMap(({ photoIds }) => photoIds));
-    sorting.groups = [...sorting.groups.map((group) => ({ ...group, photoIds: group.photoIds.filter((id) => !ids.has(id)) })), ...added];
+    sorting.groups = [...sorting.groups.map((group) => ({ ...group, photoIds: group.photoIds.filter((id) => !ids.has(id)) })).filter(({ photoIds }) => photoIds.length > 0), ...added];
     for (const group of added) {
       bestIds = new Set([...bestIds, group.photoIds[0]!]);
-      if (!group.photoIds.some((id) => ticked.has(id))) for (const id of suggestedIn(group)) ticked.add(id);
+      if (!group.photoIds.some((id) => ticked.has(id))) for (const id of toTickIn(group)) ticked.add(id);
     }
     showKinds(sorting.groups);
     announce(`${photoCountText(ids.size)} more look alike, below the others`);
@@ -350,7 +373,7 @@ export function createAllPhotos(
   function startSorting(all: readonly SortGroup[], isFromList: boolean): void {
     sorting = { groups: all, isFromList, ticked, tickedBefore, onlyIds, scrollTop: isFromList ? scroller.scrollTop : keptScroll };
     bestIds = new Set(all.flatMap(({ kind, photoIds }) => (kind === "alike" ? [photoIds[0]!] : [])));
-    ticked = new Set(all.flatMap(suggestedIn));
+    ticked = new Set(all.flatMap(toTickIn));
     tickedBefore = new Set();
     onlyIds = currentId = marked = range = lastTicked = undefined;
     usesKeys = false;
@@ -407,19 +430,25 @@ export function createAllPhotos(
     const date = dateOf(id);
     saidWithoutDate = date === undefined ? id : undefined;
     saidBefore = before;
-    announce([`${before}Photo ${numbers.format(indexOf(id) + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, groupText(id), date, locked.has(id) && "locked", ticked.has(id) && "ticked"].filter(Boolean).join(", "));
+    announce([`${before}Photo ${numbers.format(indexOf(id) + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, groupText(id), date, pageOf(id), locked.has(id) && "locked", ticked.has(id) && "ticked"].filter(Boolean).join(", "));
   }
 
+  const pageOf = (id: string) => {
+    const page = groups?.find(({ photoIds }) => photoIds.includes(id))?.page;
+    return page && `page ${page}`;
+  };
+
+  const isTicked = (id: string) => ticked.has(id);
   function groupText(id: string): string | undefined {
     const group = groups?.find(({ photoIds }) => photoIds.includes(id));
     if (group?.kind !== "alike") return group && headings[group.kind].toLowerCase();
-    const place = bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
-    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtIn(group)}` : place;
+    const place = bestIdsNow.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
+    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtText(group, isTicked)}` : place;
   }
 
   function bringIntoSight(index: number): void {
     const { y } = cellAt(list, index);
-    const lowest = index < list.columns ? 0 : y - TOP - (groups ? HEADING_HEIGHT : 0);
+    const lowest = index < list.columns ? 0 : y - TOP - list.headingHeight;
     const actions = element("ticked-actions").getBoundingClientRect();
     const end = scroller.getBoundingClientRect().bottom;
     const covered = actions.height > 0 && actions.bottom > end - scroller.clientHeight ? end - actions.top : 0; // On narrow pages.
@@ -433,6 +462,7 @@ export function createAllPhotos(
     usesKeys = true;
     bringIntoSight(index);
     placeLookButton(currentId); // The next key can lead to it.
+    placeGroupButtons();
     say(currentId);
     requestFrame();
   }
@@ -457,6 +487,7 @@ export function createAllPhotos(
   }
 
   function showTicked(): void {
+    placeGroupButtons();
     element("ticked-photos").hidden = ticked.size === 0;
     if (ticked.size === 0 && onlyIds && !look.isOpen) {
       listAll();
@@ -573,27 +604,68 @@ export function createAllPhotos(
     requestFrame();
   }
 
+  /** What the button of a group ticks: all that may go. What the person did something with stays out of it, as the best one does. */
+  const tickableIn = ({ kind, photoIds }: SortGroup) => photoIds.filter((id) => !(kind === "alike" && bestIdsNow.has(id)) && !listed.isChosen(id));
+
+  /** Tab leads from a photo to the button of its group only, or there would be hundreds before the ones below. */
+  function placeGroupButtons(): void {
+    while (groupButtons.length > (groups?.length ?? 0)) groupButtons.pop()!.remove();
+    groups?.forEach((group, i) => {
+      let button = groupButtons[i];
+      if (!button) {
+        groupButtons.push(button = document.createElement("button"));
+        button.type = "button";
+        button.className = "quiet accent tick-group";
+        button.addEventListener("click", (event) => {
+          event.stopPropagation(); // The list ticks what lies under it.
+          tickGroup(i);
+          if (event.detail > 0) scroller.focus({ preventScroll: true }); // Then the arrow keys go on in the list.
+        });
+        inScroller.append(button);
+      }
+      const tickable = tickableIn(group), text = tickable.every((id) => ticked.has(id)) ? "Untick all" : group.kind === "alike" ? "Tick all but the best" : "Tick all";
+      button.hidden = tickable.length === 0;
+      if (button.textContent !== text) button.textContent = text;
+      button.ariaLabel = `${text}, ${nameOf(group).toLowerCase()}, group ${i + 1} of ${groups!.length}`;
+      button.tabIndex = usesKeys && currentId !== undefined && group.photoIds.includes(currentId) ? 0 : -1;
+      button.style.transform = `translateY(${list.groups[i]!.top - list.headingHeight}px)`;
+    });
+  }
+
+  function tickGroup(index: number): void {
+    if (isDue) placePhotos();
+    const group = groups?.[index];
+    if (!group) return;
+    const tickable = tickableIn(group), isTicking = !tickable.every((id) => ticked.has(id));
+    for (const id of tickable) {
+      if (isTicking) ticked.add(id);
+      else ticked.delete(id);
+    }
+    if (isTicking && group.kind === "alike") for (const id of group.photoIds) if (bestIdsNow.has(id)) ticked.delete(id);
+    range = lastTicked = undefined;
+    noteTicked(`${isTicking ? "Ticked" : "Not ticked"}: ${photoCountText(tickable.length)} of this group. ${photoCountText(ticked.size)} ticked`);
+  }
+
   function drawHeadings(context: CanvasRenderingContext2D, from: number, to: number): void {
     const { font } = context, { color, fontSize } = getComputedStyle(section);
     context.textAlign = "left";
     list.groups.forEach(({ top }, i) => {
-      if (top < from || top - HEADING_HEIGHT > to) return;
-      const { kind, photoIds } = groups![i]!, count = photoCountText(photoIds.length), why = doubtIn(groups![i]!);
+      if (top < from || top - list.headingHeight > to) return;
+      const { kind, photoIds } = groups![i]!, count = photoCountText(photoIds.length), why = doubtText(groups![i]!, isTicked);
       const strong = `600 ${font.replace(/^\S+/, fontSize)}`, usual = font.replace(/^\S+/, fontSize);
       const widthOf = (text: string, inFont: string) => {
         context.font = inFont;
         return context.measureText(text).width;
       };
-      // On a narrow phone only the reason has room, or not even the heading before it.
-      const texts = why ? [[headings[kind], `${count} · ${why}`], [headings[kind], why], ["", why]] as const : [[headings[kind], count]] as const;
-      const [heading, after] = texts.find(([heading, after]) => widthOf(`${heading} `, strong) + widthOf(after, usual) <= scroller.clientWidth - list.left * 2) ?? texts.at(-1)!;
-      const y = top - 13, width = heading && widthOf(`${heading} `, strong);
+      const heading = nameOf(groups![i]!), width = widthOf(`${heading} `, strong), y = top - list.headingHeight + 28;
+      const isBeside = why && width + widthOf(`${count} · ${why}`, usual) <= scroller.clientWidth - list.left * 2 - (groupButtons[i]?.offsetWidth ?? 0);
       context.fillStyle = color;
       context.font = strong;
       context.fillText(heading, list.left, y);
       context.font = usual;
       context.globalAlpha = 0.7;
-      context.fillText(after, list.left + (width || 0), y);
+      context.fillText(isBeside ? `${count} · ${why}` : count, list.left + width, y);
+      if (why && !isBeside) context.fillText(why, list.left, top - 10);
       context.globalAlpha = 1;
     });
     context.font = font;
@@ -925,6 +997,7 @@ export function createAllPhotos(
     const to = key === "Home" ? 0 : key === "End" ? photos.length - 1 : across ? current + across : down && indexBeside(list, current, down);
     if (to !== undefined) {
       steady = undefined;
+      if ((event.target as HTMLElement).classList.contains("tick-group")) scroller.focus({ preventScroll: true }); // Else Space would still tick its group.
       const isAtHome = usesKeys || key === "Home" || key === "End" || (currentId !== undefined && ticked.has(currentId));
       if (!isAtHome || (!usesKeys && !photos[to])) startKeys();
       else if (event.shiftKey && photos[to]) {
@@ -983,7 +1056,7 @@ export function createAllPhotos(
     const all = listed.sortOut();
     if (all.length > 0) startSorting(all, true);
     else showWay(); // They have gone since.
-    showAnew(all.length > 0 ? `${photoCountText(photos.length)}, in ${all.length === 1 ? "1 group" : `${all.length} groups`}` : "None of the photos are alike, blurry or dark");
+    showAnew(all.length > 0 ? `${photoCountText(new Set(all.flatMap(({ photoIds }) => photoIds)).size)}, in ${all.length === 1 ? "1 group" : `${all.length} groups`}` : "None of the photos are alike, blurry or dark");
   });
 
   function showAnew(text: string): void {
@@ -1034,7 +1107,7 @@ export function createAllPhotos(
       if (look.isOpen) stopLooking();
       else if (sorting?.isFromList) {
         stopSorting();
-        showAnew(`All ${photoCountText(allInOrder.length)}`);
+        showAnew(`All ${photoCountText(listed.photos.length)}`);
       } else if (sorting) close();
       else if (onlyIds) showAllOrTicked();
       else if (ticked.size > 0) tickNone();
@@ -1098,7 +1171,7 @@ export function createAllPhotos(
         if (isTicked) drawFrame(context, placement, accent);
         drawTick(context, placement, isTicked, accent);
         if (hasTouch && !isSmall) drawLookButton(context, arrows, placement);
-        if (groups && bestIds.has(id)) drawBest(context, placement, hasTouch && !isSmall);
+        if (groups && bestIdsNow.has(id)) drawBest(context, placement, hasTouch && !isSmall);
         // Below the tick if there is no room beside it.
         const lockTop = placement[2] < TICK_SIZE * 2 + 16 ? placement[3] - TICK_SIZE - 6 : 6;
         if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + lockTop, TICK_SIZE);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, HEADING_HEIGHT, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, nearestTo, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, headingHeight, heightInWindow, indexAt, indexBeside, isOnLook, isOnTick, listAsCollage, nearestTo, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -127,11 +127,12 @@ test("larger letters below the photos move the rows apart, and nothing where the
 
 test("groups begin in rows of their own, below a heading", () => {
   const list = placeList(9, 390, 40, 80, 1, false, undefined, [4, 2, 3]); // Three beside each other.
-  const at = (index: number) => cellAt(list, index);
+  const at = (index: number) => cellAt(list, index), heading = headingHeight(390);
+  expect(headingHeight(800)).toBeLessThan(heading); // There the reason stands beside the name.
   expect([0, 4, 6].map((index) => at(index).x)).toEqual([12, 12, 12]);
-  expect(at(0).y).toBe(40 + HEADING_HEIGHT);
-  expect(at(4).y).toBe(at(3).y + list.rowHeight + HEADING_HEIGHT);
-  expect(at(6).y).toBe(at(4).y + list.rowHeight + HEADING_HEIGHT);
+  expect(at(0).y).toBe(40 + heading);
+  expect(at(4).y).toBe(at(3).y + list.rowHeight + heading);
+  expect(at(6).y).toBe(at(4).y + list.rowHeight + heading);
   for (let index = 0; index < 9; index++) {
     expect(indexAt(list, at(index).x + 5, at(index).y + 5)).toBe(index);
     expect(nearestTo(list, at(index).x + 5, at(index).y + 5)).toBe(index);

@@ -20,8 +20,8 @@ const TICK_INSET = 6;
 /** Large enough for a finger. */
 const TICK_REACH = 44;
 
-/** For the words above a group. */
-export const HEADING_HEIGHT = 40;
+/** For the words above a group and its button. On a narrow page, more words stand below them. */
+export const headingHeight = (width: number) => (width < NARROW ? 64 : 48);
 
 /** Photos in rows of their own. */
 interface PlacedGroup {
@@ -46,6 +46,8 @@ export interface PhotoList {
   readonly gap: number;
   readonly count: number;
   readonly height: number;
+  /** Above each group. */
+  readonly headingHeight: number;
   /** One, with all photos, when there are no headings. */
   readonly groups: readonly PlacedGroup[];
 }
@@ -58,13 +60,14 @@ export function placeList(count: number, width: number, top: number, bottom: num
   const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
   const photoHeight = Math.max(SMALLEST, Math.round(cellWidth * 0.85));
   const rowHeight = photoHeight + (isSmall ? 0 : 6 + lines * lineHeight) + gap;
+  const heading = groupSizes ? headingHeight(width) : 0;
   let [from, end] = [0, top];
   const groups = (groupSizes ?? [count]).map((size): PlacedGroup => {
-    const group = { from, end: from + size, top: end + (groupSizes ? HEADING_HEIGHT : 0) };
+    const group = { from, end: from + size, top: end + heading };
     [from, end] = [group.end, group.top + Math.ceil(size / columns) * rowHeight];
     return group;
   });
-  return { columns, cellWidth, photoHeight, rowHeight, lineHeight, left: side, top, gap, count, height: end - gap + bottom, groups };
+  return { columns, cellWidth, photoHeight, rowHeight, lineHeight, left: side, top, gap, count, height: end - gap + bottom, headingHeight: heading, groups };
 }
 
 const groupOf = ({ groups }: PhotoList, index: number) => groups.findLast(({ from }) => from <= index) ?? groups[0]!;
@@ -77,7 +80,7 @@ export function cellAt(list: PhotoList, index: number): { readonly x: number; re
 }
 
 /** The same places without groups, for so many photos. */
-export const ungrouped = (list: PhotoList, count: number): PhotoList => ({ ...list, count, groups: [{ from: 0, end: count, top: list.top }] });
+export const ungrouped = (list: PhotoList, count: number): PhotoList => ({ ...list, count, headingHeight: 0, groups: [{ from: 0, end: count, top: list.top }] });
 
 /** The photo above (-1) or below (1), also in the group beside this one. Out of the list when there is none. */
 export function indexBeside(list: PhotoList, index: number, step: -1 | 1): number {
