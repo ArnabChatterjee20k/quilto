@@ -134,6 +134,7 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   await addPhotos(page, 12);
   const [filter, light, frame] = [page.locator("#photo-colors-summary"), page.locator("#light-summary"), page.locator("#collage-frame-summary")];
   const all = () => page.evaluate(() => [...document.querySelectorAll("aside summary .summary, aside summary [id$=summary]")].map(({ id, textContent }) => `${id} ${textContent}`));
+  const changed = async () => [await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean).length;
   const before = await all();
   const { undo, name } = { undo: page.locator("#undo"), name: page.locator("#preset-name") };
   const [title, start] = [await undo.getAttribute("title"), await name.textContent()];
@@ -146,16 +147,16 @@ test("three of the last six bring a filter, a light and a frame in one step, but
   for (const i of special) {
     await shown(page).nth(i).click();
     await expect(name).toHaveText(lines[i]!.split(", ")[0]!);
-    const changed = [await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean);
-    expect(changed, lines[i]!).toHaveLength(1);
+    await expect.poll(changed, lines[i]!).toBe(1); // The settings follow a moment after the name.
     await undo.click();
     await expect(name).toHaveText(start!);
-    expect(await all()).toEqual(before);
-    expect(await undo.getAttribute("title")).toBe(title);
+    await expect.poll(all).toEqual(before);
+    await expect(undo).toHaveAttribute("title", title!);
   }
   // One after the other, only the last one's is there.
   for (const i of special) await shown(page).nth(i).click();
-  expect([await filter.textContent() !== "Original", await light.textContent() !== "None", await frame.textContent() !== "None"].filter(Boolean)).toHaveLength(1);
+  await expect(name).toHaveText(lines[special.at(-1)!]!.split(", ")[0]!);
+  await expect.poll(changed).toBe(1);
 
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   await expect.poll(async () => (await labels(page)).slice(6).filter((label) => finished.test(label!)).length).toBe(0);
