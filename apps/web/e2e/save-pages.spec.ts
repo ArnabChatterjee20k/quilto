@@ -230,6 +230,10 @@ test("canceling stops all pages, and leaves nothing", async ({ page }) => {
   await spread(page, 3);
   let downloads = 0;
   page.on("download", () => downloads++);
+  // The second page is never ready, or a fast computer would be at the third one already.
+  await beforeWorker(page, "picture-worker", `addEventListener("message", (event) => {
+    if (event.data.picture?.photos.some(({ file }) => file.name === "day-1-0.jpg")) event.stopImmediatePropagation();
+  });`);
   await exportButton(page).click();
   await page.locator("#save-picture").click();
   await expect(page.locator("#saving-text")).toHaveText("Saving your collage, page 2 of 3.", { timeout: 60_000 });
