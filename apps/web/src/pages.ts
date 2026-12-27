@@ -6,7 +6,7 @@ import type { KeptPlaces } from "./kept-collage.ts";
 /** More are neither made nor opened. */
 export const MOST_PAGES = 100;
 
-const pagesOf = (choices: CollageChoices): readonly Page[] => [...(choices.pages?.before ?? []), ownOf(choices), ...(choices.pages?.after ?? [])];
+export const pagesOf = (choices: CollageChoices): readonly Page[] => [...(choices.pages?.before ?? []), ownOf(choices), ...(choices.pages?.after ?? [])];
 
 /** Counted from 0, or -1. */
 export const pageWithPhoto = (choices: CollageChoices, photoId: string): number => pagesOf(choices).findIndex(({ photoIds }) => photoIds.includes(photoId));

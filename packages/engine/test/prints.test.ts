@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { layPrints, MOST_BY_HAND } from "../src/prints.ts";
-import { collagePresets, photoArea, placeLayout, placeThings, presetsIn, stickerDrawings } from "../src/index.ts";
+import { collagePresets, photoArea, placeLayout, onItsPhoto, photoHeldBy, placeThings, presetsIn, stickerDrawings } from "../src/index.ts";
 import type { Collage, CollageSticker, Photo, PhotoFrame, PrintsPutDown } from "../src/index.ts";
 
 const shapes = [[900, 600], [600, 900], [800, 800], [900, 1600], [1600, 900], [1000, 750], [750, 1000]] as const;
@@ -174,6 +174,27 @@ test("a thing beside the photos stays, and one that holds a photo goes along wit
   const [tape, pencil] = placeThings(things, { ...around, placements: placements.map((value, i) => (i === 1 ? value - 60 : value)) });
   expect((things[0]!.y - tape!.y) * 1920).toBeCloseTo(60, 0);
   expect(pencil).toEqual(things[1]);
+});
+
+test("tape and clips go with the photo that they hold: they move, turn and grow with it", () => {
+  const canvas = { width: 1080, height: 1920 };
+  for (const drawing of ["paper-tape", "paper-clip"] as const) for (const way of [true, "heap", "stuck in", "strewn"] as const) for (const count of [1, 5, 12]) {
+    const base = collage(1080, 1920);
+    const { placements, angles } = placeLayout(photos(count), { ...base, layout: { ...base.layout, prints: way } as typeof base.layout });
+    const [first] = placeThings([thing("a", drawing)], { canvas, placements, angles, taken: [] });
+    if (!first) continue;
+    const name = `${drawing}, ${count}, ${way}`, held = photoHeldBy(first, { canvas, placements, angles })!;
+    expect(onItsPhoto(first, held, { canvas, placements, angles }), name).toBe(first);
+    // That photo goes elsewhere, is half as large, and turned by 30 degrees more.
+    const [there, turned] = [placements.slice(), (angles ?? new Float32Array(count)).slice()];
+    there.set([300, 700, placements[held.photo * 4 + 2]! / 2, placements[held.photo * 4 + 3]! / 2], held.photo * 4);
+    turned[held.photo]! += 30;
+    const moved = onItsPhoto(first, held, { canvas, placements: there, angles: turned });
+    expect(moved.size, name).toBeCloseTo(first.size / 2, 5);
+    expect((moved.angle - first.angle + 360) % 360, name).toBeCloseTo(30, 3);
+    const again = photoHeldBy(moved, { canvas, placements: there, angles: turned })!;
+    expect([again.photo, again.along, again.inside].map((value) => Math.round(value * 1000)), name).toEqual([held.photo, held.along, held.inside].map((value) => Math.round(value * 1000)));
+  }
 });
 
 test("places are found quickly, also among 1,000 photos, since they are looked for while photos arrive and after each change", () => {
