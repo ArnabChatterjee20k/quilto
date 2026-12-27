@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -182,7 +184,7 @@ test("the padding inside a frame is the look's own until somebody changes it, an
   await expect(page.locator("#collage-frame-summary")).toHaveText("White border");
 });
 
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small phone", { width: 360, height: 640 }]] as const) {
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["phone with the browser's bars", { width: 390, height: 664 }], ["small phone", { width: 360, height: 640 }]] as const) {
   test.describe(name, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
@@ -212,10 +214,10 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
       await expect(windowFrame).toBeInViewport({ ratio: 1 });
       // Also after the section was closed.
       await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
-      await openSection(page);
-      await expect(page.locator("#collage-frame-section")).not.toHaveAttribute("open");
+      await page.locator("#frames-section > summary").tap();
+      await expect(page.locator("#frames-section")).not.toHaveAttribute("open");
       // Before anything else can happen, so that nothing moves away under a quick tap.
-      expect(await page.locator("#collage-frame-section > summary").evaluate(async (summary: HTMLElement) => {
+      expect(await page.locator("#frames-section > summary").evaluate(async (summary: HTMLElement) => {
         summary.click();
         await Promise.resolve();
         return document.querySelector("#collage-frame-kind")!.scrollLeft;
@@ -232,11 +234,7 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
-const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
+const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-}

@@ -224,11 +224,12 @@ describe("the later looks", () => {
   });
 
   it("shows no caption in close-ups while another photo is larger than in its place, and all of them in the last second", () => {
-    for (const count of [2, 6, 9]) for (const seconds of [5, 8, 12]) {
+    for (const count of [1, 2, 3, 6, 9]) for (const seconds of [5, 8, 12]) {
       const collage = { ...collageOf(count, seconds, false), hasTexts: true }, at = movement("close-ups", collage);
       const opacities = (second: number) => Array.from({ length: count }, (_, photo) => captionOpacity(photo, at(second), collage.placements));
       let largeFor = 0;
       for (let second = begins; second < seconds; second += 0.03) {
+        if (at(second).wholeZoom) expect(opacities(second)).toEqual(Array(count).fill(1)); // The whole picture has them all.
         if (!at(second).isCloseUp) continue;
         largeFor++;
         expect(Math.max(...opacities(second))).toBe(0);
