@@ -116,6 +116,8 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** Of the open page, so that it is known after it was moved. Another one has it after each start. */
+  readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
@@ -255,7 +257,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -306,6 +308,7 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pageId: "",
   pages: null,
   fromLook: [],
 };

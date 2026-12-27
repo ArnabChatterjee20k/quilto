@@ -246,7 +246,11 @@ test("Make again finds the page that was saved after it was moved, and isn't the
   await page.locator("#remove-page").click();
   await expect(pagesOf(page)).toHaveCount(2);
   await expect(news).toHaveText("Saved, but your collage has changed since");
-  await expect(again).toBeHidden();
+  await expect(again).toBeHidden(); // The page beside it has its photos now, and is another one.
+  await expect(news).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(pagesOf(page)).toHaveCount(3);
+  await expect(again).toBeVisible();
 });
 
 test("a video shows the page that was open when it was saved, and says so, also when another one is opened meanwhile", async ({ page }) => {
