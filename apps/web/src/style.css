@@ -336,7 +336,7 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #choose-paper, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
@@ -351,6 +351,10 @@ ui-dialog-content:not([data-video]) > #video-choices {
   justify-content: center;
   min-height: 44px;
   border: 0;
+}
+
+#export-kind[inert] {
+  visibility: hidden;
 }
 
 #video-choices {
@@ -537,7 +541,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 #export-pages-note:empty,
 #notes-page:empty,
 /* It is about the notes below it. */
-ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
+ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
 #jpeg-note:empty,
 #print-note:empty,
 #faces-note:empty,
@@ -557,7 +561,6 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
 }
 
 #show-soft-photo,
-#choose-paper,
 #blur-background,
 #show-cut-faces,
 #show-text {
@@ -570,12 +573,66 @@ ui-dialog-content:not(:has(> :is(#print-note, #faces-note, #text-note):not(:empt
   font-size: 0.75rem;
 }
 
-#collage-file {
+/* The note and the button beside each other if both fit in one line. */
+#print-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+#print-line:not(:has(> :not([hidden], :empty))) {
+  display: none;
+}
+
+.folded > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Long words must not make it wider. */
+  gap: 18px;
+}
+
+.folded > summary .note {
+  display: block;
+}
+
+#collage-file > div {
   justify-items: start;
   gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--edge);
+}
+
+.folded > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.folded[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* The text below says it too. */
+#collage-file[open] > summary .note {
+  display: none;
+}
+
+/* Elsewhere there is room for all of it. The same as in `exporting.ts`. */
+@media (width >= 480px) and (height > 520px) {
+  .folded > summary {
+    display: none;
+  }
+
+  #collage-file {
+    padding-top: 16px;
+    border-top: 1px solid var(--edge);
+  }
 }
 
 #collage-file p,
@@ -4861,6 +4918,14 @@ body[data-keyboard] {
 }
 
 @media (width < 480px) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+
   #export-scale ui-segmented-control-item {
     flex-direction: column;
     align-items: flex-start;
