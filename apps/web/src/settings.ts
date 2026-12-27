@@ -355,7 +355,8 @@ function uncoverChosen([choicesId, id]: (typeof choicesWithLine)[number]): void 
   if (!chosen || !isShown(chosen)) return;
   const { panel, bottom } = sightOf(chosen), { top } = line.getBoundingClientRect();
   const edge = isShown(line) && getComputedStyle(line).position === "sticky" ? Math.min(top, bottom) : bottom;
-  panel.scrollTop += Math.max(0, chosen.getBoundingClientRect().bottom + ROOM_ABOVE - edge);
+  const missing = chosen.getBoundingClientRect().bottom - edge;
+  if (missing > 0) panel.scrollTop += missing + ROOM_ABOVE;
 }
 
 /** Choosing scrolls nothing, so that one can be tried after the other, unless that line would cover the chosen one. The line can come later than the choice, but then not once the person does something else. */

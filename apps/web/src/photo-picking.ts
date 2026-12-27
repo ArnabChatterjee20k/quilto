@@ -432,7 +432,8 @@ export function createPhotoPicking(
     freeform.start();
     document.querySelector<HTMLDetailsElement>("details:has(#layout)")!.open = true; // The photo's size and angle are there.
     show(picked);
-    requestAnimationFrame(() => showBelow(document.querySelector("#layout")!.lastElementChild!, document.querySelector("#tile-shape")!));
+    const sizeAndAngle = document.querySelector("#tile-shape")!;
+    requestAnimationFrame(() => showBelow(sizeAndAngle, sizeAndAngle));
     canvas.focus({ preventScroll: true });
   });
   frontButton.addEventListener("click", () => {
