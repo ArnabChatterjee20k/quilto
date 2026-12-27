@@ -22,7 +22,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, sizeForPhoto, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -34,11 +34,12 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
 import { createCoveringNote } from "./covering-note.ts";
+import { createTurnNote } from "./turn-note.ts";
 import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
 import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFilterParts } from "./filter-parts.ts";
-import { isFirstCollage } from "./first-collage.ts";
+import { isFirstCollage, wasForYouOpen } from "./first-collage.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -60,7 +61,7 @@ import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED, PHOTOMOSAIC_NOT_LOADED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
-import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
+import { createPhotomosaics, cutByShape, formedPhotoId, photoToForm, showsFaceWhole } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
 import { createPageStrip } from "./page-strip.ts";
@@ -303,7 +304,23 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, smal
   timesFacesCame++;
   cropsChanged = true; // Its thumbnail comes right after this.
 }, window.smallCopies && readSmallCopy, hasLittleMemory());
+/** The first photos of a new collage are on their way. */
+let isBeginning = false;
+/** A new collage began with this photo alone, and nobody has chosen a size. */
+let choosesSize: string | undefined;
+/** It is only once, as soon as the photo's shape is known, and as if the collage had been so from the start. Until the import is finished, a square can be a guess. */
+function chooseSizeForPhoto(isFinished: boolean): void {
+  if (choosesSize === undefined) return;
+  const [photo] = library.photosOf([choosesSize]);
+  const isStill = allPhotoIds().join() === choosesSize && editing.choices.size === startingChoices.size;
+  const size = photo && sizeForPhoto(photo);
+  if (!isFinished && isStill && size === "Square") return;
+  choosesSize = undefined;
+  if (!photo || !size || !isStill || size === startingChoices.size) return;
+  editing.correctTexts((text) => text, (choices) => (choices.photoIds.includes(photo.id) && choices.size === startingChoices.size ? { ...choices, size } : choices));
+}
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
+  chooseSizeForPhoto(false);
   layoutChanged = true;
   requestFrame();
 }, (photoId, faces) => {
@@ -692,7 +709,7 @@ const settings = createSettings(editing, freeform, otherCanvas, arrowDates, (joi
     const photos = photosNow();
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
   },
-  propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
+  propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample, (id) => isFormedWhole(id, editing.choices)),
 }, changesInDrags)), () => textPicking.letStickersFollow(), {
   get canvas() {
     return wholeCanvas(collageNow());
@@ -715,7 +732,10 @@ const matchedPhotos = createMatchedPhotos(library, () => {
 });
 const { showEverybody, layoutForEverybody, missingIn, ...fitting } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, matchedPhotos.matchOf, alikePhotos.to, showEverybody, fitting, () => everybodyNote.isWanted, announce, requestPreviewFrame, () => photomosaics.madeCount, onLook, () => backgroundPanel.stopOpening(), requestFrame, { add: (title) => textPicking.addTitle(title), change: (textId, title) => textPicking.changeTitle(textId, title) }, settings.writeLetters, {
-    startPhotomosaic: settings.startPhotomosaic, spreadOverPages: () => pageSpreading.spread(), isSpreadingOffered: () => pageSpreading.isOffering, openVideo: () => exporting.openVideo(),
+    startPhotomosaic() {
+      settings.startPhotomosaic();
+      turnNote.ask();
+    }, spreadOverPages: () => pageSpreading.spread(), isSpreadingOffered: () => pageSpreading.isOffering, openVideo: () => exporting.openVideo(),
     canMakeVideo: async (choices) => (await sectionsReady).canMakeVideo(wholeCanvas(collageFrom(choices, choices.photoIds.length))),
   }, () => isPressed || !searchPause.isQuiet);
 /** With the places of photos that nobody has moved in Freeform yet, so that they stay when another page opens. */
@@ -1191,6 +1211,14 @@ const coveringNote = createCoveringNote({
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
+function isFormedWhole(id: string, choices: CollageChoices): boolean {
+  const photo = photoWith(id);
+  return photo !== undefined && showsFaceWhole(photo, library.facesOf(id), cropOf(id), choices, choices.photoIds.length);
+}
+const turnNote = createTurnNote(editing, (choices) => {
+  const mosaic = photomosaicIn(choices), id = mosaic && formedPhotoId(choices.photoIds, mosaic), photo = id === undefined ? undefined : photoWith(id);
+  return id !== undefined && photo && !isFormedWhole(id, choices) ? cutByShape(photo, cropOf(id), choices, choices.photoIds.length) : undefined;
+}, keepFocus, announce);
 const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingNote({
   sortOut: sortedOut,
   get photoIds() {
@@ -1698,6 +1726,8 @@ function addPhotos(files: readonly File[]): void {
   const newIds = addToLibrary(files);
   photosAddedTwice.noteAdding(newIds);
   const isFirst = editing.choices.photoIds.length === 0;
+  isBeginning ||= allPhotoIds().length === 0 && editing.history.undoSteps.length === 0;
+  choosesSize = isBeginning && isFirst && newIds.length === 1 ? newIds[0] : undefined;
   editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   if (isFirst) {
     presetStrip.useWaitingLook();
@@ -2461,6 +2491,7 @@ function finishStep(): void {
     if (textPicking.finishStep() === "stickers") coveringNote.ask();
   }
   coveringNote.follow();
+  turnNote.follow();
   sortingNote.follow();
 }
 
@@ -2558,11 +2589,13 @@ function finishImport({ openedIds, unreadableIds, untriedIds, keptIds }: Finishe
   if (keptIds.length > 0 || isOnOther) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name), isOnOther));
   for (const id of [...unreadableIds, ...untriedIds]) replacements.delete(id);
   editing.forgetPhotos([...unreadableIds, ...untriedIds]);
+  chooseSizeForPhoto(true);
   if (editing.choices.isFreeform && !isComingBack) editing.notePlaces(freeform.kept);
   keeping.notePlaces();
   pageStrip.show(editing.choices);
   pageSpreading.show(editing.choices);
-  if (openedCount > 0 && !isComingBack && isFirstCollage()) presetStrip.openForYou();
+  if (openedCount > 0 && !isComingBack && (isFirstCollage() || (isBeginning && wasForYouOpen()))) presetStrip.openForYou();
+  isBeginning = false;
   if (openedCount > 0 && !isComingBack && pageSpreading.offered) news.push(pageSpreading.offered);
   if (allPhotoIds().length === 0) {
     textPanel.stopTyping();

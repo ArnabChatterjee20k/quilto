@@ -20,3 +20,24 @@ export function isFirstCollage(): boolean {
     return false; // Turned off. Then it would be the first one each time.
   }
 }
+
+/** In `localStorage`, while For you is open among the presets. */
+const FOR_YOU_OPEN = "for-you-open";
+
+/** The next collage begins with the group that this one has open. */
+export function noteForYou(isOpen: boolean): void {
+  try {
+    if (isOpen) localStorage.setItem(FOR_YOU_OPEN, "yes");
+    else localStorage.removeItem(FOR_YOU_OPEN);
+  } catch {
+    // Turned off. Then it begins with all presets.
+  }
+}
+
+export function wasForYouOpen(): boolean {
+  try {
+    return localStorage.getItem(FOR_YOU_OPEN) !== null;
+  } catch {
+    return false;
+  }
+}

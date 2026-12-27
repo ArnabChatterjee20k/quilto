@@ -169,12 +169,13 @@ describe("suggestPresets", () => {
     expect(all.length).toBeGreaterThan(first.length);
   });
 
-  it.each([1, 6, 39, 300])("never has the preset of the collage among the first six for %i photos", (count) => {
+  it.each([1, 6, 39, 300])("never has the preset of the collage for %i photos", (count) => {
     for (const isLookedAt of [true, false]) {
       const [first] = suggestPresets(photos(count), pale, { isLookedAt });
       const others = suggestPresets(photos(count), pale, { isLookedAt, chosenId: first!.presetId });
       expect(others.map(({ presetId }) => presetId)).not.toContain(first!.presetId);
       expect(others.length).toBeGreaterThanOrEqual(4);
+      expect(suggestPresets(photos(count), pale, { isLookedAt, count: 30, chosenId: first!.presetId }).map(({ presetId }) => presetId)).not.toContain(first!.presetId);
     }
   });
 

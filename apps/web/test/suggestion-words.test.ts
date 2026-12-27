@@ -16,7 +16,6 @@ test("dates are said by what the photos span", () => {
 
 test("a count says how many photos there are", () => {
   expect(wordsFor({ kind: "count" }, 12)).toBe("Good for 12 photos");
-  expect(wordsFor({ kind: "count" }, 1)).toBe("Good for 1 photo");
   expect(wordsFor({ kind: "faces" }, 12)).toBe("Close to faces");
   expect(wordsFor({ kind: "count" }, 39)).toBe("Good for 39 photos");
   expect(wordsFor({ kind: "count" }, 1000)).toBe("Room for all 1,000");
@@ -41,6 +40,16 @@ test("a line is there twice at most, then the next true reason, and at last what
     for (const line of lines) expect(lines.filter((other) => other === line).length, `${count}: ${lines.join(", ")}`).toBeLessThanOrEqual(2);
   }
   for (const { id, group } of collagePresets) if (group === "Occasions") expect(linesFor([{ presetId: id, reason: { kind: "count" }, otherReasons: [] }, { presetId: id, reason: { kind: "count" }, otherReasons: [] }, { presetId: id, reason: { kind: "count" }, otherReasons: [] }], free)[2], id).toMatch(/^[A-Z][a-z ]+$/);
+});
+
+test("nothing said about one photo speaks of several, of rows, columns or a grid", () => {
+  const kinds = ["faces", "groups", "dark", "bright", "own-colors", "alike-color", "upright", "wide", "mixed-shapes", "same-shape", "count", "first-large"] as const;
+  for (const keepLayout of [true, false]) for (const { id } of collagePresets) for (const kind of kinds) {
+    const [line] = linesFor([{ presetId: id, reason: { kind }, otherReasons: [] }], { keepLayout, keepBackground: false, photoIds: ["0"] });
+    expect(line, id).not.toMatch(/row|column|grid|side by side|strip|patchwork|laid out|photos|faces|first|1 photo/i);
+  }
+  const lines = linesFor(suggestPresets([{ width: 800, height: 1200 }], [], { count: 12 }), { ...free, photoIds: ["0"] });
+  expect(lines.filter(Boolean).length, lines.join(", ")).toBeGreaterThan(6);
 });
 
 test("one photo has colors of its own", () => {

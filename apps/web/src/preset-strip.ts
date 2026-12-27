@@ -5,13 +5,13 @@ import type { Collage, CollageLook, CollagePreset, CollageSticker, Idea, Layout,
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { hasHadNone } from "./first-collage.ts";
+import { hasHadNone, noteForYou, wasForYouOpen } from "./first-collage.ts";
 import { clipToCollage, drawFrameAround, frameAsText, isFrameDrawable, viewIn } from "./collage-frame.ts";
 import { canvasOf, collageFrom, DATE_ORDER_OFF, frameIn, gapFor, isByDate, largeInFront, photomosaicIn, photosInPlaces, shapeIn, textsOf, withoutFormerLook, withoutThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody, ShowingEverybody } from "./everybody.ts";
-import { finishedWith, finishesFor } from "./finished-looks.ts";
+import { finishedWith, finishesFor, hasFinish } from "./finished-looks.ts";
 import type { Finish } from "./finished-looks.ts";
 import type { Freeform } from "./freeform.ts";
 import { createKeepChoices } from "./keep-choices.ts";
@@ -212,12 +212,14 @@ export function createPresetStrip(
   groupList.value = ALL;
   groupList.addEventListener("change", () => {
     isGroupOpen = true;
+    noteForYou(groupList.value === FOR_YOU);
     groups.value = groupList.value;
     showGroup(groupList.value);
   });
   groups.addEventListener("valuechange", (event) => {
     isGroupOpen = true;
     groupList.value = String(event.detail.value);
+    noteForYou(groupList.value === FOR_YOU);
     showGroup(groupList.value);
   });
   const bringIntoSight = (presetId: string | null) => previews.find(({ id, item }) => id === presetId && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -234,6 +236,7 @@ export function createPresetStrip(
       // Behind those that are there, which stay where they are.
       showOnlyGroup(FOR_YOU);
       mark();
+      isMarkNew = false; // It stays where it is, at the first ones as a rule.
       noteOutdated();
       requestFrame();
       return announce("More presets for your photos");
@@ -702,9 +705,15 @@ export function createPresetStrip(
     wait();
   }
 
+  /** For you shows it with a light, a filter or a frame that the collage doesn't have. */
+  function isUnfinished(presetId: string): boolean {
+    const finish = groups.value === FOR_YOU ? finishedLooks.get(presetId) : undefined;
+    return finish !== undefined && !shown.keepBackground && !hasFinish(finish, shown);
+  }
+
   /** The row can't mark a preset of another group, and would leave the mark where it was. */
   function mark(): void {
-    const id = previews.find(({ id, item }) => id === shown.presetId && !item.hidden)?.id ?? null;
+    const id = previews.find(({ id, item }) => id === shown.presetId && !item.hidden && !isUnfinished(id))?.id ?? null;
     if (strip.value === id) return;
     strip.value = id;
     isMarkNew = true;
@@ -951,10 +960,11 @@ export function createPresetStrip(
     openForYou() {
       if (isGroupOpen || groups.value !== ALL) return;
       groups.value = groupList.value = FOR_YOU;
+      noteForYou(true);
       showGroup(FOR_YOU);
     },
     get isForYouComing() {
-      return groups.value === FOR_YOU || (!isGroupOpen && groups.value === ALL && hasHadNone());
+      return groups.value === FOR_YOU || (!isGroupOpen && groups.value === ALL && (hasHadNone() || wasForYouOpen()));
     },
     useWaitingLook() {
       const id = myLooks.takeWaiting();
