@@ -14,12 +14,12 @@ export default defineConfig({
   // Lets --shard and several workers split a file.
   fullyParallel: true,
   // On a Mac of GitHub, Firefox draws without a graphics card and needs a few times as long.
-  timeout: QUILTO_BROWSER ? 60_000 : 20_000,
-  expect: { timeout: QUILTO_BROWSER ? 15_000 : 5_000 },
+  timeout: QUILTO_BROWSER ? 120_000 : 20_000,
+  expect: { timeout: QUILTO_BROWSER ? 30_000 : 5_000 },
   reporter: "list", // In CI too, so that its log says how long each test takes.
   forbidOnly: Boolean(process.env.CI),
   use: {
-    actionTimeout: QUILTO_BROWSER ? 15_000 : 5_000,
+    actionTimeout: QUILTO_BROWSER ? 30_000 : 5_000,
     baseURL: `http://localhost:${port}`,
     // As for somebody who has made a collage before, so that all presets are there at once.
     storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: HAD_COLLAGE, value: "yes" }] }] },
