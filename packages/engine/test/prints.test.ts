@@ -75,6 +75,20 @@ test("each way of putting prints down keeps them whole and on the canvas, and ha
   }
 });
 
+test("a few prints fill a wide canvas well, with no corner left empty, whatever shapes they have", () => {
+  const upright = [[750, 1000], [600, 900], [900, 1200]] as const, mixed = [[750, 1000], [1500, 1000], [750, 1000], [2400, 900], [900, 1200], [1500, 1000], [750, 1000], [900, 1200]] as const;
+  for (const some of [upright, mixed]) for (const way of [true, "heap"] as const) for (const count of [4, 6, 7, 8, 9]) {
+    const all = Array.from({ length: count }, (_, i): Photo => ({ id: `${i}`, width: some[i % some.length]![0], height: some[i % some.length]![1] }));
+    const prints = printsOf(all, 1500, 1000, way), name = `${count} ${some === upright ? "upright" : "mixed"}, ${way}`;
+    expect(prints.reduce((sum, { width, height }) => sum + width * height, 0) / 1_500_000, name).toBeGreaterThan(count === 4 ? 0.37 : 0.5);
+    // In each row, neighbors touch or nearly do.
+    prints.slice(1).forEach((print, i) => {
+      const before = prints[i]!, isSameRow = Math.abs(print.y + print.height / 2 - before.y - before.height / 2) < 250 && print.x > before.x;
+      if (isSameRow) expect(print.x - before.x - before.width, name).toBeLessThan(40);
+    });
+  }
+});
+
 test("in a heap, a print covers no more than the outer tenth of another one", () => {
   for (const [width, height] of [...canvases.slice(0, 3), [1500, 1000]] as const) for (const count of [2, 3, 4, 5, 6, 12]) for (let first = 0; first < shapes.length; first++) {
     const prints = printsOf(photos(count + first).slice(first), width, height, "heap");

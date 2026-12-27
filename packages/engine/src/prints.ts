@@ -3,7 +3,7 @@ import { photoArea } from "./photo-style.ts";
 import type { PhotoFrame } from "./photo-style.ts";
 
 /** Up to this many are put down one by one. More lie in loose rows, where they stay easy to look at. */
-export const MOST_BY_HAND = 6;
+export const MOST_BY_HAND = 12;
 
 const MANY = 4;
 
@@ -125,17 +125,17 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
       return { prints, across: prints.reduce((sum, i) => sum + sizes[i]![0], 0) - overlap * (count - 1), down: Math.max(...prints.map((i) => sizes[i]![1])) };
     });
   };
-  /** How much each print of a row grows. The first way keeps to what it has always been. */
+  /** How much each print of a row grows. */
   const grownIn = ({ prints, across, down }: ReturnType<typeof rowsWith>[number], scale: number): readonly number[] => {
-    const most = prints.map((i) => (putDown === true ? 1 : Math.min(MOST_GROWN, down / sizes[i]![1])));
+    const most = prints.map((i) => Math.min(MOST_GROWN, down / sizes[i]![1]));
     const more = prints.reduce((sum, i, at) => sum + sizes[i]![0] * (most[at]! - 1), 0);
     const part = more > 0 ? Math.min(1, Math.max(0, width / scale - across) / more) : 0;
     return most.map((each) => 1 + (each - 1) * part);
   };
   let best: { readonly counts: readonly number[]; readonly grown: readonly number[]; readonly scales: readonly number[]; readonly covered: number } | undefined;
   for (const counts of rowsOf(photos.length)) {
-    // One print above five others leaves a hole beside it. The first way keeps to what it has always been.
-    if (putDown !== true && Math.max(...counts) > Math.min(...counts) + 1) continue;
+    // One print above five others leaves a hole beside it.
+    if (Math.max(...counts) > Math.min(...counts) + 1) continue;
     const rows = rowsWith(counts);
     // A short row can have larger prints than a long one.
     const scalesFor = (least: number) => rows.map(({ across }) => Math.min(least * MOST_LARGER, width / across));
@@ -149,7 +149,7 @@ export function layPrints(photos: readonly Photo[], x: number, y: number, width:
     }
     const scales = scalesFor(fits), grown = rows.map((row, at) => grownIn(row, scales[at]!));
     const all = scales.reduce((sum, each, row) => sum + each * each * grown[row]!.reduce((of, one) => of + one * one, 0), 0);
-    const covered = putDown !== true && rows.length === 1 ? all * ONE_ROW_COUNTS : all;
+    const covered = rows.length === 1 ? all * ONE_ROW_COUNTS : all;
     if (!best || covered > best.covered) best = { counts, grown: grown.flat(), scales, covered };
   }
   const { grown } = best!;

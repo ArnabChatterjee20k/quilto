@@ -282,6 +282,29 @@ test("a surface lies behind the photos, in the person's color and size, step by 
   await expect.poll(() => isNear([125, 32, 57])).toBe(true);
 });
 
+test("the square beside Background has the color of a surface at once, and then the surface itself", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
+  await start(page, ["#d02020"]);
+  await openTab(page, "Surface");
+  /** Its mean color, and how many colors it has. With `chosen`, right after a tap on that one. */
+  const square = (chosen?: string) => page.evaluate((chosen) => {
+    if (chosen) document.querySelector<HTMLInputElement>(`#background-choices input[aria-label="${chosen}"]`)!.click();
+    const swatch = document.querySelector<HTMLCanvasElement>("#background-swatch")!;
+    const { data } = swatch.getContext("2d")!.getImageData(0, 0, swatch.width, swatch.height);
+    const sums = [0, 0, 0], colors = new Set<string>();
+    for (let i = 0; i < data.length; i += 4) {
+      sums.forEach((_, j) => (sums[j]! += data[i + j]!));
+      colors.add(data.slice(i, i + 3).join());
+    }
+    return { mean: sums.map((sum) => (sum * 4) / data.length), count: colors.size };
+  }, chosen);
+  const flat = await square("Light oak");
+  expect(flat).toEqual({ mean: [209, 170, 123], count: 1 });
+  await expect.poll(async () => (await square()).count, { timeout: 60_000 }).toBeGreaterThan(20);
+  const { mean } = await square();
+  mean.forEach((value, i) => expect(Math.abs(value - flat.mean[i]!)).toBeLessThan(25));
+});
+
 test("the collage stays on screen while previews of surfaces are prepared and somebody scrolls to them", async ({ page }) => {
   test.setTimeout(150_000); // Without a graphics card, each surface takes seconds.
   await start(page, ["#d02020"]);

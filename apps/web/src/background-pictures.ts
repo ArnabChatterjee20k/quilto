@@ -1,4 +1,5 @@
-import type { Background, CanvasSize, ImageBackground, PatternOnTop, PhotoColor, Thumbnail } from "@quilto/engine";
+import { isSame } from "@quilto/engine";
+import type { Background, CanvasSize, Color, ImageBackground, PatternOnTop, PhotoColor, Thumbnail } from "@quilto/engine";
 import { needsDrawings } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
@@ -202,18 +203,23 @@ export function createBackgroundPictures(
     }
   }
 
+  function fill(swatch: HTMLCanvasElement, color: Color): void {
+    const context = swatch.getContext("2d")!, [red, green, blue] = color.map((channel) => channel * 255);
+    context.fillStyle = `rgb(${red} ${green} ${blue})`;
+    context.fillRect(0, 0, swatch.width, swatch.height);
+  }
+
   function drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize, patternOnTop?: PatternOnTop): void {
-    const call = { background, canvas, patternOnTop };
+    const call = { background, canvas, patternOnTop }, before = swatchCalls.get(swatch)?.background;
     swatchCalls.set(swatch, call);
     // A plain color doesn't need the worker, so the page starts without one.
     if (background.kind === "solid" && !patternOnTop) {
       waitingSwatches.delete(swatch);
-      const context = swatch.getContext("2d")!;
-      const [red, green, blue] = background.color.map((channel) => channel * 255);
-      context.fillStyle = `rgb(${red} ${green} ${blue})`;
-      context.fillRect(0, 0, swatch.width, swatch.height);
+      fill(swatch, background.color);
       return;
     }
+    // A surface can take seconds. As on the collage, its color is there until then. A new size or turn keeps what is there.
+    if (background.kind === "surface" && !(before?.kind === "surface" && before.surface === background.surface && isSame(before.color, background.color))) fill(swatch, background.color);
     if (background.kind === "glow") renderer.prepareGlow().catch(() => undefined); // Whoever sees it may choose it next. The collage would wait for the graphics then.
     waitingSwatches.set(swatch, call);
     swatchesInSight = undefined;
