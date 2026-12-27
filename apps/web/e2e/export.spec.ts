@@ -17,6 +17,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { kept } from "./kept.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -2098,8 +2099,7 @@ test.describe("on a phone that can share files", () => {
 
   test("one font file that arrives is enough for a picture from before to be outdated", async ({ page }) => {
     await typeText(page, "Mia МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     // The frame of a kept text stays as wide as it is, so only the letters change.
     await page.route(/montserrat.*woff2/, (route) => route.abort());
     await page.reload();
@@ -2115,8 +2115,7 @@ test.describe("on a phone that can share files", () => {
   test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
     test.slow(); // It loads the page twice.
     await typeText(page, "МОРЕ");
-    await page.waitForTimeout(1200); // A change is written half a second later.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await kept(page, 1200);
     let letIn = () => {};
     const isHeld = new Promise<void>((resolve) => (letIn = resolve));
     await page.route(/montserrat-latin-(?!ext)/, async (route) => { // The page can ask for it at any time.

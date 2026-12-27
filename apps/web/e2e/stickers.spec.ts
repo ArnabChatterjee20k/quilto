@@ -6,6 +6,7 @@ import { generatePhotos } from "./generated-photos.ts";
 import { carried, drag, edge, focusSize, letGo, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 const RED = [238, 90, 99];
 let pageErrors: Error[];
@@ -617,8 +618,7 @@ test("a sticker covers a caption under its photo or stands beside it, and both c
   expect(await captionInk(page)).toEqual(caption);
   const beside = await whereIs(page, RED);
   expect(beside.x - beside.width / 2).toBeGreaterThan(caption.x + caption.width / 2);
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expect.poll(() => captionInk(page)).toEqual(caption);
   await expect.poll(async () => (await whereIs(page, RED)).x).toBeCloseTo(beside.x, 0);

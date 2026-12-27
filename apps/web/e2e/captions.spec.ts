@@ -5,6 +5,7 @@ import type { FaceBox } from "@quilto/engine";
 import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
+import { kept } from "./kept.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -314,8 +315,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   await preset("Quiet");
   await expect(under).toBeChecked();
   await expectUnder(page, colors[2]!, "#cfd5cd");
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.reload();
   await expectUnder(page, colors[2]!, "#cfd5cd");
   await page.locator("aside details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
@@ -656,8 +656,7 @@ test("a caption stays where it is on its photo while a slider is dragged, and fi
   await page.mouse.up();
   await expect.poll(async () => { const { across, down } = await placeOnPhoto(); return Math.hypot(across - during.across, down - during.down); }).toBeGreaterThan(0.2);
   const after = await placeOnPhoto();
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await kept(page);
   await page.reload();
   await expect(page.locator("#captions")).toBeVisible();
   await expect.poll(async () => { const { across, down } = await placeOnPhoto(); return Math.hypot(across - after.across, down - after.down); }).toBeLessThan(0.05);
@@ -674,8 +673,7 @@ test("the picture in Your collages shows captions as well", async ({ page }) => 
     for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 140) count++;
     return count;
   });
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.locator("#new-collage").click();
   expect(await darkIn()).toBeLessThan(5);
   await page.locator("#kept-collages .kept-collage").click();
@@ -757,8 +755,7 @@ async function pickFirst(page: Page): Promise<void> {
 /** Writes it into the kept collage. */
 /** `isOlder` for a collage from before the size of captions could be chosen. */
 async function openWithCaption(page: Page, index: number, words: string, face?: FaceBox | FaceBox[], isOlder = false): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await kept(page);
   await page.evaluate(async ({ index, words, face, isOlder }) => {
     const ask = <Value>(request: IDBRequest<Value>) => new Promise<Value>((resolve) => (request.onsuccess = () => resolve(request.result)));
     const database = await ask(indexedDB.open("quilto"));
