@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { openRow } from "./export-rows.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -24,6 +25,7 @@ const areThere = (page: Page) => page.waitForFunction((parts) => {
 
 async function save(page: Page, button: string): Promise<Buffer> {
   await page.locator("#export").tap();
+  if (button === "Save as a file…") await openRow(page, "collage-file");
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: button }).tap()]);
   return readFile(await download.path());
 }
@@ -90,6 +92,7 @@ test("a part that is missing is said as that, for pictures, files and the photom
   await context.setOffline(true);
   for (const button of ["Save image", "Save as a file…"]) {
     await page.locator("#export").tap();
+    if (button === "Save as a file…") await openRow(page, "collage-file");
     await page.getByRole("button", { name: button }).tap();
     await expect(result(page)).toHaveText(missing);
     await page.locator("#dismiss-saving-result").tap();

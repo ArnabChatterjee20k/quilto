@@ -22,7 +22,7 @@ import { problemOf } from "./picture-problem.ts";
 import { collageFileName, pictureName, videoName } from "./picture-name.ts";
 import type { PageOfPicture } from "./picture-name.ts";
 import { pdfFile } from "./pdf-file.ts";
-import { captionNote, textNote, printNote, purposeOf, zoomNote } from "./print-note.ts";
+import { captionNote, textNote, printNote, purposeOf, shortPurposeOf, zoomNote } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
 import { joined } from "./joined-file.ts";
 import type { JoinedFile } from "./joined-file.ts";
@@ -265,6 +265,8 @@ const shareableOf = (outcome: Outcome | undefined) => (outcome?.kind === "ready"
 const canShare = (files: readonly File[]) => navigator.canShare?.({ files: [...files] }) ?? false;
 /** There, sharing is how a picture gets to the others, or to the other apps. */
 const isTouched = matchMedia("(pointer: coarse)");
+/** Phones, where what is right for most stands in one row each. The same as in the styles for `.folded`. */
+const isFolded = matchMedia("(width < 480px), (height <= 520px)");
 /** How much of the bar is for the pictures, when several files are written after that. */
 const DRAWING_PART = 0.9;
 
@@ -316,6 +318,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let blurThatHides: number | undefined;
   const showTextButton = element<HTMLButtonElement>("show-text");
   let firstTextToMend: string | undefined;
+  const [fileRow, collageFileRow] = [element<HTMLDetailsElement>("export-file"), element<HTMLDetailsElement>("collage-file")];
   let isPossible = false;
   let current: Pick<PictureSaving, "cancel"> | undefined;
   let photoIds: readonly string[] = [];
@@ -354,6 +357,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let isChoosingPlace = false;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
+  isFolded.addEventListener("change", () => {
+    if (!isFolded.matches) fileRow.open = collageFileRow.open = true;
+  });
+
   const showButtons = () => {
     button.disabled = !isPossible || current !== undefined;
     remakeButton.disabled = !isPossible;
@@ -374,7 +381,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showForFormat();
   };
   const showForFormat = () => {
-    element("jpeg-note").textContent = format.value !== "png" && isSeeThrough() ? `A ${format.value === "pdf" ? "PDF" : "JPEG"} can’t be see-through, so the background turns white.` : "";
+    const jpegNote = element("jpeg-note");
+    jpegNote.textContent = format.value !== "png" && isSeeThrough() ? `A ${format.value === "pdf" ? "PDF" : "JPEG"} can’t be see-through, so the background turns white.` : "";
+    if (jpegNote.textContent) fileRow.open = true;
     element("jpeg-credit").hidden = format.value === "png";
     showPages();
     showSizes();
@@ -451,6 +460,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const text = `${size.width} × ${size.height}`, bytes = sizeText(roughSize(pixelsIn(size), drawnFormat()));
       item.lastElementChild!.textContent = isPerPage && openPage().isEmpty ? `${text} or larger, from about ${bytes}` : `${isPerPage ? "This page " : ""}${text}, about ${bytes}${chosenPages() === "all" && !isPerPage ? " each" : ""}`;
     }
+    const chosen = scale.value as PictureScale;
+    element("export-file-name").textContent = `${{ png: "PNG", jpeg: "JPEG", pdf: "PDF" }[format.value as FileFormat]}, ${shortPurposeOf(collage.size, chosen, scaleOf(picture, chosen))}`;
+    element("export-file-size").textContent = scaleItems[chosen].lastElementChild!.textContent;
   };
 
   const showFileSize = async () => {
@@ -459,7 +471,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const absent = collage.absentCount;
     const size = `The file has about ${sizeText(bytes)}.${absent > 0 ? ` ${absent === 1 ? "1 photo" : `${absent} photos`} won’t be in it, because ${absent === 1 ? "it hasn’t" : "they haven’t"} arrived yet.` : ""}${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
     element("collage-file-size").textContent = size;
-    if (copiesFirst() && !(await hasRoomToCopy(bytes))) element("collage-file-size").textContent = `${size} This device hasn’t enough room for it now.`;
+    if (absent > 0 || count > 0) collageFileRow.open = true;
+    if (!copiesFirst() || (await hasRoomToCopy(bytes))) return;
+    element("collage-file-size").textContent = `${size} This device hasn’t enough room for it now.`;
+    collageFileRow.open = true;
   };
 
   let isPrintSoft = false;
@@ -516,7 +531,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     goToNoteButton.hidden = noteBelow() === undefined && document.activeElement !== goToNoteButton;
   };
   const sizes = new ResizeObserver(showNoteButton);
-  for (const part of [content, scale, ...notes]) sizes.observe(part);
+  for (const part of [content, scale, fileRow, collageFileRow, ...notes]) sizes.observe(part);
   content.addEventListener("scroll", showNoteButton);
   goToNoteButton.addEventListener("blur", () => queueMicrotask(showNoteButton));
   goToNoteButton.addEventListener("click", () => {
@@ -564,6 +579,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     content.removeAttribute("final-focus");
     requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
     collage.loadFonts();
+    for (const row of [fileRow, collageFileRow]) row.open = !isFolded.matches; // What asks for attention opens it below.
     const kind = kindOfSize();
     for (const name of scaleOrder[kind]) {
       const item = scaleItems[name];
@@ -578,6 +594,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";
     element("collage-file-is-earlier").hidden = !hasEarlier;
+    element("collage-file-row").textContent = hasEarlier ? "Your last file has an earlier state" : "To go on later or on another device";
     element("save-collage-file").textContent = hasEarlier ? "Save the changes to a file…" : "Save as a file…";
     showPrintNote();
     showFacesNote();
