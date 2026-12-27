@@ -1005,7 +1005,7 @@ export function createRenderer(
     gl!.uniform2fv(uniforms.canvasCorners, within?.corners ?? [-1, -1]);
     gl!.uniform1f(uniforms.cornerRadius, tileCornerRadius);
     // Two antialiased edges that touch would let the background through as a thin line.
-    gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
+    gl!.uniform1i(uniforms.clearOfPatterns, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
     cutInto(uniforms);
     if (adjustments || effects) {
@@ -1582,7 +1582,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     viewPx: gl.getUniformLocation(program, "viewPx"),
     canvasSize: gl.getUniformLocation(program, "canvasSize"),
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
-    softEdges: gl.getUniformLocation(program, "softEdges"),
+    clearOfPatterns: gl.getUniformLocation(program, "clearOfPatterns"),
     showsOutside: gl.getUniformLocation(program, "showsOutside"),
     canvasCorners: gl.getUniformLocation(program, "canvasCorners"),
     hexagonReach: gl.getUniformLocation(program, "hexagonReach"),

@@ -17,6 +17,7 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import { resizeWindow } from "./window-size.ts";
+import { moveView } from "./moving-view.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -995,8 +996,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
   await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
-  await canvas.hover();
-  await page.mouse.wheel(0, 6);
+  await moveView(page, 0, -6);
   await startExport(page, "PNG", "Quick share");
   await expect(page.locator("#saving")).toBeVisible();
 
