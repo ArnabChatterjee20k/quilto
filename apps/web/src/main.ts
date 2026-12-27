@@ -92,7 +92,7 @@ import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { listenForPatterns, loadPattern } from "./later-patterns.ts";
-import { listenForStickers } from "./later-stickers.ts";
+import { listenForStickers, loadStickers } from "./later-stickers.ts";
 import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
@@ -894,8 +894,10 @@ listenForPatterns(() => {
 listenForStickers(() => {
   if (editing.choices.stickers.length > 0) exporting.noteChange();
   stickerPanel.showLaterDrawings();
+  areStickersMissing = false;
+  showPartMissing();
   requestFrame();
-}, () => laterStickers.load());
+}, findStickers);
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -1205,7 +1207,7 @@ const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingN
   get isSaying() {
     return performance.now() - saidAt < TIME_TO_READ_MS || isMosaicDue || library.isImporting || [...document.querySelectorAll("#stage .message:not(#sorting-note)")].some(isShown);
   },
-}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["ask"], ["add"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
@@ -1320,29 +1322,69 @@ element("load-again").addEventListener("click", () => void leave(() => {
   location.reload();
 }));
 const partMissing = element("part-missing");
-const [partMissingText, partMissingButton] = [partMissing.querySelector("span")!, partMissing.querySelector("button")!];
+/** Why Export and All photos aren't there. */
+let sectionsProblem = "";
+let areStickersMissing = false;
 /** Only loading the page again helps. */
 let needsLoading = false;
-function sayPartMissing(text: string): void {
-  partMissingText.textContent = `Export and All photos ${text}`;
-  partMissingButton.textContent = needsLoading ? "Load again" : "Try again";
-  if (partMissing.hidden) announce(partMissingText.textContent);
+let dismissedProblem = "";
+/** Says what of the collage isn't loaded. The start page has nothing of it yet. */
+function showPartMissing(): void {
+  const isStickerMissing = areStickersMissing && editing.choices.stickers.length > 0;
+  const problem = [
+    isStickerMissing && (needsLoading ? "Your stickers are missing until the page is loaded again." : "Your stickers can’t be shown yet. They come once there is a connection."),
+    sectionsProblem && `Export and All photos ${sectionsProblem}`,
+  ].filter(Boolean).join(" ");
+  const isHidden = problem === "" || problem === dismissedProblem || document.body.hasAttribute("data-empty");
+  if (!isHidden) {
+    setText(partMissing.querySelector("span")!, problem);
+    setText(element("load-part"), needsLoading ? "Load again" : "Try again");
+  }
+  if (partMissing.hidden === isHidden) return;
+  if (isHidden) return keepFocus(() => (partMissing.hidden = true));
   partMissing.hidden = false;
+  announce(problem);
+}
+function sayPartMissing(text: string): void {
+  sectionsProblem = text;
+  showPartMissing();
 }
 function noteSections(state: SectionsState): void {
-  if (state === "ready") return void (partMissing.hidden || keepFocus(() => (partMissing.hidden = true)));
+  if (state === "ready") return sayPartMissing("");
   if (needsLoading) return;
-  if (state === "slow") return void (partMissing.hidden && sayPartMissing("are still loading."));
+  if (state === "slow") return void (sectionsProblem || sayPartMissing("are still loading."));
   needsLoading = state === "failed" || window.takeCollageFile !== undefined; // The desktop app has them on this device.
   if (needsLoading) return sayPartMissing("couldn’t be started.");
   sayPartMissing("couldn’t be loaded. Check your connection.");
   void hasNewVersion().then((isNew) => {
     if (!isNew) return;
     needsLoading = true; // That has a message of its own. This one stays when it is dismissed.
-    sayPartMissing("are missing until the page is loaded again.");
+    if (sectionsProblem) sayPartMissing("are missing until the page is loaded again.");
   });
 }
-partMissingButton.addEventListener("click", () => (needsLoading ? element("load-again").click() : trySectionsNow()));
+/** Without a word, somebody would think that they are lost. */
+async function findStickers(): Promise<string> {
+  try {
+    return await laterStickers.load();
+  } catch (error) {
+    areStickersMissing = true;
+    showPartMissing();
+    void hasNewVersion().then((isNew) => {
+      needsLoading ||= isNew;
+      showPartMissing();
+    });
+    throw error;
+  }
+}
+element("load-part").addEventListener("click", () => {
+  if (needsLoading) return element("load-again").click();
+  trySectionsNow();
+  if (areStickersMissing) void loadStickers(editing.choices.stickers).catch(() => {});
+});
+element("dismiss-part-missing").addEventListener("click", () => {
+  dismissedProblem = partMissing.querySelector("span")!.textContent!;
+  showPartMissing();
+});
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (newVersion.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -2721,6 +2763,7 @@ function showScreen(): void {
   keepingNotes.follow(!isEmpty);
   exporting.follow(allPhotoIds(), (count > 0 || isPageWithout) && !library.isImporting && !isMosaicDue, isPageWithout ? (isPageEmpty({ photoIds: allPhotoIds() }) ? whyNoPicture() : "") : isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   showMosaicDue(count);
+  showPartMissing();
   if (isOrderDue(editing.choices)) setTimeout(() => arrowDates.sort()); // Photos have come.
   const { undoSteps, redoSteps, gesture } = editing.history;
   if (textPanel.awaited) showStep(undoButton, "Undo", true, textPanel.awaited);

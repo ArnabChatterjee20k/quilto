@@ -76,16 +76,16 @@ function pause(ms: number): Promise<void> {
 
 /**
  * Stands in for a section until its code is there, so that what the page starts with is small. Until then `meanwhile` answers, and of each call
- * named in `repeated` the last one is made again later. Only for what can't be opened before: its buttons are disabled so long.
+ * named in `repeated` the last one is made again later, and of those in `collected` each. Only for what can't be opened before: its buttons are disabled so long.
  */
-export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: NoInfer<Section>, repeated: readonly (keyof NoInfer<Section>)[] = []): Section {
+export function later<Section extends object>(make: (sections: Sections) => Section, meanwhile: NoInfer<Section>, repeated: readonly (keyof NoInfer<Section>)[] = [], collected: readonly (keyof NoInfer<Section>)[] = []): Section {
   type Call = (...values: unknown[]) => unknown;
   let section: Section | undefined;
-  const calls = new Map<PropertyKey, readonly unknown[]>();
+  let calls: { readonly name: PropertyKey; readonly values: readonly unknown[] }[] = [];
   waiting.push((sections) => {
     section = make(sections);
-    for (const [name, values] of calls) (Reflect.get(section, name) as Call)(...values);
-    calls.clear();
+    for (const { name, values } of calls) (Reflect.get(section, name) as Call)(...values);
+    calls = [];
   });
   return new Proxy({} as Section, {
     get(_, name) {
@@ -95,10 +95,8 @@ export function later<Section extends object>(make: (sections: Sections) => Sect
       // Somebody can keep this and call it when the section is there.
       return (...values: unknown[]) => {
         if (section) return (Reflect.get(section, name) as Call)(...values);
-        if ((repeated as readonly PropertyKey[]).includes(name)) {
-          calls.delete(name); // So that they are made again in the order of the last ones.
-          calls.set(name, values);
-        }
+        if ((repeated as readonly PropertyKey[]).includes(name)) calls = [...calls.filter((call) => call.name !== name), { name, values }];
+        else if ((collected as readonly PropertyKey[]).includes(name)) calls.push({ name, values });
         return (answer as Call)(...values);
       };
     },
