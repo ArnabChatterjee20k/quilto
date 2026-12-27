@@ -18,10 +18,10 @@ const SHOWN_SIDE = 64;
 /** In pixels, for the sharpest screens. */
 const LONGER_SIDE = SHOWN_SIDE * 3;
 
-/** A small file of the whole collage, for the list of kept collages. `drawPhotos` draws all but the captions, stickers and texts. Undefined when it can't be drawn now. */
-export async function collagePicture(photos: CaptionsOfPhotos, frame: DrawnFrame | undefined, light: LightAndShadow | null, stickers: readonly CollageSticker[], texts: readonly CollageText[], drawPhotos: (width: number, height: number) => ReturnType<Renderer["drawApart"]>): Promise<Blob | undefined> {
+/** A small file of the whole collage, for the list of kept collages, or with its longer side as given. `drawPhotos` draws all but the captions, stickers and texts. Undefined when it can't be drawn now. */
+export async function collagePicture(photos: CaptionsOfPhotos, frame: DrawnFrame | undefined, light: LightAndShadow | null, stickers: readonly CollageSticker[], texts: readonly CollageText[], drawPhotos: (width: number, height: number) => ReturnType<Renderer["drawApart"]>, longerSide = LONGER_SIDE): Promise<Blob | undefined> {
   const whole = wholeCanvas(photos.collage);
-  const scale = LONGER_SIDE / Math.max(whole.width, whole.height);
+  const scale = longerSide / Math.max(whole.width, whole.height);
   // Both are asked for now, because the collage can change while the fonts load.
   const [image, hasStickers, shade] = await Promise.all([
     drawPhotos(Math.max(1, Math.round(whole.width * scale)), Math.max(1, Math.round(whole.height * scale))),
@@ -36,7 +36,7 @@ export async function collagePicture(photos: CaptionsOfPhotos, frame: DrawnFrame
   element.height = image.height;
   const context = element.getContext("2d")!;
   context.putImageData(image, 0, 0);
-  layOverPhotos(context, photos, frame, shade, stickers, texts, (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE);
+  layOverPhotos(context, photos, frame, shade, stickers, texts, longerSide === LONGER_SIDE ? (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE : undefined);
   // Where a browser can't write WebP, it is a PNG.
   return new Promise((resolve) => element.toBlob((file) => resolve(file ?? undefined), "image/webp", 0.85));
 }

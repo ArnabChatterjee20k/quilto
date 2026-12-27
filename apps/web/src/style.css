@@ -907,7 +907,7 @@ button.kept-collage:hover {
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) :is(#sample-photos, #waiting-design) {
     display: none;
   }
 }
@@ -970,6 +970,38 @@ button.kept-collage:hover {
   container-type: size;
   flex: 0 1 300px;
   width: 100%;
+}
+
+#sample-photos[hidden] {
+  display: none;
+}
+
+/* They keep their place while they are drawn. */
+#waiting-design {
+  flex: 0 1 300px;
+  min-height: 0;
+  max-width: min(560px, 86vw);
+  object-fit: contain;
+}
+
+#waiting-design:not([src]) {
+  width: 100%;
+  opacity: 0;
+}
+
+#offered-design {
+  flex: none;
+  width: 100%;
+  height: min(240px, 34vh);
+  object-fit: contain;
+}
+
+#offered-design:not([src]) {
+  opacity: 0;
+}
+
+:is(#waiting-design, #offered-design)[hidden] {
+  display: none;
 }
 
 #sample-photos div {

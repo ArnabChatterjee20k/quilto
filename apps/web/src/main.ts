@@ -1330,8 +1330,8 @@ const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => 
   return true;
 });
 
-const designOpening = createDesignOpening(editing, comeBack, presetStrip.placedWell, announce);
-createSharing(editing, { canShare: canShareCollageFile(), send: () => void exporting.saveAsFile() }, announce);
+const designOpening = createDesignOpening(editing, comeBack, presetStrip.placedWell, pictureOfDesign, announce);
+createSharing(editing, { canShare: canShareCollageFile(), send: () => void (canShareCollageFile() ? exporting.sendFile() : exporting.saveAsFile()) }, announce);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -1687,9 +1687,30 @@ function pictureOfPage(page: CollageChoices): Promise<Blob | undefined> {
   const collage = collageFrom(page, photos.length);
   const { photoIds: ids, placements, angles, tints } = isOpen && drawn.photoCount === photos.length ? { ...drawn, photoIds: drawn.ids } : arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photos, page);
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const withOutline = { ...collage, outline };
-  return collagePicture({ ...captionsIn(page, ids), faces: [], collage: withOutline, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
-    renderer.drawApart(width, height, withOutline, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf)));
+  return pictureWith(page, { ...collage, outline }, { photoIds: ids, placements, angles, tints });
+}
+
+function pictureWith(page: CollageChoices, collage: Collage, { photoIds: ids, placements, angles, tints }: TilePlacements, longerSide?: number): Promise<Blob | undefined> {
+  return collagePicture({ ...captionsIn(page, ids), faces: [], collage, placements, angles }, frameIn(page), page.lightAndShadow, page.stickers, textsOf(page), (width, height) =>
+    loadPattern(collage.patternOnTop).catch(() => {}).then(() => // It is shown without it then.
+      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id, page.crops)), ids.map((id) => page.ownAdjustments[id]), tints, ids.map(matchedPhotos.matchOf))), longerSide);
+}
+
+/** The photos of the collage in this design, or drawn ones on the start page. `side` is the longer one, in CSS pixels. Undefined when it can't be drawn. */
+async function pictureOfDesign(choicesWith: (choices: CollageChoices) => CollageChoices, side: number): Promise<Blob | undefined> {
+  const { choices } = editing, own = library.photosOf(choices.photoIds);
+  const examples = own.length > 0 ? [] : (await import("./example-photos.ts")).examplePhotos();
+  const photos = own.length > 0 ? own : examples;
+  try {
+    for (const { id, bitmap, width, height } of examples) renderer.setThumbnail(id, bitmap, { width, height });
+    const page = choicesWith({ ...choices, photoIds: photos.map(({ id }) => id) });
+    return await pictureWith(page, collageFrom(page, photos.length), createLayoutPlaces().place(photosInPlaces(photos, page), page), side * Math.min(devicePixelRatio, 2));
+  } finally {
+    for (const { id, bitmap } of examples) {
+      renderer.removeThumbnail(id);
+      bitmap.close();
+    }
+  }
 }
 
 /** The copy opens at once, unless the person went on with something else meanwhile. Then it is in the list. */
