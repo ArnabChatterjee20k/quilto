@@ -2406,7 +2406,7 @@ function makeRoomForTitle(): void {
 
 /** Right after another page or preset was chosen, a press or a key is for what is there now, and not for what the last frame drew. */
 function showNewPlaces(): void {
-  if (layoutChanged && isCollageDue && !isDragging() && !isShapeDue()) drawCollageFrame();
+  return;
 }
 
 function drawCollageFrame(): void {
