@@ -266,10 +266,15 @@ export function withTitlesFollowing<Choices extends { readonly texts: readonly C
   return next.every((text, i) => text === texts[i]) ? choices : { ...choices, texts: next };
 }
 
+/** Letters can hardly be told from shapes with less. */
+const LOST_CONTRAST = 1.5;
+
 /** Black or white letters with nothing or a shadow behind them by choice get the other color where Quilto would choose that, also when their own can still be read. In a kept collage they stay until its background changes. */
 function inUsualColor(text: CollageText, background: Background): CollageText {
   const own = text.color, { color } = clearLook(background);
   if (!isOnBackground(text) || !text.followsBackground || isSame(own, color) || ![WHITE, INK].some((one) => isSame(one, own)) || !isReadableOn(own, background)) return text;
+  // White letters would be lost in large pale hearts when no shadow holds them.
+  if (background.kind === "pattern" && coveredPart(background) >= LITTLE_COVERED && text.backing.kind === "none" && contrast(own, background.shapeColor) > READABLE_CONTRAST && contrast(color, background.shapeColor) < LOST_CONTRAST) return text;
   return { ...text, ...withShadowFor(color, text.backing) };
 }
 

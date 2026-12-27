@@ -379,6 +379,10 @@ it("has on every preset the color that Quilto would choose, with nothing or a sh
     const text: CollageText = { ...title, color, backing: kind === "none" ? { kind } : { kind, color: [faint[0], faint[1], faint[2], SHADOW_OPACITY] }, followsBackground: true, hasUsualColor: true };
     const [next] = withTitlesFollowing({ texts: [text], background }, { texts: [text], background: white }).texts;
     const [shown, untouched] = [coloredText(next!, background), coloredText({ ...title, color, followsBackground: true, withShadow: true }, background)];
+    if (id === "love-notes" && kind === "none" && isSame(color, INK)) {
+      expect(shown.color).toEqual(INK); // White would be lost in the hearts.
+      continue;
+    }
     expect([id, kind, shown.color]).toEqual([id, kind, untouched.color]);
     const behind = isSame(untouched.color, WHITE) ? INK : WHITE;
     expect(shown.backing, id).toEqual(kind === "none" ? { kind } : { kind, color: [behind[0], behind[1], behind[2], SHADOW_OPACITY] });
