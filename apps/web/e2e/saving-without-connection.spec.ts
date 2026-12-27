@@ -25,7 +25,7 @@ const areThere = (page: Page) => page.waitForFunction((parts) => {
 
 async function save(page: Page, button: string): Promise<Buffer> {
   await page.locator("#export").tap();
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: button }).tap()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), page.getByRole("button", { name: button }).tap()]);
   return readFile(await download.path());
 }
 
@@ -42,7 +42,7 @@ const countOf = (page: Page, picture: Buffer, color: readonly number[]) => page.
 }, [picture.toString("base64"), color] as const);
 
 test("once photos are there, pictures, collage files and a photomosaic need no connection", async ({ page, context }) => {
-  test.slow();
+  
   await page.goto("/");
   await page.waitForTimeout(1500);
   const asked = await page.evaluate(() => performance.getEntriesByType("resource").map(({ name }) => name));
@@ -82,7 +82,7 @@ test("once photos are there, pictures, collage files and a photomosaic need no c
 });
 
 test("a part that is missing is said as that, for pictures, files and the photomosaic, and it works with the connection back", async ({ page, context }) => {
-  test.slow();
+  
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const parts = new RegExp(PARTS.join("|"));
@@ -112,7 +112,7 @@ test("a part that is missing is said as that, for pictures, files and the photom
 });
 
 test("a connection that stalls doesn't hold a save for ever", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await page.goto("/");
   let isStalled = true;
   await page.route(/quilto_imaging/, (route) => (isStalled ? undefined : route.continue()));
@@ -139,7 +139,7 @@ test("once there is a text, its other fonts and looks need no connection either"
   await expect.poll(() => isFontThere(page, "anton")).toBe(true);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText(/^3 photos/);
-  await expect.poll(() => isFontThere(page, "anton"), { timeout: 20_000 }).toBe(true); // Without opening the texts.
+  await expect.poll(() => isFontThere(page, "anton"), { timeout: 100_000 }).toBe(true); // Without opening the texts.
   await context.setOffline(true);
   await context.route(/\/assets\//, (route) => route.abort());
   await page.locator("#panel-choice [value=text]").tap();

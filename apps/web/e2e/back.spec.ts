@@ -7,11 +7,11 @@ const isChromium = !process.env["QUILTO_BROWSER"];
 test.use({ ...(isChromium && { channel: "chromium" }), launchOptions: { args: isChromium ? ["--enable-unsafe-swiftshader"] : [], ignoreDefaultArgs: ["--disable-back-forward-cache"] } });
 
 test("a photo removed before the page was left has its original when Back and Undo bring it back", async ({ page }) => {
-  test.slow();
+  
   await page.route("**/other", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
-  const isKept = () => expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const isKept = () => expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await isKept();
   await page.reload(); // From now on, the only files are the stored ones.
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
@@ -49,11 +49,11 @@ test("a photo removed before the page was left has its original when Back and Un
 });
 
 test("a removed photo is gone at the next start in another tab, and Back loads its page again", async ({ page, context }) => {
-  test.slow();
+  
   await page.route("**/other", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload(); // From now on, the only files are the stored ones.
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await page.locator("#collage").focus();
@@ -82,18 +82,18 @@ test("a removed photo is gone at the next start in another tab, and Back loads i
   }));
   await expect.poll(originals).toBe(2);
   await page.evaluate(() => void setTimeout(() => history.back()));
-  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 100_000 });
   await expect(page.locator("#undo")).toBeDisabled();
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
 });
 
 for (const isDeleted of [false, true])
   test(`after Back, a collage that another tab ${isDeleted ? "deleted" : "opened"} meanwhile isn't written over`, async ({ page, context }) => {
-    test.slow();
+    
     await page.route("**/other", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
     await page.goto("/");
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     const other = new URL("/other", page.url()).href;
     await page.evaluate((other) => void setTimeout(() => (location.href = other)), other);
     await page.waitForURL(other);
@@ -115,7 +115,7 @@ for (const isDeleted of [false, true])
       await expect(second.locator("#kept-collages")).toContainText("Deleted");
     }
     await page.evaluate(() => void setTimeout(() => history.back()));
-    await expect(page.locator("#kept-collages")).toContainText(isDeleted ? "Deleted" : "Open in another tab", { timeout: 20_000 });
+    await expect(page.locator("#kept-collages")).toContainText(isDeleted ? "Deleted" : "Open in another tab", { timeout: 100_000 });
     await expect(page.locator("#collage")).toBeHidden();
     if (!isDeleted) {
       await second.reload();

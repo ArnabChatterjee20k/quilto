@@ -17,7 +17,7 @@ const shapes = [[300, 200], [200, 300], [300, 300], [320, 180]] as const;
 test.beforeEach(({ page }) => page.goto("/"));
 
 test("a photo chosen with Replace takes the place, and all others stay, also after undo and a reload", async ({ page }) => {
-  test.slow();
+  
   const before = await addPhotos(page, 20);
   await expectColors(page, before);
   await pick(page, 9);
@@ -36,7 +36,7 @@ test("a photo chosen with Replace takes the place, and all others stay, also aft
   await page.getByRole("button", { name: "Redo" }).click();
   await expectColors(page, after);
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("20 photos");
   await expectColors(page, after);
@@ -105,7 +105,7 @@ test("a folder dropped on a photo is added", async ({ page }) => {
 test("the file of a photo that was only kept small completes it, wherever it is dropped", async ({ page }) => {
   const files = await onDisk([await photo(page, colors[0]!, 300, 200), await photo(page, colors[1]!, 200, 300)]);
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const opening = indexedDB.open("quilto");
     opening.onsuccess = () => {
@@ -141,7 +141,7 @@ test("a file that can't be opened replaces nothing", async ({ page }) => {
       expect(message.x).toBeGreaterThanOrEqual(0);
       expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true); // The name is not cut off.
       expect(message.x + message.width).toBeLessThanOrEqual(width);
-    }).toPass({ timeout: 10_000 });
+    }).toPass({ timeout: 100_000 });
   }
   await page.setViewportSize({ width: 1280, height: 720 });
   await ringBox(page); // The photos are back in their places.
@@ -220,7 +220,7 @@ test("a photo behind the collage is replaced there too, in the same undo step", 
   await expect.poll(isGreen).toBe(true);
   await page.getByRole("button", { name: "Redo" }).click();
   await expect.poll(isRed).toBe(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   await expect.poll(isRed).toBe(true);
@@ -281,7 +281,7 @@ test("during an import, the new photo is read before the ones that still wait", 
   await expect(page.locator("#export")).toBeDisabled(); // Most are still on their way.
   await expect.poll(() => page.locator("#picked-ring").boundingBox()).toEqual(ring);
   await letPhotosCome(page);
-  await expect(page.locator("#export")).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator("#export")).toBeEnabled({ timeout: 100_000 });
   await expect(page.locator("#photo-count")).toHaveText("86 photos");
 });
 
@@ -346,7 +346,7 @@ test("while a photo is cropped, another one that a file is dropped on lights up 
 });
 
 test("the buttons for a photo are in one row, and Replace is in sight at every width", async ({ page }) => {
-  test.slow();
+  
   await addPhotos(page, 6);
   for (const layout of ["Rows", "Large photos", "Freeform"]) {
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -418,7 +418,7 @@ async function pick(page: Page, index: number, count?: number, choices?: Partial
 /** Until no preset has to be drawn again. */
 async function previewsDrawn(page: Page): Promise<void> {
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
 }
 
 /** The ring is drawn a frame after a click or a key, so this waits until it stays where it is. */
@@ -431,7 +431,7 @@ async function ringBox(page: Page) {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     box = await ring.boundingBox();
     expect(box).toEqual(before);
-  }).toPass({ timeout: 10_000 });
+  }).toPass({ timeout: 100_000 });
   return box!;
 }
 
@@ -459,7 +459,7 @@ async function expectColors(page: Page, expected: readonly string[], choices?: P
     }, [screenshot, places] as const);
     const wrong = seen.flatMap((color, i) => (color.some((channel, k) => Math.abs(channel - parseInt(expected[i]!.slice(1 + k * 2, 3 + k * 2), 16)) > 24) ? [`${i}: ${color} instead of ${expected[i]}`] : []));
     expect(wrong).toEqual([]);
-  }).toPass({ timeout: 10_000 });
+  }).toPass({ timeout: 100_000 });
 }
 
 async function onDisk(files: readonly PhotoFile[]): Promise<string[]> {

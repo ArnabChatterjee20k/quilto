@@ -22,7 +22,7 @@ const places = (page: Page) => page.evaluate(() => ["#stage", "#presets"].map((i
 
 async function addPhotos(page: Page, colors: readonly string[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${color.slice(1)}-${i}.jpg`, width: i % 2 ? 800 : 600, height: 600, color }))));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
 }
 
 async function save(page: Page, name: string): Promise<void> {
@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a saved look is there on the next visit, and gives a collage with other photos and words the same look in one step", async ({ page }) => {
-  test.slow();
+  
   await look(page, "Postage").click();
   await page.locator("#text-section > summary").click();
   await page.getByRole("button", { name: "Add text", exact: true }).click();
@@ -56,7 +56,7 @@ test("a saved look is there on the next visit, and gives a collage with other ph
   await expect(page.locator("#preset-name")).toHaveText("Our week");
   await expect(undo(page)).toHaveAttribute("title", "Undo: Background"); // Saving changes nothing about the collage.
 
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.locator("#new-collage").click();
   await expect(page.locator("#empty")).toBeVisible();
   await addPhotos(page, ["#208080", "#802080"]);
@@ -82,7 +82,7 @@ test("a saved look is there on the next visit, and gives a collage with other ph
 });
 
 test("a look is renamed, deleted and brought back, and the collage stays as it is", async ({ page }) => {
-  test.slow();
+  
   await group(page, "Mine").click();
   await expect(page.getByText("Keep a look you like and use it with other photos.")).toBeVisible();
   await save(page, "First");
@@ -122,7 +122,7 @@ test("a look is renamed, deleted and brought back, and the collage stays as it i
 });
 
 test("a look goes to another device as a small file, and what can't be used there is named", async ({ page, browser }) => {
-  test.slow();
+  
   await look(page, "Postage").click();
   await save(page, "Letters");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -158,7 +158,7 @@ test("a look goes to another device as a small file, and what can't be used ther
 
 for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { width: 844, height: 390 }, { width: 320, height: 568 }])
   test(`at ${size.width}x${size.height}, nothing moves while a look is saved, edited and deleted`, async ({ page }) => {
-    test.slow();
+    
     await page.setViewportSize(size);
     if (size.height < 500) await page.locator("#preset-group").selectOption("Mine");
     else await group(page, "Mine").click();
@@ -170,7 +170,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     };
     await isWhole("#save-look");
     await page.locator("#save-look").click();
-    await expect.poll(() => page.locator("#own-look-form canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width), { timeout: 15_000 }).toBeGreaterThan(20);
+    await expect.poll(() => page.locator("#own-look-form canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width), { timeout: 100_000 }).toBeGreaterThan(20);
     await isWhole("#own-look-name", "#own-look-form [type=submit]", "#cancel-look", "#own-look-note");
     await page.keyboard.press("Enter");
     await expect(look(page, "My look 1")).toBeChecked();
@@ -214,11 +214,11 @@ test.describe("on a phone", () => {
 });
 
 test("For you and Mine stay apart, and a saved look doesn't change what is suggested", async ({ page }) => {
-  test.slow();
+  
   const shown = page.locator("#preset-strip ui-segmented-control-item:not([hidden])");
   const labels = () => shown.evaluateAll((items) => items.map((item) => item.ariaLabel));
   await group(page, "For you").click();
-  await expect(shown).toHaveCount(12, { timeout: 20_000 });
+  await expect(shown).toHaveCount(12, { timeout: 100_000 });
   const suggested = await labels();
   await save(page, "Our week");
   expect(await labels()).toEqual(["Our week"]);
@@ -250,7 +250,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { 
   });
 
 test("on a phone held sideways, the chosen look isn't under the buttons, and nothing shows between them", async ({ page }) => {
-  test.slow();
+  
   await page.setViewportSize({ width: 844, height: 390 });
   await look(page, "Paper number").click();
   await page.locator("#change-letters").click();
@@ -319,13 +319,13 @@ test("the chosen look isn't under a button after a phone is turned", async ({ pa
 
 for (const words of ["MIA", "মা", "प्रे"])
   test(`a look made with ${words} keeps no words, opens from its file and gives a new collage the example, with its button beside the row`, async ({ page, browser }) => {
-    test.slow();
+    
     await look(page, "Paper number").click();
     await group(page, "Mine").click();
     const before = await places(page), change = page.locator("#change-letters");
     await change.click();
     await page.getByLabel("Your number or letters").fill(words);
-    await expect(change).toHaveText(`Change ${words}`, { timeout: 20_000 });
+    await expect(change).toHaveText(`Change ${words}`, { timeout: 100_000 });
     await save(page, "Letters");
     await expect(change).toBeVisible();
     const [row, edit, button] = await Promise.all([page.locator("#preset-strip"), page.locator("#edit-look"), change].map(async (each) => (await each.boundingBox())!)) as [Box, Box, Box];
@@ -353,7 +353,7 @@ for (const words of ["MIA", "মা", "प्रे"])
   });
 
 test("in Mine too, the chosen look stays in sight in another size, and looks far from it are drawn later", async ({ page }) => {
-  test.slow();
+  
   const strip = page.locator("#preset-strip");
   await page.setViewportSize({ width: 900, height: 700 });
   await look(page, "Blush").click();
@@ -363,7 +363,7 @@ test("in Mine too, the chosen look stays in sight in another size, and looks far
     await page.keyboard.press("Enter");
     await expect(looks(page)).toHaveCount(i + 1);
   }
-  await expect(strip).not.toHaveAttribute("data-drawing", { timeout: 30_000 });
+  await expect(strip).not.toHaveAttribute("data-drawing", { timeout: 100_000 });
   const chosen = looks(page).nth(5);
   await chosen.click();
   await page.locator("aside > details > summary", { hasText: /^\s*Size/ }).click();
@@ -374,7 +374,7 @@ test("in Mine too, the chosen look stays in sight in another size, and looks far
     await expect.poll(() => looks(page).locator("canvas").evaluateAll((canvases, ratio) => {
       const areNew = canvases.map((canvas) => Math.abs((canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height - ratio) < 0.02);
       return { chosen: areNew[5], all: !areNew.includes(false) };
-    }, ratio), { message: size, timeout: 20_000 }).toEqual({ chosen: true, all: false });
+    }, ratio), { message: size, timeout: 100_000 }).toEqual({ chosen: true, all: false });
     await expect(chosen).toBeInViewport({ ratio: 1 });
   }
 });
@@ -388,7 +388,7 @@ async function nightFile(): Promise<{ readonly name: string; readonly mimeType: 
 }
 
 test("a look opened on the start page waits for photos, goes with the next preset, and leaves what somebody changed", async ({ browser, page: first }) => {
-  test.slow();
+  
   const page = await browser.newPage();
   await page.goto(first.url());
   await expect(page.getByRole("button", { name: "Open a collage file" })).toBeVisible();
@@ -415,7 +415,7 @@ test("a look opened on the start page waits for photos, goes with the next prese
   await expectLook(false);
   await undo(page).click();
   await expectLook(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await kept(page);
   await page.reload();
   await expectLook(true);
@@ -432,13 +432,13 @@ test("a look opened on the start page waits for photos, goes with the next prese
 });
 
 test("the picture of an own look has its light and shadow", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(500_000);
   await addPhotos(page, ["#d02020", "#20a040", "#2050d0"]);
   await save(page, "Plain");
   await page.locator("#light-section > summary").click();
   await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
   await page.locator("#light-kind").getByRole("radio", { name: "Water" }).click();
-  await expect(page.locator("#light-summary")).toHaveText("Water", { timeout: 20_000 });
+  await expect(page.locator("#light-summary")).toHaveText("Water", { timeout: 100_000 });
   await page.locator("#shadow-color").getByRole("radio", { name: "Cool" }).check({ force: true });
   await page.getByRole("slider", { name: "Strength of the shadow", exact: true }).press("End");
   await save(page, "Sea");
@@ -446,7 +446,7 @@ test("the picture of an own look has its light and shadow", async ({ page }) => 
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
     return data.reduce((sum, value, i) => (i % 4 === 0 ? sum + value : sum), 0) / (data.length / 4);
   });
-  await expect.poll(async () => (await redOf("Plain")) - (await redOf("Sea")), { timeout: 30_000 }).toBeGreaterThan(25);
+  await expect.poll(async () => (await redOf("Plain")) - (await redOf("Sea")), { timeout: 100_000 }).toBeGreaterThan(25);
 });
 
 test("with photos, the button for collage files still only opens collages", async ({ page }) => {

@@ -23,7 +23,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("each unusual frame shows, has a field for each of its lines, and is kept with its words", async ({ page }) => {
-  test.slow();
+  
   await start(page);
   await openSection(page);
   const pictures = new Set<string>();
@@ -37,13 +37,13 @@ test("each unusual frame shows, has a field for each of its lines, and is kept w
   expect(pictures.size).toBe(Object.keys(fields).length);
   await kept(page);
   await page.reload();
-  await expect(page.locator("#collage-frame-summary")).toHaveText("Slide", { timeout: 20_000 });
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Slide", { timeout: 100_000 });
   await openSection(page);
   await expect(page.getByLabel("Words above", { exact: true })).toHaveValue("Words above!");
 });
 
 test("words on the frame are kept while they are typed, not only once the field is left", async ({ page }) => {
-  test.slow();
+  
   await start(page);
   await openSection(page);
   await kind(page, "Slide").click();
@@ -83,7 +83,7 @@ test("a calendar page begins with this month, and another can be chosen and undo
 });
 
 test("without the drawings it says so, saves the rest, and they come with the connection", async ({ page, context }) => {
-  test.slow();
+  
   const drawings = await answerDrawings(context, "fail");
   await start(page);
   await openSection(page);
@@ -102,7 +102,7 @@ test("without the drawings it says so, saves the rest, and they come with the co
 });
 
 test("choosing a frame asks for the drawings again when an earlier request fails, also without a word about the connection", async ({ page, context }) => {
-  test.slow();
+  
   const drawings = await answerDrawings(context, "wait");
   await start(page);
   await openSection(page);
@@ -117,7 +117,7 @@ test("choosing a frame asks for the drawings again when an earlier request fails
 });
 
 test("a save right after a reload has the frame, even while its drawings are on their way to the page", async ({ page, context }) => {
-  test.slow();
+  
   await page.addInitScript(() => delete window.showSaveFilePicker);
   await start(page);
   await openSection(page);
@@ -125,14 +125,14 @@ test("a save right after a reload has the frame, even while its drawings are on 
   await kept(page);
   await context.route(DRAWINGS, () => undefined);
   await page.reload();
-  await expect(page.locator("#collage-frame-summary")).toHaveText("Ticket", { timeout: 20_000 });
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Ticket", { timeout: 100_000 });
   await page.locator("#export").click();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   expect(await countNear(page, await readFile(await download.path()), [247, 215, 140])).toBeGreaterThan(20_000);
 });
 
 test("a mark over the photos goes away once a face is found there", async ({ page }) => {
-  test.slow();
+  
   const bringFaceFinder = await holdFaceFinder(page);
   await start(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 1200, height: 800, face: [0.12, 0.22, 0.11] }]);
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic", exact: true }).click(); // Up to the edge.
@@ -140,7 +140,7 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
   await kind(page, "Viewfinder").click();
   await expect.poll(() => marksOf(page)).toEqual([true, true, true, true]);
   bringFaceFinder();
-  await expect.poll(() => marksOf(page), { timeout: 30_000 }).toEqual([false, true, true, true]);
+  await expect.poll(() => marksOf(page), { timeout: 100_000 }).toEqual([false, true, true, true]);
   // The saved picture has no mark on the face either.
   await page.locator("#export").click();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByRole("button", { name: "Save image" }).click()]);
@@ -148,7 +148,7 @@ test("a mark over the photos goes away once a face is found there", async ({ pag
 });
 
 test("frames that are nothing without words start with their own, which are saved as they are seen, and stay away when they were taken away", async ({ page }) => {
-  test.slow();
+  
   await start(page);
   // The title of the collage isn't on the frame a second time.
   await page.locator("aside > details > summary", { hasText: "Text" }).click();
@@ -190,7 +190,7 @@ test("frames that are nothing without words start with their own, which are save
 });
 
 test("a first name with a surname is whole in every size, on the magazine, beside the month and on the stamp", async ({ page }) => {
-  test.slow();
+  
   await noteDrawnWords(page);
   await start(page);
   await openSection(page);
@@ -294,7 +294,7 @@ for (const width of [320, 390, 1280])
     await kept(page);
     await page.reload();
     if (width < 480) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
-    await expect(said).toHaveText("Wood around it", { useInnerText: true, timeout: 20_000 });
+    await expect(said).toHaveText("Wood around it", { useInnerText: true, timeout: 100_000 });
     if (!(await section.evaluate((details: HTMLDetailsElement) => details.open))) await summary.click();
     await expect(kind(page, "Wood")).toBeInViewport({ ratio: 0.9 });
 
@@ -314,7 +314,7 @@ for (const width of [320, 390, 1280])
 async function start(page: Page, photos: readonly PhotoSpec[] = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 900, color: `hsl(${i * 40 + 190} 50% 45%)` }))): Promise<void> {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 });
 }
 

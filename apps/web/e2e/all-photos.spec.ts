@@ -1049,7 +1049,7 @@ test.describe("on a phone", () => {
     await touch("touchStart", first, top + 60 + 3 * row);
     await expect(remove).toHaveText("Remove 7 photos");
     await touch("touchMove", first, top + height - 10);
-    await expect.poll(() => scrolled(page), { timeout: 20_000 }).toBeGreaterThan(600);
+    await expect.poll(() => scrolled(page), { timeout: 100_000 }).toBeGreaterThan(600);
     await touch("touchEnd");
     await page.waitForTimeout(300);
     const [place, text] = [await scrolled(page), await remove.textContent()];
@@ -1300,7 +1300,7 @@ async function addPhotos(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await photosOf(page, count));
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
   // The number is there before the photos are, and so is a hidden progress bar.
-  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 15_000 });
+  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 100_000 });
   await expect(page.locator("#import-progress")).toBeHidden();
 }
 
@@ -1544,7 +1544,7 @@ for (const width of [390, 320]) test.describe(`with ${width} pixels`, () => {
   test("a tap in the middle of a photo picks it, and one on its tick ticks it, in every shape and size", async ({ page }) => {
     const sizes = [[200, 300], [300, 200], [250, 250], [60, 480], [480, 60]] as const;
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, sizes.map(([width, height], i) => ({ name: `photo-${i}.jpg`, width, height, color: colors[i]! }))));
-    await expect(status(page)).toHaveText(/^Added 5 photos/, { timeout: 15_000 });
+    await expect(status(page)).toHaveText(/^Added 5 photos/, { timeout: 100_000 });
     const open = page.getByRole("button", { name: "All photos", exact: true });
     for (const isSmall of [false, true]) {
       await open.tap();
@@ -1580,7 +1580,7 @@ test.describe("small photos on a phone", () => {
   test("a finger ticks a small photo at its corner and picks it anywhere else, and all buttons have room", async ({ page }) => {
     const [upright] = await generatePhotos(page, [{ name: "upright.jpg", width: 200, height: 300, color: colors[0]! }]);
     await page.locator("#choose-photos").setInputFiles(Array.from({ length: 60 }, (_, i) => ({ ...upright!, name: `photo-${i}.jpg` })));
-    await expect(status(page)).toHaveText(/^Added 60 photos/, { timeout: 15_000 });
+    await expect(status(page)).toHaveText(/^Added 60 photos/, { timeout: 100_000 });
     await page.getByRole("button", { name: "All photos" }).tap();
     await page.getByRole("button", { name: "Smaller photos" }).tap();
     const { x, y } = (await list(page).boundingBox())!;

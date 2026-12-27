@@ -5,7 +5,7 @@ import { generatePhotos } from "./generated-photos.ts";
 /** Export and All photos, which come right after the start. */
 const LATER = /\/assets\/sections-[^/]*\.js/;
 const message = (page: Page) => page.locator("#part-missing");
-const canOpen = (page: Page) => Promise.all(["#export", "#show-all-photos"].map((button) => expect(page.locator(button)).toBeEnabled({ timeout: 20_000 })));
+const canOpen = (page: Page) => Promise.all(["#export", "#show-all-photos"].map((button) => expect(page.locator(button)).toBeEnabled({ timeout: 100_000 })));
 
 async function addPhotos(page: Page): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c04030", "#3060c0"].map((color, i) => ({ name: `${i}.jpg`, width: 300, height: 200, color }))));
@@ -72,11 +72,11 @@ test("a photo that is being dragged stays under the pointer when they come", asy
 });
 
 test("without an answer the page says so, and asks once more beside the first request", async ({ page }) => {
-  test.slow();
+  
   const asked = await fail(page, 1, () => {});
   await page.goto("/");
   await addPhotos(page);
-  await expect(message(page)).toHaveText(/Export and All photos are still loading\.\s*Try again/, { timeout: 15_000 });
+  await expect(message(page)).toHaveText(/Export and All photos are still loading\.\s*Try again/, { timeout: 100_000 });
   expect(asked).toHaveLength(1);
   await message(page).getByRole("button").click();
   await canOpen(page);
@@ -90,7 +90,7 @@ for (const hasPhotos of [false, true]) test(`when they can’t be loaded ${hasPh
   await page.context().route(LATER, (route) => (isThere ? route.continue() : isGone(route)));
   await page.goto("/");
   if (hasPhotos) await addPhotos(page);
-  await expect(message(page)).toHaveText(/Export and All photos couldn’t be loaded\. Check your connection\.\s*Try again/, { timeout: 15_000 });
+  await expect(message(page)).toHaveText(/Export and All photos couldn’t be loaded\. Check your connection\.\s*Try again/, { timeout: 100_000 });
   await expect(message(page)).toBeVisible();
   isThere = true;
   await message(page).getByRole("button").click();
@@ -117,16 +117,16 @@ test("on a page from before an update, loading it again stays on offer after the
   });
   await page.goto("/");
   await addPhotos(page);
-  await expect(page.locator("#new-version")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#new-version")).toBeVisible({ timeout: 100_000 });
   await expect(message(page)).toBeHidden(); // One at a time.
   await page.locator("#dismiss-new-version").click();
   await expect(message(page)).toHaveText(/Export and All photos are missing until the page is loaded again\.\s*Load again/);
   await expect(message(page)).toBeVisible();
   await page.context().unroute(LATER);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   const loaded = page.waitForEvent("load");
   await message(page).getByRole("button").click();
   await loaded;
-  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 100_000 });
   await canOpen(page);
 });

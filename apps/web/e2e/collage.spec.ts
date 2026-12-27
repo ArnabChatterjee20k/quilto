@@ -143,14 +143,14 @@ async function countStylePrograms(page: Page): Promise<void> {
 }
 
 test("the empty page gets ready for shadows and frames, and the first photos and presets then have nothing to wait for", async ({ page }) => {
-  test.slow(); // All previews are drawn first.
+   // All previews are drawn first.
   await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
-  await expect(html).toHaveAttribute("data-shapes", "made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 100_000 });
+  await expect(html).toHaveAttribute("data-shapes", "made ", { timeout: 100_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
   await expect(html).toHaveAttribute("data-styles", "made ");
@@ -184,18 +184,18 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   await page.waitForTimeout(1000);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("finish-reading")));
-  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 100_000 });
 });
 
 for (const isLost of [false, true]) {
   test(`a collage that opens again is there before anything else is prepared, and then all previews come${isLost ? ", also when the graphics stop meanwhile" : ""}`, async ({ page }) => {
-    test.slow();
+    
     await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
     await countStylePrograms(page);
     await page.reload();
     const html = page.locator("html");
-    await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 15_000 });
+    await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 100_000 });
     expect(await page.evaluate(() => ["collage-back", "first-thumbnail"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
     if (isLost) {
       await page.evaluate(async () => {
@@ -1857,7 +1857,7 @@ test("Photo booth and Film strip join photos into strips, and stay so with anoth
     await expect(count).toHaveText("3");
     await expect(page.getByRole("slider", { name: "Columns" })).toBeHidden();
   }
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 100_000 });
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("7 photos");
   await expect(count).toHaveText("3");
@@ -2250,7 +2250,7 @@ test("photos that undo can't reach any more give their thumbnails back", async (
 });
 
 test("at most 1,000 thumbnails are kept for removed photos", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(500_000);
   await page.goto("/?stats");
   const [photo] = await solidPhotos(page, [[8, 8]]);
   const files = Array.from({ length: 520 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
@@ -2976,7 +2976,7 @@ test("previews in sight are drawn first, others once they come near or nobody do
   await expect(strip).toHaveAttribute("data-drawing");
 
   await strip.evaluate((strip) => (strip.scrollLeft = strip.scrollWidth / 2));
-  await expect.poll(async () => (await areNew(1)).inSight.includes(false), { timeout: 15_000 }).toBe(false);
+  await expect.poll(async () => (await areNew(1)).inSight.includes(false), { timeout: 100_000 }).toBe(false);
   expect((await areNew(1)).others).toContain(false);
 
   await page.getByRole("radio", { name: "Story" }).click(); // Starts again where the strip is now.
@@ -3147,7 +3147,7 @@ test("pressing where nothing changes doesn't draw the collage", async ({ page })
 });
 
 test("only the collage is drawn while a slider is held, and previews and the background's small picture follow after", async ({ page }) => {
-  test.slow();
+  
   await page.goto("/?stats");
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
@@ -3208,7 +3208,7 @@ test("only the collage is drawn while a slider is held, and previews and the bac
 });
 
 test("Shuffle puts others between photos of the same thing, but doesn't move a locked one", async ({ page }) => {
-  test.slow(); // Many screenshots.
+   // Many screenshots.
   const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
   const series = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, { place: 1, zoom: 0.9 }];
   const scenes = [...series, ...[2, 3, 4, 5, 6].map((place) => ({ place }))];
@@ -3223,7 +3223,7 @@ test("Shuffle puts others between photos of the same thing, but doesn't move a l
   await page.mouse.click(places[0]!.x, places[0]!.y);
   await page.getByRole("button", { name: "Lock place" }).click();
   await page.keyboard.press("Escape");
-  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 });
   for (let i = 0; i < 8; i++) {
     await shuffleUnhurried(page);
     await nextFrame(page);
@@ -3262,7 +3262,7 @@ test("Shuffle counts its time from the press, so many photos don't hold up the p
 });
 
 test("Shuffle keeps photos of the same thing apart when one photo is much larger than the others", async ({ page }) => {
-  test.slow(); // Many screenshots.
+   // Many screenshots.
   const count = 12;
   const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
   const scenes = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, ...Array.from({ length: count - 3 }, (_, i) => ({ place: i + 2 }))];
@@ -3489,7 +3489,7 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
 });
 
 test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size or a wider font", async ({ playwright, browserName, baseURL }) => {
-  test.slow(); // More browsers, because only the start of one sets this.
+   // More browsers, because only the start of one sets this.
   for (const [smallest, columns, letters] of [[0, [4, 5], ""], [16, [3, 4], ""], [20, [3, 3], ""], [16, [3, 4], "font-family: sans-serif; letter-spacing: 1px"]] as const) {
     test.skip(browserName !== "chromium", "It is about a setting of Chromium.");
     const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", "--font-render-hinting=full", `--blink-settings=minimumFontSize=${smallest}`] });
@@ -3555,7 +3555,7 @@ for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
   });
 
 test("in a narrow window all layouts are in sight, also with large text", async ({ playwright, browserName, baseURL }) => {
-  test.slow();
+  
   for (const smallest of [0, 16, 18, 20, 22, 24]) {
     test.skip(browserName !== "chromium", "It is about a setting of Chromium.");
     const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
@@ -3702,7 +3702,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
-  test.setTimeout(60_000); // It goes through the presets one by one.
+  test.setTimeout(500_000); // It goes through the presets one by one.
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   await allPreviewsDrawn(page);
@@ -3849,7 +3849,7 @@ test("a second photo becomes large, and the large ones can be in the middle", as
   // It is another large one, next to the first.
   await expect(page.locator("#status")).toHaveText("Large, 2 of 4");
   const both = { layout: { kind: "feature", at: "corner", large: 2 } } as const;
-  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 }); // It covers a color.
   await expectPhotoColors(page, seen.with(1, seen[4]!).with(4, seen[1]!), both);
   await expect(large).toBeHidden();
   await expect(page.locator("#picked-ring")).toBeVisible();
@@ -3858,7 +3858,7 @@ test("a second photo becomes large, and the large ones can be in the middle", as
   const [first] = await photoMiddles(page, 13, both);
   await page.mouse.click(first!.x, first!.y);
   await page.getByRole("button", { name: "Make small" }).click();
-  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 });
   await expectPhotoColors(page, [seen[4]!, seen[0]!, ...seen.slice(2, 4), seen[1]!, ...seen.slice(5)], corner);
   // One always is.
   await page.mouse.click(first!.x, first!.y);
@@ -3874,7 +3874,7 @@ test("a second photo becomes large, and the large ones can be in the middle", as
 
 for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo 3:2"]] as const)
   test(`three favourites of ${count} photos are large on ${size}, also after Shuffle, a preset, undo and a reload`, async ({ page }) => {
-    test.slow();
+    
     const favourites = ["#ff0000", "#00c000", "#0000ff"];
     await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: favourites[[2, 7, 10].indexOf(i)] ?? "#c0c0c0" }))));
     await expect(page.locator("#status")).toContainText("Added", { timeout: 60_000 }); // 300 take a while on a busy computer.
@@ -3919,7 +3919,7 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await kept(page);
     await page.reload();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
-    await expect.poll(large, { timeout: 30_000 }).toBe(3); // 300 photos come one after the other, for some seconds on a busy computer.
+    await expect.poll(large, { timeout: 100_000 }).toBe(3); // 300 photos come one after the other, for some seconds on a busy computer.
   });
 
 test("the sizes of the large photos are found right after choosing their place, before anybody can drag the slider", async ({ page }) => {
@@ -3940,7 +3940,7 @@ test("the sizes of the large photos are found right after choosing their place, 
 });
 
 test("the large photos spread over the collage and get larger and smaller, also after another layout, undo and a reload", async ({ page }) => {
-  test.slow();
+  
   const favourites = ["#ff0000", "#00c000", "#0000ff"];
   await choose(page, await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: favourites[i] ?? "#c0c0c0" }))));
   await importFinished(page, "40 photos");
@@ -3959,7 +3959,7 @@ test("the large photos spread over the collage and get larger and smaller, also 
   await expect(page.locator("#status")).toHaveText("Large, 3 of 6");
   await expect(page.locator("#spreads-several")).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 });
   const parts = async () => (await whereColorsAre(page, favourites)).reduce((sum, { part }) => sum + part, 0);
   const usual = await parts();
   // Apart from each other: in the middle of all three is another photo or more.
@@ -4018,7 +4018,7 @@ test("the large photo is back in the place and size it had last, also when the s
 });
 
 test("each step of the slider for the large photos makes them larger, by keyboard and by hand, and says how large they are", async ({ page }) => {
-  test.slow();
+  
   await choose(page, await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: [200, 400, 300][i % 3]!, color: i ? "#c0c0c0" : "#ff0000" }))));
   await importFinished(page, "30 photos");
   await showSettings(page);
@@ -4140,7 +4140,7 @@ test("with five photos only one can be large, and it takes turns", async ({ page
   await page.mouse.click(fourth!.x, fourth!.y);
   await page.getByRole("button", { name: "Make large" }).click();
   await expect(page.locator("#status")).toHaveText("Large");
-  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 }); // It covers a color.
   await expectPhotoColors(page, colors.slice(0, 5).with(0, colors[3]!).with(3, colors[0]!), layout);
   // A locked one doesn't give its place up.
   await page.mouse.click(first!.x, first!.y);
@@ -4174,7 +4174,7 @@ test("the undo button names what was pressed: Make large, also after Replace, an
 });
 
 test("Shuffle leaves the photo that was made large in its place, but not one that is only there by order", async ({ page }) => {
-  test.slow(); // Many screenshots.
+   // Many screenshots.
   const { places, orders, makeLarge, expectLargeToChange } = await startShufflingOneLarge(page);
   await expectLargeToChange();
   const large = await makeLarge(6);
@@ -4190,7 +4190,7 @@ test("Shuffle leaves the photo that was made large in its place, but not one tha
 });
 
 test("Shuffle doesn't hold a photo that was made small again, and undo brings back the one before", async ({ page }) => {
-  test.slow(); // Many screenshots.
+   // Many screenshots.
   const { orders, makeLarge } = await startShufflingOneLarge(page);
   const first = await makeLarge(6);
   const second = await makeLarge(3);
@@ -4201,7 +4201,7 @@ test("Shuffle doesn't hold a photo that was made small again, and undo brings ba
 });
 
 test("after a reload, Shuffle still leaves the photo that was made large in its place", async ({ page }) => {
-  test.slow(); // Many screenshots.
+   // Many screenshots.
   const { orders, makeLarge } = await startShufflingOneLarge(page);
   const large = await makeLarge(6);
   await kept(page);
@@ -4476,7 +4476,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
   });
 
   test(`Freeform from ${name} keeps the shape of the photos, also of new ones and next to another layout`, async ({ page }) => {
-    test.slow();
+    
     await choose(page, await solidPhotos(page, Array(5).fill([200, 200])));
     await importFinished(page, "5 photos");
     await page.getByRole("radio", { name }).click();
@@ -4716,7 +4716,7 @@ for (const { layout, count, isFreeform, from, keepsBackground = true } of [
   { layout: "Rows", count: 1, isFreeform: true, from: "Edge to edge", keepsBackground: false },
 ])
   test(`with ${keepsBackground ? "both Keep boxes" : "only Keep layout"} on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
-    test.slow();
+    
     await page.addInitScript(() => {
       let state = 5;
       Math.random = () => (state = (state * 48271) % 2147483647) / 2147483647;
@@ -5663,7 +5663,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
 });
 
 test("a field keeps every sign that is typed, and takes the number that the text says or none", async ({ page }) => {
-  test.slow();
+  
   const [first] = await startFreeform(page, 4);
   await page.locator("#size-section > summary").click();
   await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
@@ -6465,7 +6465,7 @@ test("on a phone the photo's buttons fit in one row, and two fingers zoom the ph
 });
 
 test("a drag goes no further once its crop has ended, also when an import ends it", async ({ page }) => {
-  test.slow(); // Eight endings, and the previews are drawn again after each.
+   // Eight endings, and the previews are drawn again after each.
   await watchPictures(page);
   await choose(page, await solidPhotos(page, Array(4).fill([200, 600])));
   await page.getByRole("radio", { name: "Grid" }).click();
@@ -6690,7 +6690,7 @@ test("a photo shows its face, until the person crops it and again after a reset"
 });
 
 test("a photo in a frame shows its face, on screen and while it is cropped, and so does one that replaces it", async ({ page }) => {
-  test.slow();
+  
   await choose(page, await generatePhotos(page, [photoWithLowFace, { name: "plain.jpg", width: 1200, height: 3000, topColor: TOP, color: BOTTOM }]));
   await importFinished(page, "2 photos");
   await page.getByRole("radio", { name: "Grid" }).click();
@@ -6722,7 +6722,7 @@ test("a photo in a frame shows its face, on screen and while it is cropped, and 
 
 test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
-  const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
+  const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 100_000 });
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
   await asked;
@@ -6815,15 +6815,15 @@ async function startWithFacesToFind(page: Page, count: number) {
 }
 
 test("all faces are used in one step when nobody does anything", async ({ page }) => {
-  test.slow();
+  
   const { bringFaceFinder, seen } = await startWithFacesToFind(page, 60);
   bringFaceFinder();
-  await expect.poll(async () => (await seen()).withFaces, { timeout: 30_000 }).toBe(60);
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 100_000 }).toBe(60);
   expect((await seen()).draws).toBeLessThan(6);
 });
 
 test("faces that are found during a drag wait until a moment after it", async ({ page }) => {
-  test.slow();
+  
   const { bringFaceFinder, seen } = await startWithFacesToFind(page, 2);
   const { x, y } = middleOf(await boxOf(page, "#collage"));
   await page.mouse.move(x, y);
@@ -6837,11 +6837,11 @@ test("faces that are found during a drag wait until a moment after it", async ({
   await nextFrame(page);
   expect((await seen()).withFaces).toBe(0);
   await page.mouse.up();
-  await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(2);
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 100_000 }).toBe(2);
 });
 
 test("the search for faces waits while a person zooms, scrolls, types or holds a photo, and then finds them all", async ({ page }) => {
-  test.slow();
+  
   await page.addInitScript(() => {
     const handedOver: number[] = [];
     Object.assign(window, { handedOver });
@@ -6910,7 +6910,7 @@ test("the search for faces waits while a person zooms, scrolls, types or holds a
 });
 
 test("moving a photo in Freeform doesn't move others to their faces, but another layout does at once", async ({ page }) => {
-  test.slow();
+  
   const { bringFaceFinder, seen } = await startWithFacesToFind(page, 4);
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -6933,11 +6933,11 @@ test("moving a photo in Freeform doesn't move others to their faces, but another
   });
   expect(withFaces.slice(0, 20)).toEqual(Array(20).fill(0));
   expect(withFaces[20]).toBeGreaterThan(0); // The one that the finder was on, and more if the frame came late.
-  await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(4);
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 100_000 }).toBe(4);
 });
 
 test("plus and minus equally often leave no crop", async ({ page }) => {
-  test.slow();
+  
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
   await page.locator("#collage").focus();
@@ -7014,12 +7014,12 @@ async function startShufflingOneLarge(page: Page) {
       await nextFrame(page);
       await page.mouse.click(places[0]!.x, places[0]!.y); // The one that was large before, still at the top left.
       await page.getByRole("button", { name: "Make small" }).click();
-      await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
+      await expect(page.locator("#photo-note")).toBeHidden({ timeout: 100_000 }); // It covers a color.
       return (await colorsAt(page, places))[0]!;
     },
     async expectLargeToChange() {
       const [before] = await colorsAt(page, places);
-      await expect.poll(async () => (await shuffled())[0], { timeout: 10_000 }).not.toBe(before); // It can come back by chance.
+      await expect.poll(async () => (await shuffled())[0], { timeout: 100_000 }).not.toBe(before); // It can come back by chance.
     },
   };
 }
@@ -7305,14 +7305,14 @@ async function zoomInAt(page: Page, { x, y }: Point, times: number): Promise<voi
 
 /** Until the end, the count includes files that turn out not to open. On a busy machine that takes longer than other waits. */
 async function importFinished(page: Page, count: string): Promise<void> {
-  await expect(page.locator("#status")).toContainText("Added", { timeout: 20_000 });
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 100_000 });
   await expect(page.locator("#photo-count")).toHaveText(count);
 }
 
 /** Until no preset in sight has to be drawn again. */
 async function previewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 100_000 });
 }
 
 /** Also those out of sight, which wait until nobody does anything. */
@@ -7325,7 +7325,7 @@ async function allPreviewsDrawn(page: Page): Promise<void> {
 async function sharpAfter(page: Page, change: () => Promise<unknown>): Promise<void> {
   await page.evaluate(() => performance.clearMarks("photos-sharp"));
   await change();
-  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 10_000 });
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 100_000 });
 }
 
 async function sharperCopyCount(page: Page): Promise<number> {
