@@ -49,6 +49,11 @@ export const widestGapIn = (form: ShapeForm, area: Area): number | undefined => 
 /** The same, with a stop after every small part of the work. Whoever asks for it after that has it at once. */
 export function* widestGapInSteps(form: ShapeForm, area: Area): Generator<undefined, number | undefined> {
   if (form.form !== "letters" || !form.isNeat || !(area.width > 0 && area.height > 0)) return undefined;
+  if (form.rowsFor) {
+    // A slider moves on with every frame, so the strokes only get thinner or thicker with the space, and aren't measured each time.
+    const { rowsFor, ...rest } = form, there = yield* widestGapInSteps(rest, rowsFor);
+    return there && there * Math.min(area.width / rowsFor.width, area.height / rowsFor.height);
+  }
   const key = JSON.stringify([lettersOf(form), form.isTall, area]), map = form.drawn && mapOf(form.drawn);
   if (lastWidest?.key !== key || lastWidest.map !== map) {
     const coarse: Raster[] = [];
@@ -128,7 +133,7 @@ interface Cut {
   readonly widest: number;
 }
 
-/** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Only for many photos, which take long: the previews have few, and would push the others out. */
+/** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Nor has the space, once the rows are kept. Otherwise only for many photos, which take long: the previews have few, and would push the others out. */
 const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly cut: Cut }[] = [];
 /** They are larger than the places. */
 const MOST_CUTS = 2;
@@ -156,7 +161,7 @@ function* cutOnce(count: number, usual: number, form: ShapeForm, area: Area, isN
   let cut = known?.cut;
   if (!cut) {
     cut = yield* cutFor(count, usual, form, area, isNeat);
-    if (count > MANY) cuts.unshift({ key, map, cut });
+    if (count > MANY || form.rowsFor) cuts.unshift({ key, map, cut });
     cuts.length = Math.min(cuts.length, MOST_CUTS);
   }
   return cut;

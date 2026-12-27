@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
-import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
-import { collageFrom, gapFor, insideOf, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos, withShapeOrder } from "../src/collage-choices.ts";
+import type { CollageText, Layout, Photo, TilePlacements, ShapeLayout } from "@quilto/engine";
+import { collageFrom, gapFor, insideOf, largeInFront, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos, withShapeOrder } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -430,6 +430,10 @@ it("leaves every photo of a shape in its row while the edge around it gets wider
       // The same after it was kept, or with Undo.
       expect(createLayoutPlaces().place(photos, JSON.parse(JSON.stringify(now)) as CollageChoices)).toEqual(places.place(photos, now));
     }
+    // The widest gap is what the thinner strokes of the smaller space bear, about as if they were measured there.
+    const { rowsFor: _, ...measured } = now.layout as ShapeLayout & { rowsFor: unknown };
+    const [kept, exact] = [now.layout as ShapeLayout, measured].map((layout) => mostSpacing({ ...now, layout }, count).gap);
+    expect(Math.abs(kept! - exact!)).toBeLessThanOrEqual(1);
     expect(withShapeOrder({ ...now, margin: 35 }, now, () => photos)).toEqual(start); // Nothing of it is left.
     const other = withShapeOrder({ ...now, layout: { ...now.layout, words: "51" } as CollageChoices["layout"] }, now, () => photos);
     expect(other.layout).not.toHaveProperty("rowsFor");

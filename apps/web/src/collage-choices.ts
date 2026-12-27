@@ -1,5 +1,5 @@
 import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -733,11 +733,17 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
 }
 
+/** As in `collageFrom`, but without the gap, which takes long to find for letters. */
+function areaFrom(choices: CollageChoices): Area {
+  const canvas = insideOf(choices);
+  return areaForPhotos({ canvas, margin: (marginFor(choices) * canvas.width) / 1000, titleRoom: titlesIn(choices)?.room });
+}
+
 /** A slider that changes the space for a shape leaves the photos in their rows: those that suit the new space best can differ, and many photos would change places. */
 function withRowsKept(after: CollageChoices, before: CollageChoices): CollageChoices {
-  const shape = shapeIn(after), count = after.photoIds.length;
+  const shape = shapeIn(after);
   if (!shape || !shapeIn(before)) return after;
-  const [now, former] = [after, before].map((choices) => areaForPhotos(collageFrom(choices, count)));
+  const [now, former] = [after, before].map(areaFrom);
   if (isSame(now, former)) return after;
   const { rowsFor, ...rest } = shape;
   const partsIn = ({ texts, collageFrame }: CollageChoices) => [texts.map(({ titleAt }) => titleAt).filter(Boolean), collageFrame?.kind];
