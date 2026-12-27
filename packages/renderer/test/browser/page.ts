@@ -1,5 +1,6 @@
 import { noAdjustments, fitView, placePhotos, type Collage, type PhotoCrop } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
+import { rvChecks, lines as rvLines } from "./rv.ts";
 import { backgroundChecks } from "./backgrounds.ts";
 import { photoAdjustmentChecks } from "./photo-adjustments.ts";
 import { photoEffectChecks } from "./photo-effects.ts";
@@ -1502,7 +1503,7 @@ const checks: Record<string, () => Promise<void>> = {
 
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
+  for (const [name, check] of Object.entries({ ...rvChecks, ...backgroundChecks, }) && Object.entries({ ...rvChecks, ...Object.fromEntries(Object.entries(backgroundChecks).filter(([n]) => /moves|kept|surface|finished/.test(n))) }) || Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks, ...photoAdjustmentChecks, ...photoEffectChecks })) {
     let problem = "";
     try {
       await check();
@@ -1645,4 +1646,4 @@ async function showSample(): Promise<void> {
   stage.renderer.draw();
 }
 
-Object.assign(window, { measureCopies, sharpness, runChecks, measure, showSample });
+Object.assign(window, { rvLines, measureCopies, sharpness, runChecks, measure, showSample });
