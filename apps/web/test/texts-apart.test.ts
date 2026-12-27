@@ -1,4 +1,4 @@
-import { textLimits } from "@quilto/engine";
+import { changeText, parseTexts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText } from "@quilto/engine";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { insideOf, startingChoices } from "../src/collage-choices.ts";
@@ -7,6 +7,7 @@ import { createOtherCanvas } from "../src/other-canvas.ts";
 import { textFrame } from "../src/text-drawing.ts";
 import { textsApart } from "../src/texts-apart.ts";
 import { smallestToRead } from "../src/title-strip.ts";
+import { noteUnmoved } from "../src/unmoved-texts.ts";
 
 // Every letter is half as wide as high.
 const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }) };
@@ -28,6 +29,8 @@ function app(texts: readonly CollageText[], size: CollageChoices["size"] = tall)
       now = { ...moved, texts: textsApart(moved, now, { faces: [], largePhoto: undefined, isBesidePhotos: () => false }, canvas, () => (isCrowded = true)) };
       return { texts: now.texts, isCrowded };
     },
+    change: (id: string, changes: Partial<CollageText>) => void (now = { ...now, texts: changeText(now.texts, id, changes) }),
+    add: (text: CollageText) => void (now = { ...now, texts: [...now.texts, text] }),
     canvas: () => insideOf(now),
   };
 }
@@ -69,14 +72,63 @@ test("letters that could hardly be read get no smaller: then the smaller texts a
   }
   expect(go(tall).texts).toEqual(first); // Also one on the other as before.
   expect(go(strip)).toEqual({ texts, isCrowded: true }); // And there again as it was.
-  const reloaded = app(texts, strip); // Nothing is known about the first size any more.
-  reloaded.go(tall);
+  const reloaded = app(keptAndRead(texts), strip);
+  expect(reloaded.go(tall).texts).toEqual(first);
   expect(reloaded.go(strip)).toEqual({ texts, isCrowded: true });
+});
+
+function keptAndRead(texts: readonly CollageText[]): readonly CollageText[] {
+  const { texts: read, problems } = parseTexts(JSON.parse(JSON.stringify(texts)));
+  expect(problems).toEqual([]);
+  return read;
+}
+
+for (const isReloaded of [false, true]) {
+  test.each([
+    ["other words", { words: "13 July" }, 1], ["another look", { color: [1, 0, 0, 1] }, 1], ["another place", { x: 0.4 }, 1], ["a larger size", {}, 1.2],
+  ] as const)(`%s in the low size: in the first one it is as large again as the person wants it${isReloaded ? ", also when the collage was opened again" : ""}`, (_, changes, larger) => {
+    const first = [text("a", 0.2, 0.12), text("b", 0.5, 0.06), text("c", 0.8, 0.12)];
+    let opened = app(first);
+    const { texts } = opened.go(low);
+    if (isReloaded) opened = app(keptAndRead(texts), low);
+    opened.change("a", { ...changes, ...(larger !== 1 && { size: texts[0]!.size * larger }) });
+    const [a, b, c] = opened.go(tall).texts;
+    expect(a!.size).toBeCloseTo(0.12 * larger, 9);
+    expect(a!.width).toBeCloseTo(0.9, 9);
+    expect([b, c]).toEqual(first.slice(1));
+    expect(a!.madeSmaller).toBeUndefined();
+  });
+}
+
+test("the first sizes and places come back in a collage that was opened again in the low size", () => {
+  const first = [text("a", 0.2, 0.12), text("b", 0.5, 0.06), text("c", 0.8, 0.12)];
+  const { texts } = app(first).go(low);
+  const opened = app(keptAndRead(texts), low);
+  expect(opened.go(tall).texts).toEqual(first);
+  expect(opened.go(low).texts).toEqual(texts);
+});
+
+test("a size that wasn't the first one also gives back what was there, with a text that came later", () => {
+  const [early, late] = [[text("a", 0.3, 0.12), text("b", 0.5, 0.12), text("c", 0.7, 0.12)], text("d", 0.51, 0.12)];
+  for (const one of [...early, late]) noteUnmoved(one, undefined); // Where the app itself put them.
+  const { go, add } = app(early, low);
+  const left = [...go(tall).texts, late];
+  add(late);
+  go(low);
+  expect(go(tall).texts).toEqual(left);
+});
+
+test("when texts that lie on each other cover much more of each other than before, it is said", () => {
+  const { go } = app([{ ...text("a", 0.3, 0.1), angle: 1 }, { ...text("b", 0.34, 0.1), angle: 1 }]);
+  expect(go(low).isCrowded).toBe(true);
+  expect(go(tall).isCrowded).toBe(false);
+  expect(go(low).isCrowded).toBe(true);
 });
 
 test("one that a person has put on another stays on it, while both get smaller", () => {
   const { go, canvas } = app([text("below", 0.3, 0.12), text("on it", 0.31, 0.04), text("other", 0.8, 0.14)]);
-  const { texts } = go(low);
+  const { texts, isCrowded } = go(low);
+  expect(isCrowded).toBe(false);
   const [below, onIt, other] = texts.map((one) => textFrame(one, canvas()));
   expect(Math.abs(below!.y - onIt!.y)).toBeLessThan(below!.height / 2);
   expect(other!.y - below!.y).toBeGreaterThan((other!.height + below!.height) / 2 - 1);

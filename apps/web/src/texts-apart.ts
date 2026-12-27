@@ -32,13 +32,20 @@ interface Placed {
 /** How much smaller all get with each try, until there is room. */
 const SMALLER = 0.94;
 
-/** Lists in which smaller texts came in front, with the order from before. */
-const firstOrders = new WeakMap<readonly CollageText[], readonly string[]>();
+/** With this much more of a text on another than before, it is said that there is no room. */
+const MORE_COVERED = 0.25;
 
-/** The texts one on the other as before `textsApart` brought smaller ones in front, as long as nobody has changed them. */
+/** The texts one on the other as before `textsApart` brought smaller ones in front. The ones that came later stay on top. */
 export function inFirstOrder(texts: readonly CollageText[]): readonly CollageText[] {
-  const order = firstOrders.get(texts);
-  return order ? texts.toSorted((one, other) => order.indexOf(one.id) - order.indexOf(other.id)) : texts;
+  const orderOf = ({ madeSmaller }: CollageText) => madeSmaller?.order ?? textLimits.texts;
+  return texts.some(({ madeSmaller }) => madeSmaller?.order !== undefined) ? texts.toSorted((one, other) => orderOf(one) - orderOf(other)) : texts;
+}
+
+/** Of the smaller one, how much is on the other. */
+function coveredPart(one: Area, other: Area): number {
+  const [width, height] = [Math.min(one.right, other.right) - Math.max(one.left, other.left), Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top)];
+  const size = ({ left, right, top, bottom }: Area) => (right - left) * (bottom - top);
+  return width > 0 && height > 0 ? (width * height) / Math.min(size(one), size(other)) : 0;
 }
 
 /** By eye, two places are the same. In pixels of the canvas, as a share of its width. */
@@ -68,10 +75,10 @@ const movedTo = ({ left, right, top, bottom }: Area, { x, y }: { readonly x: num
 /**
  * The texts of `after`, which has another size than `before`. They can have come to lie on each other. The ones that nobody has moved
  * make room first, and then those that a person has put somewhere, but not where the person has put one on another. Without room for
- * all, they get smaller together. If they could hardly be read then, they lie on each other with the smaller ones in front, and `noRoom`
- * runs. The same list when all can stay. The other sizes still go by where they were in the first one, which `otherCanvas` knows.
+ * all, they get smaller together. If they could hardly be read then, they lie on each other with the smaller ones in front. `noRoom` runs
+ * when they do, and when a text covers much more than before of one that it was put on. The same list when all can stay. The other sizes still go by where they were in the first one, which `otherCanvas` knows.
  */
-export function textsApart(after: CollageChoices, before: CollageChoices, below: BelowTexts, otherCanvas: Pick<OtherCanvas, "areTextsBack" | "noteFound">, noRoom = () => {}): readonly CollageText[] {
+export function textsApart(after: CollageChoices, before: CollageChoices, below: BelowTexts, otherCanvas: Pick<OtherCanvas, "areTextsBack" | "firstOf" | "noteFound">, noRoom = () => {}): readonly CollageText[] {
   const { texts } = after;
   if (texts.length < 2 || texts.every(({ titleAt }) => titleAt)) return texts;
   const [canvas, canvasBefore] = [insideOf(after), insideOf(before)];
@@ -126,13 +133,18 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
   let [part, tried, areas] = [1, all as readonly Placed[], areBack ? new Map<Placed, Area>() : roomFor(all)];
   while (!areas && tried.some(({ stored, part: own = 1 }) => own > partOf(stored, 0))) areas = roomFor((tried = smaller((part *= SMALLER))));
   const isCrowded = areBack ? wereSpread(textsOf(after), canvas) : !areas;
-  if (isCrowded) noRoom();
   if (!areas) {
     areas = inOneColumn(tried, evenlyBetween); // Also those that a person has put on another, or others would be hidden.
   }
   const placed = new Map(tried.map((one) => [one.stored, one]));
+  const drawnAt = things.map((one) => ({ id: one.stored.id, area: areas?.get(placed.get(one.stored) ?? one) ?? one.area }));
+  const coversMore = drawnAt.some(({ id, area }, i) => drawnAt.slice(i + 1).some((other) => {
+    const [a, b] = [areasBefore.get(id), areasBefore.get(other.id)];
+    return a && b && liesOn(area, other.area) && coveredPart(area, other.area) > coveredPart(a, b) + MORE_COVERED;
+  }));
+  if (isCrowded || coversMore) noRoom();
 
-  const done = things.map((one): CollageText => {
+  let done = things.map((one): CollageText => {
     const { stored, area, isTitle } = one;
     if (isTitle) return stored;
     const now = placed.get(stored)!;
@@ -146,6 +158,13 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
     if (hasMoved) otherCanvas.noteFound(stored, next, canvas);
     return next;
   });
+  if (tried !== all) {
+    // Also for those that only made room. In a size with room for all, `otherCanvas` takes it back.
+    done = done.map((text, i) => {
+      const [stored, first] = [texts[i]!, otherCanvas.firstOf(text, canvas)];
+      return text.titleAt ? text : asUnmovedAs(text, { ...text, madeSmaller: { part: (placed.get(stored)?.part ?? 1) * (stored.madeSmaller?.part ?? 1), ...(first && { first }) } });
+    });
+  }
   if (!isCrowded) return isSame(done, texts) ? texts : done;
   /** In whole pixels, so that those of the same size keep their order. */
   const height = ({ titleAt, id }: CollageText) => {
@@ -154,6 +173,7 @@ export function textsApart(after: CollageChoices, before: CollageChoices, below:
   };
   const inFront = done.toSorted((one, other) => height(other) - height(one));
   if (inFront.every((text, i) => text === done[i])) return isSame(done, texts) ? texts : done;
-  firstOrders.set(inFront, texts.map(({ id }) => id));
-  return inFront;
+  const orders = new Map(texts.map(({ id }, order) => [id, order]));
+  const marked = inFront.map((text) => asUnmovedAs(text, { ...text, madeSmaller: { part: 1, ...text.madeSmaller, order: orders.get(text.id)! } }));
+  return isSame(marked, texts) ? texts : marked;
 }

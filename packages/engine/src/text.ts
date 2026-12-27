@@ -42,6 +42,21 @@ export type TextBacking =
  * A text on top of the photos. Sizes are shares of the canvas's width, like the other lengths a person chooses,
  * so its lines break at the same words on every canvas and in every saved size.
  */
+/** What a text was like in the first of several sizes of the collage. */
+export interface FirstPlace extends Pick<CollageText, "x" | "y" | "size" | "width"> {
+  readonly canvas: { readonly width: number; readonly height: number };
+}
+
+/** What the app has done to a text, because this size of the collage has no room for all. In another size it is taken back. */
+export interface MadeSmaller {
+  /** Of the size that the person gave it. 1 for one that only made room for the others. */
+  readonly part: number;
+  /** Missing once a person has moved it. */
+  readonly first?: FirstPlace;
+  /** Where it was in the list, when smaller ones came in front. */
+  readonly order?: number;
+}
+
 export interface CollageText {
   /** Never reused, so undo can bring a text back. */
   readonly id: string;
@@ -71,6 +86,7 @@ export interface CollageText {
   readonly hasUsualColor?: true;
   /** In a strip of a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
   readonly clearOfApps?: true;
+  readonly madeSmaller?: MadeSmaller;
 }
 
 /** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
@@ -140,12 +156,16 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, ...always } = text;
+  const { titleAt, followsBackground, withShadow, hasUsualColor, clearOfApps, madeSmaller, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground !== undefined && !("followsBackground" in changes) && { followsBackground, ...(withShadow && { withShadow }), ...(hasUsualColor && { hasUsualColor }) }),
-    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
+    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }), ...(madeSmaller && !("madeSmaller" in changes) && { madeSmaller }),
   };
-  const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
+  let changed = withinLimits({ ...kept, ...asked, id: textId }, text);
+  if (madeSmaller?.first && !("madeSmaller" in changes) && (changed.x !== text.x || changed.y !== text.y)) {
+    const { first: _, ...others } = madeSmaller;
+    changed = { ...changed, madeSmaller: others };
+  }
   return isSame(text, changed) ? texts : texts.with(index, changed);
 }
 

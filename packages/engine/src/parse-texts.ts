@@ -1,7 +1,7 @@
 import type { Color } from "./background.ts";
 import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
 import { keptFont, textFonts, textLimits as limits, usableWords } from "./text.ts";
-import type { CollageText, TextBacking } from "./text.ts";
+import type { CollageText, FirstPlace, MadeSmaller, TextBacking } from "./text.ts";
 import { usualAngle } from "./arrangement.ts";
 
 export interface ParsedTexts {
@@ -65,8 +65,28 @@ function text(value: unknown, name: string): CollageText {
     ...(from.followsBackground === true && { followsBackground: true, ...(from.withShadow === true && { withShadow: true }) }),
     ...(typeof from.followsBackground === "boolean" && from.hasUsualColor === true && { hasUsualColor: true }),
     ...(from.clearOfApps === true && { clearOfApps: true }),
+    ...madeSmaller(from.madeSmaller),
   };
 }
+
+/** Without it a text is only smaller than it could be, so what can't be read is left out. */
+function madeSmaller(value: unknown): Pick<CollageText, "madeSmaller"> {
+  if (typeof value !== "object" || value === null) return {};
+  const { part, first, order } = value as { readonly part?: unknown; readonly first?: unknown; readonly order?: unknown };
+  if (!isBetween(part, 0, 1) || part === 0) return {};
+  return { madeSmaller: { part, ...firstPlace(first), ...(isBetween(order, 0, limits.texts) && { order }) } };
+}
+
+function firstPlace(value: unknown): Pick<MadeSmaller, "first"> {
+  if (typeof value !== "object" || value === null) return {};
+  const { x, y, size, width, canvas } = value as Partial<Record<keyof FirstPlace, unknown>>;
+  if (!isBetween(x, 0, 1) || !isBetween(y, 0, 1) || !isBetween(size, limits.minSize, limits.maxSize) || !isBetween(width, limits.minWidth, limits.maxWidth)) return {};
+  if (typeof canvas !== "object" || canvas === null) return {};
+  const { width: across, height: down } = canvas as { readonly width?: unknown; readonly height?: unknown };
+  return isBetween(across, 1, Number.MAX_SAFE_INTEGER) && isBetween(down, 1, Number.MAX_SAFE_INTEGER) ? { first: { x, y, size, width, canvas: { width: across, height: down } } } : {};
+}
+
+const isBetween = (value: unknown, min: number, max: number): value is number => typeof value === "number" && value >= min && value <= max;
 
 function backing(value: unknown, name: string): TextBacking {
   const from = fields(value, name);

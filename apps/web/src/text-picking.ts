@@ -95,7 +95,7 @@ export interface ShownCollage {
   /** See `OtherCanvas`. */
   /** Some texts cover others, because the new size has no room for all. */
   sayNoRoom(): void;
-  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "noteFound">;
+  readonly inOtherSizes: Pick<OtherCanvas, "isBack" | "areTextsBack" | "firstOf" | "noteFound">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;
   /** For the words on the collage's frame that are here: opens their field. */

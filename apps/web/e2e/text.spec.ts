@@ -2490,6 +2490,16 @@ test("texts without room for all get smaller together, and where they could hard
   await resize("Story 9:16");
   expect(await rings()).toEqual(first); // Their sizes too.
 
+  // Also when the page is loaded in between.
+  await resize("Banner 2:1");
+  const keeping = page.locator("#keeping");
+  await expect(keeping).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).not.toHaveText("", { timeout: 20_000 });
+  expect(await rings()).toEqual(low);
+  await resize("Story 9:16");
+  expect(await rings()).toEqual(first);
+
   // More than fit even in the smallest letters.
   for (let i = 0; i < 9; i++) {
     await openTexts();
