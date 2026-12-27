@@ -20,6 +20,8 @@ const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
 /** Parts of the canvas's shorter side. Before letters get smaller than the first, less is left free around several texts. Below the second, they are hard to read. */
 const [READABLE_SIZE, HARD_TO_READ] = [0.045, 0.03];
+/** The size of the smallest letters that can be read, as a text has it. */
+export const smallestToRead = ({ width, height }: CanvasSize): number => (HARD_TO_READ * Math.min(width, height)) / width;
 /** As a part of the canvas's shorter side. */
 const LEAST_BESIDE_SMALL = 0.02;
 /** What letters that need more than that leave free, above and below together. */

@@ -8,6 +8,7 @@ import { EDGE_MARGIN, placeOnCanvas } from "./text-dragging.ts";
 import { textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { areaOf } from "./text-place.ts";
+import { inFirstOrder } from "./texts-apart.ts";
 import { asUnmovedAs } from "./unmoved-texts.ts";
 import { isIn, isOnPhoto, partBesidePhotos, partWhere } from "./unreadable-texts.ts";
 
@@ -31,7 +32,8 @@ const STEPS = 24;
 const POINTS = 400;
 
 interface Place {
-  readonly place: Point;
+  /** Of a text also its size, because where there is little room, all texts get smaller. */
+  readonly place: Point & Partial<Pick<CollageText, "size" | "width">>;
   readonly canvas: CanvasSize;
 }
 
@@ -46,6 +48,8 @@ export interface OtherCanvas {
   move(before: CollageChoices, size: CollageChoices["size"]): Pick<CollageChoices, "texts" | "stickers" | "arrangement" | "pages">;
   /** Whether this size gave it back the place that it once had here, among the same photos. */
   isBack(sticker: CollageSticker, choices: CollageChoices): boolean;
+  /** Whether this size gave all of these exactly the places and sizes that they once had here. */
+  areTextsBack(texts: readonly CollageText[], canvas: CanvasSize): boolean;
   /** It went on to another place in this size, but the other sizes still go by where it was in the first one. */
   noteFound(before: CollageText | CollageSticker, after: CollageText | CollageSticker, canvas: CanvasSize): void;
 }
@@ -82,10 +86,11 @@ export function createOtherCanvas(
 
   function movedTexts(before: CollageChoices, size: CollageChoices["size"], among: string): readonly CollageText[] {
     const [from, canvas] = [insideOf(before), insideOf({ ...before, size })];
-    return before.texts.map((text) => {
-      const { origin, places }: Pick<Known, "origin" | "places"> = knownThings.get(keyOf(text, from)) ?? { origin: { place: placeOf(text), canvas: from }, places: [{ place: placeOf(text), canvas: from, among }] };
+    return inFirstOrder(before.texts).map((text) => {
+      const here = { place: placeOfText(text), canvas: from };
+      const { origin, places }: Pick<Known, "origin" | "places"> = knownThings.get(keyOf(text, from)) ?? { origin: here, places: [{ ...here, among }] };
       const start = { ...text, ...origin.place };
-      const moved = asUnmovedAs(text, changeText([text], text.id, places.find(isOnCanvas(canvas))?.place ?? placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas))[0]!);
+      const moved = asUnmovedAs(text, changeText([text], text.id, places.find(isOnCanvas(canvas))?.place ?? { ...origin.place, ...placeOnCanvas(textFrame(start, origin.canvas), origin.canvas, textFrame(start, canvas), canvas) })[0]!);
       knownThings.set(keyOf(moved, canvas), { origin, among, places });
       return moved;
     });
@@ -104,6 +109,7 @@ export function createOtherCanvas(
       const known = knownThings.get(keyOf(sticker, canvas));
       return known !== undefined && known.places.some((one) => one.among === amongIn(choices) && isSameCanvas(one.canvas, canvas) && isSame(one.place, placeOf(sticker)));
     },
+    areTextsBack: (texts, canvas) => texts.every((text) => knownThings.get(keyOf(text, canvas))?.places.some((one) => isOnCanvas(canvas)(one) && isSame(one.place, placeOfText(text)))),
     noteFound(before, after, canvas) {
       const known = knownThings.get(keyOf(before, canvas));
       if (known) knownThings.set(keyOf(after, canvas), known);
@@ -175,6 +181,7 @@ function freePoints({ placements, angles }: PhotoPlaces, canvas: CanvasSize): (p
 const toItsEdges = (frame: TextFrame) => ({ ...frame, width: frame.width * 1.07, height: frame.height * 1.5 });
 
 const placeOf = ({ x, y }: Point) => ({ x, y });
+const placeOfText = ({ x, y, size, width }: CollageText) => ({ x, y, size, width });
 
 function originOf(sticker: CollageSticker, canvas: CanvasSize, { placements, angles }: PhotoPlaces, title: TextFrame | undefined): Origin {
   const frame = stickerFrame(sticker, canvas);
