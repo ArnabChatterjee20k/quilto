@@ -494,19 +494,26 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("export-file-size").textContent = whatIsSaved(scaleItems[shown].lastElementChild!.textContent!).replace(/(?<=\d) (?=×|[kKM]B)|(?<=×) /g, "\u00a0"); // Broken only between its parts.
   };
 
-  const showFileSize = async () => {
+  /** What the line on the file is about, so that only the newest answer counts. */
+  let aboutFile = "";
+  /** `isOpening` with the dialog. Later calls only follow photos that come or stay away meanwhile. */
+  const showFileSize = async (isOpening: boolean) => {
     const bytes = collage.fileSize;
     const count = collage.smallCopyCount;
     const absent = collage.absentCount;
+    const about = [bytes, count, absent].join();
+    if (!isOpening && about === aboutFile) return;
+    aboutFile = about;
+    const wasFine = !isOpening && !collageFileNote.textContent;
     const say = (warning: string) => {
       collageFileNote.textContent = warning;
       element("collage-file-size").replaceChildren(`The file has about ${sizeText(bytes)}.`, collageFileNote);
-      if (warning) collageFileRow.open = true;
+      if (warning && (isOpening || wasFine)) collageFileRow.open = true; // Else the person may have closed it.
       showNoteButton();
     };
     const lacking = `${absent > 0 ? ` ${absent === 1 ? "1 photo" : `${absent} photos`} won’t be in it, because ${absent === 1 ? "it hasn’t" : "they haven’t"} arrived yet.` : ""}${count > 0 ? ` Of ${count === 1 ? "1 photo" : `${count} photos`} it has only a small copy.` : ""}`; // So that it isn't saved over a better one.
     say(lacking);
-    if (copiesFirst() && !(await hasRoomToCopy(bytes))) say(`${lacking} This device hasn’t enough room for it now.`);
+    if (copiesFirst() && !(await hasRoomToCopy(bytes)) && about === aboutFile) say(`${lacking} This device hasn’t enough room for it now.`);
   };
 
   let isPrintSoft = false;
@@ -650,7 +657,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     scale.value = scaleItems[chosen[kind]].hidden ? "full-quality" : chosen[kind];
     useFormatForScale();
     void showWhetherVideo(wholeCanvas(picture.collage));
-    void showFileSize();
+    void showFileSize(true);
     const hasEarlier = collage.inFile === "earlier";
     element("collage-file-is-earlier").hidden = !hasEarlier;
     element("collage-file-row").textContent = hasEarlier ? "Your last file has an earlier state" : "To go on later or on another device";
@@ -1315,6 +1322,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       isPossible = nowPossible;
       button.title = waitsFor;
       showButtons();
+      if (dialog.open) void showFileSize(false);
       const wasOfEarlier = isOfEarlierCollage;
       showWhichCollage();
       if (isOfEarlierCollage === wasOfEarlier || !shownOutcome) return;

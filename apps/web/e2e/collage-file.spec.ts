@@ -874,6 +874,42 @@ test("photos that haven't arrived are named, and their places stay for the same 
   expect((await inFile(whole)).pictures.every(({ originalBytes }) => originalBytes > 0)).toBe(true);
 });
 
+test("while Export is open, it follows photos that arrive, and the file has them", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice, arrayBuffer } = Blob.prototype;
+    const isHere = (name: string) => new Promise<void>((resolve) => addEventListener(`here ${name}`, () => resolve(), { once: true }));
+    const waits = new Map(["lake-1.jpg", "lake-3.jpg"].map((name) => [name, isHere(name)]));
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      const wait = this instanceof File ? waits.get(this.name) : undefined;
+      if (wait) part.arrayBuffer = () => wait.then(() => arrayBuffer.call(part));
+      return part;
+    };
+  });
+  await page.clock.install();
+  await page.reload();
+  await page.locator("#choose-photos").setInputFiles(await photos(page, 5, "lake"));
+  await expect(page.locator("#import-count")).toHaveText("3 of 5", { timeout: 40_000 });
+  await page.clock.fastForward(30_000);
+  await expect(page.locator("#skipped-summary")).toContainText("2 photos haven’t arrived yet", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Export" }).click();
+  const size = page.locator("#collage-file-size");
+  await expect(size).toContainText("2 photos won’t be in it, because they haven’t arrived yet.");
+  const arrive = (name: string) => page.evaluate((file) => dispatchEvent(new Event(`here ${file}`)), name);
+  await arrive("lake-1.jpg");
+  await expect(size).toHaveText(/^The file has about [\d.]+ [kKM]B\. 1 photo won’t be in it, because it hasn’t arrived yet\.$/, { timeout: 20_000 });
+  await arrive("lake-3.jpg");
+  await expect(size).toHaveText(/^The file has about [\d.]+ [kKM]B\.$/, { timeout: 20_000 });
+  await expect(page.locator("#save-collage-file")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const bytes = await readFile(await saveFile(page));
+  const { collage, pictures } = await readCollageFile(bytes.length, async (start, end) => new Uint8Array(bytes.subarray(start, end)).buffer);
+  expect(collage.photoNames).toHaveLength(5);
+  expect(pictures.every(({ originalBytes }) => originalBytes > 0)).toBe(true);
+});
+
 test.describe("in a browser", () => {
   let page: Page;
   test.beforeEach(async ({ browser, baseURL }) => {
