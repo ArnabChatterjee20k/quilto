@@ -2929,6 +2929,11 @@ ui-checkbox svg {
   font-size: 0.875rem;
 }
 
+/* On a phone held sideways the row is hardly higher than this, and stays as high as for the other groups. */
+#more-in-groups {
+  margin-block: -4px;
+}
+
 #edit-look {
   margin-right: 12px;
 }
