@@ -285,7 +285,7 @@ for (const width of [320, 390, 1280])
     await side("Each photo").click();
     await ofPhotos.filter({ hasText: "Border" }).click();
     await page.getByRole("button", { name: "Width and color: Adjust, Border" }).click();
-    await expect(page.getByRole("slider", { name: "Border", exact: true })).toBeInViewport();
+    await expect(page.locator("#frame-width ui-slider-track")).toBeInViewport({ ratio: 0.99 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     // Also in what is read out. Each place has a name of its own, and "frame" alone could be both.
     const labels = await page.locator("#photo-style-section, #collage-frame-section").evaluateAll((sections) => sections.map((section) => [...section.querySelectorAll("[aria-label]")].map(({ ariaLabel }) => ariaLabel!).filter((name) => /frame/i.test(name))));
