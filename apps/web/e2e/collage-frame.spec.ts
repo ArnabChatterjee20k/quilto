@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -16,7 +18,7 @@ test("a frame around the collage has only its own settings, is one step to undo,
   const summary = page.locator("#collage-frame-summary");
   await expect(summary).toHaveText("None");
   await openSection(page);
-  const width = page.getByRole("slider", { name: "Width of the frame", exact: true });
+  const width = page.getByRole("slider", { name: "Width of the collage frame", exact: true });
   const words = page.locator("#collage-frame-title");
   await expect(width).toBeHidden();
   for (const name of ["Thin line", "White border", "Soft glass", "Print", "Mac window", "Windows window", "Browser", "Old computer", "Double line", "Wood"]) {
@@ -74,20 +76,61 @@ test("words on a print are read out, are one step to undo, and come back with it
   await expect(words).toHaveAttribute("maxlength", "80");
 });
 
-test("a preset takes the frame away, but not while the background is kept", async ({ page }) => {
+test("the person's frame stays with each preset, also as it came, until it is None", async ({ page }) => {
   await start(page, 6);
   await openSection(page);
   await kind(page, "White border").click();
   const summary = page.locator("#collage-frame-summary");
-  await page.locator("#preset-strip").getByRole("radio").nth(3).click();
-  await expect(summary).toHaveText("None");
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(summary).toHaveText("White border");
-  await page.getByRole("checkbox", { name: "Keep background" }).click();
-  await page.locator("#preset-strip").getByRole("radio").nth(5).click();
+  const names = page.locator("#preset-name");
+  for (const n of [3, 5]) {
+    const before = await names.textContent();
+    await page.locator("#preset-strip").getByRole("radio").nth(n).click();
+    await expect(names).not.toHaveText(before!);
+    await expect(summary).toHaveText("White border");
+  }
   await expect(summary).toHaveText("White border");
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(summary).toHaveText("White border");
+  await kind(page, "None").click();
+  await page.locator("#preset-strip").getByRole("radio").nth(3).click();
+  await expect(summary).toHaveText("None");
+});
+
+test("inside of a frame, the small picture of a preset on a blurred photo looks like its collage", async ({ page }) => {
+  test.slow();
+  await start(page, 4);
+  await openSection(page);
+  await kind(page, "Browser").click();
+  const preset = page.locator("#preset-strip").getByRole("radio", { name: "Daydream" });
+  await preset.click();
+  await expect(page.locator("#preset-name")).toHaveText("Daydream");
+  await expect(page.locator("#collage-frame-summary")).toHaveText("Browser");
+  const difference = async () => {
+    const collage = await page.locator("#collage").screenshot();
+    return preset.locator("canvas").evaluate(async (small: HTMLCanvasElement, bytes) => {
+      const { width, height } = small;
+      const stage = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]));
+      const context = new OffscreenCanvas(stage.width, stage.height).getContext("2d")!;
+      context.drawImage(stage, 0, 0);
+      // Where the collage begins and ends on the stage around it.
+      const ends = (length: number, colorAt: (i: number) => Uint8ClampedArray) => {
+        const isStage = (i: number) => colorAt(i).every((value, channel) => Math.abs(value - colorAt(0)[channel]!) < 4);
+        const all = Array.from({ length }, (_, i) => i).filter((i) => !isStage(i));
+        return [all[0]!, all.at(-1)! + 1] as const;
+      };
+      const [left, right] = ends(stage.width, (x) => context.getImageData(x, stage.height >> 1, 1, 1).data);
+      const [top, bottom] = ends(stage.height, (y) => context.getImageData(stage.width >> 1, y, 1, 1).data);
+      const whole = await createImageBitmap(stage, left, top, right - left, bottom - top, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+      const read = (image: CanvasImageSource) => {
+        const context = new OffscreenCanvas(width, height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, width, height).data;
+      };
+      const [one, other] = [read(small), read(whole)];
+      return one.filter((value, i) => Math.abs(value - other[i]!) > 40).length / one.length; // Lines are thinner in it.
+    }, collage.toString("base64"));
+  };
+  await expect.poll(difference, { timeout: 20_000 }).toBeLessThan(0.012); // With the photos placed as without the frame, it was 0.022.
 });
 
 test("window bars have one switch for light and dark, and keep their words", async ({ page }) => {
@@ -141,7 +184,7 @@ test("the padding inside a frame is the look's own until somebody changes it, an
   await expect(page.locator("#collage-frame-summary")).toHaveText("White border");
 });
 
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small phone", { width: 360, height: 640 }]] as const) {
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["phone with the browser's bars", { width: 390, height: 664 }], ["small phone", { width: 360, height: 640 }]] as const) {
   test.describe(name, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
@@ -171,10 +214,10 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small 
       await expect(windowFrame).toBeInViewport({ ratio: 1 });
       // Also after the section was closed.
       await page.locator("#collage-frame-kind").evaluate((row) => (row.scrollLeft = 0));
-      await openSection(page);
-      await expect(page.locator("#collage-frame-section")).not.toHaveAttribute("open");
+      await page.locator("#frames-section > summary").tap();
+      await expect(page.locator("#frames-section")).not.toHaveAttribute("open");
       // Before anything else can happen, so that nothing moves away under a quick tap.
-      expect(await page.locator("#collage-frame-section > summary").evaluate(async (summary: HTMLElement) => {
+      expect(await page.locator("#frames-section > summary").evaluate(async (summary: HTMLElement) => {
         summary.click();
         await Promise.resolve();
         return document.querySelector("#collage-frame-kind")!.scrollLeft;
@@ -191,11 +234,7 @@ async function start(page: Page, count: number): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
-const openSection = (page: Page) => page.locator("#collage-frame-section > summary").click();
+const openSection = (page: Page) => openFrames(page, "Whole collage");
 const kind = (page: Page, name: string): Locator => page.locator("#collage-frame-kind").getByRole("radio", { name, exact: true });
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-}

@@ -11,7 +11,7 @@ import type { CollageFrame, DrawnFrame } from "./collage-frame.ts";
 import { frameGroups, collageFrameKinds } from "./frame-kinds.ts";
 import type { FrameKind, FrameWords } from "./frame-kinds.ts";
 import type { Editing } from "./editing.ts";
-import { onOpenOrClose } from "./section-opening.ts";
+import type { FramesSection } from "./frames-section.ts";
 import { scrollInRow, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -29,8 +29,8 @@ const PREVIEW = { width: 66, height: 50 };
 /** A frame as thin as on the collage could not be told from another one this small. */
 const PREVIEW_ZOOM = 2.6;
 
-/** The frame around the whole collage, in the Frame section. */
-export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): CollageFramePanel {
+/** The frame around the whole collage, in the section Frames. */
+export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, section: FramesSection): CollageFramePanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#collage-frame-${id}`)!;
   const kinds = element<HTMLElementTagNameMap["ui-segmented-control"]>("kind");
   const controls = element("controls");
@@ -83,7 +83,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
   /** One field for each line of the kind that is shown. */
   let fields: { readonly id: FrameWords["id"]; readonly field: HTMLElement; readonly part: HTMLElement; show(written: string): void }[] = [];
   let fieldsFor: FrameKind["words"];
-  const TYPING = "Words on the frame";
+  const TYPING = "Words on the collage frame";
   function showFields(lines: FrameKind["words"]): void {
     if (lines === fieldsFor) return;
     fieldsFor = lines;
@@ -135,7 +135,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
     const write = () => {
       const { frameWords } = editing.choices, chosen = `${year.value}-${month.value}`;
       if (!/^[1-9]\d{3}$/.test(year.value)) show(frameWords.month ?? "");
-      else if (chosen !== frameWords.month) editing.change("Month on the frame", { frameWords: { ...frameWords, month: chosen } });
+      else if (chosen !== frameWords.month) editing.change("Month on the collage frame", { frameWords: { ...frameWords, month: chosen } });
     };
     for (const field of [month, year]) field.addEventListener("change", write);
     year.addEventListener("keydown", ({ key }) => (key === "Enter" || key === "Escape") && year.blur());
@@ -190,18 +190,16 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       areMissing.hidden = arePreviewsDrawn = false;
     });
   }
-  const section = element<HTMLDetailsElement>("section");
   /** On a phone they are in one row. */
   const showChosen = () => {
     const chosen = kinds.querySelector<HTMLElement>(`[value="${kinds.value}"]`)!;
     if (chosen.checkVisibility()) scrollInRow(kinds, chosen);
   };
-  onOpenOrClose(section, () => {
-    if (!section.open) return;
+  section.onCollageShown(() => {
     drawPreviews();
     showChosen();
   });
-  addEventListener("online", () => section.open && void askAgainForLaterFrames().catch(() => undefined));
+  addEventListener("online", () => section.isCollageShown && void askAgainForLaterFrames().catch(() => undefined));
   listenForFrames(() => areMissing.hidden || drawPreviews());
 
   return {
@@ -235,7 +233,7 @@ export function createCollageFramePanel(editing: Editing, joinDrags: JoinDrags, 
       for (const { id, show } of fields) show(choices.frameWords[id] ?? "");
     },
     startTyping(id) {
-      section.open = true;
+      section.open("collage");
       const { field } = fields.find((one) => one.id === id)!;
       field.focus({ preventScroll: true });
       if (field instanceof HTMLInputElement) field.select();

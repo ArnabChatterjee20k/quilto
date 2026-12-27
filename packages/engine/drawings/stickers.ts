@@ -41,6 +41,9 @@ const scallops = around(circle(50, 14, 10.5), 12);
 const [frontPeak, backPeak] = [polygon([[1, 88], [37, 16], [74, 88]], 7), polygon([[36, 88], [70, 34], [99, 88]], 7)];
 const tent = polygon([[50, 14], [97, 88], [3, 88]], 7);
 
+/** With what it looks like, the first part at the bottom. */
+export type DrawnSticker = StickerDrawing & { readonly parts: readonly StickerPart[] };
+
 /** Our own, drawn for Quilto. After a change, run `npm run build:stickers`. */
 export const drawings = {
   heart: { name: "Heart", group: "love", color: "#ee5a63", box: [5, 8, 90, 80], parts: [...body(heart, 7), line("light", 7, heartGleam)] },
@@ -293,4 +296,4 @@ export const drawings = {
     parts: [...body(tag, 5), fill("light", circle(26, 40, 6.5)), line("dark", 4, "M26 40 C12 38 2 24 10 8")],
   },
   tape: { name: "Tape", group: "words", color: "#de78a8", box: [6, 6, 107.6, 30], room: { area: [14, 9, 92, 24], on: ["color", "light"] }, parts: [fill("color", tape), ...[0, 1, 2, 3, 4, 5].map((i) => fill("light", both(tape, strip([1 + i * 20, 44], [25 + i * 20, -2], 6))))] },
-} as const satisfies Record<string, StickerDrawing>;
+} as const satisfies Record<string, DrawnSticker>;

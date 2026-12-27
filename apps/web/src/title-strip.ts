@@ -20,6 +20,8 @@ const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
 /** Parts of the canvas's shorter side. Before letters get smaller than the first, less is left free around several texts. Below the second, they are hard to read. */
 const [READABLE_SIZE, HARD_TO_READ] = [0.045, 0.03];
+/** The size of the smallest letters that can be read, as a text has it. */
+export const smallestToRead = ({ width, height }: CanvasSize): number => (HARD_TO_READ * Math.min(width, height)) / width;
 /** As a part of the canvas's shorter side. */
 const LEAST_BESIDE_SMALL = 0.02;
 /** What letters that need more than that leave free, above and below together. */
@@ -222,8 +224,11 @@ export function clearLook(background: Background): Pick<CollageText, "color" | "
     const { color, shapeColor } = background;
     isWhite = contrast(WHITE, color) >= READABLE_CONTRAST || (coveredPart(background) >= LITTLE_COVERED && contrast(INK, shapeColor) < READABLE_CONTRAST);
   }
-  const isCalm = !["pattern", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
-  return isWhite ? { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow } : { color: INK, backing: { kind: "none" } };
+  const isCalm = !["pattern", "surface", "photo", "image"].includes(background.kind) && colorsOf(background).every((behind) => contrast(WHITE, behind) >= READABLE_CONTRAST);
+  if (isWhite) return { color: WHITE, backing: isCalm ? { kind: "none" } : darkShadow };
+  // Beside the page lies a dark desk, whatever color the page has. On the page itself, an edge in its color doesn't show.
+  const isOverDesk = background.kind === "surface" && background.surface === "notebook";
+  return { color: INK, backing: isOverDesk ? { kind: "outline", color: background.color } : { kind: "none" } };
 }
 
 const darkShadow: CollageText["backing"] = { kind: "shadow", color: [INK[0], INK[1], INK[2], SHADOW_OPACITY] };
@@ -257,12 +262,25 @@ export function coloredText(text: CollageText, background: Background): CollageT
 
 const following = new WeakMap<readonly CollageText[], readonly CollageText[]>();
 
-/** With another background than `before`, titles from an older Quilto follow it as well, unless the person chose their colors. */
+/** With another background than `before`, titles from an older Quilto follow it as well, unless the person chose their colors. So do letters that could only just be read. */
 export function withTitlesFollowing<Choices extends { readonly texts: readonly CollageText[]; readonly background: Background }>(choices: Choices, before: Choices): Choices {
   const { texts, background } = choices;
-  if (isSame(background, before.background) || !texts.some(hasOwnLook)) return choices;
-  if (!following.has(texts)) following.set(texts, texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)));
-  return { ...choices, texts: following.get(texts)! };
+  if (isSame(background, before.background)) return choices;
+  if (!following.has(texts)) following.set(texts, texts.some(hasOwnLook) ? texts.map((text) => (hasOwnLook(text) ? { ...text, followsBackground: true, withShadow: true } : text)) : texts);
+  const next = following.get(texts)!.map((text) => inUsualColor(text, background));
+  return next.every((text, i) => text === texts[i]) ? choices : { ...choices, texts: next };
+}
+
+/** Letters can hardly be told from shapes with less. */
+const LOST_CONTRAST = 1.5;
+
+/** Black or white letters with nothing or a shadow behind them by choice get the other color where Quilto would choose that, also when their own can still be read. In a kept collage they stay until its background changes. */
+function inUsualColor(text: CollageText, background: Background): CollageText {
+  const own = text.color, { color } = clearLook(background);
+  if (!isOnBackground(text) || !text.followsBackground || isSame(own, color) || ![WHITE, INK].some((one) => isSame(one, own)) || !isReadableOn(own, background)) return text;
+  // White letters would be lost in large pale hearts when no shadow holds them.
+  if (background.kind === "pattern" && coveredPart(background) >= LITTLE_COVERED && text.backing.kind === "none" && contrast(own, background.shapeColor) > READABLE_CONTRAST && contrast(color, background.shapeColor) < LOST_CONTRAST) return text;
+  return { ...text, ...withShadowFor(color, text.backing) };
 }
 
 /** Whether it still looks as Quilto made it, but doesn't follow the background as titles do today. One in a look such as Magazine follows it in that look, or with nothing behind it if somebody took that away. */

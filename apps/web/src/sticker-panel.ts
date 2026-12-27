@@ -5,21 +5,22 @@ import { colorOf, hexOf } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
-import { createPileButtons } from "./pile-buttons.ts";
 import { fittingStickers } from "./fitting-stickers.ts";
+import { createFontChoice } from "./font-choice.ts";
+import { createPileButtons } from "./pile-buttons.ts";
 import { onOpenOrClose } from "./section-opening.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { hasLaterStickers, loadStickers, partsOfSticker } from "./later-stickers.ts";
 import { EDGE } from "./sticker-drawing.ts";
-import { isTyping, loadShownFonts, showFontsIn } from "./text-panel.ts";
+import { isTyping, loadFonts } from "./text-panel.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["Red", "#ee5a63"], ["Orange", "#f08a3c"], ["Yellow", "#f6b032"], ["Green", "#5aa860"], ["Teal", "#3e9f91"], ["Light blue", "#8cc4ee"],
   ["Blue", "#5877d4"], ["Purple", "#8c60b3"], ["Pink", "#de78a8"], ["White", "#ffffff"], ["Ink", "#1b1b1c"],
 ];
-const groupNames: Readonly<Record<(typeof stickerGroups)[number], string>> = { love: "Hearts", party: "Party", holidays: "Holidays", travel: "Travel", seasons: "Seasons", everyday: "Everyday", words: "Words" };
+const groupNames: Readonly<Record<(typeof stickerGroups)[number], string>> = { love: "Hearts", party: "Party", holidays: "Holidays", travel: "Travel", seasons: "Seasons", everyday: "Everyday", desk: "On a table", words: "Words" };
 
 export interface StickerPanel {
   /** Puts the picked sticker in the controls, or lists the stickers there are. */
@@ -97,7 +98,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     if (!event.repeat) element("collage").focus({ preventScroll: true });
   });
   element("stop-writing").addEventListener("click", () => field.blur());
-  showFontsIn(font);
+  const fontChoice = createFontChoice(font, () => loadFonts(fontChoice.shown, true));
   font.addEventListener("valuechange", ({ detail }) => {
     const words = picking.pickedSticker?.words;
     if (words) picking.changeSticker("Font", { words: { ...words, font: detail.value as TextFont } });
@@ -115,10 +116,10 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     const text = sticker.words?.text ?? "";
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== text : field.value !== text) field.value = text;
-    if (font.hidden && sticker.words) loadShownFonts(true);
+    const wasHidden = font.hidden;
     font.hidden = !sticker.words;
-    const shownFont = fontOf(sticker);
-    if (font.value !== shownFont) font.value = shownFont;
+    fontChoice.show(fontOf(sticker));
+    if (wasHidden && sticker.words) loadFonts(fontChoice.shown, true);
   }
 
   function showGroup(name: (typeof stickerGroups)[number]): void {
@@ -240,12 +241,12 @@ function pictureOf(drawing: StickerDrawingId, color: Color, hasEdge: boolean): S
   picture.setAttribute("viewBox", `${x - EDGE} ${y - EDGE} ${width + EDGE * 2} ${height + EDGE * 2}`);
   picture.setAttribute("aria-hidden", "true");
   const tones = stickerTones(color);
-  const draw = (path: string, fill: string, stroke: string, line: number) => {
+  const draw = (path: string, fill: string, stroke: string, line: number, opacity = 1) => {
     const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    for (const [name, value] of Object.entries({ d: path, fill, stroke, "stroke-width": `${line}` })) shape.setAttribute(name, value);
+    for (const [name, value] of Object.entries({ d: path, fill, stroke, "stroke-width": `${line}`, ...(opacity < 1 && { opacity: `${opacity}` }) })) shape.setAttribute(name, value);
     picture.append(shape);
   };
   if (hasEdge) for (const { path, line = 0 } of parts) draw(path, "none", "#fff", line + EDGE * 2);
-  for (const { path, tone, line } of parts) draw(path, line ? "none" : hexOf(tones[tone]), line ? hexOf(tones[tone]) : "none", line ?? 0);
+  for (const { path, tone, opacity = 1, line } of parts) draw(path, line ? "none" : hexOf(tones[tone]), line ? hexOf(tones[tone]) : "none", line ?? 0, opacity);
   return picture;
 }

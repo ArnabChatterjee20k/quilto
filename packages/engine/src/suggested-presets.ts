@@ -5,6 +5,7 @@ import type { CollagePreset } from "./collage-presets.ts";
 import { oklabFromSrgb } from "./oklab.ts";
 import type { Oklab } from "./oklab.ts";
 import type { PhotoColor } from "./photo-colors.ts";
+import { usualPageCount } from "./spread-over-pages.ts";
 
 /** What is known about one photo, in collage order. */
 export interface PhotoFacts {
@@ -42,46 +43,79 @@ const goodCounts: Readonly<Record<string, readonly [least: number, most: number]
 /** They can as well be a family, so it is never said first. */
 const notFirst = "best-friends";
 const DAY = 86_400_000;
-/** Marked below 4 of 5 when all were looked at with real photos (#1256). One that gets better leaves this list. */
-const notYetGood = new Set([
-  "big-number", "edge-to-edge", "sweetheart", "darkroom", "photo-pile", "picnic", "classic", "baby", "seaside", "quiet", "afterglow", "beehive", "party", "deckchair", "year-in-review", "sherbet", "starry-night",
-]);
+/** Marked below 4 of 5 when all were looked at with real photos for the third time (#1256). One that gets better leaves this list. */
+const notYetGood = new Set(["edge-to-edge", "picnic", "deckchair", "photo-booth", "checkerboard", "bright-star", "gold-initials", "new-year", "pastel-name"]);
+/** So many are shown first, and so many come in place of others. */
+export const SUGGESTED_AT_ONCE = 6;
 /** Better a reason twice than fewer to choose from. */
 const SAME_REASON = 0.7;
 
 /**
  * Presets that fit these photos, the best first, and each with another reason where there are enough. They differ in layout and background, so
- * that they are a real choice. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
+ * that they are a real choice: from the first six, and from those of the same six after them. More of them never change the ones before. `isGood` leaves out others, as a rule those that were marked low. Pure and quick, so it can run after every import.
  */
-export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = 6, isGood = (id) => !notYetGood.has(id) }: {
+export function suggestPresets(photos: readonly PhotoFacts[], colors: readonly PhotoColor[], { count = SUGGESTED_AT_ONCE, first = [], chosenId, isLookedAt = true, isGood = (id) => !notYetGood.has(id) }: {
   readonly count?: number;
+  /** Shown already, so they stay the first ones. */
+  readonly first?: readonly SuggestedPreset[];
+  /** The collage has it already, so it isn't among the first six. */
+  readonly chosenId?: string | null;
+  /** False while nobody knows of faces and colors. Then none is suggested that would often cut faces, or that is made from the colors. */
+  readonly isLookedAt?: boolean;
   readonly isGood?: (presetId: string) => boolean;
 } = {}): SuggestedPreset[] {
   if (photos.length === 0) return [];
   const known = factsOf(photos, colors);
-  const candidates = presetsInOrder.filter(({ id }) => isGood(id)).flatMap((preset, place) => {
-    const general = generalFit(preset, known);
+  const candidates = presetsInOrder.filter(({ id, background }) => isGood(id) && (isLookedAt || typeof background !== "string")).flatMap((preset, place) => {
+    const general = generalFit(preset, isLookedAt ? known : { ...known, withFaces: 0.5, withGroups: 0.5 });
     // Among equals, the one that is shown earlier.
     return reasonsFor(preset, known).map(({ reason, fit }) => ({ preset, reason, fit: fit + general - place * 0.001 }));
   });
 
-  const chosen: typeof candidates = [];
+  const chosen = first.flatMap(({ presetId, reason }) => presetsInOrder.filter(({ id }) => id === presetId).map((preset) => ({ preset, reason, fit: 0 })));
   while (chosen.length < count) {
     let best: (typeof candidates)[number] | undefined;
     let bestFit = -Infinity;
+    const beside = [...chosen.slice(0, SUGGESTED_AT_ONCE), ...chosen.slice(Math.max(SUGGESTED_AT_ONCE, chosen.length - (chosen.length % SUGGESTED_AT_ONCE)))];
     for (const candidate of candidates) {
-      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst)) continue;
-      const fit = candidate.fit - chosen.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
+      if (chosen.some(({ preset }) => preset === candidate.preset) || (chosen.length === 0 && candidate.preset.id === notFirst) || (chosen.length < SUGGESTED_AT_ONCE && candidate.preset.id === chosenId)) continue;
+      const fit = candidate.fit - beside.reduce((sum, { preset, reason }) => sum + alikeness(preset, candidate.preset) + (reason.kind === candidate.reason.kind ? SAME_REASON : 0), 0);
       if (fit > bestFit) [best, bestFit] = [candidate, fit];
     }
     if (!best) break;
     chosen.push(best);
   }
-  return chosen.map(({ preset, reason }) => {
+  return [...first, ...chosen.slice(first.length).map(({ preset, reason }) => {
     const others = candidates.filter((candidate) => candidate.preset === preset && candidate.reason !== reason).sort((one, other) => other.fit - one.fit);
     return { presetId: preset.id, reason, otherReasons: others.map(({ reason }) => reason) };
-  });
+  })];
 }
+
+/** What else can be made of photos, besides a collage with a preset. */
+export type Idea = { readonly kind: "photomosaic" | "video" } | { readonly kind: "pages"; readonly count: number } | { readonly kind: "year"; readonly year: number };
+/** Fewer photos form a picture that nobody can make out. */
+const PHOTOS_FOR_PHOTOMOSAIC = 100;
+/** They still fit on one page, but as an album they are larger. */
+const PHOTOS_FOR_PAGES = 20;
+const MOST_IDEAS = 2;
+
+/** At most two, and only what fits these photos. */
+export function ideasFor(photos: readonly PhotoFacts[]): readonly Idea[] {
+  const [year, when] = [yearOf(photos), whenTaken(photos)];
+  return ([
+    photos.length >= PHOTOS_FOR_PAGES && { kind: "pages", count: usualPageCount(photos.length) },
+    photos.length >= PHOTOS_FOR_PHOTOMOSAIC && { kind: "photomosaic" },
+    year !== undefined && when?.kind === "months" && photos.length >= goodCounts["letters"]![0] && { kind: "year", year },
+    (when?.kind === "days" || (year !== undefined && when?.kind === "months")) && { kind: "video" },
+  ] satisfies (Idea | false)[]).filter((idea): idea is Exclude<typeof idea, false> => idea !== false).slice(0, MOST_IDEAS);
+}
+
+/** The one in which all were taken, as far as that is known of most. */
+function yearOf(photos: readonly PhotoFacts[]): number | undefined {
+  const years = photos.flatMap(({ takenAt }) => (takenAt === undefined ? [] : new Date(takenAt).getFullYear()));
+  return years.length >= 3 && isOfMost(years.length, photos.length) && new Set(years).size === 1 ? years[0] : undefined;
+}
+const isOfMost = (known: number, all: number) => known >= all * 0.7;
 
 interface Facts {
   readonly count: number;
@@ -117,7 +151,7 @@ function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): 
     wide: share(({ width, height }) => width > height * 1.05),
     spread: shapes[Math.floor((shapes.length - 1) * 0.9)]! - shapes[Math.floor((shapes.length - 1) * 0.1)]!,
     when: whenTaken(photos),
-    lightness: labs.reduce((sum, { lab, share }) => sum + lab[0] * share, 0),
+    lightness: labs.length === 0 ? 0.6 : labs.reduce((sum, { lab, share }) => sum + lab[0] * share, 0), // As with most photos.
     dark: labs.reduce((sum, { lab, share }) => sum + (lab[0] < 0.42 ? share : 0), 0),
     // Red and green photos have no color in common.
     hue: together > 0.025 && together > colorful * 0.6 ? [0, a / together, b / together] : undefined,
@@ -127,7 +161,7 @@ function factsOf(photos: readonly PhotoFacts[], colors: readonly PhotoColor[]): 
 /** Only when it is known of most photos, and only what holds for nearly all of those. */
 function whenTaken(photos: readonly PhotoFacts[]): Facts["when"] {
   const times = photos.flatMap(({ takenAt }) => takenAt ?? []).sort((one, other) => one - other);
-  if (times.length < 3 || times.length < photos.length * 0.7) return undefined;
+  if (times.length < 3 || !isOfMost(times.length, photos.length)) return undefined;
   // A party goes on after midnight.
   const dayOf = (time: number) => new Date(time - DAY / 6).toDateString();
   const days = new Set(times.map(dayOf)).size;
@@ -162,7 +196,7 @@ function findBackdrop(background: CollagePreset["background"]): Backdrop {
 }
 function colorsIn(background: Background): (readonly [color: readonly [number, number, number, ...number[]], weight: number])[] {
   switch (background.kind) {
-    case "solid": return [[background.color, 1]];
+    case "solid": case "surface": return [[background.color, 1]];
     case "pattern": return [[background.color, 0.7], [background.shapeColor, 0.3]];
     case "mesh": return background.points.map(({ color }) => [color, 1]);
     case "linear-gradient": case "radial-gradient": return background.stops.map(({ color }) => [color, 1]);
@@ -185,6 +219,7 @@ function generalFit(preset: CollagePreset, { count, withFaces, withGroups, light
   // Wide frames and gaps leave little of many photos.
   if (count > 45) fit -= (Math.max(0, preset.gap - 18) + ("width" in (preset.photoStyle.frame ?? {}) ? Math.max(0, preset.photoStyle.frame!.width - 8) : 0)) * 0.012 * Math.log2(count / 45 + 1);
   if (cutsRound(form)) fit -= withGroups * 6;
+  if (preset.layout.kind === "shape") fit -= withFaces * 4; // Its edges cut whoever is there.
   if (form === "scatter") fit -= withGroups * 0.5;
   if (form === "grid" || form === "strips") fit -= Math.min(0.6, spread * 0.35) + withGroups * 0.3;
   if (keepsShapes(form)) fit += withFaces * 0.15;

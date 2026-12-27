@@ -1,5 +1,5 @@
-import { arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
+import { areaForPhotos, arrangementOf, collagePresets, isSame, lettersOf, noAdjustments, orderInShapeInSteps, photomosaicGrid, shapePlaces, shapePlacesInSteps, spacesOf, usableCaption, usableOrder, widestGapIn, widestGapInSteps } from "@quilto/engine";
+import type { Area, Arrangement, Background, CanvasSize, ChosenPattern, Collage, CollageSticker, CollageText, GridLayout, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoFrame, PhotomosaicLayout, PhotoStyle, ShapeLayout, ShapePlace, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import { inOneGo, swapsToShowFaces } from "./cut-faces.ts";
@@ -116,21 +116,24 @@ export interface CollageChoices {
   readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
+  /** Of the open page, so that it is known after it was moved. Another one has it after each start. */
+  readonly pageId: string;
   /** The other pages. Null with a single one. */
   readonly pages: Pages | null;
   /** What a saved look brought that presets have no part in, and that nobody changed since. It goes with the next look. */
   readonly fromLook: readonly PartFromLook[];
 }
 
-export const partsFromLook = ["lightAndShadow", "adjustments", "matching"] as const;
+export const partsFromLook = ["lightAndShadow", "adjustments", "matching", "collageFrame"] as const;
 export type PartFromLook = (typeof partsFromLook)[number];
 
-/** What another look takes away of the saved one before it. */
-export function withoutFormerLook({ fromLook }: CollageChoices): Partial<CollageChoices> {
-  const { lightAndShadow, adjustments, matching } = startingChoices;
+/** What another look takes away of the one before it. What the person chose stays, and with Keep background the frame, too. */
+export function withoutFormerLook({ fromLook, keepBackground }: Pick<CollageChoices, "fromLook" | "keepBackground">): Partial<CollageChoices> {
+  const { lightAndShadow, adjustments, matching, collageFrame } = startingChoices;
+  const hasFrame = fromLook.includes("collageFrame");
   return {
-    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }),
-    fromLook: startingChoices.fromLook,
+    ...(fromLook.includes("lightAndShadow") && { lightAndShadow }), ...(fromLook.includes("adjustments") && { adjustments }), ...(fromLook.includes("matching") && { matching }), ...(hasFrame && !keepBackground && { collageFrame }),
+    fromLook: hasFrame && keepBackground ? ["collageFrame"] : startingChoices.fromLook,
   };
 }
 
@@ -204,6 +207,8 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
   "A5 portrait": { width: 14.8, height: 21 },
   "A5 landscape": { width: 21, height: 14.8 },
 };
+/** Such as "A4" or "10 × 15 cm". */
+export const uprightPapers = Object.entries(sheets).filter(([, { width, height }]) => width < height).map(([name, sheet]) => ({ name: name.replace(/^(A\d) .*/, "$1"), sheet }));
 /** An older Quilto doesn't know these names, so they are kept as the person's own size. */
 const laterNames = ["10 × 15 cm", "15 × 10 cm", "13 × 18 cm", "18 × 13 cm", "A5 portrait", "A5 landscape"];
 /** What people also call a size, below its name. With large letters, a line can break before the "×". */
@@ -253,7 +258,7 @@ export function sizeName(size: ChosenSize): string {
 /** What each page has for itself. All pages share the rest: canvas size, background, frame, shadow, corners, filter and the look of captions. */
 const OWN = [
   "photoIds", "lockedPhotoIds", "crops", "placesTaken", "replacedShapes", "largePhotoIds", "ownAdjustments", "captions",
-  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers",
+  "layout", "isFreeform", "arrangement", "keepLayout", "keepsLayoutForFreeform", "gap", "margin", "spacesFrom", "texts", "stickers", "pageId",
 ] as const satisfies readonly (keyof CollageChoices)[];
 
 export interface Page extends Pick<CollageChoices, (typeof OWN)[number]> {
@@ -304,6 +309,7 @@ export const startingChoices: CollageChoices = {
   texts: [],
   stickers: [],
   presetId: "gallery",
+  pageId: "",
   pages: null,
   fromLook: [],
 };
@@ -364,13 +370,16 @@ export const roundestCorners = 80;
 /** About how much of the area a heart, a star or letters fill. */
 const FILLED_BY_SHAPE = 0.5;
 
+/** What the photos have, in thousandths of the width. */
+function spaceFor(choices: CollageChoices): { readonly width: number; readonly height: number } {
+  const margin = marginFor(choices), titles = titlesIn(choices);
+  const titleHeight = titles ? (heightOf(titles.room) / insideOf(choices).width) * 1000 : 0;
+  return { width: 1000 - margin * 2, height: heightInThousandths(choices) - margin * 2 - titleHeight };
+}
+
 /** How large the margin, gap and corners can get before more would only shrink the photos to slivers. */
 export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
-  const height = heightInThousandths(choices);
-  const margin = marginFor(choices);
-  const titles = titlesIn(choices);
-  const titleHeight = titles ? (heightOf(titles.room) / insideOf(choices).width) * 1000 : 0;
-  const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
+  const area = spaceFor(choices);
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height * (shapeIn(choices) ? FILLED_BY_SHAPE : 1)) / (columns * rows));
   const shape = shapeIn(choices);
@@ -636,6 +645,22 @@ export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices
   return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
 }
 
+/** Without the small things that a preset brought. The same list when there are none. */
+export const withoutThings = (stickers: readonly CollageSticker[]) => (stickers.some(({ fromPreset }) => fromPreset) ? stickers.filter(({ fromPreset }) => !fromPreset) : stickers);
+
+/** The small things of a preset lie on its background, which all pages share. On another one they go everywhere, except those that `changed` just brought. */
+export function withThingsOnTheirGround(after: CollageChoices, before: CollageChoices, changed: Partial<CollageChoices>): CollageChoices {
+  const [now, then] = [after.background, before.background];
+  // In another color or size, it is still the same table.
+  if (now === then || (now.kind === "surface" && then.kind === "surface" ? now.surface === then.surface : isSame(now, then))) return after;
+  const cleared = <Some extends { readonly stickers: readonly CollageSticker[] }>(some: Some): Some => {
+    const stickers = withoutThings(some.stickers);
+    return stickers === some.stickers ? some : { ...some, stickers };
+  };
+  const pages = after.pages && !("pages" in changed) ? { before: after.pages.before.map(cleared), after: after.pages.after.map(cleared) } : after.pages;
+  return { ...("stickers" in changed ? after : cleared(after)), pages };
+}
+
 /** Captions from before there was a choice of their size get one that can be read once the person changes something about them or takes a preset. */
 export function withReadableCaptions(choices: CollageChoices, before: CollageChoices): CollageChoices {
   const { captions, captionLook, presetId } = choices;
@@ -703,10 +728,29 @@ export function* shapeOrderInSteps(after: CollageChoices, before: CollageChoices
   const isSameShape = former?.form === shape.form && (shape.form !== "letters" || lettersOf(former) === lettersOf(shape));
   const isSamePlaces = isSameShape && isSame(after.size, before.size) && after.photoIds.length === before.photoIds.length && (!isByDate(after) || isSame(after.photoIds, before.photoIds)); // Another photo has another date.
   const isChosenAgain = after.layout !== before.layout && shape.order === undefined;
-  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return after;
-  const { order, ...unordered } = shape;
-  if (isByDate(after)) return { ...after, layout: { ...(isSameShape && order ? shape : unordered), byDate: "due" } };
-  return yield* withPeopleWhole({ ...after, layout: isSameShape && order ? shape : unordered }, photosOf);
+  if (isSamePlaces && !isChosenAgain && !placesAllAnew({ ...after, layout: before.layout }, { ...before, isFreeform: false })) return withRowsKept(after, before);
+  const { order, rowsFor: _, ...unordered } = shape, shaped = isSameShape && order ? { ...unordered, order } : unordered;
+  if (isByDate(after)) return { ...after, layout: { ...shaped, byDate: "due" } };
+  return yield* withPeopleWhole({ ...after, layout: shaped }, photosOf);
+}
+
+/** As in `collageFrom`, but without the gap, which takes long to find for letters. */
+function areaFrom(choices: CollageChoices): Area {
+  const canvas = insideOf(choices);
+  return areaForPhotos({ canvas, margin: (marginFor(choices) * canvas.width) / 1000, titleRoom: titlesIn(choices)?.room });
+}
+
+/** A slider that changes the space for a shape leaves the photos in their rows: those that suit the new space best can differ, and many photos would change places. */
+function withRowsKept(after: CollageChoices, before: CollageChoices): CollageChoices {
+  const shape = shapeIn(after);
+  if (!shape || !shapeIn(before)) return after;
+  const [now, former] = [after, before].map(areaFrom);
+  if (isSame(now, former)) return after;
+  const { rowsFor, ...rest } = shape;
+  const partsIn = ({ texts, collageFrame }: CollageChoices) => [texts.map(({ titleAt }) => titleAt).filter(Boolean), collageFrame?.kind];
+  const rows = isSame(partsIn(after), partsIn(before)) ? rowsFor ?? former : undefined; // With a title or a frame more, they are found anew.
+  if (isSame(rows, rowsFor) && !isSame(rows, now)) return after;
+  return { ...after, layout: rows && !isSame(rows, now) ? { ...rest, rowsFor: rows } : rest };
 }
 
 /**
@@ -748,6 +792,7 @@ function* withPeopleWhole(after: CollageChoices, photosOf: (choices: CollageChoi
   const photos = photosOf(after);
   if (photos.length < after.photoIds.length) return after; // Some are still on their way.
   const locked = new Set(after.lockedPhotoIds);
+  yield* widestGapInSteps(after.layout as ShapeLayout, { x: 0, y: 0, ...spaceFor(after) }); // The collage asks for it.
   const collage = collageFrom(after, photos.length);
   const places = yield* shapePlacesInSteps(photos, collage);
   yield;

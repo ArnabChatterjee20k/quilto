@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawingFrom, noAdjustments } from "@quilto/engine";
+import { drawingFrom, noAdjustments, surfaceColors } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK } from "../src/background-choices.ts";
 import { photoIdsOfAllPages, startingChoices, textsOfAllPages, withoutPhotos } from "../src/collage-choices.ts";
@@ -7,7 +7,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { createEditing, reachablePhotoIds } from "../src/editing.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
-import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT } from "../src/kept-collage.ts";
+import { formatFor, IN_ROWS_FORMAT, KEPT_FORMAT, LYING_PRINTS_FORMAT, NEAT_LETTERS_FORMAT, PAGES_FORMAT, pictureIdsOf, readCollage, SCRIPTS_FORMAT, SMALLER_TEXTS_FORMAT, SURFACES_FORMAT } from "../src/kept-collage.ts";
 import type { KeptCollage, KeptPlaces } from "../src/kept-collage.ts";
 import { choicesOfPage, MOST_PAGES, openPageIndex, pageCount, placesOfPage, spreadByDate, withPageAdded, withPageMoved, withPageOpen, withoutPage, withPhotoOnPage } from "../src/pages.ts";
 
@@ -15,11 +15,17 @@ const idsOf = (count: number) => Array.from({ length: count }, (_, i) => `photo-
 const dayOf = (photoId: string) => Math.floor(Number(photoId.slice(6)) / 2) * 86_400_000;
 const text = (id: string, words = id): CollageText => ({ id, words, x: 0.5, y: 0.5, width: 0.4, size: 0.09, angle: 0, font: "caveat", color: [1, 1, 1, 1], align: "left", backing: { kind: "none" } });
 const places: KeptPlaces = { canvas: { width: 3, height: 2 }, layout: { kind: "scatter" }, gap: 3, margin: 4, shapes: [1, 1], placements: [0, 0, 1, 1, 1, 1, 1, 1] };
+/** With the ids that pages have after a start. */
+const numbered = (choices: CollageChoices): CollageChoices => {
+  const { before, after } = choices.pages ?? { before: [], after: [] };
+  const withId = <Each>(page: Each, i: number) => ({ ...page, pageId: `${i}` });
+  return choices.pages ? { ...withId(choices, before.length), pages: { before: before.map(withId), after: after.map((page, i) => withId(page, before.length + 1 + i)) } } : { ...choices, pageId: "" };
+};
 /** Three pages with two photos each, the middle one open, and something of its own on each. */
 const three = (): CollageChoices => {
   const start = { ...startingChoices, photoIds: idsOf(6), captions: { "photo-0": { words: "Mia" }, "photo-5": { words: "Tom" } }, ownAdjustments: { "photo-4": { ...noAdjustments, warmth: 9 } }, lockedPhotoIds: ["photo-1"] };
   const first = { ...spreadByDate(start, 3, dayOf), texts: [text("t1", "Summer")], layout: { kind: "scatter" }, usuals: { spaces: "circles", style: "gallery" } } as CollageChoices;
-  return { ...withPageOpen(first, 1, places), margin: 7, spacesFrom: null, layout: { kind: "mosaic", seed: 4 } };
+  return numbered({ ...withPageOpen(first, 1, places), margin: 7, spacesFrom: null, layout: { kind: "mosaic", seed: 4 } });
 };
 const keptAs = (choices: CollageChoices): KeptCollage => ({ format: KEPT_FORMAT, changedAt: 5, choices, photoNames: photoIdsOfAllPages(choices).map((id) => `${id}.jpg`) });
 const brokenAs = (choices: unknown) => ({ ...keptAs(three()), choices });
@@ -40,7 +46,7 @@ describe("a kept collage with several pages", () => {
   });
 
   it("comes back as it was, stored in any way and from a file", async () => {
-    for (const choices of [three(), withPageOpen(three(), 0), withPageOpen(three(), 2), withPageAdded(three())]) {
+    for (const choices of [three(), withPageOpen(three(), 0), withPageOpen(three(), 2), numbered(withPageAdded(three()))]) {
       for (const isWebKit of [false, true]) {
         const packed = packCollage(keptAs(choices), isWebKit);
         expect(packed.format).toBe(PAGES_FORMAT);
@@ -65,12 +71,50 @@ describe("a kept collage with several pages", () => {
     expect(read(keptAs({ ...choices, matching: { strength: 60, photoId: "photo-9" } })).choices.matching.photoId).toBe(null);
   });
 
+  it("has its own format while texts on any page are smaller for want of room, and brings back what they were like", () => {
+    const smaller: CollageText = { ...text("t1"), madeSmaller: { part: 0.5, first: { x: 0.5, y: 0.1, size: 0.18, width: 0.8, canvas: { width: 1080, height: 1920 } }, order: 0 } };
+    const choices = withPageOpen({ ...three(), texts: [smaller] }, 1);
+    for (const open of [0, 1, 2]) {
+      const other = withPageOpen(choices, open);
+      expect(formatFor(other)).toBe(SMALLER_TEXTS_FORMAT);
+      expect(choicesOfPage(read({ ...keptAs(other), format: SMALLER_TEXTS_FORMAT }).choices, 1).texts).toEqual([smaller]);
+    }
+    expect(formatFor({ ...startingChoices, texts: [text("t1")] })).toBe(KEPT_FORMAT);
+    for (const texts of ["many", [null]]) expect(formatFor({ ...startingChoices, texts } as never)).toBe(KEPT_FORMAT);
+  });
+
   it("has the format of letters with neat rows, or of strips in rows, on any page", () => {
     for (const [layout, format] of [
       [{ kind: "shape", form: "letters", words: "A", isNeat: true }, NEAT_LETTERS_FORMAT],
       [{ kind: "grid", columns: "auto", strips: "rows" }, IN_ROWS_FORMAT],
     ] as const) for (const open of [0, 1, 2]) expect(formatFor(withPageOpen({ ...three(), layout } as unknown as CollageChoices, open)), `${format}, page ${open} open`).toBe(format);
     for (const pages of [{ before: "many", after: null }, { before: [null], after: [{ layout: "none" }] }]) expect(formatFor({ ...three(), pages } as never)).toBe(PAGES_FORMAT);
+  });
+
+  it("tells a Quilto with pages but without surfaces that it is too old for a surface, for prints and for small things on any page, and keeps them all", async () => {
+    // How that one decides. It is on people's devices, so this must not follow later changes.
+    const isTooNewBefore = (format: number) => format > 30 || [19, 25, 28, 29].includes(format);
+    const on = (surface: "oak" | "sand") => ({ background: { kind: "surface", surface, centimeter: 50, angle: 0, color: surfaceColors[surface], grain: 0 } }) as const;
+    const thing = { id: "a", drawing: "heart", x: 0.2, y: 0.3, size: 0.2, angle: 4, color: [1, 0, 0, 1], findsPlace: true } as const;
+    const news: readonly (readonly [Partial<CollageChoices>, number])[] = [
+      [on("oak"), SURFACES_FORMAT],
+      [{ ...on("oak"), layout: { kind: "grid", columns: "auto", strips: "rows" } }, SURFACES_FORMAT],
+      [on("sand"), LYING_PRINTS_FORMAT],
+      [{ photoStyle: { shadow: { strength: 0.5, softness: 48, distance: 12, lying: true } } }, LYING_PRINTS_FORMAT],
+      [{ layout: { kind: "scatter", prints: true } }, LYING_PRINTS_FORMAT],
+      [{ stickers: [{ ...thing, fromPreset: true }] }, LYING_PRINTS_FORMAT],
+      [{ ...on("oak"), stickers: [{ ...thing, drawing: "pencil" }] }, LYING_PRINTS_FORMAT],
+    ];
+    for (const [changes, format] of news) for (const open of [0, 1, 2]) {
+      const choices = withPageOpen({ ...three(), ...changes }, open);
+      const packed = packCollage(keptAs(choices), false);
+      expect(packed.format, `${JSON.stringify(changes)}, page ${open + 1} open`).toBe(format);
+      expect(isTooNewBefore(packed.format)).toBe(true);
+      const opened = read(await unpackCollage(packed));
+      expect(opened).toMatchObject({ isRepaired: false });
+      expect(choicesOfPage(opened.choices, 1)).toMatchObject(changes);
+    }
+    for (const stickers of ["many", [null], [{ drawing: "unknown" }]]) expect(formatFor({ ...three(), pages: { before: [{ stickers }], after: [] } } as never)).toBe(PAGES_FORMAT);
   });
 
   // A Quilto that knows these letters but no pages would keep only the open page. All that know pages know the letters.
@@ -174,7 +218,7 @@ describe("a kept collage with several pages", () => {
         expect([...photoIdsOfAllPages(editing.choices)].sort()).toEqual([...ids].sort());
         expect(reachablePhotoIds(editing.history).size).toBe(ids.length);
       }
-      expect(read(await unpackCollage(packCollage(keptAs(editing.choices), random(2) === 0)), ids)).toMatchObject({ isRepaired: false, choices: editing.choices });
+      expect(read(await unpackCollage(packCollage(keptAs(editing.choices), random(2) === 0)), ids)).toMatchObject({ isRepaired: false, choices: numbered(editing.choices) });
     }
   });
 });

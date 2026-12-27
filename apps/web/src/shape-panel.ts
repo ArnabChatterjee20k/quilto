@@ -51,7 +51,7 @@ let lastWords: Pick<ShapeLayout, "words" | "drawn"> = {};
 /** Call it with every change. */
 export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
   if (layout.kind !== "shape") return;
-  const { order, ...shape } = layout;
+  const { order, rowsFor, ...shape } = layout;
   last = shape;
   if (layout.words !== undefined) lastWords = { words: layout.words, drawn: layout.drawn };
 }
@@ -191,8 +191,18 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     field.select();
   }
   changeButton.addEventListener("click", openField);
+  let isPressed = false;
+  addEventListener("pointerdown", () => (isPressed = true), { capture: true, passive: true });
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => (isPressed = false), { capture: true, passive: true });
   writing.addEventListener("focusout", ({ relatedTarget }) => {
-    if (!writing.contains(relatedTarget as Node | null)) putBack();
+    if (writing.contains(relatedTarget as Node | null)) return;
+    if (!isPressed) return putBack();
+    // The row gets shorter. What is pressed stays under the pointer until it is let go, so that it gets the click.
+    const release = new AbortController();
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => {
+      release.abort();
+      setTimeout(() => !writing.contains(document.activeElement) && putBack());
+    }, { signal: release.signal, passive: true });
   });
   /** On a wide screen the settings are beside the presets, and often show it. */
   function isInSight(part: HTMLElement): boolean {

@@ -5,10 +5,12 @@ import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicInPlaces } from "./mosaic.ts";
-import { placesInShape, roughShapePlaces, stepsInShape, usableOrder } from "./photo-shape.ts";
+import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
+import { visiblePhotoStyle } from "./photo-style.ts";
+import { layPrints } from "./prints.ts";
 import { scatterPhotos } from "./scatter.ts";
 import { placeStrips, placeStripsInRows } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
@@ -38,12 +40,6 @@ export function* placeLayoutInSteps(photos: readonly Photo[], collage: Collage):
   return { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) };
 }
 
-/** Like `placeLayout`, for a slider that would have to search the places in a shape anew at each step. Undefined where that is quick, or known already. */
-export function placeRoughly(photos: readonly Photo[], collage: Collage): TilePlacements | undefined {
-  const places = roughShapePlaces(photos, collage);
-  return places && collage.layout.kind === "shape" ? { photoIds: photos.map(({ id }) => id), placements: byPhoto(places, collage.layout, photos.length), angles: new Float32Array(photos.length) } : undefined;
-}
-
 function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: number): Float32Array {
   const placements = new Float32Array(count * 4);
   usableOrder(order, count).forEach((photo, i) => {
@@ -54,7 +50,7 @@ function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: n
 }
 
 /** The canvas without its margin and the strips for texts. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
+export function areaForPhotos({ canvas, margin: asked, titleRoom }: Pick<Collage, "canvas" | "margin" | "titleRoom">): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);
@@ -119,7 +115,12 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     if (layout.kind === "scatter") {
       const strips = stripsOf(titleRoom);
       const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
-      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => scatterPhotos(photos, shape, margin, top + above, width, height - above - below));
+      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => {
+        if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
+        const [y, tall] = [top + above, height - above - below];
+        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
+        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, inRows);
+      });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
       : layout.kind === "feature" ? featureInPlaces(photos, layout, room)

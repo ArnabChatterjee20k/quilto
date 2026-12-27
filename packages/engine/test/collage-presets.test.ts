@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsIn, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, presetsIn, presetsInAll, presetsInOrder, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { comingYear, planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
@@ -21,8 +21,9 @@ describe("collagePresets", () => {
     expect(presetsInOrder.map((preset) => preset?.id).sort()).toEqual(collagePresets.map(({ id }) => id).filter((id) => !dropped.includes(id)).sort());
     expect(presetsInOrder[0]!.id).toBe("gallery"); // The look a collage starts with.
     const alike: string[] = [];
-    for (const shown of [presetsInOrder, ...presetGroups.map(presetsIn)]) shown.reduce((before, preset) => {
-      if (before.layout.kind === preset.layout.kind) alike.push(`${before.name} and ${preset.name} have one layout`);
+    for (const shown of [presetsInOrder, presetsInAll, ...presetGroups.map(presetsIn)]) shown.reduce((before, preset) => {
+      // Those on a surface all lie as prints, and differ in what they lie on.
+      if (before.layout.kind === preset.layout.kind && !(before.group === "On a surface" && preset.group === "On a surface")) alike.push(`${before.name} and ${preset.name} have one layout`);
       const [one, other] = [before.background, preset.background];
       if (typeof one === "string" || typeof other === "string" ? one === other : JSON.stringify(one) === JSON.stringify(other)
         || (one.kind === "solid" && other.kind === "solid" && one.color.every((channel, i) => Math.abs(channel - other.color[i]!) < 0.08))) alike.push(`${before.name} and ${preset.name} have one background`);
@@ -30,9 +31,19 @@ describe("collagePresets", () => {
     });
     expect(alike).toEqual([]);
     // Most people see only these.
-    const first = presetsInOrder.slice(0, 12);
+    const first = presetsInAll.slice(0, 12);
     expect(new Set(first.map(({ layout }) => layout.kind)).size).toBeGreaterThanOrEqual(7);
     for (const group of presetGroups) expect(first.some((preset) => preset.group === group), group).toBe(true);
+  });
+
+  it("are all under All, except those that have a better one of their kind there", () => {
+    const left = presetsInOrder.filter((preset) => !presetsInAll.includes(preset)).map(({ id }) => id);
+    expect(left).toEqual([
+      "pastel-name", "cutting-mat", "dark-walnut", "quiet", "starry-night", "wrapping-paper", "blue-denim", "bed-linen", "gold-initials",
+      "checkerboard", "terrazzo-floor", "in-the-grass", "sherbet", "bare-concrete", "backdrop", "picnic", "deckchair", "matinee",
+    ]);
+    for (const id of left) expect(presetGroups.some((group) => presetsIn(group).some((preset) => preset.id === id)), id).toBe(true);
+    expect(presetsInAll).toEqual(presetsInOrder.filter((preset) => presetsInAll.includes(preset)));
   });
 
   it("show the occasions that people need most often first, and all of each group", () => {
@@ -122,14 +133,14 @@ describe("collagePresets", () => {
     expect(backgroundOf("daydream", 0, [])).toEqual(photoGradient([]));
   });
 
-  it("differ from each other in at least two things that show, next to the colors", () => {
+  it("differ from each other in at least two things that show, next to the colors, or lie on another surface", () => {
     const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
     const traits = ({ layout, gap, margin, corners, photoStyle, background }: CollageLook) =>
-      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), Boolean(photoStyle.frame && photoStyle.shadow), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 4, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
-    const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
+      [(photoStyle.frame?.kind === "border" && photoStyle.frame.edge ? "wide edge" : photoStyle.frame?.kind) ?? (photoStyle.shadow ? "shadow" : "bare"), Boolean(photoStyle.frame && photoStyle.shadow), layout.kind === "shape" ? layout.form : layout.kind === "grid" && layout.strips ? "strips" : layout.kind, step(gap, [0, 4, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind === "surface" ? background.surface : background.kind];
+    const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))), group: preset.group }));
     looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
       const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
-      expect(differing, `${one.name} and ${other.name}`).toBeGreaterThanOrEqual(2);
+      expect(differing, `${one.name} and ${other.name}`).toBeGreaterThanOrEqual(one.group === "On a surface" && other.group === one.group ? 1 : 2);
     }));
   });
 
@@ -172,9 +183,9 @@ describe("collagePresets", () => {
         for (const { id, layout, gap, margin, photoStyle: { frame } } of collagePresets) {
           const px = canvas.width / 1000;
           const { placements, angles } = placeLayout(some, { canvas, layout, gap: gap * px, margin: margin * px, cornerRadius: 0, background: [0, 0, 0, 1] });
-          const tileAt = (i: number) => [...placements.subarray(i * 4, i * 4 + 4), (angles[i]! * Math.PI) / 180] as [number, number, number, number, number];
+          const tiles = some.map((_, i) => [...placements.subarray(i * 4, i * 4 + 4), (angles[i]! * Math.PI) / 180] as [number, number, number, number, number]);
           some.forEach((_, i) => {
-            const [x, y, width, height, angle] = tileAt(i);
+            const [x, y, width, height, angle] = tiles[i]!;
             const area = photoArea(width, height, 0, frame && { ...frame, width: frame.width * px }, "rectangle");
             let covered = 0;
             for (let step = 0; step < 100; step++) {
@@ -183,7 +194,7 @@ describe("collagePresets", () => {
               const at = { x: x + width / 2 + left * Math.cos(angle) - top * Math.sin(angle), y: y + height / 2 + left * Math.sin(angle) + top * Math.cos(angle) };
               covered += +some.some((_, other) => {
                 if (other <= i) return false;
-                const [ox, oy, ow, oh, turn] = tileAt(other);
+                const [ox, oy, ow, oh, turn] = tiles[other]!;
                 const [dx, dy] = [at.x - ox - ow / 2, at.y - oy - oh / 2];
                 return Math.abs(dx * Math.cos(turn) + dy * Math.sin(turn)) < ow / 2 && Math.abs(dy * Math.cos(turn) - dx * Math.sin(turn)) < oh / 2;
               });

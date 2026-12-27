@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { edge } from "./picked-frame.ts";
+import { kept } from "./kept.ts";
 
 const shadows = ["Palm leaf", "Branch", "Fern", "Monstera", "Tree canopy", "Window", "Blinds", "Curtain", "Plant on a sill"];
 
@@ -192,6 +194,22 @@ test("its settings are one step each, Reset brings back how it started, and it i
   await expect.poll(() => valueOf(strength(page))).toBe("36");
 });
 
+test("over a surface the light starts on the side the surface is lit from, unless another side was chosen", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
+  await start(page, 2);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Surface", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Light oak", exact: true }).check();
+  await openSection(page);
+  await choose(page, "Window");
+  const from = page.locator("#light-from");
+  await expect(from.getByRole("radio", { name: "Top left" })).toBeChecked();
+  await expect(page.locator("#light-reset")).toBeHidden();
+  await from.getByRole("radio", { name: "Top right" }).click();
+  await choose(page, "Fern");
+  await expect(from.getByRole("radio", { name: "Top right" })).toBeChecked();
+});
+
 test("presets and Shuffle leave it alone", async ({ page }) => {
   test.setTimeout(150_000);
   await start(page, 6);
@@ -209,7 +227,7 @@ test("presets and Shuffle leave it alone", async ({ page }) => {
 test("the saved picture has the same shadow as the screen, also over a frame", async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, 6);
-  await page.locator("#collage-frame-section > summary").click();
+  await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "White border", exact: true }).click();
   await openSection(page);
   await choose(page, "Monstera");
@@ -309,11 +327,6 @@ async function start(page: Page, count: number, lightness = 70): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% ${lightness}%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
-}
-
-async function kept(page: Page): Promise<void> {
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
 }
 
 /** The green of 60 by 40 places all over the collage, as somebody sees it. */

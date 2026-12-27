@@ -1,5 +1,4 @@
 import type { Collage, Photo } from "./collage.ts";
-import { isSame } from "./edit-history.ts";
 import type { Area } from "./photomosaic.ts";
 import { areaForPhotos } from "./place-photos.ts";
 import { figuresIn, isInFigures, lettersOf, outsideFigures, pointsUp } from "./shape-outline.ts";
@@ -37,23 +36,29 @@ const ACCENTED = /[^A-Z0-9&♥]/;
 const GAP_IN_STROKE = 1 / 8, LEAST_GAP = 1 / 360;
 /** How many of a letter's cells are in strokes thinner than the one that counts. */
 const THIN = 0.15;
-const widestGap = (coarse: readonly Raster[], area: Area) => Math.max(Math.max(area.width, area.height) * LEAST_GAP, thinStroke(coarse) * GAP_IN_STROKE);
+function* widestGap(coarse: readonly Raster[], area: Area): Generator<undefined, number> {
+  return Math.max(Math.max(area.width, area.height) * LEAST_GAP, (yield* thinStroke(coarse)) * GAP_IN_STROKE);
+}
 
 /** A slider asks for it several times in one frame. */
 let lastWidest: { readonly key: string; readonly map: DistanceMap | undefined; readonly gap: number } | undefined;
 
 /** Where the gaps between photos stop getting wider in this shape, if they do. */
-export function widestGapIn(form: ShapeForm, area: Area): number | undefined {
+export const widestGapIn = (form: ShapeForm, area: Area): number | undefined => inOneGo(widestGapInSteps(form, area));
+
+/** The same, with a stop after every small part of the work. Whoever asks for it after that has it at once. */
+export function* widestGapInSteps(form: ShapeForm, area: Area): Generator<undefined, number | undefined> {
   if (form.form !== "letters" || !form.isNeat || !(area.width > 0 && area.height > 0)) return undefined;
+  if (form.rowsFor) {
+    // A slider moves on with every frame, so the strokes only get thinner or thicker with the space, and aren't measured each time.
+    const { rowsFor, ...rest } = form, there = yield* widestGapInSteps(rest, rowsFor);
+    return there && there * Math.min(area.width / rowsFor.width, area.height / rowsFor.height);
+  }
   const key = JSON.stringify([lettersOf(form), form.isTall, area]), map = form.drawn && mapOf(form.drawn);
   if (lastWidest?.key !== key || lastWidest.map !== map) {
-    const coarse = figuresIn(form, area, true).map((figure) => {
-      const steps = rasterOf(figure, FEWEST_LINES);
-      let step = steps.next();
-      while (!step.done) step = steps.next();
-      return step.value;
-    });
-    lastWidest = { key, map, gap: widestGap(coarse, area) };
+    const coarse: Raster[] = [];
+    for (const figure of figuresIn(form, area, true)) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
+    lastWidest = { key, map, gap: yield* widestGap(coarse, area) };
   }
   return lastWidest.gap;
 }
@@ -103,7 +108,7 @@ export function* stepsInShape(photos: readonly Photo[], form: ShapeForm, area: A
   if (photos.length === 0 || !(area.width > 0 && area.height > 0)) return [];
   // Sorted, so that the same photos in another order give exactly the same number.
   const usual = Math.exp(photos.map((photo) => Math.log(cellRatio(photo, 0.6, 1.8))).sort((one, other) => one - other).reduce((sum, each) => sum + each, 0) / photos.length);
-  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap, form.isTall, form.isNeat]);
+  const key = JSON.stringify([photos.length, usual, form.form, form.form === "letters" && lettersOf(form), area.x, area.y, area.width, area.height, gap, form.isTall, form.isNeat, form.rowsFor]);
   const map = form.drawn && mapOf(form.drawn);
   const known = remembered.find((one) => one.key === key && one.map === map);
   if (known) {
@@ -128,44 +133,40 @@ interface Cut {
   readonly widest: number;
 }
 
-/** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Only for many photos, which take long: the previews have few, and would push the others out. */
-const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly count: number; readonly form: ReturnType<typeof formOnly>; readonly area: Area; readonly cut: Cut }[] = [];
+/** The gap has no say in how the figures are cut, so a slider for it needs only what was found before. Nor has the space, once the rows are kept. Otherwise only for many photos, which take long: the previews have few, and would push the others out. */
+const cuts: { readonly key: string; readonly map: DistanceMap | undefined; readonly cut: Cut }[] = [];
 /** They are larger than the places. */
 const MOST_CUTS = 2;
 
 /** `usual` is the average shape of the photos, width over height. */
 function* findPlaces(count: number, usual: number, form: ShapeForm, area: Area, gap: number): Generator<undefined, ShapePlace[]> {
-  const isNeat = isNeatForm(form);
-  const key = JSON.stringify([count, usual, formOnly(form), area.x, area.y, area.width, area.height]);
+  const isNeat = form.form === "letters" && form.isNeat === true;
+  const cut = yield* cutOnce(count, usual, form, form.rowsFor ?? area, isNeat);
+  if (!form.rowsFor) return inArrowOrder(yield* placesIn(cut, gap, isNeat), form, area);
+  const figures = figuresIn(form, area, true);
+  if (figures.length !== cut.figures.length || !figures.every(({ box }, i) => isNearlyAsWide(box, cut.figures[i]!.raster.figure.box))) return yield* findPlaces(count, usual, { ...form, rowsFor: undefined }, area, gap);
+  const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
+  return inArrowOrder(yield* placesIn({ figures: stretched, widest: (yield* widestGapInSteps(form, area)) ?? cut.widest }, gap, isNeat), form, area);
+}
+
+/** In a figure that is stretched by more than this to one side, photos would look too long for its rows. */
+const MOST_STRETCHED = 1.5;
+const isNearlyAsWide = (one: Area, other: Area) => Math.abs(Math.log((one.width / one.height) * (other.height / other.width))) <= Math.log(MOST_STRETCHED);
+
+function* cutOnce(count: number, usual: number, form: ShapeForm, area: Area, isNeat: boolean): Generator<undefined, Cut> {
+  const key = JSON.stringify([count, usual, form.form, form.form === "letters" && lettersOf(form), form.isTall ?? false, isNeat, area.x, area.y, area.width, area.height]);
   const map = form.drawn && mapOf(form.drawn);
   const known = cuts.find((one) => one.key === key && one.map === map);
   if (known) cuts.unshift(...cuts.splice(cuts.indexOf(known), 1));
   let cut = known?.cut;
   if (!cut) {
     cut = yield* cutFor(count, usual, form, area, isNeat);
-    if (count > MANY) cuts.unshift({ key, map, count, form: formOnly(form), area: { ...area }, cut });
+    if (count > MANY || form.rowsFor) cuts.unshift({ key, map, cut });
     cuts.length = Math.min(cuts.length, MOST_CUTS);
   }
-  return inArrowOrder(yield* placesIn(cut, gap, isNeat), form, area);
+  return cut;
 }
 
-/**
- * The same form as in the change before, now in this area: only stretched, without a search. So it can follow a slider, and the exact places come after that.
- * Undefined when there is no such form, or when the exact ones are known.
- */
-export function roughShapePlaces(photos: readonly Photo[], collage: Collage): readonly ShapePlace[] | undefined {
-  if (collage.layout.kind !== "shape" || photos.length <= MANY) return undefined;
-  const { layout: form, gap } = collage, area = areaForPhotos(collage), map = form.drawn && mapOf(form.drawn);
-  const former = cuts[0];
-  if (!former || former.map !== map || former.count !== photos.length || !isSame(former.form, formOnly(form)) || isSame(former.area, area)) return undefined;
-  const figures = figuresIn(form, area, true), { cut } = former;
-  if (figures.length !== cut.figures.length) return undefined;
-  const stretched = cut.figures.map(({ raster, pieces }, i) => ({ raster: { ...raster, figure: figures[i]! }, pieces }));
-  return inArrowOrder(inOneGo(placesIn({ ...cut, figures: stretched }, gap, isNeatForm(form))), form, area);
-}
-
-const formOnly = (form: ShapeForm) => [form.form, form.form === "letters" && lettersOf(form), form.isTall ?? false, form.isNeat ?? false];
-const isNeatForm = (form: ShapeForm) => form.form === "letters" && form.isNeat === true;
 
 function inArrowOrder(places: ShapePlace[], form: ShapeForm, area: Area): ShapePlace[] {
   if (form.form !== "arrow") return places;
@@ -194,7 +195,7 @@ function* cutFor(count: number, usual: number, form: ShapeForm, area: Area, isNe
   const figures = figuresIn(form, area, true);
   const coarse: Raster[] = [];
   for (const figure of figures) coarse.push(yield* rasterOf(figure, FEWEST_LINES));
-  const widest = isNeat ? widestGap(coarse, area) : Infinity;
+  const widest = isNeat ? yield* widestGap(coarse, area) : Infinity;
   const sizes = coarse.map(({ figure, area, lines, columns }) => (area * figure.box.width * figure.box.height) / (lines * columns));
   const rowHeight = Math.sqrt(sizes.reduce((sum, size) => sum + size, 0) / count / usual);
   const searches: Search[] = [], sharesPhotos = form.form === "letters" && ACCENTED.test(lettersOf(form)) && count < figures.length * ENOUGH_FOR_MARKS;
@@ -255,9 +256,10 @@ function* rasterOf(figure: Figure, lines: number): Generator<undefined, Raster> 
 }
 
 /** How thick the thin strokes are, on the canvas: each cell is in a stroke as thick as the shorter way through the figure there. */
-function thinStroke(rasters: readonly Raster[]): number {
+function* thinStroke(rasters: readonly Raster[]): Generator<undefined, number> {
   const thick: number[] = [];
   for (const { columns, lines, above, figure: { box } } of rasters) {
+    yield;
     const [across, down] = [box.width / columns, box.height / lines];
     const isIn = (line: number, column: number) => above[(line + 1) * columns + column]! > above[line * columns + column]!;
     const ways = new Float32Array(columns * lines);
@@ -272,6 +274,7 @@ function thinStroke(rasters: readonly Raster[]): number {
       from = line + 1;
     }
   }
+  yield;
   return thick.sort((one, other) => one - other)[Math.floor(thick.length * THIN)] ?? 0;
 }
 

@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #filter-parts, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -336,20 +336,25 @@ ui-dialog-content ui-segmented-control {
   gap: 8px;
 }
 
-ui-dialog-content[data-video] > :is(#export-format, #jpeg-note, #export-scale, #print-note, #show-soft-photo, #blur-background, #jpeg-credit, #collage-file),
+ui-dialog-content[data-video] > :is(#export-pages, #export-pages-note, #notes-page, #export-file, #print-line, #show-soft-photo, #blur-background),
 ui-dialog-content:not([data-video]) > #video-choices {
   display: none;
 }
 
-#export-kind.tabs {
+#export-kind.tabs,
+#export-pages.tabs:not([hidden]) {
   display: flex;
 }
 
-#export-kind.tabs ui-segmented-control-item {
+:is(#export-kind, #export-pages).tabs ui-segmented-control-item {
   flex: 1;
   justify-content: center;
   min-height: 44px;
   border: 0;
+}
+
+#export-kind[inert] {
+  visibility: hidden;
 }
 
 #video-choices {
@@ -488,7 +493,8 @@ ui-dialog-content:not([data-video]) > #video-choices {
 }
 
 #export-format {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Three beside each other, or with less than 16rem one below the other, as with large letters on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(30%, (16rem - 100%) * 999, 100%), 1fr));
 }
 
 ui-dialog-content ui-segmented-control-item {
@@ -510,7 +516,7 @@ ui-dialog-content ui-segmented-control-item {
   align-items: flex-start;
   justify-content: center;
   min-height: 64px;
-  padding: 10px 14px;
+  padding: 10px 12px;
 }
 
 #export-format strong {
@@ -532,6 +538,10 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   white-space: nowrap;
 }
 
+#export-pages-note:empty,
+#notes-page:empty,
+/* It is about the notes below it. */
+ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty))) > #notes-page,
 #jpeg-note:empty,
 #print-note:empty,
 #faces-note:empty,
@@ -539,6 +549,8 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   display: none;
 }
 
+#export-pages-note,
+#notes-page,
 #jpeg-note,
 #print-note,
 #faces-note,
@@ -561,12 +573,66 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 0.75rem;
 }
 
-#collage-file {
+/* The note and the button beside each other if both fit in one line. */
+#print-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+#print-line:not(:has(> :not([hidden], :empty))) {
+  display: none;
+}
+
+.folded > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* Long words must not make it wider. */
+  gap: 18px;
+}
+
+.folded > summary .note {
+  display: block;
+}
+
+#collage-file > div {
   justify-items: start;
   gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--edge);
+}
+
+.folded > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.folded[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* The text below says it too. */
+#collage-file[open] > summary .note {
+  display: none;
+}
+
+/* Elsewhere there is room for all of it. The same as in `exporting.ts`. */
+@media (width >= 480px) and (height > 520px) {
+  .folded > summary {
+    display: none;
+  }
+
+  #collage-file {
+    padding-top: 16px;
+    border-top: 1px solid var(--edge);
+  }
 }
 
 #collage-file p,
@@ -1058,8 +1124,48 @@ button.kept-collage:hover {
     margin-left: auto;
   }
 
-  &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
+  [data-all-photos] :not([data-sorting]) > &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
     display: none;
+  }
+}
+
+[data-sorting] #all-photos-bar {
+  & h2 {
+    line-height: 1.15; /* In two lines on the narrowest phones. */
+  }
+
+  & :is(#photo-order, #photo-order-note, #keep-ticked, #show-ticked, #tick-all) {
+    display: none;
+  }
+}
+
+#sorting-hint,
+#sort-out {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
+
+#sorting-hint {
+  margin: 0;
+  padding: 8px 0 4px;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+#sort-out {
+  margin-left: -8px;
+  padding-inline: 8px;
+  text-align: left;
+}
+
+@container (width >= 37.5rem) {
+  #sorting-hint,
+  #sort-out {
+    left: 28px;
+    max-width: calc(100% - 56px);
   }
 }
 
@@ -1337,7 +1443,7 @@ button.kept-collage:hover {
 }
 
 /* They keep their size and place under it. */
-[data-photo-look] :is(#presets, #panel-choice, #filter-parts, aside) {
+[data-photo-look] :is(#presets, #panel-choice, aside) {
   visibility: hidden;
 }
 
@@ -1825,19 +1931,22 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note),
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) :is(#everybody-note, #covering-note, #sorting-note),
+#stage:has(:is(#everybody-note, #covering-note, #mosaic-note):not([hidden])) #sorting-note,
+[data-all-photos] #sorting-note,
+#stage:has([data-sorting]) :is(#everybody-note, #covering-note),
 #stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #photo-round),
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #covering-note, #sorting-note, #photo-round),
 #stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
@@ -1923,6 +2032,12 @@ ui-progress-indicator {
 }
 
 /* Above any other message, so it can always be canceled and read. */
+/* It can stay for long, so everything else comes first, but not what stays even longer. */
+#stage:has(.message:not([hidden], #part-missing, #kept-note)) #part-missing,
+#stage:has(#part-missing:not([hidden])) #kept-note {
+  display: none;
+}
+
 #stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
   bottom: var(--room-for-messages);
 }
@@ -1983,7 +2098,8 @@ ui-progress-indicator {
 #kept-note,
 #new-version,
 #everybody-note,
-#covering-note {
+#covering-note,
+#sorting-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -2470,8 +2586,7 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
 /* Presets */
 
-#panel-choice,
-#filter-parts {
+#panel-choice {
   display: none;
 }
 
@@ -2492,6 +2607,57 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   align-items: center;
   gap: 4px 16px;
   padding: 0 16px;
+}
+
+/* A phone shows them once somebody asks for them. */
+#keep {
+  display: none;
+}
+
+#keep-choices {
+  display: contents;
+}
+
+@media (width < 680px), (height <= 520px) {
+  #keep {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+
+    & svg {
+      width: 12px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &[aria-expanded="true"] svg {
+      rotate: 180deg;
+    }
+
+    &[data-keeps] span {
+      color: var(--accent);
+    }
+
+    &[aria-expanded="false"] + #keep-choices {
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
+
+  #keep-choices {
+    position: fixed;
+    z-index: 3;
+    display: grid;
+    padding: 6px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
 }
 
 #presets-title {
@@ -2677,7 +2843,75 @@ ui-checkbox svg {
   }
 }
 
-#preset-strip[data-looking]::before {
+/* What else can be made of the photos, and More ideas */
+#preset-strip .idea {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--preview-height, 84px) 5.75rem;
+  gap: 10px;
+  align-items: center;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: start;
+  white-space: normal;
+}
+
+#preset-strip .idea[hidden] {
+  display: none;
+}
+
+#preset-strip[data-for-you] .idea > span {
+  grid-area: auto;
+}
+
+.idea-picture {
+  display: grid;
+  place-items: center;
+  height: var(--preview-height, 84px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 1.375rem;
+  font-weight: 600;
+
+  [data-kind="photomosaic"] > & {
+    background: conic-gradient(#e2725b 25%, #4f8a8b 0 50%, #f2c14e 0 75%, #3b4a6b 0) 0 0 / 28px 28px;
+  }
+
+  [data-kind="pages"] > &::before {
+    width: 26px;
+    height: 34px;
+    margin: 0 10px 8px 0;
+    border-radius: 3px;
+    background: #e2725b;
+    box-shadow: 5px 4px 0 -1px var(--panel), 6px 5px #f2c14e, 11px 9px 0 -1px var(--panel), 12px 10px #4f8a8b;
+    content: "";
+  }
+
+  [data-kind="video"] > &::before {
+    border: solid transparent;
+    border-width: 11px 0 11px 18px;
+    border-left-color: currentcolor;
+    content: "";
+  }
+}
+
+#more-ideas .idea-picture {
+  border: 1.5px dashed #8d8b88;
+  background: none;
+  color: var(--soft);
+  font-weight: 400;
+}
+
+#preset-strip[data-looking]::after {
   content: "Looking at your photos…";
   align-self: center;
   color: var(--quiet);
@@ -2742,12 +2976,18 @@ ui-checkbox svg {
 }
 
 #open-look,
+#more-in-groups,
 #edit-look {
   flex: none;
   align-self: center;
   min-height: 44px;
   padding: 6px 14px;
   font-size: 0.875rem;
+}
+
+/* On a phone held sideways the row is hardly higher than this, and stays as high as for the other groups. */
+#more-in-groups {
+  margin-block: -4px;
 }
 
 #edit-look {
@@ -2968,6 +3208,7 @@ summary {
 /* The arrow on everything that opens. It points up while that is open. */
 summary::after,
 #show-size::after,
+.more-fonts::after,
 #show-frame-color i::after {
   flex: none;
   box-sizing: border-box;
@@ -2982,6 +3223,7 @@ summary::after,
 }
 
 details[open] > summary::after,
+.more-fonts[aria-expanded="true"]::after,
 #show-frame-color[aria-expanded="true"] i::after {
   transform: translateY(2px) rotate(225deg);
 }
@@ -3304,8 +3546,19 @@ ui-checkbox svg {
   display: none;
 }
 
+/* As wide as the tile beside it. */
+#size .tiles > #turn-size {
+  padding: 8px 4px;
+  font-size: min(0.8125rem, 16px);
+  white-space: normal;
+}
+
+#size-sides[data-only-turn]:not(:has(> #turn-size)) {
+  display: none;
+}
+
 /* Below the fields, so that large numbers fit in them. */
-#turn-size {
+#size-sides > #turn-size {
   grid-column: 1 / -1;
   justify-self: start;
 }
@@ -3601,8 +3854,8 @@ ui-checkbox svg {
   cursor: pointer;
 }
 
-/* The way from the frames of the photos to those of the collage, and back. */
-button.other-frames {
+/* The way to what is set elsewhere. */
+button.way-to {
   justify-self: start;
   padding: 0;
   white-space: normal;
@@ -3611,13 +3864,19 @@ button.other-frames {
   text-align: left;
 }
 
-.other-frames > span {
-  display: none; /* There are no panels here. */
-}
-
-.other-frames > b {
+.way-to > b {
   color: var(--accent-text);
   font-weight: 500;
+}
+
+/* Elsewhere, Frames is a few lines above. */
+#to-frames {
+  display: none;
+}
+
+:is(#photo-style-section, #collage-frame-section):not([hidden]) {
+  display: grid;
+  gap: 18px;
 }
 
 #collage-frame-kind {
@@ -4371,15 +4630,42 @@ body:not([data-keyboard]) :is(#stop-typing, #stop-writing, #caption-photo) {
 }
 
 #text-font,
+#caption-font,
 #sticker-font {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-:is(#text-font, #sticker-font) ui-segmented-control-item {
+:is(#text-font, #caption-font, #sticker-font) ui-segmented-control-item {
   justify-content: center;
   height: 48px;
   padding: 0;
   line-height: 1;
+}
+
+/* Like the settings that few people need. */
+button.more-fonts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -14px; /* Its words start where the others do. */
+  color: var(--accent-text);
+  font-weight: 500;
+  text-align: start;
+}
+
+.more-fonts > :nth-child(2) {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sticker-font[hidden] + .more-fonts {
+  display: none;
 }
 
 #text-colors label:has([type="color"]) i {
@@ -4457,7 +4743,7 @@ body[data-keyboard] {
   grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
   height: var(--visible-height);
 
-  & > :is(header, #panel-choice, #filter-parts, #presets:not(:focus-within)),
+  & > :is(header, #panel-choice, #presets:not(:focus-within)),
   & #presets > :not(#own-letters),
   & #presets[data-naming] > #own-letters,
   & #layout-section > summary,
@@ -4632,6 +4918,14 @@ body[data-keyboard] {
 }
 
 @media (width < 480px) {
+  #export-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #export-scale .note {
+    white-space: normal;
+  }
+
   #export-scale ui-segmented-control-item {
     flex-direction: column;
     align-items: flex-start;
@@ -4739,24 +5033,15 @@ body[data-keyboard] {
 
   body:not([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) aside,
   :is([data-panel="filters"], [data-panel="settings"], [data-panel="text"], [data-panel="stickers"]) #presets,
-  [data-panel="filters"] aside > details:not(#photo-colors-section, #photo-style-section),
-  [data-panel="settings"] :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section),
+  [data-panel="filters"] aside > details:not(#photo-colors-section),
+  [data-panel="settings"] :is(#photo-colors-section, #text-section, #sticker-section),
   [data-panel="text"] aside > details:not(#text-section),
   [data-panel="stickers"] aside > details:not(#sticker-section),
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > summary,
-  #photo-colors-section:not([data-part="filters"]) :is(#filter-groups, #photo-looks, #filter-strength, #match-switch, #match-photos, #match-note, #match-to),
-  #photo-colors-section:not([data-part="effects"]) :is(#photo-effects, #effect-strength, #effect-colors),
-  #photo-colors-section:not([data-part="adjust"]) #photo-adjustments,
-  #photo-effects-label,
-  #photo-adjustments > summary {
+  :is(#photo-colors-section, #text-section, #sticker-section) > summary {
     display: none;
   }
 
-  .other-frames > span {
-    display: inline;
-  }
-
-  :is(#photo-colors-section, #photo-style-section, #text-section, #sticker-section) > .controls {
+  :is(#photo-colors-section, #text-section, #sticker-section) > .controls {
     padding-top: 14px;
   }
 
@@ -4776,22 +5061,76 @@ body[data-keyboard] {
     padding-top: 8px;
   }
 
-  [data-panel="filters"] #filter-parts {
-    display: flex;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    padding: 0 16px;
-    background: var(--panel);
-  }
-
-  /* The row above takes its place, so that the collage stays as large as with the other panels. A small phone needs a little more for a filter and its strength. */
+  /* A small phone needs a little more for a filter and its strength. */
   [data-panel="filters"] aside {
-    height: calc(max(round(36dvh, 1px), 252px) - 44px);
+    height: max(round(36dvh, 1px), 252px);
   }
 
-  #filter-parts ui-segmented-control-item {
-    padding: 0 8px;
-    font-size: min(0.875rem, 5cqw);
+  #frames-section > .controls,
+  #collage-frame-section:not([hidden]) {
+    gap: 6px;
+  }
+
+  #frames-section > .controls {
+    padding-top: 0;
+  }
+
+  /* In one line, so that Effects is in sight below it, and the width of a frame at all. */
+  :is(#filter-strength, #collage-frame-width):not([hidden]) {
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+
+  :is(#filter-strength, #collage-frame-width) > .row {
+    display: contents;
+  }
+
+  :is(#filter-strength, #collage-frame-width) > ui-slider-control {
+    grid-area: 1 / 2;
+  }
+
+  :is(#filter-strength, #collage-frame-width) ui-slider-value {
+    grid-area: 1 / 3;
+    min-width: 3ch;
+    text-align: right;
+  }
+
+  /* Lines like those in Settings. */
+  #photo-colors-section .adjust {
+    margin: 0 -20px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  #photo-colors-section .adjust[open] {
+    padding-bottom: 14px;
+  }
+
+  #photo-colors-section .adjust > summary {
+    color: inherit;
+    font-weight: 600;
+  }
+
+  #photo-colors-section .adjust > summary::after {
+    color: var(--quiet);
+  }
+
+  #photo-colors-section .adjust > summary > span:empty::after {
+    content: "None";
+  }
+
+  #photo-colors-section .adjust + .adjust,
+  #see-original[hidden] + #same-colors[hidden] + .adjust {
+    margin-top: -8px;
+  }
+
+  #to-frames {
+    display: block;
+    min-height: 44px;
+    margin: 0 -20px -14px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
   }
 
   #panel-choice {
@@ -4821,7 +5160,7 @@ body[data-keyboard] {
   }
 
   /* They are for the collage, and the photos need the room. */
-  [data-all-photos] :is(#panel-choice, #filter-parts, #presets, aside) {
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
     display: none !important;
   }
 
@@ -5394,8 +5733,8 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2,
-    & #photo-size span {
+    & #photo-size span,
+    :not([data-sorting]) > & h2 {
       display: none;
     }
 
@@ -5469,7 +5808,7 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #photo-round) button,
+  :is(#saving-result, #added-twice, #kept-note, #new-version, #everybody-note, #covering-note, #sorting-note, #photo-round) button,
   :is(#added-twice, #kept-note) summary {
     padding-inline: 9px;
   }
@@ -5492,13 +5831,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #covering-note, #sorting-note, #saving-result[data-asks], #skipped[data-is-long]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

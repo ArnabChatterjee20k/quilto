@@ -1,6 +1,6 @@
 import { breakLines, stickerDrawings, stickerLimits, stickerSides, stickerTones, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageSticker, CollageText, Color, Point, StickerDrawingId, StickerPart, StickerWords, TextFont, TextLine, View } from "@quilto/engine";
-import { isDrawable, partsOfSticker } from "./later-stickers.ts";
+import { hasLaterStickers, partsOfSticker } from "./later-stickers.ts";
 import { contrast, INK, WHITE } from "./background-choices.ts";
 import { kept, prepareLetters } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
@@ -57,7 +57,8 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
       context.stroke(path);
     }
   }
-  for (const { tone, path, line } of parts) {
+  for (const { tone, opacity = 1, path, line } of parts) {
+    context.globalAlpha = opacity;
     if (line === undefined) {
       context.fillStyle = cssColor(tones[tone]);
       context.fill(path);
@@ -73,7 +74,7 @@ function drawSticker(context: Context, sticker: CollageSticker, canvas: CanvasSi
 
 /** Whether something of the sticker is drawn within `reach` canvas pixels of this point. Everywhere in its box while its drawing hasn't come. */
 export function isDrawnNear(sticker: CollageSticker, at: Point, canvas: CanvasSize, reach: number): boolean {
-  if (!isDrawable(sticker.drawing)) return true;
+  if (!hasLaterStickers()) return true;
   const { box: [left, top, width, height], room } = stickerDrawings[sticker.drawing];
   const scale = (sticker.size * canvas.width) / Math.max(width, height);
   const turn = (sticker.angle * Math.PI) / 180;
@@ -112,7 +113,7 @@ export function wordsOnStickers(stickers: readonly CollageSticker[]): readonly P
 
 function drawWords(context: Context, { drawing, x, y, size, angle, color, isMirrored }: CollageSticker, words: StickerWords, canvas: CanvasSize): void {
   const { box: [left, top, width, height], room } = stickerDrawings[drawing];
-  if (!room || !isDrawable(drawing)) return; // Words alone would look like a mistake.
+  if (!room || !hasLaterStickers()) return; // Words alone would look like a mistake.
   const { lines, size: lettersSize } = fitted(drawing, words);
   const [areaLeft, areaTop, areaWidth, areaHeight] = room.area;
   const [right, down] = [areaLeft + areaWidth / 2 - left - width / 2, areaTop + areaHeight / 2 - top - height / 2];
@@ -200,7 +201,7 @@ function fitted(drawing: StickerDrawingId, words: StickerWords): FittedWords {
 
 function partsOf(drawing: StickerDrawingId) {
   const parts = readParts.get(drawing) ?? partsOfSticker(drawing).map((part) => ({ ...part, path: new Path2D(part.path) }));
-  if (isDrawable(drawing)) readParts.set(drawing, parts);
+  if (hasLaterStickers()) readParts.set(drawing, parts);
   return parts;
 }
 

@@ -1,21 +1,25 @@
 // Writes the stickers' shapes for the app, in two files, and the drawings of patterns in a third. Usage: npm run build:stickers
 import { writeFile } from "node:fs/promises";
-import { laterDrawings } from "./later-stickers.ts";
+import { deskDrawings } from "./desk-stickers.ts";
+import { laterDrawings as laterOnes } from "./later-stickers.ts";
 import { patternDrawings } from "./patterns.ts";
 import { drawings } from "./stickers.ts";
-import type { StickerDrawing, StickerPart } from "../src/sticker-drawing.ts";
+import type { DrawnSticker } from "./stickers.ts";
+import type { StickerPart } from "../src/sticker-drawing.ts";
 
-/** What the app starts with: all of the first drawings, and of the later ones what is needed to list them. */
+const laterDrawings = { ...laterOnes, ...deskDrawings };
+
+/** What the app starts with: what is needed to list the drawings and to give them a place. */
 export function shapesFile(): string {
-  const all: [string, StickerDrawing][] = [...Object.entries(drawings), ...Object.entries(laterDrawings).map(([id, drawing]): [string, StickerDrawing] => [id, { ...drawing, parts: [], isLater: true }])];
-  const lines = all.map(([id, { name, group, color, box, parts, room, isLater }]) =>
-    `  ${JSON.stringify(id)}: { name: ${JSON.stringify(name)}, group: ${JSON.stringify(group)}, color: ${JSON.stringify(color)}, box: [${box.join(", ")}],${room ? ` room: ${JSON.stringify(room)},` : ""}${isLater ? " isLater: true, parts: [] },\n" : ` parts: [\n${parts.map((part) => `    ${JSON.stringify(roundedPart(part))},\n`).join("")}  ] },\n`}`);
+  const all: [string, DrawnSticker][] = [...Object.entries(drawings), ...Object.entries(laterDrawings).map(([id, drawing]): [string, DrawnSticker] => [id, { ...drawing, isLater: true }])];
+  const lines = all.map(([id, { name, group, color, box, room, isLater }]) =>
+    `  ${JSON.stringify(id)}: { name: ${JSON.stringify(name)}, group: ${JSON.stringify(group)}, color: ${JSON.stringify(color)}, box: [${box.join(", ")}]${room ? `, room: ${JSON.stringify(room)}` : ""}${isLater ? ", isLater: true" : ""} },\n`);
   return `// Made by npm run build:stickers. Change packages/engine/drawings instead.\nexport const shapes = {\n${lines.join("")}} as const;\n`;
 }
 
-/** The parts of the later drawings, by their ids. */
+/** The parts of all drawings, by their ids. */
 export function laterPartsFile(): string {
-  return `{\n${Object.entries(laterDrawings).map(([id, { parts }]) => `${JSON.stringify(id)}: ${JSON.stringify(parts.map(roundedPart))}`).join(",\n")}\n}\n`;
+  return `{\n${Object.entries({ ...drawings, ...laterDrawings }).map(([id, { parts }]) => `${JSON.stringify(id)}: ${JSON.stringify(parts.map(roundedPart))}`).join(",\n")}\n}\n`;
 }
 
 /** The drawings of each pattern. */

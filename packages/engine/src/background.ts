@@ -109,6 +109,46 @@ export interface PatternBackground {
   readonly grain: number;
 }
 
+/** Real things to lay photos on, with the usual color of each. */
+export const surfaceColors = {
+  oak: [0.820, 0.667, 0.482, 1],
+  walnut: [0.380, 0.263, 0.188, 1],
+  whitewashed: [0.906, 0.894, 0.871, 1],
+  herringbone: [0.710, 0.541, 0.361, 1],
+  marble: [0.914, 0.914, 0.910, 1],
+  "black-marble": [0.169, 0.169, 0.180, 1],
+  concrete: [0.659, 0.651, 0.643, 1],
+  terrazzo: [0.933, 0.910, 0.871, 1],
+  denim: [0.353, 0.424, 0.549, 1],
+  canvas: [0.843, 0.800, 0.714, 1],
+  velvet: [0.490, 0.125, 0.224, 1],
+  satin: [0.757, 0.635, 0.576, 1],
+  knit: [0.757, 0.710, 0.635, 1],
+  linen: [0.831, 0.808, 0.769, 1],
+  felt: [0.373, 0.467, 0.435, 1],
+  tartan: [0.722, 0.153, 0.184, 1],
+  notebook: [0.878, 0.867, 0.843, 1],
+  kraft: [0.776, 0.624, 0.455, 1],
+  mat: [0.216, 0.427, 0.349, 1],
+  sand: [0.773, 0.682, 0.553, 1],
+  grass: [0.388, 0.490, 0.200, 1],
+} as const satisfies Readonly<Record<string, Color>>;
+export type SurfaceName = keyof typeof surfaceColors;
+export const surfaceNames = Object.keys(surfaceColors) as readonly SurfaceName[];
+
+/** Wood, stone, cloth, paper or ground, as if it was photographed. The surface itself is part of the program, as patterns are, and so sharp at every size. */
+export interface SurfaceBackground {
+  readonly kind: "surface";
+  readonly surface: SurfaceName;
+  /** How long a centimeter of the real thing is. */
+  readonly centimeter: number;
+  /** Degrees clockwise around the canvas center. The light stays at the upper left. */
+  readonly angle: number;
+  /** What the usual color becomes. The rest of the surface changes along, except for what has a color of its own, such as the stones in terrazzo. Always opaque. */
+  readonly color: Color;
+  readonly grain: number;
+}
+
 /** In the order they are offered. They are saved in collages, so none is renamed. */
 export const glowForms = ["tide", "halo", "flare", "ribbon", "eclipse", "lava", "beam", "horizon", "fold", "stage-light", "arch", "two-corners"] as const;
 export type GlowForm = (typeof glowForms)[number];
@@ -173,6 +213,7 @@ export type Background =
   | GradientBackground
   | MeshBackground
   | PatternBackground
+  | SurfaceBackground
   | GlowBackground
   | ImageBackground
   | PhotoBackground
@@ -188,6 +229,8 @@ export const backgroundLimits = {
   meshOverhang: 0.5,
   minSpacing: 2,
   maxSpacing: 10_000,
+  minCentimeter: 1,
+  maxCentimeter: 10_000,
   minRadius: 0.01,
   maxRadius: 4,
 } as const;

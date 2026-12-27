@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Download, Page } from "@playwright/test";
+import { openFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { showGroupOf } from "./preset-group.ts";
 
 /** A very light and a very dark one, which Match photos changes most. */
 const COLORS = ["#c83232", "#32a046", "#3250c8", "#f8f4d8", "#8c32b4", "#32a0a0", "#e07830", "#101014"];
@@ -24,6 +26,44 @@ const openVideo = async (page: Page) => {
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
 };
 
+/** How a video differs from the saved picture at some of its moments. Both are made smaller by `smaller` before. */
+async function differencesOf(page: Page, picture: Download, video: Download, smaller: number) {
+  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
+  return page.evaluate(async ([still, moving, smaller]) => {
+    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
+    await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
+    // Smaller, the drops of the spray even out. A pixel of the video has their mean less exactly than the picture.
+    const [width, height] = [Math.round(video.videoWidth / smaller), Math.round(video.videoHeight / smaller)];
+    const pixels = (source: CanvasImageSource) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, width, height);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const finished = pixels(image);
+    /** The part of the pixels that differ clearly, and how much the others differ on average. */
+    const differenceAt = async (second: number) => {
+      await new Promise((resolve) => {
+        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
+        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
+        video.currentTime = second;
+      });
+      const now = pixels(video);
+      let [different, sum, same] = [0, 0, 0];
+      for (let i = 0; i < now.length; i += 4) {
+        const by = [0, 1, 2].map((channel) => Math.abs(now[i + channel]! - finished[i + channel]!));
+        if (Math.max(...by) > 24) different++;
+        else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
+      }
+      const middle = (Math.round(0.615 * height) * width + Math.round(0.117 * width)) * 4;
+      const firstPhoto = Math.max(...[0, 1, 2].map((channel) => Math.abs(now[middle + channel]! - finished[middle + channel]!)));
+      return { different: different / (width * height), others: sum / same, firstPhoto };
+    };
+    return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
+  }, [still, moving, smaller] as [string, string, number]);
+}
+
 const groups = { "Slow zoom": "Camera", Light: "Movement", "Trading places": "Movement" };
 const openGroup = (page: Page, group: string) => page.locator("#video-look-group").getByRole("radio", { name: group }).click();
 const chooseLook = async (page: Page, look: string) => {
@@ -45,7 +85,8 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     await page.keyboard.press("Escape");
   }
   if (isRich) for (const [section, name] of [["collage-frame", "Mac window"], ["light", "Palm leaf"]] as const) {
-    await page.locator(`#${section}-section > summary`).click();
+    if (section === "collage-frame") await openFrames(page, "Whole collage");
+    else await page.locator(`#${section}-section > summary`).click();
     await page.locator(`#${section}-kind`).getByRole("radio", { name, exact: true }).click();
     await expect(page.locator(`#${section}-summary`)).toHaveText(name, { timeout: 20_000 });
   }
@@ -85,40 +126,7 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
   expect(video.suggestedFilename()).toMatch(isRich ? /^SUMMER\.mp4$/ : /^Quilto video \d{4}-\d\d-\d\d\.mp4$/);
   await expect(page.locator("#saving-result")).toContainText("Your video is now in");
 
-  const [still, moving] = await Promise.all([picture, video].map(async (download) => (await readFile(await download.path())).toString("base64")));
-  const seen = await page.evaluate(async ([still, moving, smaller]) => {
-    const video = Object.assign(document.createElement("video"), { src: `data:video/mp4;base64,${moving}`, muted: true });
-    const image = Object.assign(new Image(), { src: `data:image/png;base64,${still}` });
-    await Promise.all([image.decode(), new Promise((resolve, reject) => Object.assign(video, { onloadeddata: resolve, onerror: () => reject(new Error(video.error?.message)) }))]);
-    // Smaller, the drops of the spray even out. A pixel of the video has their mean less exactly than the picture.
-    const [width, height] = [Math.round(video.videoWidth / smaller), Math.round(video.videoHeight / smaller)];
-    const pixels = (source: CanvasImageSource) => {
-      const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(source, 0, 0, width, height);
-      return context.getImageData(0, 0, width, height).data;
-    };
-    const finished = pixels(image);
-    /** The part of the pixels that differ clearly, and how much the others differ on average. */
-    const differenceAt = async (second: number) => {
-      await new Promise((resolve) => {
-        video.requestVideoFrameCallback(() => resolve(undefined)); // Once it is painted, which can be after the seek.
-        video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // The picture that is there already may not be painted again.
-        video.currentTime = second;
-      });
-      const now = pixels(video);
-      let [different, sum, same] = [0, 0, 0];
-      for (let i = 0; i < now.length; i += 4) {
-        const by = [0, 1, 2].map((channel) => Math.abs(now[i + channel]! - finished[i + channel]!));
-        if (Math.max(...by) > 24) different++;
-        else [sum, same] = [sum + by[0]! + by[1]! + by[2]!, same + 3];
-      }
-      const middle = (Math.round(0.615 * height) * width + Math.round(0.117 * width)) * 4;
-      const firstPhoto = Math.max(...[0, 1, 2].map((channel) => Math.abs(now[middle + channel]! - finished[middle + channel]!)));
-      return { different: different / (width * height), others: sum / same, firstPhoto };
-    };
-    return { width: video.videoWidth, height: video.videoHeight, seconds: video.duration, first: await differenceAt(0.01), start: await differenceAt(0.8), middle: await differenceAt(2.5), last: await differenceAt(4.2), end: await differenceAt(4.95) };
-  }, [still, moving, isRich ? 4 : 1] as [string, string, number]);
+  const seen = await differencesOf(page, picture, video, isRich ? 4 : 1);
   // With the pattern, a slow device makes the smaller one.
   expect([[1080, 270], ...(isRich ? [[720, 180]] : [])]).toContainEqual([seen.width, seen.height]);
   expect(seen.seconds).toBeCloseTo(5, 1);
@@ -134,6 +142,55 @@ for (const look of ["Fly in", "One by one", "Dealt out", "Turn over", "Slow zoom
     expect(others).toBeLessThan(isRich ? 5 : 3);
     if (isRich) expect(firstPhoto).toBeLessThan(10); // Unmatched, its color is another one.
   }
+});
+
+test("a video of a preset on a surface has the surface, the shadows of the prints and the small things", async ({ page }) => {
+  test.setTimeout(300_000); // Without a graphics card, a surface takes seconds.
+  await showGroupOf(page, "Dark walnut");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await expect(page.locator("#sticker-summary")).toHaveText("2 stickers");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await openVideo(page);
+  await chooseLook(page, "Slow zoom");
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const [video] = await Promise.all([page.waitForEvent("download", { timeout: 150_000 }), page.getByRole("button", { name: "Save video" }).click()]);
+  const seen = await differencesOf(page, picture, video, 2);
+  expect(seen.start.different).toBeGreaterThan(0.1);
+  for (const { different, others } of [seen.first, seen.last, seen.end]) {
+    expect(different).toBeLessThan(0.012); // Without the small things it is 1.6 %, and with them 0.8 %.
+    expect(others).toBeLessThan(4);
+  }
+});
+
+test("a tour of many photos goes close and still has the surface, from one drawing that isn't too large", async ({ page }) => {
+  test.setTimeout(400_000);
+  await page.evaluate(() => {
+    const asked = Object.assign(window, { sides: [] as number[] }).sides;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: any, options?: any) {
+      if (message?.background?.kind === "surface") asked.push(message.side);
+      return post.call(this, message, options);
+    };
+  });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 52 }, (_, i) => ({ name: `more-${i}.jpg`, width: 640, height: 480, color: COLORS[i % COLORS.length]! }))));
+  await expect(page.locator("#status")).toContainText("Added 52", { timeout: 30_000 });
+  await showGroupOf(page, "Dark walnut");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Dark walnut", exact: true }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [picture] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await openVideo(page);
+  await openGroup(page, "Camera");
+  await page.locator("#video-look").getByRole("radio", { name: "Tour" }).click();
+  await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
+  const [video] = await Promise.all([page.waitForEvent("download", { timeout: 250_000 }), page.getByRole("button", { name: "Save video" }).click()]);
+  const seen = await differencesOf(page, picture, video, 2);
+  expect(seen.middle.different).toBeGreaterThan(0.1);
+  expect(seen.last.different).toBeLessThan(0.12); // The edges of so many small prints make 7 %. A black desk would be 40 %.
+  expect(seen.last.others).toBeLessThan(4);
+  expect(Math.max(...await page.evaluate(() => (window as unknown as { sides: number[] }).sides))).toBe(4096); // It comes closer than that is sharp.
 });
 
 test("the preview is the collage from the start, says when it takes long, and keeps its picture while another look comes", async ({ page }) => {
@@ -192,6 +249,50 @@ test("the preview is the collage from the start, says when it takes long, and ke
   expect(await counted()).toEqual({ empty: 0, seen: true });
 });
 
+for (const reads of ["the preview", "a carried photo"])
+  test(`${reads} isn't empty while the program for the first shape is built`, async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(30_000); // Who reads the picture waits for the program, and software needs long for it.
+    // It is never done, however long the page waits beside it.
+    await page.addInitScript(() => {
+      const { getExtension, getProgramParameter } = WebGL2RenderingContext.prototype;
+      const COMPLETION_STATUS_KHR = 0x91b1;
+      WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+        return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR } : getExtension.call(this, name);
+      } as typeof getExtension;
+      WebGL2RenderingContext.prototype.getProgramParameter = function (program, name) {
+        if (name !== COMPLETION_STATUS_KHR) return getProgramParameter.call(this, program, name);
+        const isHeld = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("#define SHAPED"));
+        if (isHeld) document.documentElement.dataset.held = "";
+        return !isHeld;
+      };
+    });
+    const colorCount = (canvas: string) => page.locator(canvas).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      const colors = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.min(...data.slice(i, i + 3)) < 200) colors.add([...data.slice(i, i + 3)].map((value) => value >> 5).join());
+      return colors.size;
+    });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toContainText("8 photos", { timeout: 15_000 });
+    await page.locator("#layout").getByRole("radio", { name: "Shape", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-held", "", { timeout: 30_000 });
+    if (reads === "the preview") {
+      await openVideo(page);
+      await expect(page.locator("#video-preview canvas")).toBeVisible();
+      expect(await colorCount("#video-preview canvas")).toBeGreaterThan(5);
+    } else {
+      const box = (await page.locator("#collage").boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20, { steps: 4 });
+      await expect(page.locator("#carried-photo")).toBeVisible();
+      expect(await colorCount("#carried-photo")).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+  });
+
 /** What the preview shows, and whether that changes within a second. */
 async function previewMoves(page: Page): Promise<boolean> {
   return page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
@@ -203,6 +304,43 @@ async function previewMoves(page: Page): Promise<boolean> {
     return false;
   });
 }
+
+test("a title can be read in the whole video while the photos come", async ({ page }) => {
+  test.slow();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("SUMMER");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await openVideo(page);
+  await expect.poll(() => previewMoves(page), { timeout: 60_000 }).toBe(true);
+  await chooseLook(page, "One by one");
+  // Pictures of longer than one round.
+  const seen = await page.locator("#video-preview canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas, context = canvas.getContext("2d")!;
+    const pictures: Uint8ClampedArray[] = [];
+    for (const until = performance.now() + 12_000; performance.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      pictures.push(context.getImageData(0, 0, width, height).data);
+    }
+    // The title is in a strip of its own above the photos, so its letters end where a row has one color again.
+    const plain = Array.from({ length: height }, (_, row) => {
+      const from = row * width * 4;
+      return pictures[0]!.slice(from, from + width * 4).every((value, i) => Math.abs(value - pictures[0]![from + (i % 4)]!) < 8);
+    });
+    const top = plain.indexOf(false), bottom = plain.indexOf(true, top);
+    const differing = (from: number, to: number) => Math.max(...pictures.map((picture) => {
+      let count = 0;
+      for (let i = from * width * 4; i < to * width * 4; i += 4) if (Math.abs(picture[i]! - pictures[0]![i]!) > 24) count++;
+      return count / width / (to - from);
+    }));
+    return { top, letters: bottom - top, title: differing(0, bottom), photos: differing(bottom, height) };
+  });
+  expect(seen.top).toBeGreaterThan(0);
+  expect(seen.letters).toBeGreaterThan(5);
+  expect(seen.title).toBe(0);
+  expect(seen.photos).toBeGreaterThan(0.05);
+});
 
 test("the preview moves with each look, and rests once the dialog is closed", async ({ page }) => {
   await openVideo(page);
@@ -345,6 +483,7 @@ test("an effect with its own color has that color in the video", async ({ page }
     await new Promise((resolve) => (video.onloadeddata = resolve));
     await new Promise((resolve) => {
       video.requestVideoFrameCallback(() => resolve(undefined));
+      video.addEventListener("seeked", () => setTimeout(resolve, 2000), { once: true }); // It may be painted before the seek ends, and then not again.
       video.currentTime = 4.5;
     });
     const pixels = (source: CanvasImageSource) => {

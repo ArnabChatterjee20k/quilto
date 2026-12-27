@@ -6,8 +6,10 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { withFrame } from "../src/photo-style-choices.ts";
 import { adjusting } from "./adjusting.ts";
+import { openFrames } from "./frames.ts";
 import { nextFrame } from "./picked-frame.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { kept } from "./kept.ts";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -177,7 +179,7 @@ test("a white border on white says what makes it show, until something does", as
   await expect(note).toBeHidden(); // It starts in a color that shows.
   await showColors(page);
   await page.locator("#frame-white button").click();
-  await expect(note).toHaveText("This frame hardly shows on this background. Another color or a shadow lifts it.");
+  await expect(note).toHaveText("This photo frame hardly shows on this background. Another color or a shadow lifts it.");
   await setShadow(page, 35);
   await expect(note).toBeHidden();
   await page.getByRole("button", { name: "Undo" }).click();
@@ -190,7 +192,7 @@ test("a dark background gets a white border and a word about its shadows", async
   await start(page, 3);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("#background-color").getByLabel("Black").first().click();
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await expect(page.locator("#shadow-note")).toBeHidden();
   await setShadow(page, 60);
   await expect(page.locator("#shadow-note")).toBeVisible();
@@ -223,7 +225,7 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
   const sizes = [[800, 1600], [1600, 800]] as const;
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, sizes.map(([width, height], i) => ({ name: `${i}.jpg`, width, height, topColor: "#d02020", color: "#2050d0" }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
   await choice(page, "Paper").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -264,7 +266,7 @@ async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: `hsl(${i * 70} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 45_000 }); // The page can stand still until all previews are drawn (#409).
-  await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  await openFrames(page, "Each photo");
 }
 
 function choice(page: Page, frame: string): Locator {
@@ -304,18 +306,17 @@ test("every new frame can be chosen, comes back in the next visit, and says what
     await expect(page.locator("#frame-note")).toBeHidden();
     await expect(page.locator("#show-frame-color")).toBeVisible({ visible: hasColor });
   }
-  await page.waitForTimeout(600); // A change is written half a second later.
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await kept(page);
   await page.reload();
   await expect(summary).toContainText(/torn/i, { timeout: 20_000 });
   const [circles, tape] = [page.getByRole("radio", { name: "Circles", exact: true }), choice(page, "Tape")];
   if (!(await circles.isVisible())) await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await circles.click();
-  if (!(await tape.isVisible())) await page.locator("aside > details > summary", { hasText: "Photo frame" }).click();
+  if (!(await tape.isVisible())) await openFrames(page, "Each photo");
   await tape.click();
-  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without tape. Photos with straight sides have it.");
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this photo frame without tape. Photos with straight sides have it.");
   await choice(page, "Film").click();
-  await expect(page.locator("#frame-note")).toHaveText("Circles have this frame without holes. Photos with straight sides have them.");
+  await expect(page.locator("#frame-note")).toHaveText("Circles have this photo frame without holes. Photos with straight sides have them.");
 });
 
 test("magnets have several colors until one is chosen for all, and can have several again", async ({ page }) => {

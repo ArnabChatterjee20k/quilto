@@ -95,7 +95,9 @@ describe("pictureDpi", () => {
     const small = { width: 400, height: 100, unit: "px" } as const;
     expect(printNote(collageOf(small), 1, small, 0)).toBe("");
     expect(printNote(collageOf(small), 2, small, 0)).toBe("Prints sharply up to 6.7 × 1.6 cm.");
-    expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 0)).toBe("Prints sharply up to 40 × 27 cm.");
+    expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 0)).toBe("Prints well up to A4.");
+    expect(printNote(collageOf("Photo 3:2"), 1, "Photo 3:2", 0)).toBe("Prints well up to 13\u00a0×\u00a018\u00a0cm.");
+    expect(printNote(collageOf("Story 9:16"), 1, "Story 9:16", 0)).toBe(""); // Not even 10 × 15.
     expect(printNote(collageOf("40 × 30 cm"), 2, "40 × 30 cm", 0)).toBe("Prints 80 × 60 cm at 300 dpi, enough to look sharp up close.");
   });
 

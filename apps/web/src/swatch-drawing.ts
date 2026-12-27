@@ -8,6 +8,8 @@ export interface SwatchPicture {
   readonly sample: Thumbnail;
   readonly width: number;
   readonly height: number;
+  /** Of its sharpest edges: see `sharpnessOf`. Undefined when that isn't known. */
+  readonly sharpness?: number;
 }
 
 export interface Swatch {
@@ -24,6 +26,8 @@ export interface Swatch {
 /** Pixels along each side of a swatch. */
 const SWATCH_SIZE = 96;
 const PIXELS_PER_CSS_PIXEL = 2;
+/** Of a surface: enough to tell boards and threads. */
+const SWATCH_CENTIMETERS = 8;
 /** How far apart a pattern repeats, in sides of a swatch, so that it can be told what it is. */
 const DRAWING_IN_SWATCH = 0.62;
 const SIMPLE_IN_SWATCH = 1.7;
@@ -42,7 +46,8 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   function draw({ background, patternOnTop, canvas, picture, size }: Swatch): void {
     // Pictures are shown as on the collage's canvas, patterns close enough to see, anything else on a square.
     const area = picture || size ? canvas : { width: side, height: side };
-    const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 } : background;
+    const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 }
+      : background.kind === "surface" && !size ? { ...background, centimeter: side / SWATCH_CENTIMETERS } : background;
     const onTop = patternOnTop && !size ? { ...patternOnTop, spacing: Math.min(area.width, area.height) * (needsDrawings(patternOnTop) ? DRAWING_IN_SWATCH : SIMPLE_IN_SWATCH) } : patternOnTop;
     const scale = size ? size.width / canvas.width : side / Math.min(area.width, area.height);
     const fromCorner = size !== undefined || (background.kind === "image" && background.fit === "tile");
@@ -62,6 +67,7 @@ export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas
   return {
     async prepareFor({ background, patternOnTop, drawingsUrl, picture }) {
       await (background.kind === "glow" ? renderer.prepareGlow() : renderer.prepareBackgrounds());
+      if (background.kind === "surface") await renderer.prepareSurface(background.surface);
       if (patternOnTop) {
         await loadPattern(patternOnTop, drawingsUrl).catch(() => {});
         await renderer.preparePattern(patternOnTop);

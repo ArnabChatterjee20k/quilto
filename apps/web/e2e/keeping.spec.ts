@@ -7,10 +7,12 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { adjusting } from "./adjusting.ts";
 import { beforeWorker } from "./before-worker.ts";
 import { holdFaceFinder } from "./face-finder.ts";
+import { showBothFrames } from "./frames.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 import { dropLateAnswers } from "./late-answers.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { kept } from "./kept.ts";
 
 /** For a worker. */
 const NEVER_ANSWERS = `addEventListener("message", (event) => event.stopImmediatePropagation());`;
@@ -2650,7 +2652,7 @@ test("photos added behind more silent files than can be asked all come, also whe
       return part;
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -2682,7 +2684,7 @@ test("photos that were silent only for a while are not lost while the tab is in 
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2711,7 +2713,7 @@ test("photos whose files are silent from the start hold up nothing, are named, a
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
   });
@@ -2766,7 +2768,7 @@ test("while no photo has arrived nothing can be saved, and in Freeform late ones
       } });
     };
   });
-  await page.route(/assets\/index-.*\.js/, async (route) => {
+  await page.route(/assets\/(index|faces-on-collage)-.*\.js/, async (route) => {
     const answer = await route.fetch({ maxRetries: 3 });
     await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
   });
@@ -2919,9 +2921,9 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 test.describe.serial("sliders", () => {
   const allSliders = "aside ui-slider:not(#page-count)"; // That one only plans what "Spread" would do.
   const seen = new Set<string>();
-  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Surface", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     test(`every slider keeps what it is set to, at both ends and with many photos, in ${layout}`, async ({ page }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(background === "Surface" ? 480_000 : 240_000); // Each step of a surface is drawn anew, by software here.
       await choose(page, await photos(page, 40));
       const sliders = page.locator(allSliders);
       const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
@@ -2931,6 +2933,7 @@ test.describe.serial("sliders", () => {
       const openAll = async () => {
         await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
         await nextFrame(page); // Only then a section shows what is in it.
+        await showBothFrames(page);
       };
       await openAll();
       await page.getByRole("radio", { name: background, exact: true }).click();
@@ -4817,16 +4820,6 @@ async function expectPhotos(page: Page, count: number): Promise<void> {
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
 }
 
-async function kept(page: Page, settledMs = 600): Promise<void> {
-  await page.waitForTimeout(settledMs); // A change is written half a second later.
-  // On a slow machine that comes later, and until it is written, leaving asks.
-  await expect.poll(() => page.evaluate(async () => {
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    return dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  }), { timeout: 10_000 }).toBe(true);
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
-}
-
 async function section(page: Page, name: string): Promise<void> {
   await page.locator("aside > details > summary", { hasText: name }).click();
 }
@@ -4836,9 +4829,9 @@ async function setSlider(page: Page, name: Parameters<typeof adjusting>[1], pres
   for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
 }
 
-/** Without the messages that lie over the collage. */
+/** Without the messages that lie over the collage, and the outline of the focus, which the app moves there when it finds the control that had it hidden meanwhile. */
 async function screenshotOf(page: Page): Promise<Buffer> {
-  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; }" });
+  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; } #collage { outline: none !important; }" });
 }
 
 /** Part of the pixels that differ by more than 40 of 255. */
