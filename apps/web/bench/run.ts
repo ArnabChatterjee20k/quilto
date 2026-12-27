@@ -53,6 +53,8 @@ const MOVING_STEP_TARGET_MS = 8;
  */
 const MOST_FRAME_COST = 0.68;
 const MOST_LAYOUT_COST = 5.3;
+/** In times of the middle one of all layouts, because one that got slower hardly shows in their sum. In 8 runs on two kinds of machines, the slowest took 1.23 times as long. */
+const MOST_FOR_ONE_LAYOUT = 1.5;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
 const LOCKED_PHOTOS = 100;
@@ -175,6 +177,8 @@ try {
   const reference = { graphicsMsPerFrame: (((await processorSeconds()).graphics - beforeReference) * 1000) / (2 * MOVING_FRAMES), calculatingMs: await calculateReference(blankPage) };
   await blankPage.close();
   /** In times of what the reference takes, which is about the same on every machine. */
+  const slowestFirst = Object.entries(layoutChangeMs).flatMap(([layout, { usualProcessorMs }]) => (layout.includes("Graffiti") ? [] : [{ layout, ms: usualProcessorMs }])).toSorted((a, b) => b.ms - a.ms);
+  const slowestLayout = slowestFirst[0]!.layout, slowestShare = Math.round((slowestFirst[0]!.ms / slowestFirst[slowestFirst.length >> 1]!.ms) * 100) / 100;
   const cost = { frame: graphicsMsPerFrame / reference.graphicsMsPerFrame, layoutChanges: usualLayoutMs / reference.calculatingMs };
 
   const withPagesMs = await openPages(appUrl, photos.paths.slice(0, PHOTOS_ON_PAGES));
@@ -269,6 +273,7 @@ try {
     ...(softwareGraphics && !ownFolder && !options["pixel-ratio"] && { // What they were measured with.
       [`A frame costs at most ${MOST_FRAME_COST} times the reference: ${results.cost.frame}`]: results.cost.frame <= MOST_FRAME_COST ? "met" : "not met",
       [`Layout changes cost at most ${MOST_LAYOUT_COST} times the reference: ${results.cost.layoutChanges}`]: results.cost.layoutChanges <= MOST_LAYOUT_COST ? "met" : "not met",
+      [`No layout takes more than ${MOST_FOR_ONE_LAYOUT} times as long as the middle one: ${slowestLayout} ${slowestShare}`]: slowestShare <= MOST_FOR_ONE_LAYOUT ? "met" : "not met",
     }),
   };
 } finally {
