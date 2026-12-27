@@ -21,7 +21,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { isUnreadFolder, listenForFiles, mayBePhoto } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, textsOfAllPages, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
+import { captionsGoUnder, collageFrom, frameIn, insideOf, isByDate, isOrderDue, photoIdsOfAllPages, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, shapeIn, sheetOf, startingChoices, textsOf, titlesIn, shapeOrderInSteps, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -60,6 +60,7 @@ import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPageSpreading } from "./page-spreading.ts";
 import { createPageStrip } from "./page-strip.ts";
 import { choicesOfPage, openPageIndex, pageCount, pageWithPhoto, placesOfPage, withPageAdded } from "./pages.ts";
+import { textsForAll } from "./picture-name.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import { createMatchedPhotos } from "./photo-matching.ts";
@@ -356,7 +357,6 @@ const preparation = createGraphicsPreparation([
   },
   () => renderer.prepareBackgrounds(),
   () => renderer.prepareGlow(),
-  () => renderer.prepareShapes(),
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
@@ -364,9 +364,6 @@ const preparation = createGraphicsPreparation([
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
-/** Once photos have changed colors. */
-const shapesPreparation = createGraphicsPreparation([() => renderer.prepareShapes()], () => !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
-() => sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS, () => isPressed || !searchPause.isQuiet);
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 let isTurningPage = false;
@@ -1004,7 +1001,8 @@ const exporting = createExporting({
   },
   openPage: (number) => openPage(number - 1),
   get textsForName() {
-    return textsOfAllPages(editing.choices);
+    const { choices } = editing;
+    return textsForAll(Array.from({ length: pageCount(choices) }, (_, index) => textsOf(choicesOfPage(choices, index))));
   },
   get page() {
     const count = pageCount(editing.choices);
@@ -2292,7 +2290,6 @@ function drawCollageFrame(): void {
     preparation.goOn();
     setTimeout(loadPartsSoon, LOAD_PARTS_AFTER_MS);
   }
-  if (renderer.isShapeDue) shapesPreparation.startAgain();
   showWithoutRoom();
   finishReplacing();
   if (whatIsPicked() || allPhotoIds().length === 0) allPhotos.close(); // The panels and the export can pick, too.
