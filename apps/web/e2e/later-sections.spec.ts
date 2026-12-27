@@ -99,7 +99,7 @@ test("when they can’t be loaded, a line says so beside a collage, not on the s
   await expect(message(page)).toHaveText(/Export and All photos couldn’t be loaded\. Check your connection\.\s*Try again\s*Dismiss/, { timeout: 15_000 });
   await expect(message(page)).toBeVisible();
   isThere = true;
-  await message(page).getByRole("button", { name: "Try again" }).click();
+  await page.locator("#load-part").evaluate((button) => button.click()); // They may come by themselves just before.
   await expect(message(page)).toBeHidden();
   await canOpen(page);
 });
