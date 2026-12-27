@@ -69,6 +69,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
   const scrollsAll = matchMedia("(width < 600px), (height <= 520px)");
   const scroller = () => (scrollsAll.matches ? strip : list);
   const removeButton = strip.querySelector<HTMLButtonElement>("#remove-page")!;
+  const saveButton = strip.querySelector<HTMLButtonElement>("#save-all-pages")!;
   const chooseHint = strip.querySelector<HTMLElement>("#choose-hint")!;
   const along = ({ clientX, clientY }: PointerEvent) => (isUpright.matches ? clientY : clientX);
   const scrolled = () => (isUpright.matches ? scroller().scrollTop : scroller().scrollLeft);
@@ -378,7 +379,7 @@ export function createPageStrip(editing: Editing, choicesNow: () => CollageChoic
       choose(false);
       showMove();
       showContinue();
-      addButton.hidden = removeButton.hidden = picked !== undefined; // They would be beside those for the photo.
+      addButton.hidden = removeButton.hidden = saveButton.hidden = picked !== undefined; // They would be beside those for the photo.
       scrollToOpen(); // There can be less room now.
     },
   };

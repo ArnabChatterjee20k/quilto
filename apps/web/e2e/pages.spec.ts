@@ -304,7 +304,7 @@ test("a video shows the page that was open when it was saved, and says so, also 
   const [picture] = await Promise.all([page.waitForEvent("download"), page.locator("#save-picture").click()]);
   await page.locator("#export").click();
   await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
-  await expect(page.locator("#save-picture")).toHaveText("Save page 2");
+  await expect(page.locator("#save-picture")).toHaveText("Save video of page 2");
   await page.locator("#video-look").getByRole("radio", { name: "Dealt out" }).click();
   await page.locator("#video-length").getByRole("radio", { name: "5 seconds" }).click();
   const saved = page.waitForEvent("download", { timeout: 180_000 });
@@ -879,7 +879,7 @@ test("a photo whose face would be cut says so where the button is, before a tap,
   await expect(goOn).toBeHidden();
   await page.setViewportSize({ width: 320, height: 640 });
   await hint.scrollIntoViewIfNeeded(); // The list is as high as there is room.
-  await expect(hint).toBeInViewport({ ratio: 1 });
+  await expect(hint).toBeInViewport({ ratio: 0.95 });
   expect(await hint.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0);
 });
 

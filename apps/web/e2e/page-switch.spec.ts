@@ -102,6 +102,10 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
     const [last, add, bin] = await Promise.all([pagesOf(page).last(), page.locator("#add-page"), page.locator("#remove-page")].map(async (each) => (await each.boundingBox())!));
     expect(add!.x).toBeGreaterThanOrEqual(last!.x + last!.width);
     expect(bin!.x).toBeGreaterThanOrEqual(add!.x + add!.width);
+    await page.locator("#save-all-pages").click();
+    await expect(page.locator("#export-dialog")).toBeVisible();
+    await expect(page.locator("#export-pages").getByRole("radio", { name: "All 3 pages" })).toBeChecked();
+    await page.keyboard.press("Escape");
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#page-strip #move-to-page")).toHaveCount(0);

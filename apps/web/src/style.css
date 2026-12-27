@@ -2458,6 +2458,11 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
   }
 }
 
+#save-all-pages {
+  flex: none;
+  margin-left: auto;
+}
+
 #choose-hint {
   flex: none;
   margin-left: 8px;
@@ -2498,7 +2503,8 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
 }
 
-#more-for-photo > #continue-hint {
+#more-for-photo > #continue-hint:not([hidden]) {
+  display: block; /* Other hints beside messages go on a small phone. */
   flex: 0 1 auto;
   max-width: 100%;
   margin: 0;
@@ -2684,6 +2690,12 @@ body[data-pages]:not([data-empty], [data-keyboard], [data-all-photos], [data-pho
 
     & #add-page {
       height: 44px;
+    }
+
+    & #save-all-pages {
+      margin: 0;
+      padding: 0;
+      font-size: 0.8125rem;
     }
 
     & #move-to-page,

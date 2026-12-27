@@ -1395,6 +1395,7 @@ listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"), element("shape-words"), element("own-look-name"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
+element("save-all-pages").addEventListener("click", () => exporting.openAllPages());
 /** On a phone, beside a size with a long name there is none. Without this button, the zoom buttons and all gaps take 196 pixels. */
 const roomForPages = new ResizeObserver(() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
