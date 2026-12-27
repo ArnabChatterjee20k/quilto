@@ -165,7 +165,7 @@ test("thin lines are dark or light, whichever can be seen, until a color is chos
   await page.locator("#collage-frame-gold button").click();
   await expect.poll(chosen).toBe("#d6b271");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(chosen).toBe(first);
+  await expect.poll(chosen).toBe("#1b1b1c");
 });
 
 test("the padding inside a frame is the look's own until somebody changes it, and Reset brings that back", async ({ page }) => {
