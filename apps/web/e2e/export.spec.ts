@@ -399,6 +399,23 @@ test("a surface is saved as it is on screen", async ({ page }) => {
   await expectSavedAsShown(page, undefined, 60_000);
 });
 
+test("prints are saved as they were put down, in each way, also after a reload", async ({ page }) => {
+  test.setTimeout(400_000); // Without a graphics card, a surface takes several seconds each time.
+  await choose(page, await generatePhotos(page, photos));
+  const isReady = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+  // The narrow gaps between boards aren't as dark on screen as in a picture that is made smaller.
+  for (const name of ["Journal page", "Beach sand", "Wooden desk"]) {
+    await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+    await isReady();
+    await expectSavedAsShown(page, 0.004, 60_000);
+  }
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#preset-strip").getByRole("radio", { name: "Wooden desk", exact: true })).toBeChecked({ timeout: 60_000 });
+  await isReady();
+  await expectSavedAsShown(page, 0.004, 60_000);
+});
+
 test("a pattern on top, a frame around the collage and an arrow by date are saved together as they are on screen", async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(20_000);
@@ -2583,9 +2600,9 @@ async function expectSavedAsShown(page: Page, edges = 0.001, wait = mostWait): P
     return different / (width * height);
   }, { screen, saved, place });
   let share = await compare(screen);
-  // Without a graphics card, the blurred photo behind the collage can come to the screen later than the picture is saved.
+  // Without a graphics card, the blurred photo behind the collage, or a surface in its full sharpness, can come to the screen later than the picture is saved.
   const isFirefox = page.context().browser()!.browserType().name() === "firefox";
-  for (const end = Date.now() + mostWait; isFirefox && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
+  for (const end = Date.now() + wait; (isFirefox || wait > mostWait) && share >= edges && Date.now() < end; ) share = await compare(await onScreen());
   expect(share).toBeLessThan(edges);
 }
 
