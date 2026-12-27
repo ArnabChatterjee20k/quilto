@@ -237,8 +237,9 @@ test("one button of a group ticks all that may go, and takes the ticks away agai
 test("one line and one list are for the photos of all pages, and removing them is one step", async ({ page }) => {
   test.slow();
   const [beach0, beach1, soft0, , , ...others] = await photosToSort(page);
-  const hills = await generatePhotos(page, [0, 0.01].map((x, i) => ({ width: 900, height: 600, name: `hill-${i}.jpg`, color: "#c02020", scene: { place: 3, x } })));
+  const hills = await generatePhotos(page, [0, 0.003].map((x, i) => ({ width: 900, height: 600, name: `hill-${i}.jpg`, color: "#c02020", scene: { place: 3, x } })));
   await add(page, [beach0!, beach1!, others[0]!, ...hills, soft0!].map((file, i) => taken(file, `2026:07:1${i < 3 ? 1 : 5} 1${i}:00:00`)));
+  await expect(note(page)).toContainText("2 photos look like others and could go.", LATER);
   await spread(page, 2);
   await expect(note(page)).toContainText("2 photos on 2 pages look like others and could go.", LATER);
   // It stays on another page.
@@ -255,6 +256,9 @@ test("one line and one list are for the photos of all pages, and removing them i
   await expect(count(page)).toContainText("2 of 4 photos"); // From both pages.
   await page.locator("#undo").click();
   await expect(count(page)).toContainText("3 of 6 photos");
+  await page.locator("#show-all-photos").click();
+  await page.locator("#sort-out").click(LATER);
+  await expect(status(page)).toHaveText("5 photos, in 3 groups");
 });
 
 test("nothing is ticked until faces are found, nor where the people are others", async ({ page }) => {
@@ -288,6 +292,12 @@ test("nothing is ticked until faces are found, nor where the people are others",
     return status(page).textContent();
   }, LATER).toContain("the best of 2 alike. Maybe different people, so nothing is ticked");
   await expect(page.locator("#remove-ticked")).toHaveAccessibleName("Remove 1 photo");
+  await page.getByRole("button", { name: "Tick all but the best, alike, group 2" }).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toContainText("the best of 2 alike. Maybe different people");
+  await expect(status(page)).not.toContainText("nothing is ticked");
 });
 
 test("what somebody unticked stays so when the groups are opened again", async ({ page }) => {

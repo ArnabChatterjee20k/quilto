@@ -9,8 +9,8 @@ import { USUAL_LINE, cellAt, heightInWindow, indexAt, indexBeside, isOnLook, isO
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 import { smallPictureOf } from "./small-picture.ts";
-import { groupsWith, kindsText, suggestedIn } from "./sorting-out.ts";
-import type { Doubt, SortGroup } from "./sorting-out.ts";
+import { doubtText, groupsWith, kindsText, suggestedIn } from "./sorting-out.ts";
+import type { SortGroup } from "./sorting-out.ts";
 
 /** What it needs to know about the page. */
 export interface ListedPhotos {
@@ -90,12 +90,7 @@ const PINCHED = 1.3;
 const TOP = 8;
 /** Above a group. */
 const headings = { alike: "Alike", blurry: "Blurry", dark: "Very dark" } as const;
-/** Beside it, when nothing is ticked because of it. */
-const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people, so nothing is ticked", "different picture": "Not sure these are the same, so nothing is ticked", "faces to come": "Still comparing, nothing is ticked yet", "faces unknown": "Faces unknown, so nothing is ticked" };
-/** When there is no doubt about others of the group. */
-const doubtsInSome: Readonly<Record<Doubt, string>> = { ...doubts, "different people": "Maybe different people where nothing is ticked", "different picture": "Not sure the unticked ones are the same", "faces unknown": "Faces unknown where nothing is ticked" };
 const nameOf = ({ kind, page }: SortGroup) => (page ? `Page ${page}: ${headings[kind].toLowerCase()}` : headings[kind]);
-const doubtIn = ({ doubt, doubtfulIds, photoIds }: SortGroup) => doubt && (doubtfulIds!.length < photoIds.length - 1 ? doubtsInSome : doubts)[doubt];
 const [SORTING_HINT, COMPARING_HINT] = ["Nothing goes until you remove it. What is ticked is only a suggestion.", "Still comparing. Photos that look alike come here once that is done."];
 const DATES_FAILED = "No dates could be read. Switch the order to try again.";
 const hasTouch = navigator.maxTouchPoints > 0;
@@ -435,11 +430,12 @@ export function createAllPhotos(
     return page && `page ${page}`;
   };
 
+  const isTicked = (id: string) => ticked.has(id);
   function groupText(id: string): string | undefined {
     const group = groups?.find(({ photoIds }) => photoIds.includes(id));
     if (group?.kind !== "alike") return group && headings[group.kind].toLowerCase();
     const place = bestIds.has(id) ? `the best of ${group.photoIds.length} alike` : `${group.photoIds.indexOf(id) + 1} of ${group.photoIds.length} alike`;
-    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtIn(group)}` : place;
+    return group.doubt && id === group.photoIds[0] ? `${place}. ${doubtText(group, isTicked)}` : place;
   }
 
   function bringIntoSight(index: number): void {
@@ -646,7 +642,7 @@ export function createAllPhotos(
     context.textAlign = "left";
     list.groups.forEach(({ top }, i) => {
       if (top < from || top - list.headingHeight > to) return;
-      const { kind, photoIds } = groups![i]!, count = photoCountText(photoIds.length), why = doubtIn(groups![i]!);
+      const { kind, photoIds } = groups![i]!, count = photoCountText(photoIds.length), why = doubtText(groups![i]!, isTicked);
       const strong = `600 ${font.replace(/^\S+/, fontSize)}`, usual = font.replace(/^\S+/, fontSize);
       const widthOf = (text: string, inFont: string) => {
         context.font = inFont;
@@ -1050,7 +1046,7 @@ export function createAllPhotos(
     const all = listed.sortOut();
     if (all.length > 0) startSorting(all, true);
     else showWay(); // They have gone since.
-    showAnew(all.length > 0 ? `${photoCountText(photos.length)}, in ${all.length === 1 ? "1 group" : `${all.length} groups`}` : "None of the photos are alike, blurry or dark");
+    showAnew(all.length > 0 ? `${photoCountText(new Set(all.flatMap(({ photoIds }) => photoIds)).size)}, in ${all.length === 1 ? "1 group" : `${all.length} groups`}` : "None of the photos are alike, blurry or dark");
   });
 
   function showAnew(text: string): void {

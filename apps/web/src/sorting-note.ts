@@ -6,8 +6,8 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 
 export interface PhotosToSort {
   sortOut(): readonly SortGroup[];
-  /** Of all pages. Another object after photos came or went. */
-  readonly photoIds: readonly string[];
+  /** Another one after photos of any page came, went or were moved, or the person did something with one. */
+  readonly state: string;
   look(groups: readonly SortGroup[]): void;
   /** Whether the person did something with it, so that it stays. */
   isChosen(photoId: string): boolean;
@@ -44,7 +44,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   /** Added in this visit, and not answered. Kept photos that were opened again aren't among them. */
   const added = new Set<string>();
   let shown: readonly SortGroup[] = [];
-  let shownFor: object | undefined;
+  let shownFor: string | undefined;
   let faceWait: ReturnType<typeof setTimeout> | undefined;
   /** It has something to say once nothing else is said. */
   let turnWait: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +72,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
   }
 
   function show(found: readonly SortGroup[] = groupsToShow()): void {
-    shownFor = photos.photoIds;
+    shownFor = photos.state;
     shown = found;
     if (shown.length > 0) text.textContent = sortText(shown, photos.isChosen);
     if (note.hidden === (shown.length === 0)) return;
@@ -114,7 +114,7 @@ export function createSortingNote(photos: PhotosToSort, onShown: () => void, kee
       else if (!note.hidden) show();
     },
     follow() {
-      if (!note.hidden && shownFor !== photos.photoIds) show();
+      if (!note.hidden && shownFor !== photos.state) show();
     },
     answer,
     get goesFirst() {

@@ -7,6 +7,11 @@ export type SortKind = "alike" | "blurry" | "dark";
 /** Why some alike photos aren't suggested: they could show somebody whom the best one doesn't, or nobody knows yet, or ever. */
 export type Doubt = "different people" | "different picture" | "faces to come" | "faces unknown";
 
+const doubts: Readonly<Record<Doubt, string>> = { "different people": "Maybe different people", "different picture": "Not sure these are the same", "faces to come": "Still comparing", "faces unknown": "Faces unknown" };
+const nothingTicked: Readonly<Record<Doubt, string>> = { "different people": ", so nothing is ticked", "different picture": ", so nothing is ticked", "faces to come": ", nothing is ticked yet", "faces unknown": ", so nothing is ticked" };
+/** When others of the group are ticked. */
+const doubtsInSome: Readonly<Record<Doubt, string>> = { ...doubts, "different people": "Maybe different people where nothing is ticked", "different picture": "Not sure the unticked ones are the same", "faces unknown": "Faces unknown where nothing is ticked" };
+
 /** Photos that somebody may not want in the collage. */
 export interface SortGroup {
   readonly kind: SortKind;
@@ -191,6 +196,12 @@ export function kindsText(groups: readonly SortGroup[]): string {
 /** What Quilto would take out: all that look like the best one, except where it isn't sure, and what the person did something with. */
 export const suggestedIn = ({ kind, photoIds, doubtfulIds }: SortGroup, isChosen: (photoId: string) => boolean): readonly string[] =>
   kind === "alike" ? photoIds.slice(1).filter((id) => !doubtfulIds?.includes(id) && !isChosen(id)) : [];
+
+/** What stands beside a group, and what that has to do with its ticks as they are now. */
+export function doubtText({ doubt, doubtfulIds, photoIds }: SortGroup, isTicked: (photoId: string) => boolean): string | undefined {
+  if (!doubt || !photoIds.some(isTicked)) return doubt && doubts[doubt] + nothingTicked[doubt];
+  return (doubtfulIds!.some(isTicked) ? doubts : doubtsInSome)[doubt];
+}
 
 /** For the line that leads to them. Only what could go has a number, or nearly all photos of a trip would sound bad. */
 export function sortText(groups: readonly SortGroup[], isChosen: (photoId: string) => boolean): string {
