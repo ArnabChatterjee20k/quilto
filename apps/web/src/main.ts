@@ -34,11 +34,11 @@ import type { CollageOpening } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
-import { createCoveringNote } from "./covering-note.ts";
-import { createTurnNote } from "./turn-note.ts";
+import type { CoveringNote } from "./covering-note.ts";
+import type { TurnNote } from "./turn-note.ts";
 import type { EdgeNote } from "./edge-note.ts";
-import { createEverybodyNote, SHOW_EVERYBODY } from "./everybody-note.ts";
-import { arePlacedAlike, createShowEverybody } from "./everybody.ts";
+import type { EverybodyNote } from "./everybody-note.ts";
+import { arePlacedAlike, createShowEverybody, SHOW_EVERYBODY } from "./everybody.ts";
 import type { PictureScale } from "./exporting.ts";
 import { isFirstCollage, wasForYouOpen } from "./first-collage.ts";
 import { createFramePace } from "./frame-pace.ts";
@@ -79,7 +79,7 @@ import { photoCountText } from "./photo-list.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createOtherCanvas } from "./other-canvas.ts";
-import { createPhotosAddedTwice } from "./photos-added-twice.ts";
+import type { PhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
@@ -509,7 +509,7 @@ const foundFacesOf = (id: string) => {
   const faces = library.foundFacesOf(id);
   return faces === "to come" ? undefined : faces;
 };
-const people = later<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => foundFacesOf(id) ?? [] /* It can be gone by now. */, async (id) => {
+const people = laterTool<PeopleComparison>(({ createPeopleComparison }) => createPeopleComparison((id) => foundFacesOf(id) ?? [] /* It can be gone by now. */, async (id) => {
   const [photo] = library.has(id) ? library.photosOf([id]) : []; // It can be on another page.
   return photo && library.hasThumbnail(id) ? smallPictureOf(renderer, photo, pageColor) : undefined;
 }, noteFacesToSort), { showSame: () => "to come", isUnderway: () => false });
@@ -1239,7 +1239,7 @@ function findCutPhotos(): readonly string[] {
   const cut = new Set(photosCuttingFaces({ collage: collageNow(), photos: ids.map((id) => byId.get(id)!), placements, angles, crops: ids.map((id) => cropOf(id)) }).map((index) => ids[index]!));
   return editing.choices.photoIds.filter((id) => cut.has(id));
 }
-const everybodyNote = createEverybodyNote({
+const everybodyNote = later<EverybodyNote>(({ createEverybodyNote }) => createEverybodyNote({
   find: findCutPhotos,
   get choices() {
     return editing.choices;
@@ -1281,24 +1281,24 @@ const everybodyNote = createEverybodyNote({
   photoRounds.follow();
   presetStrip.notePeopleFound();
   edgeNote.look();
-}, keepFocus, announce);
-const coveringNote = createCoveringNote({
+}, keepFocus, announce), { photoIds: [], isAsGoodAsItGets: false, isWanted: false, follow() {}, letOtherGoFirst() {}, noteNewLook() {}, look() {}, showEverybody() {} }, ["noteNewLook", "follow", "look"]);
+const coveringNote = laterTool<CoveringNote>(({ createCoveringNote }) => createCoveringNote({
   find: () => textPicking.stickersOnFaces(),
   get choices() {
     return editing.choices;
   },
   moveAway: (ids) => textPicking.moveOffFaces(ids),
   makeSmaller: (ids) => textPicking.shrinkOffFaces(ids),
-}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce);
+}, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { ask() {}, follow() {}, isShown: false }, ["ask"]);
 function isFormedWhole(id: string, choices: CollageChoices): boolean {
   const photo = photoWith(id);
   const faces = foundFacesOf(id); // The new layout uses them, too.
   return photo !== undefined && showsFaceWhole(photo, faces, cropIn(choices, id, faces), choices, choices.photoIds.length);
 }
-const turnNote = createTurnNote(editing, (choices) => {
+const turnNote = laterTool<TurnNote>(({ createTurnNote }) => createTurnNote(editing, (choices) => {
   const mosaic = photomosaicIn(choices), id = mosaic && formedPhotoId(choices.photoIds, mosaic), photo = id === undefined ? undefined : photoWith(id);
   return id !== undefined && photo && !isFormedWhole(id, choices) ? cutByShape(photo, cropOf(id), choices, choices.photoIds.length) : undefined;
-}, keepFocus, announce);
+}, keepFocus, announce), { ask() {}, follow() {} }, ["ask"]);
 const edgeNote = laterTool<EdgeNote>(({ createEdgeNote }) => createEdgeNote({
   find() {
     const { choices } = editing;
@@ -1333,7 +1333,7 @@ const sortingNote = later<SortingNote>(({ createSortingNote }) => createSortingN
 }, () => everybodyNote.letOtherGoFirst(), keepFocus, announce), { add() {}, ask() {}, noteFaces() {}, follow() {}, answer() {}, goesFirst: false }, ["add", "ask"]);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
-const photoRounds = later<{ showCut(): void; showSmall(): void; follow(): void }>(({ createPhotoRounds }) => {
+const photoRounds = laterTool<{ showCut(): void; showSmall(): void; follow(): void }>(({ createPhotoRounds }) => {
   const rounds = createPhotoRounds((id) => {
     textPicking.pick(undefined);
     picking.pick(id);
@@ -1653,7 +1653,8 @@ addEventListener("resize", noteResize); // Also fires when only the pixel ratio 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
-const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
+// With photos from before it is there, on a slow connection, it knows only the last ones that came together.
+const photosAddedTwice = later<PhotosAddedTwice>(({ createPhotosAddedTwice }) => createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce), { noteAdding() {}, noteImported() {}, noteChange() {} }, ["noteAdding", "noteImported"]);
 const keepingNotes = createKeepingNotes(keepFocus);
 const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {

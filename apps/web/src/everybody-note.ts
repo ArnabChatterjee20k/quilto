@@ -1,13 +1,12 @@
 import { maxUndoSteps } from "@quilto/engine";
 import { SWAP_PHOTOS } from "./editing.ts";
+import { SHOW_EVERYBODY } from "./everybody.ts";
 import { writeOnButton } from "./button-words.ts";
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** After the last change, so that nothing is looked at while something moves. */
 const PAUSE_MS = 300;
 
-/** The undo step of this answer. */
-export const SHOW_EVERYBODY = "Show everybody";
 /** Undo steps after which presets leave the photos where the person put them. */
 const BY_HAND: readonly string[] = [SWAP_PHOTOS, "Move photo"];
 

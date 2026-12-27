@@ -406,8 +406,9 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
     await page.getByRole("radio", { name: "Whole image" }).click();
     await saveAs("Other image");
     await page.locator("#pattern-on-top > summary").click();
-    for (const name of ["Graffiti", "Leaves"]) {
-      await page.locator("#patterns-on-top label", { hasText: name }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
+    for (const [group, name] of [["Drawn", "Graffiti"], ["Nature", "Leaves"], ["Fabric", "Paisley"]] as const) {
+      await page.locator("#pattern-group").getByRole("radio", { name: group }).click();
+      await page.locator("#patterns-on-top label", { hasText: new RegExp(`^${name}`) }).click({ timeout: mostWait }); // While all of them are drawn for the first time.
       await expect(page.locator("#pattern-on-top-controls")).toBeVisible();
       await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20); // It has been built.
       await saveAs(`Other image, ${name.toLowerCase()}`, name === "Graffiti" ? 0.015 : undefined); // The mist of the spray has drops smaller than a pixel of the screen, which shows their mean.
@@ -440,7 +441,8 @@ test("a pattern on top, a frame around the collage and an arrow by date are save
   await open("Background");
   await page.getByRole("option", { name: "Ink" }).click();
   await page.locator("#pattern-on-top > summary").click();
-  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await page.locator("#pattern-group").getByRole("radio", { name: "Nature" }).click();
+  await page.locator("#patterns-on-top label", { hasText: /^Leaves/ }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(20);
   await openFrames(page, "Whole collage");
   await page.locator("#collage-frame-kind").getByRole("radio", { name: "Mac window", exact: true }).click();
@@ -463,7 +465,7 @@ test("a pattern on a glow is on the screen and in the saved picture", async ({ p
   await page.waitForTimeout(500);
   const alone = await colorsAtTop(page);
   await page.locator("#pattern-on-top > summary").click();
-  await page.locator("#patterns-on-top label", { hasText: "Leaves" }).click();
+  await page.locator("#patterns-on-top label", { hasText: /^Leaves/ }).click();
   await expect.poll(() => colorsAtTop(page), { timeout: 1.5 * mostWait }).toBeGreaterThan(alone * 1.5);
   await expect(page.locator("#background-summary")).toHaveText("Ribbon, leaves");
   await expectSavedAsShown(page);

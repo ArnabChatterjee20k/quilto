@@ -9,6 +9,7 @@ import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SWAP_PHOTOS } from "../src/editing.ts";
 import { withPageAdded } from "../src/page-changes.ts";
+import { withPageOpen } from "../src/pages.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },

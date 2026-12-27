@@ -1187,7 +1187,11 @@ test.describe("on a phone", () => {
 test.describe("a pattern on top", () => {
   const chosen = (page: Page) => page.locator("#pattern-on-top > summary > span");
   const row = (page: Page) => page.locator("#patterns-on-top");
-  const pick = (page: Page, name: string) => row(page).locator("label", { hasText: name }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  const kinds: Readonly<Record<string, string>> = { Graffiti: "Drawn", Doodles: "Drawn", Stars: "Shapes", Hearts: "Shapes", Leaves: "Nature", Daisies: "Nature", Zebra: "Animals" };
+  const pick = async (page: Page, name: string) => {
+    if (kinds[name]) await page.locator("#pattern-group").getByRole("radio", { name: kinds[name] }).click();
+    await row(page).locator("label", { hasText: new RegExp(`^${name}`) }).click({ timeout: 20_000 }); // While all of them are drawn for the first time.
+  };
   const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
   /** How many of many points in the margin, as people see it, aren't the background's color. */
   const colored = async (page: Page, background = [255, 255, 255]) => {
@@ -1237,6 +1241,27 @@ test.describe("a pattern on top", () => {
     await expect(summary(page)).toHaveText("Ink, hearts");
   });
 
+  test("the later ones come in groups with their own colors, and are there after a reload", async ({ page }) => {
+    test.slow();
+    await start(page, ["#d02020", "#2050d0"]);
+    await page.locator("#pattern-on-top > summary").click();
+    await expect(row(page).getByText("Zebra")).toBeHidden();
+    await pick(page, "Zebra");
+    await expect(row(page).getByText("Graffiti")).toBeHidden();
+    await expect(summary(page)).toHaveText("White, zebra");
+    await expect.poll(async () => { const count = await colored(page); return count > 40 && count < 160; }, { timeout: 30_000 }).toBe(true);
+    await pick(page, "Daisies");
+    await expect.poll(async () => (await marginPixels(page, Array.from({ length: 200 }, (_, i) => [(i + 0.5) / 200, 0.04] as const))).some(([red, green]) => red! > 220 && green! < 180), { timeout: 30_000 }).toBe(true);
+    // Undo shows the group of the one that is back.
+    await undo(page).click();
+    await expect(row(page).getByRole("radio", { name: "Zebra" })).toBeChecked();
+    await expect(row(page).getByText("Zebra")).toBeVisible();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await page.reload();
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 30_000 });
+    await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(40);
+  });
+
   test("its sliders never make the browser work out every style, and it shows what was chosen while it was closed", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
     await page.locator("#pattern-on-top > summary").click();
@@ -1284,7 +1309,7 @@ test.describe("a pattern on top", () => {
     await page.locator("#pattern-on-top > summary").click();
     await pick(page, "Leaves");
     await expect.poll(() => colored(page), { timeout: 30_000 }).toBeGreaterThan(5);
-    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top label:nth-child(3) canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
+    const pictures = () => page.evaluate(() => ["#background-swatch", "#patterns-on-top :checked + canvas"].map((canvas) => document.querySelector<HTMLCanvasElement>(canvas)!.toDataURL()));
     let before = await pictures();
     await expect.poll(async () => { const now = await pictures(), isSame = now.join() === before.join(); before = now; return isSame; }, { intervals: [600], timeout: 30_000 }).toBe(true);
     await page.evaluate(() => {

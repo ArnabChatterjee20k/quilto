@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, frameKinds, glowPresets, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom, stickerDrawings, surfaceColors, surfaceNames } from "@quilto/engine";
+import { arrangementOf, collagePresets, frameKinds, glowPresets, laterPatternNames, largeSizeLimits, lookOf, noAdjustments, patternShapes, photoFilters, spacesOf, placeLayout, drawingFrom, stickerDrawings, surfaceColors, surfaceNames } from "@quilto/engine";
 import type { Background, ChosenPattern, CollageSticker, CollageText, Layout, StickerDrawingId, SurfaceName } from "@quilto/engine";
 import { canvasSizes, cornersChoice, drawnLayout, mostSpacing, sheetOf, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -262,6 +262,11 @@ describe("readCollage", () => {
     expect(formatFor({ ...choices, patternOnTop })).toBe(11);
     for (const kept of [patternOnTop, { ...patternOnTop, pattern: "hearts", colors: "auto" } as const])
       expect(readCollage({ ...stored, format: PATTERN_ON_TOP_FORMAT as never, choices: { ...choices, patternOnTop: kept } }, pictures)).toMatchObject({ choices: { patternOnTop: kept } });
+    for (const pattern of laterPatternNames) {
+      const later = { ...patternOnTop, pattern, colors: "auto" } as const;
+      expect(formatFor({ ...choices, patternOnTop: later })).toBe(37);
+      expect(readCollage({ ...stored, format: 37 as never, choices: { ...choices, patternOnTop: later } }, pictures)).toMatchObject({ choices: { patternOnTop: later } });
+    }
     const { patternOnTop: _none, ...older } = choices;
     expect(readCollage({ ...stored, choices: older as CollageChoices }, pictures)).toEqual(readCollage(stored, pictures));
   });
@@ -475,7 +480,7 @@ describe("readCollage", () => {
 
   it("doesn't open what a format that isn't in this version brings", () => {
     for (let format = 0; format <= NEWEST_FORMAT + 2; format++) {
-      const isKnown = ![25, 28].includes(format) && format <= NEWEST_FORMAT;
+      const isKnown = ![25, 28, 35, 36].includes(format) && format <= NEWEST_FORMAT;
       expect(isTooNew(format), `${format}`).toBe(!isKnown);
       if (!isKnown) expect(readCollage({ format, changedAt: 1, choices: {} }, new Set()), `${format}`).toEqual({ kind: "newer" });
     }
