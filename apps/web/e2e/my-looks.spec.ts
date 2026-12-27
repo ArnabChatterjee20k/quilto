@@ -217,13 +217,13 @@ test("For you and Mine stay apart, and a saved look doesn't change what is sugge
   const shown = page.locator("#preset-strip ui-segmented-control-item:not([hidden])");
   const labels = () => shown.evaluateAll((items) => items.map((item) => item.ariaLabel));
   await group(page, "For you").click();
-  await expect(shown).toHaveCount(6, { timeout: 20_000 });
-  const six = await labels();
+  await expect(shown).toHaveCount(12, { timeout: 20_000 });
+  const suggested = await labels();
   await save(page, "Our week");
   expect(await labels()).toEqual(["Our week"]);
   await group(page, "For you").click();
-  await expect(shown).toHaveCount(6);
-  expect(await labels()).toEqual(six);
+  await expect(shown).toHaveCount(12);
+  expect(await labels()).toEqual(suggested);
   await expect(page.getByRole("button", { name: "Save this look" })).toBeHidden();
   await group(page, "All").click();
   await expect(shown.first()).toHaveAccessibleName("Our week");
@@ -255,6 +255,7 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   await page.locator("#change-letters").click();
   await page.getByLabel("Your number or letters").fill("A");
   await expect(page.locator("#change-letters")).toHaveText("Change A");
+  await page.locator("#preset-group").focus(); // As a person does by opening it. The field for the letters closes then.
   await page.locator("#preset-group").selectOption("Mine");
   for (let i = 0; i < 6; i++) {
     await page.locator("#save-look").click();
@@ -265,7 +266,7 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   await look(page, "Paper number").click();
   await expect(page.locator("#edit-look")).toBeHidden();
   await page.locator("#preset-group").selectOption("Mine");
-  const tapped = page.locator("#preset-strip ui-segmented-control-item:visible").nth(3);
+  const tapped = page.locator("#preset-strip ui-segmented-control-item:visible").nth(5);
   // To the left of where Edit comes, so the button for letters comes to lie there.
   await tapped.evaluate((item) => { document.querySelector("#presets")!.scrollLeft += item.getBoundingClientRect().right - 745; });
   expect(Math.abs((await tapped.boundingBox())!.x + (await tapped.boundingBox())!.width - 745)).toBeLessThan(3);
@@ -275,6 +276,24 @@ test("on a phone held sideways, the chosen look isn't under the buttons, and not
   const [edit, button] = [(await page.locator("#edit-look").boundingBox())!, (await page.locator("#change-letters").boundingBox())!];
   await expect.poll(async () => { const box = (await tapped.boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(button.x);
   expect(edit.x - button.x - button.width).toBeLessThanOrEqual(16); // As far as the edges of both reach.
+});
+
+test("what is pressed right after the letters were typed gets the click, though the row gets shorter", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await look(page, "Paper number").click();
+  await page.locator("#change-letters").click();
+  await page.getByLabel("Your number or letters").fill("A");
+  await page.locator("#preset-group").selectOption("Mine");
+  await page.locator("#presets").evaluate((row) => (row.scrollLeft = row.scrollWidth)); // As far as it goes now is too far then.
+  const { x, y, width, height } = (await page.locator("#save-look").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect(page.locator("#own-look-name")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#change-letters")).toBeVisible();
+  await expect(page.locator("#edit-look")).toBeVisible();
 });
 
 test("the chosen look isn't under a button after a phone is turned", async ({ page }) => {
@@ -410,6 +429,24 @@ test("a look opened on the start page waits for photos, goes with the next prese
   await expect(matching).not.toBeChecked();
   await expect(effect("warm-light")).toBeChecked();
   await page.close();
+});
+
+test("the picture of an own look has its light and shadow", async ({ page }) => {
+  test.setTimeout(90_000);
+  await addPhotos(page, ["#d02020", "#20a040", "#2050d0"]);
+  await save(page, "Plain");
+  await page.locator("#light-section > summary").click();
+  await page.locator("#light-group").getByRole("radio", { name: "Light", exact: true }).click();
+  await page.locator("#light-kind").getByRole("radio", { name: "Water" }).click();
+  await expect(page.locator("#light-summary")).toHaveText("Water", { timeout: 20_000 });
+  await page.locator("#shadow-color").getByRole("radio", { name: "Cool" }).check({ force: true });
+  await page.getByRole("slider", { name: "Strength of the shadow", exact: true }).press("End");
+  await save(page, "Sea");
+  const redOf = (name: string) => look(page, name).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return data.reduce((sum, value, i) => (i % 4 === 0 ? sum + value : sum), 0) / (data.length / 4);
+  });
+  await expect.poll(async () => (await redOf("Plain")) - (await redOf("Sea")), { timeout: 30_000 }).toBeGreaterThan(25);
 });
 
 test("with photos, the button for collage files still only opens collages", async ({ page }) => {

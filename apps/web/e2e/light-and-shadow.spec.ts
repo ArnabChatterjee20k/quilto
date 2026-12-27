@@ -6,6 +6,13 @@ import { edge } from "./picked-frame.ts";
 
 const shadows = ["Palm leaf", "Branch", "Fern", "Monstera", "Tree canopy", "Window", "Blinds", "Curtain", "Plant on a sill"];
 
+const more: Readonly<Record<string, readonly string[]>> = {
+  Leaves: ["Olive branch", "Eucalyptus", "Bamboo", "Banana leaf", "Wildflowers", "Cherry blossom"],
+  Windows: ["Arched window", "Round window", "Shutters", "Lace curtain", "Leaves at the window"],
+  Light: ["Water", "Disco ball", "Through glass", "Rainbow prism", "Fairy lights", "Stage light"],
+  Playful: ["Cat at the window", "Birds on a wire", "Garden fence"],
+};
+
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -15,6 +22,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
 test("every shadow lies on the collage, each as one step, with settings only while there is one", async ({ page }) => {
+  test.setTimeout(180_000); // Nine kinds.
   await start(page, 6);
   await expect(summary(page)).toHaveText("None");
   await openSection(page);
@@ -36,7 +44,123 @@ test("every shadow lies on the collage, each as one step, with settings only whi
   expect(await seen(page)).toEqual(plain);
 });
 
+for (const [group, names] of Object.entries(more)) test(`${group}: each new kind is seen on the screen, and in the saved picture as there`, async ({ page }) => {
+  test.setTimeout(180_000);
+  await start(page, 6);
+  await openSection(page);
+  const plain = await seen(page);
+  for (const name of names) {
+    await choose(page, name);
+    await expect(page.locator("#light-and-shadow")).toBeVisible();
+    await expect.poll(async () => Math.max(...(await seen(page)).map((value, i) => Math.abs(value - plain[i]!))), name).toBeGreaterThan(15);
+  }
+  await expect(page.locator("#light-and-shadow")).not.toHaveAttribute("data-coarse", { timeout: 40_000 });
+  const onScreen = await seen(page), { greens: saved } = await save(page, "PNG");
+  expect(onScreen.reduce((sum, value, i) => sum + Math.abs(value - saved[i]!), 0) / saved.length).toBeLessThan(3);
+});
+
+test("a time of day is one step, stays with another kind, and its colors come back in the next visit", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 6);
+  await openSection(page);
+  const golden = page.getByRole("button", { name: "Golden hour" }), noon = page.getByRole("button", { name: "Noon" });
+  await golden.click();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#light-group").getByRole("radio", { name: "Windows" })).toBeChecked();
+  await choose(page, "Water");
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await noon.click();
+  await expect(golden).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  const colors = page.getByRole("radiogroup", { name: "Light", exact: true });
+  await colors.getByRole("radio", { name: "Cool" }).check({ force: true });
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Color of the light");
+  await page.locator("#shadow-color").getByLabel("Your own color").fill("#aa2244");
+  await expect(page.locator("#shadow-color .own-color")).toHaveAttribute("data-chosen");
+  await kept(page);
+  await page.reload();
+  await expect(summary(page)).toHaveText("Water", { timeout: 20_000 });
+  await openSection(page);
+  await expect(colors.getByRole("radio", { name: "Cool" })).toBeChecked();
+  await expect(page.locator("#shadow-color").getByLabel("Your own color")).toHaveValue("#aa2244");
+});
+
+test("on a dark collage there is nothing to reset in the next visit either, and Reset brings back its own start", async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, 4, 12);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("option", { name: "Ink" }).click();
+  await openSection(page);
+  const picture = page.locator("#light-kind canvas").first();
+  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) => canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3]), { timeout: 40_000 }).toBe(255); // Its look at the collage is over.
+  await choose(page, "Window");
+  const reset = page.locator("#light-reset"), dark = await valueOf(strength(page));
+  expect(Number(dark)).toBeLessThan(35);
+  await expect(reset).toBeHidden();
+  await kept(page);
+  await page.reload();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  await openSection(page);
+  await page.waitForTimeout(3000); // It can come late.
+  await expect(reset).toBeHidden();
+  await strength(page).press("End");
+  await reset.click();
+  await expect.poll(() => valueOf(strength(page))).toBe(dark);
+  await expect(reset).toBeHidden();
+});
+
+test("at noon, a kind that had colors before is plain too", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 4);
+  await openSection(page);
+  await choose(page, "Blinds");
+  await page.locator("#light-color").getByRole("radio", { name: "Pink" }).check({ force: true });
+  await choose(page, "Window");
+  const noon = page.getByRole("button", { name: "Noon" });
+  await noon.click();
+  await choose(page, "Blinds");
+  await expect(noon).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#light-color").getByRole("radio", { name: "As it is" })).toBeChecked();
+});
+
+for (const way of ["a second press", "Reset"]) test(`${way} takes the time of day from all kinds, as one step`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await start(page, 4);
+  await openSection(page);
+  const golden = page.getByRole("button", { name: "Golden hour" });
+  await golden.click();
+  await expect(summary(page)).toHaveText("Window", { timeout: 20_000 });
+  for (const name of ["Palm leaf", "Garden fence"]) await choose(page, name);
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  if (way === "Reset") await page.locator("#light-reset").click();
+  else await golden.click();
+  await expect(golden).toHaveAttribute("aria-pressed", "false");
+  for (const name of ["Palm leaf", "Window", "Garden fence"]) {
+    await choose(page, name);
+    await expect(golden).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#light-color").getByRole("radio", { name: "As it is" })).toBeChecked();
+    await expect(page.locator("#light-reset")).toBeHidden();
+  }
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Undo" }).click();
+  await expect(golden).toHaveAttribute("aria-pressed", "true");
+  await expect(summary(page)).toHaveText("Garden fence");
+});
+
+test("what stands can't be lit from below", async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, 4);
+  await openSection(page);
+  await choose(page, "Cat at the window");
+  const from = page.locator("#light-from");
+  await expect(from.getByRole("radio", { name: "Bottom left" })).toBeHidden();
+  await choose(page, "Water");
+  await expect(from.getByRole("radio", { name: "Bottom left" })).toBeVisible();
+});
+
 test("its settings are one step each, Reset brings back how it started, and it is there in the next visit", async ({ page }) => {
+  test.setTimeout(90_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Branch");
@@ -68,7 +192,24 @@ test("its settings are one step each, Reset brings back how it started, and it i
   await expect.poll(() => valueOf(strength(page))).toBe("36");
 });
 
+test("over a surface the light starts on the side the surface is lit from, unless another side was chosen", async ({ page }) => {
+  test.slow(); // Without a graphics card, a surface takes seconds.
+  await start(page, 2);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Surface", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "Light oak", exact: true }).check();
+  await openSection(page);
+  await choose(page, "Window");
+  const from = page.locator("#light-from");
+  await expect(from.getByRole("radio", { name: "Top left" })).toBeChecked();
+  await expect(page.locator("#light-reset")).toBeHidden();
+  await from.getByRole("radio", { name: "Top right" }).click();
+  await choose(page, "Fern");
+  await expect(from.getByRole("radio", { name: "Top right" })).toBeChecked();
+});
+
 test("presets and Shuffle leave it alone", async ({ page }) => {
+  test.setTimeout(150_000);
   await start(page, 6);
   await openSection(page);
   await choose(page, "Fern");
@@ -169,14 +310,21 @@ const openSection = (page: Page) => page.locator("#light-section > summary").cli
 const valueOf = async (slider: Locator) => (await slider.getAttribute("aria-valuenow")) ?? (await slider.inputValue());
 
 async function choose(page: Page, name: string): Promise<void> {
+  await openGroupOf(page, name);
   await page.locator("#light-kind").getByRole("radio", { name, exact: true }).click();
   await expect(summary(page)).toHaveText(name, { timeout: 20_000 });
 }
 
-async function start(page: Page, count: number): Promise<void> {
-  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% 70%)` }))));
+/** The four groups share one grid, of which only the open one shows. */
+async function openGroupOf(page: Page, name: string): Promise<void> {
+  const group = Object.entries(more).find(([, names]) => names.includes(name))?.[0] ?? (["Window", "Blinds", "Curtain", "Plant on a sill"].includes(name) ? "Windows" : name === "None" ? undefined : "Leaves");
+  if (group) await page.locator("#light-group").getByRole("radio", { name: group, exact: true }).click();
+}
+
+async function start(page: Page, count: number, lightness = 70): Promise<void> {
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: i % 3 ? 1200 : 800, height: i % 3 ? 800 : 1200, color: `hsl(${i * 40} 50% ${lightness}%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 60_000 }); // The page can stand still until all previews are drawn (#409).
 }
 
 async function kept(page: Page): Promise<void> {

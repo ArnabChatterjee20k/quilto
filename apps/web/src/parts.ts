@@ -1,7 +1,9 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
+import joiningWorkerUrl from "./joining-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
 import shadeWorkerUrl from "./shade-worker.ts?worker&url";
+import surfaceWorkerUrl from "./surface-worker.ts?worker&url";
 import pictureWorkerUrl from "./picture-worker.ts?worker&url";
 import wordWorkerUrl from "./word-worker.ts?worker&url";
 import bengaliUrl from "./fonts/letters/bengali.woff2?url&no-inline";
@@ -36,10 +38,14 @@ export const pictureWorker = createPart(pictureWorkerUrl, JAVASCRIPT);
 export const encoder = createPart(encoderUrl, "application/wasm");
 export const collageFileWorker = createPart(collageFileWorkerUrl, JAVASCRIPT);
 export const photomosaicWorker = createPart(photomosaicWorkerUrl, JAVASCRIPT);
+/** Makes one file of several. Without it they are saved all the same, so it isn't read ahead. */
+export const joiningWorker = createPart(joiningWorkerUrl, JAVASCRIPT);
 /** Not read ahead, because few people make a video. */
 export const videoWorker = createPart(videoWorkerUrl, JAVASCRIPT);
 /** Draws soft shadows. Not loaded ahead, because most collages have none. */
 export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
+/** Draws wood, stone and fabric. Not loaded ahead either. */
+export const surfaceWorker = createPart(surfaceWorkerUrl, JAVASCRIPT);
 /** Only makes saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");

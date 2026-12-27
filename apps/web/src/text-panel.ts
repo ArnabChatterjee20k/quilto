@@ -14,7 +14,7 @@ import type { JoinDrags } from "./settings.ts";
 import { SHADOW_OPACITY, textFit } from "./text-drawing.ts";
 import { fitOnScreen, onCanvas, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { createTextLookRow } from "./text-look-row.ts";
-import { hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
+import { clearFrom, hasChosenColor, lookNameOf, lookOn } from "./text-looks.ts";
 import type { TextLookName } from "./text-looks.ts";
 import { fontShapes, hasTextFonts, isFontMissing, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
@@ -391,7 +391,7 @@ export function createTextPanel(
     pauseTyping,
     noteOpened(texts) {
       texts.forEach(fitOnScreen);
-      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, chosenSize: text.size, again: () => text })); // For its room.
+      fittedEarly = [...fittedEarly, ...texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, chosenSize: text.size, again: () => text }))]; // For its room.
     },
     get awaited() {
       const id = lastAwaited();
@@ -463,11 +463,4 @@ function backingOf(kind: TextBacking["kind"], text: CollageText): TextBacking {
   if (kind === "none") return { kind };
   const color = text.backing.kind === "none" ? clearFrom(text.color, kind) : text.backing.color;
   return { kind, color: [color[0], color[1], color[2], kind === "shadow" ? SHADOW_OPACITY : 1] };
-}
-
-/** White or nearly black, whichever is easier to tell from the color. */
-function clearFrom(color: CollageText["color"], kind: TextBacking["kind"]): CollageText["color"] {
-  const [white, ink] = [colorOf("#ffffff"), colorOf("#1b1b1c")];
-  const [red, green, blue] = contrast(color, white) >= contrast(color, ink) ? white : ink;
-  return [red, green, blue, kind === "shadow" ? SHADOW_OPACITY : 1];
 }

@@ -127,14 +127,16 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+/** Notes in `data-styles` each program for shadows and frames that is made, and in `data-shapes` those for a collage in a shape. */
 async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const { shaderSource } = WebGL2RenderingContext.prototype;
-    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+    const { linkProgram } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.documentElement;
-      if (source.includes("#define STYLED")) dataset.styles = `${dataset.styles ?? ""}made `;
-      shaderSource.call(this, shader, source);
+      const sources = this.getAttachedShaders(program)!.map((shader) => this.getShaderSource(shader)!).join();
+      const kind = sources.includes("#define SHAPED") ? "shapes" : "styles";
+      if (sources.includes("#define STYLED")) dataset[kind] = `${dataset[kind] ?? ""}made `;
+      linkProgram.call(this, program);
     };
   });
 }
@@ -144,12 +146,14 @@ test("the empty page gets ready for shadows and frames, and the first photos and
   await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-shapes", "made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
-  await expect(html).toHaveAttribute("data-styles", "made made ");
+  await expect(html).toHaveAttribute("data-styles", "made ");
+  await expect(html).toHaveAttribute("data-shapes", "made ");
 });
 
 test("the empty page prepares nothing while photos are dragged over it and read, and goes on when none come", async ({ page }) => {
@@ -179,7 +183,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   await page.waitForTimeout(1000);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("finish-reading")));
-  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made ", { timeout: 15_000 });
 });
 
 for (const isLost of [false, true]) {
@@ -663,7 +667,7 @@ test.describe("on a phone", () => {
 
     // Also with a message that was left open before, whichever it is.
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const left of ["everybody-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
+    for (const left of ["everybody-note", "sorting-note", "added-twice", "kept-note", "without-room", "removed", "photo-round", "new-version", "saving-result"]) {
       await page.evaluate((id) => (document.getElementById(id)!.hidden = false), left);
       await page.locator("#zoom").getByRole("button", { name: "Fit" }).click({ trial: true });
       await page.evaluate((id) => (document.getElementById(id)!.hidden = true), left);
@@ -703,6 +707,8 @@ test.describe("on a phone", () => {
   });
 
   test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
+    await page.addStyleTag({ content: "#sorting-note { display: none; }" }); // Any message takes the place of the number, and some of these photos are dark.
+    await page.evaluate(() => document.querySelector("#sorting-note")!.classList.remove("message"));
     await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
     await importFinished(page, "24 photos");
     const count = page.locator("#photo-count");
@@ -2359,9 +2365,14 @@ const undoTitle = (page: Page) => page.locator("#undo").getAttribute("title");
 async function countPreviews(page: Page, areDrawn = allPreviewsDrawn): Promise<() => Promise<number>> {
   await areDrawn(page);
   await page.evaluate(() => {
-    const counted = window as unknown as { previews: number };
+    const counted = window as unknown as { previews: number; previewNames: string[] };
     counted.previews = 0;
-    new MutationObserver((changes) => (counted.previews += changes.filter(({ attributeName }) => attributeName === "height").length))
+    counted.previewNames = [];
+    new MutationObserver((changes) => {
+      const drawn = changes.filter(({ attributeName }) => attributeName === "height");
+      counted.previews += drawn.length;
+      counted.previewNames.push(...drawn.map(({ target }) => target.parentElement!.closest("[value]")!.textContent!.trim()));
+    })
       .observe(document.querySelector("#preset-strip")!, { subtree: true, attributes: true, attributeFilter: ["height"] });
   });
   return async () => {
@@ -2369,6 +2380,9 @@ async function countPreviews(page: Page, areDrawn = allPreviewsDrawn): Promise<(
     return page.evaluate(() => (window as unknown as { previews: number }).previews);
   };
 }
+
+/** Which were drawn since `countPreviews`. */
+const drawnNames = (page: Page) => page.evaluate(() => (window as unknown as { previewNames: string[] }).previewNames);
 
 /** How many were drawn since `countPreviews`, also when some still have to wait. */
 async function previewsAfterPause(page: Page): Promise<number> {
@@ -2482,7 +2496,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#preset-name")).toHaveText("Year in review");
 
   await groups.getByRole("radio", { name: "Dark" }).focus();
-  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowLeft"); // Past Mine, to All.
   await expect(shown).toHaveText(presetsInOrder.map(({ name }) => name));
   await expect(preset(page, "Year in review")).toBeChecked();
 });
@@ -2629,10 +2643,15 @@ test("previews show the person's own photos, and only change when choosing one w
   for (let i = 0; i < 5; i++) await gap.press("ArrowRight");
   await page.getByRole("button", { name: "Shuffle" }).click();
   await preset(page, "Blush").click();
-  expect(await drawn()).toBe(0);
+  // The row scrolls to it, and only surfaces that come near are drawn then: until now they had just their color.
+  const surfaces = presetsInOrder.filter(({ background }) => typeof background === "object" && "kind" in background && background.kind === "surface").map(({ name }) => name);
+  await drawn();
+  const come = await drawnNames(page);
+  expect(come.filter((name) => !surfaces.includes(name))).toEqual([]);
+  expect(new Set(come).size).toBe(come.length);
   await openSection(page, "Size");
   await page.getByRole("radio", { name: "Square" }).click();
-  expect(await drawn()).toBe(presetsInOrder.length);
+  expect(await drawn()).toBe(come.length + presetsInOrder.length);
   expect(await preset(page, "Gallery").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
   expect((await pictures(page)).opened).toBe(opened);
 
@@ -3454,11 +3473,15 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
   await importFinished(page, "4 photos");
   for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
-    const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
+    const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => choice.checkVisibility({ visibilityProperty: true })).filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();
       return ![left + 2, right - 2].every((x) => [top + 6, bottom - 6].every((y) => choice.contains(document.elementFromPoint(x, y))));
     }).map(({ textContent }) => textContent));
     await expect.poll(covered, `${width} x ${height}`).toEqual([]);
+    await page.locator("#keep").click();
+    await expect(page.getByRole("checkbox", { name: "Keep background" })).toBeInViewport({ ratio: 1 });
+    await expect.poll(covered, `${width} x ${height}, opened`).toEqual([]);
+    await page.keyboard.press("Escape");
     for (const preset of await page.locator("#preset-strip canvas").all().then((all) => all.slice(0, 2))) await expect(preset).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("radio", { name: "Rows" })).toBeInViewport({ ratio: 1 });
   }
@@ -4549,9 +4572,9 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
         return texts;
       });
       const note = page.locator("#nothing-new-note");
-      const go = async (name: string, key: string) => {
+      const go = async (name: string, key: string, times = 1) => {
         await said.evaluate((texts) => void (texts.length = 0));
-        if (by === "arrow keys") await page.keyboard.press(key);
+        if (by === "arrow keys") for (let i = 0; i < times; i++) await page.keyboard.press(key);
         else if (by === "finger") await preset(page, name).tap();
         else await preset(page, name).click();
         await nextFrame(page);
@@ -4562,7 +4585,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
         await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(1);
         await expect(page.locator("#preset-name")).toHaveText(name);
       };
-      await preset(page, "Seaside").focus(); // These are neighbours, so one arrow key goes from each to the next.
+      await preset(page, "Seaside").focus(); // These are neighbours, with one more between Seaside and Edge to edge.
 
       expect(await go("Comic", "ArrowLeft")).toBe(0);
       await expect(note).toBeHidden();
@@ -4570,7 +4593,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       expect(await go("Seaside", "ArrowRight")).toBe(0);
       await expect(note).toBeHidden();
       await expectMarked("Seaside");
-      expect(await go("Edge to edge", "ArrowRight")).toBe(0);
+      expect(await go("Edge to edge", "ArrowRight", 2)).toBe(0);
       await expect(note).toBeHidden();
       await expectMarked("Edge to edge");
 
@@ -4586,7 +4609,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       await expectMarked("Edge to edge");
 
       await page.keyboard.press("Control+z");
-      await expectMarked("Seaside");
+      await expectMarked(by === "arrow keys" ? "Dark walnut" : "Seaside");
     });
   });
 
@@ -4748,6 +4771,7 @@ for (const width of [320, 390, 640, 820, 1200])
     await page.setViewportSize({ width, height: 844 });
     await choose(page, await solidPhotos(page, [[200, 200]]));
     await importFinished(page, "1 photo");
+    if (width < 680) await page.locator("#keep").click();
     for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
     await preset(page, "Classic").click();
     const [note, zoom] = [await boxOf(page, "#nothing-new-note"), await boxOf(page, "#zoom")];
@@ -4926,6 +4950,79 @@ test("in Freeform the photo itself moves, not a copy, also after a swap in anoth
   await expect(page.locator("#carried-photo")).toBeHidden();
   await expectColors(page, [[{ x: first.x + 20, y: first.y + 78 }, colors[1]!]]); // Beside the line it snaps to.
   await page.mouse.up();
+});
+
+test.describe("puts nothing in the page anew that stays the same, because the browser would work out the style of all settings for each step", () => {
+  /** What was put in the page anew in 8 steps, after the first few, though it says the same. */
+  async function putAnewWhile(page: Page, step: (i: number) => Promise<void>): Promise<readonly string[]> {
+    const go = async (from: number, to: number) => {
+      for (let i = from; i < to; i++) {
+        await step(i);
+        await nextFrame(page);
+      }
+    };
+    await go(0, 4);
+    await page.waitForTimeout(700); // What only comes once after a pause is no part of a step.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      new MutationObserver((changes) => seen.push(...changes.flatMap(({ target, addedNodes, removedNodes }) => {
+        const [before, after] = [removedNodes, addedNodes].map((nodes) => [...nodes].map(({ textContent }) => textContent).join(""));
+        return before === after ? [`${(target as HTMLElement).id || target.parentElement?.id || target.nodeName}: ${after}`] : [];
+      }))).observe(document.body, { subtree: true, childList: true });
+    });
+    await go(4, 12);
+    return page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+    await importFinished(page, "6 photos");
+    await previewsDrawn(page);
+  });
+
+  for (const layout of ["Freeform", "Grid"] as const) test(layout === "Grid" ? "swapping a photo" : "moving a photo in Freeform", async ({ page }) => {
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    await nextFrame(page);
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    const to = (by: number) => page.mouse.move(x + width / 3 + by, y + height / 3 + by);
+    await to(0);
+    await page.mouse.down();
+    await to(8);
+    expect(await putAnewWhile(page, (i) => to(8 + i * 6))).toEqual([]);
+    await expect(page.locator(layout === "Grid" ? "#carried-photo" : "#picked-ring")).toBeVisible(); // It really moves.
+    await page.mouse.up();
+  });
+
+  test("zooming and panning", async ({ page }) => {
+    const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    const zoomLevel = page.locator("#zoom-level");
+    const before = await zoomLevel.textContent();
+    await page.keyboard.down("Control");
+    expect(await putAnewWhile(page, () => page.mouse.wheel(0, -40))).toEqual([]);
+    await page.keyboard.up("Control");
+    await expect(zoomLevel).not.toHaveText(before!);
+    expect(await putAnewWhile(page, () => page.mouse.wheel(6, 6))).toEqual([]);
+  });
+
+  for (const [name, id] of [["Gap", "gap"], ["Brightness", "brightness"]] as const) test(`the slider ${name}`, async ({ page }) => {
+    const row = page.locator(`#${id}`);
+    await row.evaluate((slider) => {
+      for (let part = slider.parentElement; part; part = part.parentElement) if (part.localName === "details") part.setAttribute("open", "");
+    });
+    const track = row.locator("ui-slider-control");
+    await track.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await track.boundingBox())!;
+    const value = row.getByRole("slider");
+    const to = (i: number) => page.mouse.move(x + width * (0.3 + i * 0.04), y + height / 2);
+    await to(0);
+    await page.mouse.down();
+    const before = await value.inputValue();
+    expect(await putAnewWhile(page, to)).toEqual([]);
+    expect(await value.inputValue()).not.toBe(before);
+    await page.mouse.up();
+  });
 });
 
 test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds corners also without a gap", async ({ page }) => {
@@ -5575,7 +5672,7 @@ test("a field keeps every sign that is typed, and takes the number that the text
   await page.mouse.click(first.x, first.y);
   await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
   const width = page.getByRole("textbox", { name: "Photo width in cm" });
-  const [least, most] = [0.6, 36]; // On 30 cm.
+  const [least, most] = [0.8, 48]; // On 40 cm.
   const inCm = unitsFor("cm");
   let seed = 11;
   const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
@@ -5603,8 +5700,7 @@ test("a photo's width and height count in cm or inches when the collage does, an
   const [first] = await startFreeform(page, 4);
   const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
   await openSection("Size");
-  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click(); // It lies, as the collage does.
   await openSection("Layout");
   const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
   await page.mouse.click(first.x, first.y);
@@ -5713,7 +5809,7 @@ test("a tap on the unit beside a photo's size changes it, so the number keyboard
   expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) / 2.54, 1);
   await units.last().click();
   await expect(units).toHaveText(["%", "%"]);
-  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) * 2, 0);
+  expect(parseFloat(await width.inputValue())).toBeCloseTo((parseFloat(before[0]!) / 70) * 100, 0); // A print lies, as the collage does.
   await units.first().click();
   await expect(units).toHaveText(["cm", "cm"]);
   expect([await width.inputValue(), await height.inputValue()]).toEqual(before);
@@ -6981,7 +7077,7 @@ async function openSection(page: Page, title: string): Promise<void> {
   const tabs = page.locator("#panel-choice");
   if (title === "Photo frame" && (await tabs.isVisible())) {
     await tabs.getByRole("radio", { name: "Filters" }).click();
-    return page.locator("#filter-parts").getByRole("radio", { name: "Frames" }).click();
+    return page.locator("#filter-parts").getByRole("radio", { name: "Photo frame" }).click();
   }
   await showSettings(page);
   await page.locator("aside > details > summary", { hasText: title }).click();
@@ -7229,7 +7325,7 @@ async function previewsDrawn(page: Page): Promise<void> {
 /** Also those out of sight, which wait until nobody does anything. */
 async function allPreviewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
-  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).not.toHaveAttribute("data-drawing", { timeout: 40_000 }); // Without a graphics card, the surfaces in sight take seconds the first time.
 }
 
 /** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */

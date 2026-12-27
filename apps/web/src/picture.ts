@@ -1,10 +1,12 @@
 import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, PhotoEffect, PhotoMatch, Placements, TextFont, Thumbnail } from "@quilto/engine";
 import { wholeCanvas } from "@quilto/engine";
+import type { SurfaceSheet } from "@quilto/renderer";
 import type { CaptionSize } from "./collage-choices.ts";
 import type { DrawnFrame } from "./collage-frame.ts";
 import type { LightAndShadow } from "./light-and-shadow.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
+import type { Stop } from "./video-looks.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
@@ -30,10 +32,14 @@ export interface Picture {
   readonly placements: Placements;
   /** What matters most in it, such as a face. Only for a video. */
   readonly focus?: Area;
+  /** The photos that a video shows by themselves, the most important first. */
+  readonly stops?: readonly Stop[];
   /** Which part of each photo shows. Undefined for the usual part. */
   readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
   readonly backgroundPhoto: PhotoToDraw | undefined;
+  /** The background's surface from the screen, when it has enough pixels for the file. */
+  readonly surfaceSheet?: SurfaceSheet | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */

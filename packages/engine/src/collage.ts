@@ -64,8 +64,8 @@ export interface Fit {
 
 export interface GridLayout {
   readonly kind: "grid";
-  /** Photos join into strips, `columns` of them, and the gap is only between those. "columns" hang from above, and "film" runs whichever way suits the photos. */
-  readonly strips?: "columns" | "film";
+  /** Photos join into strips, `columns` of them, and the gap is only between those. "rows" are upright and fill the space in one or more rows, with `columns` in each, "columns" are from before that, "reels" run whichever way suits the photos, and "film" is from before a shorter one stood in the middle. */
+  readonly strips?: "rows" | "columns" | "reels" | "film";
   /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
   /** Which photos, counted in their order, have two places side by side: wide ones with several people, who would be cut in one. Not with `strips`. */
@@ -122,6 +122,8 @@ export interface FeatureLayout {
  */
 export interface ScatterLayout {
   readonly kind: "scatter";
+  /** Whole prints on something, instead: each in its photo's own shape, with room around them. */
+  readonly prints?: true;
   readonly fit?: Fit;
 }
 
@@ -179,14 +181,22 @@ export interface ShapeLayout {
   readonly order?: readonly number[];
   /** That the app keeps the photos in the order of their dates, and whether it still has to sort them. For the engine it means nothing. */
   readonly byDate?: "due" | "done";
-  /** A heart becomes taller where the space is tall. Unset in collages from before it could. */
+  /** In a tall space a heart becomes taller, and letters stand in rows where that makes them larger. Unset in collages from before they could. */
   readonly isTall?: true;
+  /** Letters have rows that end where their strokes do, and gaps no wider than thin strokes bear. Unset in collages from before they had. */
+  readonly isNeat?: true;
+  /** The space for which the rows were found. They stay the same rows when the edge around the collage gets wider or narrower, so nobody changes places. Unset, they are found for the space there is. */
+  readonly rowsFor?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 }
 
 /** The distance to the outline for each cell of a word's box, see `mapOf`. As text, so that it is kept, compared and undone like all else. */
 export interface WordDrawing {
   readonly columns: number;
   readonly cells: string;
+  /** How many rows of letters are in it, each as high as the others. Unset in one row. */
+  readonly rows?: number;
+  /** The same word in rows, for a tall space. */
+  readonly inRows?: WordDrawing;
 }
 
 export type Layout =

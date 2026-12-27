@@ -96,7 +96,7 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
         for (const adjust of await section.locator("details.adjust:visible").all()) await adjust.evaluate((details: HTMLDetailsElement) => (details.open = true));
         expect.soft(await faults(page), (await section.getAttribute("id")) ?? "a section").toEqual([]);
       }
-      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Frames", "Fine-tune"] : []) {
+      for (const part of (await page.locator("#panel-choice").isVisible()) ? ["Filters", "Effects", "Photo frame", "Fine-tune"] : []) {
         await panel(page, "Filters");
         await page.locator("#filter-parts").getByRole("radio", { name: part }).click();
         expect.soft(await faults(page), part).toEqual([]);
@@ -124,6 +124,17 @@ for (const size of sizes) for (const [percent, grown] of [[100, 1], [150, 1.5], 
       await expect(page.locator("#save-picture")).toBeVisible();
       expect.soft(await faults(page), "in Export").toEqual([]);
       expect(await letterSize(page, "#save-picture")).toBeCloseTo(15 * grown, 1);
+      await page.locator("#export-kind").getByRole("radio", { name: "Video" }).click();
+      for (const group of ["Arrive", "Camera", "Movement"]) {
+        await page.locator("#video-look-group").getByRole("radio", { name: group }).click();
+        expect.soft(await faults(page), `the looks of a video, ${group}`).toEqual([]);
+        const last = page.locator("#video-look ui-segmented-control-item:visible").last();
+        await last.scrollIntoViewIfNeeded();
+        await expect.soft(last).toBeInViewport({ ratio: 1 });
+        // The name and the reason inside their tile.
+        expect.soft(await page.locator("#video-look ui-segmented-control-item:visible").evaluateAll((tiles) => tiles.filter((tile) => tile.scrollWidth > tile.clientWidth + 1 || tile.scrollHeight > tile.clientHeight + 1).map(({ textContent }) => textContent)), group).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`${group}.png`) });
+      }
     });
   });
 

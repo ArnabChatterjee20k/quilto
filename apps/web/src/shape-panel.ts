@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { areaForPhotos, charactersIn, exampleOf, figuresOf, lettersIn, lettersOf, MOST_LETTERS, needsDrawing, splitLetters } from "@quilto/engine";
 import type { ShapeLayout } from "@quilto/engine";
-import { collageFrom, insideOf, isByDate, shapeIn, withoutDates } from "./collage-choices.ts";
+import { collageFrom, insideOf, isByDate, newestShape, shapeIn, withoutDates } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { ArrowDates } from "./arrow-dates.ts";
 import type { Editing } from "./editing.ts";
@@ -51,13 +51,13 @@ let lastWords: Pick<ShapeLayout, "words" | "drawn"> = {};
 /** Call it with every change. */
 export function noteShape({ layout }: Pick<CollageChoices, "layout">): void {
   if (layout.kind !== "shape") return;
-  const { order, ...shape } = layout;
+  const { order, rowsFor, ...shape } = layout;
   last = shape;
   if (layout.words !== undefined) lastWords = { words: layout.words, drawn: layout.drawn };
 }
 
 /** As it was the last time. */
-export const shapeToStart = (): ShapeLayout => (last.form === "heart" ? { ...last, isTall: true } : last);
+export const shapeToStart = (): ShapeLayout => ({ ...last, ...newestShape(last.form) });
 
 /** Letters that come with a preset say what the person wrote before, if anything. */
 export function withOwnLetters(choices: CollageChoices): CollageChoices {
@@ -71,7 +71,7 @@ export function filledByShape(choices: CollageChoices, photoCount: number): numb
   const [area, boxes] = [areaForPhotos(collage), (figuresOf(collage) ?? []).map(({ box }) => box)];
   if (boxes.length === 0) return 1;
   const [left, right] = [Math.min(...boxes.map(({ x }) => x)), Math.max(...boxes.map(({ x, width }) => x + width))];
-  return ((right - left) * Math.max(...boxes.map(({ height }) => height))) / (area.width * area.height);
+  return ((right - left) * (Math.max(...boxes.map(({ y, height }) => y + height)) - Math.min(...boxes.map(({ y }) => y)))) / (area.width * area.height);
 }
 
 export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arrowDates: ArrowDates): ShapePanel {
@@ -95,7 +95,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
   };
   form.addEventListener("valuechange", ({ detail }) => {
     const chosen = detail.value as ShapeLayout["form"];
-    change("Shape", { form: chosen, isTall: chosen === "heart" ? true : undefined, words: undefined, drawn: undefined, ...(chosen === "letters" && lastWords) });
+    change("Shape", { form: chosen, isTall: undefined, isNeat: undefined, ...newestShape(chosen), words: undefined, drawn: undefined, ...(chosen === "letters" && lastWords) });
     if (chosen !== "letters") return;
     // A phone's keyboard would hide the shape that was just chosen.
     setTimeout(() => (matchMedia("(hover: hover)").matches ? field.focus() : writing.scrollIntoView({ block: "nearest" })));
@@ -129,7 +129,7 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     const isInUse = document.activeElement === field;
     const label = gesture && isTyping(gesture.label) ? gesture.label : "Edit letters";
     if (gesture?.label !== label && isInUse) editing.startDrag(label);
-    change(label, { words, drawn });
+    change(label, { words, drawn, ...newestShape("letters") });
   }
   async function draw(words: string): Promise<void> {
     underway = words;
@@ -191,8 +191,18 @@ export function createShapePanel(editing: Editing, otherCanvas: OtherCanvas, arr
     field.select();
   }
   changeButton.addEventListener("click", openField);
+  let isPressed = false;
+  addEventListener("pointerdown", () => (isPressed = true), { capture: true, passive: true });
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => (isPressed = false), { capture: true, passive: true });
   writing.addEventListener("focusout", ({ relatedTarget }) => {
-    if (!writing.contains(relatedTarget as Node | null)) putBack();
+    if (writing.contains(relatedTarget as Node | null)) return;
+    if (!isPressed) return putBack();
+    // The row gets shorter. What is pressed stays under the pointer until it is let go, so that it gets the click.
+    const release = new AbortController();
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => {
+      release.abort();
+      setTimeout(() => !writing.contains(document.activeElement) && putBack());
+    }, { signal: release.signal, passive: true });
   });
   /** On a wide screen the settings are beside the presets, and often show it. */
   function isInSight(part: HTMLElement): boolean {

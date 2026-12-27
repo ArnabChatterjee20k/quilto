@@ -9,8 +9,10 @@ import { placesInShape, stepsInShape, usableOrder } from "./photo-shape.ts";
 import type { ShapePlace } from "./photo-shape.ts";
 import { photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 import type { Area } from "./photomosaic.ts";
+import { visiblePhotoStyle } from "./photo-style.ts";
+import { layPrints } from "./prints.ts";
 import { scatterPhotos } from "./scatter.ts";
-import { placeStrips } from "./strips.ts";
+import { placeStrips, placeStripsInRows } from "./strips.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
@@ -48,7 +50,7 @@ function byPhoto(places: readonly ShapePlace[], { order }: ShapeLayout, count: n
 }
 
 /** The canvas without its margin and the strips for texts. */
-export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
+export function areaForPhotos({ canvas, margin: asked, titleRoom }: Pick<Collage, "canvas" | "margin" | "titleRoom">): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
   const { top, bottom } = stripsOf(titleRoom);
@@ -113,7 +115,12 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     if (layout.kind === "scatter") {
       const strips = stripsOf(titleRoom);
       const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
-      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => scatterPhotos(photos, shape, margin, top + above, width, height - above - below));
+      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => {
+        if (!layout.prints) return scatterPhotos(photos, shape, margin, top + above, width, height - above - below);
+        const [y, tall] = [top + above, height - above - below];
+        const inRows = () => placeSlices(arrangeInPlaces(photos, (as) => arrange(as, { kind: "justified", rows: "auto" }, shape)), count, margin, y, width, tall, 0);
+        return layPrints(photos, margin, y, width, tall, visiblePhotoStyle(collage.photoStyle).frame, inRows);
+      });
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
       : layout.kind === "feature" ? featureInPlaces(photos, layout, room)
@@ -121,7 +128,11 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
-  if (layout.strips) return { placements: placeStrips(photos, layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips === "rows") return { placements: placeStripsInRows(photos, layout.columns, { x: margin, y: top, width, height }, requestedGap) };
+  if (layout.strips) {
+    const isBalanced = layout.strips === "reels";
+    return { placements: placeStrips(photos, isBalanced ? "film" : layout.strips, layout.columns, { x: margin, y: top, width, height }, requestedGap, isBalanced) };
+  }
 
   let wide = new Set(layout.wide?.filter((photo) => photo < count));
   const requested = layout.columns;

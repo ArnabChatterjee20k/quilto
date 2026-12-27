@@ -1,7 +1,7 @@
 import type { Collage } from "@quilto/engine";
 import { isTooSmall } from "./captions.ts";
 import type { PlacedCaption } from "./captions.ts";
-import { sheetOf, sizeName } from "./collage-choices.ts";
+import { sheetOf, sizeName, uprightPapers } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { CM_PER_INCH, PRINT_DPI } from "./own-size.ts";
 import { pictureDpi, pictureSize } from "./picture.ts";
@@ -40,12 +40,21 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
     };
     const printed = `${inCm(width)} × ${inCm(height)} cm`;
     if (softly) return `Prints ${printed}${softly}`;
-    return scale > 1 ? `Prints sharply up to ${printed}.` : ""; // Smaller ones are for screens.
+    if (scale < 1) return ""; // For messages.
+    const paper = largestPaper((width * CM_PER_INCH) / PRINT_DPI, (height * CM_PER_INCH) / PRINT_DPI);
+    return paper ? `Good for prints up to ${paper}.` : scale > 1 ? `Prints sharply up to ${printed}.` : ""; // Smaller ones are for screens.
   }
   const printed = paperOf(size, paperScale);
   if (softly) return `Prints ${printed}${softly}`;
   const look = dpi >= 240 ? "enough to look sharp up close" : dpi >= 140 ? "a little soft up close, good on a wall" : "soft up close, good from a few steps away";
   return `Prints ${printed} at ${dpi} dpi, ${look}.`;
+}
+
+/** Of those in the Size section, the largest one that a picture of this size covers, in cm. */
+function largestPaper(width: number, height: number): string | undefined {
+  const [long, short] = [Math.max(width, height), Math.min(width, height)];
+  const [largest] = uprightPapers.filter(({ sheet }) => sheet.height <= long && sheet.width <= short).sort((a, b) => b.sheet.width * b.sheet.height - a.sheet.width * a.sheet.height);
+  return largest?.name;
 }
 
 /** Why full quality has more pixels with many photos. */

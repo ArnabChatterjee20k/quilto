@@ -2,11 +2,12 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { INK, solid } from "../src/background-choices.ts";
-import { photoReplaced, startingChoices, withoutPhotos, withoutFormerLook } from "../src/collage-choices.ts";
+import { photoReplaced, photosSwapped, startingChoices, withoutFormerLook, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { startingFrame } from "../src/collage-frame.ts";
 import { arePlacedAlike } from "../src/everybody.ts";
 import { startingLight } from "../src/light-and-shadow.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInCrops, differsOnlyOverPhotos, looksTheSame, photosSwappedByHand, reachablePhotoIds, SWAP_PHOTOS } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -21,6 +22,15 @@ test("remembers what a look brought until somebody changes that part, also with 
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, fromLook: [] });
   editing.undo();
   expect(withoutFormerLook(editing.choices)).toEqual({ lightAndShadow: null, matching: startingChoices.matching, fromLook: [] });
+});
+
+test("only a frame that a look brought goes with the next one, and Keep background holds on to it", () => {
+  const collageFrame = startingFrame("wood", startingChoices.background);
+  const framed = { ...startingChoices, collageFrame };
+  expect(withoutFormerLook(framed)).toEqual({ fromLook: [] });
+  const brought = { ...framed, fromLook: ["collageFrame"] as const };
+  expect(withoutFormerLook(brought)).toEqual({ collageFrame: null, fromLook: [] });
+  expect(withoutFormerLook({ ...brought, keepBackground: true })).toEqual({ fromLook: ["collageFrame"] });
 });
 
 test("doesn't place photos anew when somebody changes what a look brought", () => {
@@ -72,7 +82,7 @@ test("undo brings a removed photo back to its place in a heart, a number and a g
   const photoIds = [..."abcdef"];
   for (const [layout, removed, lost] of [
     [{ kind: "shape", form: "heart", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true }, { order: [4, 2, 3, 0, 1] }],
-    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0] }, { order: [4, 2, 3, 0, 1] }],
+    [{ kind: "shape", form: "letters", words: "50", order: [5, 3, 4, 0, 2, 1] }, { order: [4, 2, 3, 1, 0], isTall: true, isNeat: true }, { order: [4, 2, 3, 0, 1] }],
     [{ kind: "grid", columns: "auto", wide: [3, 5] }, { wide: [2, 4] }, { wide: [2, 4] }],
   ] as const) {
     const editing = startEditing();
@@ -405,4 +415,18 @@ test("only locks and settings for later changes leave the picture as it was", ()
   expect(looksTheSame({ ...large, largePhotoIds: ["a"] }, large)).toBe(false);
   expect(looksTheSame({ ...large, layout: before.layout, largePhotoIds: ["a"] }, { ...large, layout: before.layout })).toBe(true);
   for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
+});
+
+test("knows which photos the person swapped, and not those that Shuffle did", () => {
+  const editing = createEditing({ ...startingChoices, photoIds: ["a", "b", "c", "d", "e"] }, () => {});
+  const swapped = () => [...photosSwappedByHand(editing.history)].sort();
+  editing.change("Shuffle", photosSwapped(editing.choices, "a", "b"));
+  expect(swapped()).toEqual([]);
+  editing.change(SWAP_PHOTOS, photosSwapped(editing.choices, "c", "e"));
+  expect(swapped()).toEqual(["c", "e"]);
+  editing.change("Shuffle", photosSwapped(editing.choices, "a", "d"));
+  expect(swapped()).toEqual(["c", "e"]);
+  editing.undo();
+  editing.undo();
+  expect(swapped()).toEqual([]);
 });
