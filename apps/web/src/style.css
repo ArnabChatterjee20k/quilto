@@ -64,7 +64,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #share, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -646,6 +646,90 @@ ui-dialog-content:not(:has(:is(#print-note, #faces-note, #text-note):not(:empty)
   overflow-wrap: anywhere; /* A file name can be one long word. */
 }
 
+/* What is in them stands as if they weren't there. */
+#start-usual:not([hidden]),
+#start-with-design:not([hidden]) {
+  display: contents;
+}
+
+#share-text,
+#share-note,
+#share-photos p,
+#design-text {
+  margin: 0;
+  color: #b9b7b3;
+}
+
+#share-note:empty,
+#design-waits-note:empty {
+  display: none;
+}
+
+#share-texts-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-block: -8px;
+  cursor: pointer;
+}
+
+#share-texts-row[hidden] {
+  display: none;
+}
+
+#copy-link {
+  min-height: 48px;
+  border-radius: 12px;
+}
+
+#share-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#share-title svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#share-title:not([data-is-copied]) svg {
+  display: none;
+}
+
+#share-photos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 16px 20px;
+  border-top: 1px solid var(--edge);
+}
+
+#share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#share svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Always in sight. What scrolls below them fades out. */
 .dialog-buttons {
   position: sticky;
@@ -890,7 +974,8 @@ button.kept-collage:hover {
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos,
+  #stage:has(.message:not([hidden])) #waiting-design {
     display: none;
   }
 }
@@ -953,6 +1038,91 @@ button.kept-collage:hover {
   container-type: size;
   flex: 0 1 300px;
   width: 100%;
+}
+
+/* The place of the design's picture is there from the start, instead of the usual drawing. */
+#empty:has(:is(#waiting-design, #damaged-design):not([hidden])) #sample-photos {
+  display: none;
+}
+
+:is(#empty, .no-drawing) #damaged-design {
+  flex: none;
+  max-width: 30rem;
+  padding: 18px 22px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--text);
+}
+
+:is(#empty, .no-drawing) #damaged-design[hidden] {
+  display: none;
+}
+
+#waiting-design {
+  flex: 0 1 300px;
+  min-height: 160px; /* However long the list of collages below it is. */
+  max-width: min(560px, 86vw);
+  object-fit: contain;
+}
+
+#waiting-design:not([src]) {
+  width: 100%;
+}
+
+/* The first button stays in sight below it. */
+@media (height < 600px) {
+  #start-with-design h1 {
+    font-size: 1.5rem;
+  }
+
+  #waiting-design {
+    min-height: 120px;
+  }
+}
+
+#offered-design {
+  flex: none;
+  width: 100%;
+  max-height: min(260px, 34vh);
+  object-fit: contain;
+}
+
+/* Until it is drawn. */
+:is(#waiting-design, #offered-design):not([src]) {
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  color: transparent;
+  animation: design-comes 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes design-comes {
+  from { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(#waiting-design, #offered-design):not([src]) {
+    animation: none;
+  }
+}
+
+:is(#waiting-design, #offered-design)[hidden] {
+  display: none;
+}
+
+:is(#empty, .no-drawing, ui-dialog-content) .not-drawn {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin: 0;
+  color: #b9b7b3;
+}
+
+:is(#empty, .no-drawing, ui-dialog-content) .not-drawn[hidden] {
+  display: none;
 }
 
 #sample-photos div {
@@ -1501,6 +1671,9 @@ button.kept-collage:hover {
   display: none;
 }
 
+#stage[data-unplaced] :is(#collage, #collage-edge) {
+  opacity: 0;
+}
 [data-empty] #collage-edge {
   display: none;
 }
@@ -4818,7 +4991,7 @@ body[data-keyboard] {
 }
 
 /* Only in the settings, where the header has no room for it. */
-@media (width < 780px) {
+@media (width < 780px) or (width < 36rem) {
   #keeping {
     display: none;
   }
@@ -4933,9 +5106,69 @@ body[data-keyboard] {
   }
 }
 
-@media (width < 430px) {
+@media (width < 430px) or (width < 26rem) {
   .wide {
     display: none;
+  }
+}
+
+/* Its word would take the room of the size and of where the collage is kept. Large letters need more, so these widths grow with them. */
+@media (width < 960px) or (width < 56rem) {
+  #share {
+    justify-content: center;
+    min-width: 44px;
+  }
+
+  #share .wide {
+    display: none;
+  }
+}
+
+/* Below each other, the number of photos and the size fit beside all buttons. */
+@media (600px <= width < 960px), (600px <= width < 56rem) {
+  #collage-facts {
+    display: grid;
+    margin: -8px 0; /* The header stays as high as it is. */
+  }
+
+  #photo-count,
+  header #show-size {
+    grid-area: 1 / 1;
+    padding: 0 22px 0 4px;
+    font-size: 0.875rem;
+    line-height: 1.1875rem;
+  }
+
+  #photo-count {
+    align-self: start;
+    padding-top: 2px;
+    padding-right: 4px;
+    pointer-events: none;
+  }
+
+  header #show-size {
+    min-height: 48px;
+    padding-top: calc(1.1875rem + 2px);
+    border: 0;
+    background: none;
+    text-align: start;
+  }
+
+  #show-size::after {
+    right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
+  }
+}
+
+/* On a phone with large letters. */
+@media (width < 17.5rem) {
+  header {
+    gap: 2px;
+    padding: 8px;
+  }
+
+  header button:not(.icon, #show-size) {
+    padding: 0 6px;
   }
 }
 
@@ -5020,7 +5253,7 @@ body[data-keyboard] {
   }
 
   header button:not(.icon) {
-    padding: 0 9px;
+    padding: 0 8px;
   }
 }
 
@@ -5424,6 +5657,29 @@ body[data-keyboard] {
     max-width: none;
     margin: -2px 0; /* The header stays as high as it is. */
     background: none;
+  }
+
+  header #photo-count,
+  header #show-size {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  header #photo-count {
+    padding-right: 0;
+  }
+
+  header #show-size {
+    padding-right: 22px;
+  }
+
+  #show-size::after {
+    right: 6px;
+    bottom: 0.75rem; /* Beside the size. */
+  }
+
+  header button:not(.icon, #show-size) {
+    padding: 0 8px;
   }
 }
 
