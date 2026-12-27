@@ -1,4 +1,5 @@
 import adjustingWorkerUrl from "./adjusting-worker.ts?worker&url";
+import encodingWorkerUrl from "./encoding-worker.ts?worker&url";
 import collageFileWorkerUrl from "./collage-file-worker.ts?worker&url";
 import joiningWorkerUrl from "./joining-worker.ts?worker&url";
 import photomosaicWorkerUrl from "./photomosaic-worker.ts?worker&url";
@@ -46,8 +47,9 @@ export const videoWorker = createPart(videoWorkerUrl, JAVASCRIPT);
 export const shadeWorker = createPart(shadeWorkerUrl, JAVASCRIPT);
 /** Draws wood, stone and fabric. Not loaded ahead either. */
 export const surfaceWorker = createPart(surfaceWorkerUrl, JAVASCRIPT);
-/** Only makes saving faster. */
+/** These two only make saving faster. */
 export const adjustingWorker = createPart(adjustingWorkerUrl, JAVASCRIPT);
+export const encodingWorker = createPart(encodingWorkerUrl, JAVASCRIPT);
 export const laterStickers = createPart(laterStickersUrl, "application/json");
 /** Only for letters that a font draws, so none of these is loaded ahead. */
 export const wordWorker = createPart(wordWorkerUrl, JAVASCRIPT);
@@ -129,7 +131,7 @@ export async function loadPartsAhead(): Promise<void> {
   if (isLoadingAhead || performance.now() - failedAt < NEXT_TRY_AFTER_MS) return;
   isLoadingAhead = true;
   try {
-    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
+    for (const part of [pictureWorker, encoder, collageFileWorker, photomosaicWorker, adjustingWorker, encodingWorker, laterStickers, ...loadedFontFiles().map(fontPart)]) await part.load();
     await loadLaterFrames();
   } catch {
     failedAt = performance.now(); // Whoever needs it is told then.

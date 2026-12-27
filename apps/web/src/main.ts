@@ -5,7 +5,7 @@ import "./controls/segmented-controls.ts";
 import "./controls/sliders.ts";
 import "./controls/others.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, effectOf, figuresOf, fitView, FLOATS_PER_TINT, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, outsideFigures, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, textFonts, tileAt, tileCornerRadiusOf, wholeCanvas, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { FaceBox, Background, CanvasSize, CaptionStrips, Color, Layout, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -96,7 +96,7 @@ import { findSamplesWith } from "./pattern-choices.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { drawSheet } from "./surface-sheets.ts";
-import { createTextPanel, isTyping, loadShownFonts } from "./text-panel.ts";
+import { createTextPanel, isTyping, loadFonts } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionPhoto } from "./caption-photo.ts";
 import { createCaptionLookPanel } from "./caption-look-panel.ts";
@@ -352,7 +352,7 @@ function loadPartsSoon(): void {
     const { texts } = editing.choices;
     if (hasAskedForFonts || texts.length === 0) return;
     hasAskedForFonts = true;
-    loadShownFonts(false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
+    loadFonts(textFonts, false, texts.map(({ words }) => words).join("")); // Who has a text may try another font later, without a connection.
   });
 }
 let hasAskedForFonts = false;
@@ -680,7 +680,7 @@ const otherCanvas = createOtherCanvas((choices) => photosPlacedIn(choices, editi
     faces: photomosaicIn(page) ? [] : photoIds.flatMap(facesOf),
     largePhoto: largest === undefined ? undefined : tileAreaOf(placed, largest),
     isBesidePhotos: (frame) => partBesidePhotos(frame, placements, angles) === 1,
-  }, otherCanvas.noteFound);
+  }, otherCanvas);
   return { ...page, texts };
 });
 let backgroundPanel: BackgroundPanel;
@@ -865,6 +865,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get tiles() {
     return drawn;
   },
+  sayNoRoom: () => presetStrip.sayNoRoom(),
   inOtherSizes: otherCanvas,
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
   typingOnFrame(at) {
