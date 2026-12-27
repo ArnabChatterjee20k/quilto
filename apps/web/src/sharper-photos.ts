@@ -42,7 +42,7 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
     timer = setTimeout(() => {
       if (isPressed || photos.isImporting) return; // Letting go and the end of the import start this again.
       // The frame can bring another view, which the renderer doesn't know yet.
-      if (photos.isBringingBack || isFrameDue()) return askWhenStill();
+      if (photos.isBringingBack || isFrameDue() || !renderer.hasStarted) return askWhenStill();
       isStill = true;
       ask();
     }, STILL_MS);
