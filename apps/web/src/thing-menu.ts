@@ -4,8 +4,8 @@ import type { Point } from "@quilto/engine";
 const KEYS: Record<string, string> = { remove: "Delete", edit: "Enter" };
 /** The toolbar has less room. */
 const NAMES: Record<string, string> = { colors: "Photo colors" };
-/** They are about the toolbar itself, and leaving the menu does the same. */
-const LEFT_OUT = ["done"];
+/** They are about the toolbar itself. Leaving the menu does what Done does, and what is behind More on a narrow window is in the menu. */
+const LEFT_OUT = ["done", "more"];
 /** Free between the menu and the window's edges, in CSS pixels. */
 const FROM_EDGE = 8;
 
@@ -46,7 +46,7 @@ export function createThingMenu(canvas: HTMLElement, pick: (at: Point | undefine
   });
 
   function open(x: number, y: number): void {
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>(":is(#photo-toolbar, #text-toolbar):not([hidden]) > :is([data-photo], [data-text]):not([hidden])")]
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(":is(#photo-toolbar, #text-toolbar):not([hidden]) :is([data-photo], [data-text]):not([hidden])")]
       .filter((button) => !LEFT_OUT.includes(actionOf(button)));
     if (buttons.length === 0) return;
     items = buttons.map(itemFor);

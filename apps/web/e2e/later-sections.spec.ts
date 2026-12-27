@@ -293,8 +293,8 @@ test("a kept collage on a surface says when what places its photos doesn't come,
   let isGoneNow = true;
   await page.context().route(LYING, (route) => (isGoneNow ? isGone(route) : route.continue()));
   await page.reload();
-  await expect(message(page)).toContainText("Presets on a surface couldn’t be loaded. Check your connection.", { timeout: 20_000 });
-  await expect(page.locator("#opening")).toBeVisible();
+  await expect(message(page)).toContainText("Your collage is still on this device and opens as soon as the rest is there.", { timeout: 20_000 });
+  await expect(page.locator("#opening")).toBeHidden();
   isGoneNow = false;
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
   await expect(message(page)).toBeHidden();

@@ -1595,6 +1595,7 @@ function showPartMissing(): void {
   const isNews = partMissing.hidden || (isWaiting && partMissingText.textContent !== problem);
   setText(partMissingText, problem);
   setText(element("load-part"), needsLoading ? "Load again" : "Try again");
+  element("dismiss-part-missing").hidden = isWaiting; // Without it, nothing would say why no collage is there.
   partMissing.hidden = false;
   if (isNews) announce(problem);
 }

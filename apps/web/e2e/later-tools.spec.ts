@@ -49,7 +49,8 @@ test("without them, the page says so while such a collage waits, and Try again b
   await page.context().route(LATER, (route) => route.fulfill({ status: 404, body: "" }));
   await page.reload();
   const message = page.locator("#part-missing");
-  await expect(message).toHaveText(/^\s*The rest of Quilto couldn’t be loaded\. Check your connection\. Your collage is still on this device and opens as soon as the rest is there\.\s*Try again\s*$/, { timeout: 20_000 });
+  await expect(message).toHaveText(/^\s*The rest of Quilto couldn’t be loaded\. Check your connection\. Your collage is still on this device and opens as soon as the rest is there\.\s*Try again\s*Dismiss\s*$/, { timeout: 20_000 });
+  await expect(message.getByRole("button", { name: "Dismiss" })).toBeHidden();
   await page.waitForTimeout(700); // By now, "Opening your collage…" would be there.
   await expect(page.locator("#opening")).toBeHidden();
   for (const [width, height] of [[1280, 800], [390, 844], [320, 568]] as const) {
@@ -108,7 +109,7 @@ test("in a new version, Load again loads the page although a collage waits", asy
   });
   await page.reload();
   const message = page.locator("#part-missing");
-  await expect(message).toHaveText(/^\s*There is a new version of Quilto\. Your collage is still on this device and opens once the page is loaded again\.\s*Load again\s*$/, { timeout: 25_000 });
+  await expect(message).toHaveText(/^\s*There is a new version of Quilto\. Your collage is still on this device and opens once the page is loaded again\.\s*Load again\s*Dismiss\s*$/, { timeout: 25_000 });
   await page.evaluate(() => Object.assign(window, { isSamePage: true }));
   hasPressed = true;
   await Promise.all([page.waitForEvent("load"), page.locator("#load-again").click()]);
