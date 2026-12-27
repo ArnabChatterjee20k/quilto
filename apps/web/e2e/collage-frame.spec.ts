@@ -184,7 +184,7 @@ test("the padding inside a frame is the look's own until somebody changes it, an
   await expect(page.locator("#collage-frame-summary")).toHaveText("White border");
 });
 
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["small phone", { width: 360, height: 640 }]] as const) {
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["phone with the browser's bars", { width: 390, height: 664 }], ["small phone", { width: 360, height: 640 }]] as const) {
   test.describe(name, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
